@@ -64,6 +64,10 @@ func (m *MarkNote) Name() string {
 // MarkNoteID is the id of the note of a mark, which the mark's text points at.
 func MarkNoteID(id string) string { return "mn-" + id }
 
+// MarkPassageID is the id of the passage a mark stands on, where a list of the
+// marks leads.
+func MarkPassageID(id string) string { return "mark-" + id }
+
 // HasNote is whether the mark stands in the margin: a highlight on a passage is
 // drawn in the text alone.
 func (m *MarkNote) HasNote() bool {
@@ -94,7 +98,7 @@ func (m *MarkNote) markState() string {
 // belongs to it.
 func (m *MarkNote) Span(start, end int) render.Span {
 	attrs := `class="y-mark" data-mark="` + html.EscapeString(m.ID) + `" data-kind="` + html.EscapeString(m.Kind) + `" data-state="` + html.EscapeString(m.markState()) + `"`
-	first := `<mark ` + attrs + ` tabindex="0" aria-label="` + html.EscapeString(m.Name()) + `"`
+	first := `<mark id="` + html.EscapeString(MarkPassageID(m.ID)) + `" ` + attrs + ` tabindex="0" aria-label="` + html.EscapeString(m.Name()) + `"`
 	if m.HasNote() {
 		first += ` aria-describedby="` + html.EscapeString(MarkNoteID(m.ID)) + `"`
 	}
@@ -149,7 +153,23 @@ func markAttrs(v *NoteView, lang wording.Lang) templ.Attributes {
 		attrs["data-marks-endpoint"] = v.MarkRoutes
 		attrs["data-marks-path"] = v.RelPath
 	}
+	if v.Copyable {
+		attrs["data-marks-cite"] = CiteAddress
+	}
 	return attrs
+}
+
+// CiteAddress is where a page asks for a selected passage as text with its
+// source.
+const CiteAddress = "/cite"
+
+// markListAttrs is markAttrs for the page that lists the marks.
+func markListAttrs(v *MarksView, lang wording.Lang) templ.Attributes {
+	words, err := json.Marshal(markStrings(lang))
+	if err != nil {
+		panic("pages: the words of the marks do not encode: " + err.Error())
+	}
+	return templ.Attributes{"data-marks-strings": string(words), "data-marks-endpoint": v.MarkRoutes}
 }
 
 // markStrings is every sentence the script says, by the name it asks for it.
@@ -177,5 +197,7 @@ func markStrings(lang wording.Lang) map[string]string {
 		"whatResolve": in(wording.MarksWhatResolve), "whatDelete": in(wording.MarksWhatDelete),
 		"reasonTooLong": in(wording.MarksReasonTooLong), "reasonNotWrite": in(wording.MarksReasonNotWrite),
 		"nameHighlight": in(wording.MarksNameHighlightFmt), "writeThought": in(wording.MarksWriteThought), "actions": in(wording.MarksActions),
+		"copy": in(wording.MarksCopy), "copied": in(wording.MarksCopied), "copiedSome": in(wording.MarksCopiedSome),
+		"notCopied": in(wording.MarksNotCopied), "notChanged": in(wording.MarksNotChangedFmt), "nowResolved": in(wording.MarksNowResolved),
 	}
 }

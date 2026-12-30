@@ -14,6 +14,7 @@
 
 import { capture, slotFor, spanOf, unwrap, wrap } from './marks-text.js';
 import { initIllumination, initMarksLayout } from './marks-layer.js';
+import { copyFrom, send } from './marks-send.js';
 import { createStatus } from './marks-status.js';
 
 // The most steps a tab can take back, and how long a reader may stop typing
@@ -82,6 +83,14 @@ export function initMarks() {
     return true;
   }
 
+  // The list of marks leads to one of them, which has to be drawn to be led to.
+  // It is for this visit: what the reader chose for every page stays as it was.
+  const asked = location.hash.length > 1 && document.getElementById(location.hash.slice(1));
+  if (hidden() && asked && asked.matches('mark.y-mark, .y-mnote')) {
+    root.dataset.marks = 'show';
+    layout.relayout();
+    asked.scrollIntoView({ block: 'center' });
+  }
   syncFocusable();
   if (!keeps) return marks;
 
@@ -89,6 +98,9 @@ export function initMarks() {
 
   const endpoint = article.dataset.marksEndpoint;
   const path = article.dataset.marksPath;
+  // Where a passage is asked for as text with its source, absent for a note the
+  // rules keep from being handed out: nothing on the page then offers a copy.
+  const cite = article.dataset.marksCite;
   const toolbar = article.querySelector('[data-marks-toolbar]');
   status = createStatus(article.querySelector('[data-marks-status]'));
 
@@ -106,24 +118,6 @@ export function initMarks() {
   for (const first of prose.querySelectorAll('mark.y-mark[tabindex]')) {
     const span = spanOf(prose, piecesOf(first.dataset.mark));
     if (span) spans.set(first.dataset.mark, span);
-  }
-
-  // send is one request, and what the page needs to know of its answer.
-  async function send(method, url, body, { keepalive = false } = {}) {
-    const response = await fetch(url, {
-      method,
-      keepalive,
-      cache: 'no-store',
-      headers: { Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    let json = null;
-    try {
-      json = await response.clone().json();
-    } catch {
-      // A refusal is plain words, which are not for the page to show.
-    }
-    return { status: response.status, json };
   }
 
   async function ensure(id, { keepalive = false } = {}) {
@@ -314,6 +308,7 @@ export function initMarks() {
       list.append(button(strings.toThought, () => turn(id, 'thought'), { act: 'thought' }));
       list.append(button(strings.toHighlight, () => turn(id, 'highlight'), { act: 'highlight' }));
     }
+    if (cite) list.append(button(strings.copy, () => copyMark(id), { act: 'copy' }));
     list.append(button(strings.delete, () => remove(id), { act: 'delete' }));
     more.append(list);
     acts.append(more);
@@ -455,6 +450,19 @@ export function initMarks() {
     status.say(fmt(strings.notKept, reasonOf(result)), { failed: true });
   }
 
+  // --- copying with the source --------------------------------------------
+
+  const sayCopied = (copied) => status.say(copied ? strings.copied : strings.notCopied, { failed: !copied });
+
+  async function copyMark(id) {
+    sayCopied(await copyFrom(`${endpoint}/${id}/copy`));
+  }
+
+  // The selection stays, as it does when a browser copies one.
+  async function copyPassage({ anchor, passage, code, language }) {
+    sayCopied(await copyFrom(cite, { path, anchor, quote: passage, code, language }));
+  }
+
   // --- changing one --------------------------------------------------------
 
   async function turn(id, kind) {
@@ -468,7 +476,7 @@ export function initMarks() {
     if (kind === 'highlight') patch.body = '';
     const result = await change('PATCH', id, patch);
     if (!result.ok) {
-      if (!result.gone) status.say(fmt(strings.notKept, reasonOf(result)), { failed: true });
+      if (!result.gone) status.say(fmt(strings.notChanged, reasonOf(result)), { failed: true });
       return;
     }
     const back = { kind: before.kind, body: before.body };
@@ -483,7 +491,7 @@ export function initMarks() {
     if (!before || before.kind !== 'question') return;
     const result = await change('PATCH', id, { resolved });
     if (!result.ok) {
-      if (!result.gone) status.say(fmt(strings.notKept, reasonOf(result)), { failed: true });
+      if (!result.gone) status.say(fmt(strings.notChanged, reasonOf(result)), { failed: true });
       return;
     }
     record(resolved ? strings.whatResolve : strings.whatQuestion, () => change('PATCH', id, { resolved: !resolved }, { rebase: false }));
@@ -948,6 +956,7 @@ export function initMarks() {
     if (!act || !chosen) return;
     if (act === 'highlight') highlight(chosen);
     else if (act === 'question') ask(chosen);
+    else if (act === 'copy') copyPassage(chosen);
   });
   toolbar.addEventListener('keydown', (event) => {
     if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
@@ -972,6 +981,7 @@ export function initMarks() {
   for (const [name, label, run] of [
     ['write', strings.writeThought, (id) => openField(id)],
     ['ask', strings.ask, (id) => turn(id, 'question')],
+    ...(cite ? [['copy', strings.copy, (id) => copyMark(id)]] : []),
     ['delete', strings.delete, (id) => remove(id)],
   ]) {
     const act = document.createElement('button');
@@ -1040,6 +1050,12 @@ export function initMarks() {
         return true;
       }
       status.say(strings.selectFirst);
+      return true;
+    }
+    if (key === 'c' && cite) {
+      if (hasSelection) copyPassage(captured);
+      else if (container) copyMark(idOfContainer(container));
+      else status.say(strings.selectFirst);
       return true;
     }
     if (key === 'Enter' && container) {

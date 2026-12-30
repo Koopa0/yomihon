@@ -242,7 +242,7 @@ func (h *Handler) readable(w http.ResponseWriter, r *http.Request, write bool) (
 		h.refuse(w, r, fmt.Errorf("%w: %w", ErrUnreadable, err), "read a mark")
 		return machinemarks.Entry{}, false
 	}
-	if write && h.vaultMarks.Holds(view, id) {
+	if _, pending := h.vaultMarks.earlier(view, id); write && pending {
 		// A change addressed to a mark that only the earlier file has takes the
 		// earlier marks in first, as the first write of any kind does, and is
 		// then made on what was taken in.
@@ -255,12 +255,16 @@ func (h *Handler) readable(w http.ResponseWriter, r *http.Request, write bool) (
 			return machinemarks.Entry{}, false
 		}
 	}
-	entry, ok := view.Entry(id, AllMarks)
-	if !ok {
-		h.absent(w, r)
-		return machinemarks.Entry{}, false
+	if entry, ok := view.Entry(id, AllMarks); ok {
+		return entry, true
 	}
-	return entry, true
+	if pending, ok := h.vaultMarks.earlier(view, id); ok {
+		// Nothing of it is in the vault for the page to have read, so a change
+		// made on this answer is told what it became and is sent again.
+		return machinemarks.Entry{Values: []machinemarks.Value{{Mark: pending}}, Seen: machinemarks.Seen{}}, true
+	}
+	h.absent(w, r)
+	return machinemarks.Entry{}, false
 }
 
 // getMark answers a mark as it is read now: the value that counts, which is the

@@ -78,7 +78,7 @@ func readerSession(t *testing.T, root string, contract *schema.Contract, configD
 	handler := note.New(&note.Sources{
 		Source: source, Contract: contract, Snapshot: store.Current,
 		Authority: func() schema.Authority { return schema.CaptureAuthority(contract, contract.Governance()) },
-		Bookmark:  bookmark, Questions: kept.Questions, Kept: kept,
+		Bookmark:  bookmark, Marks: kept.All, Kept: kept,
 		QuestionAddress: mark.QuestionPath, Log: log,
 	})
 	routes := http.NewServeMux()

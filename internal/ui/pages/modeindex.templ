@@ -16,18 +16,12 @@ templ ListIndex(v ListIndexView, c layouts.Chrome) {
 			<main id="_y-main" tabindex="-1" class="y-main y-deskmain" data-index={ v.Mode }>
 				<div class="y-home">
 					@indexHead(v.Count, v.Shelf.Title, v.Shelf.Lede, c.Lang)
-					@shelfOrder(v.Order, indexHref(v.Mode))
-					if v.Notice != "" {
-						@nothingToShow(nothingNotice{Kind: v.Mode, Fault: true}) {
-							<p>{ v.Notice }</p>
-						}
-					}
 					if v.Fault != "" || v.Restart != "" {
 						@indexFault(v.Fault, v.Restart, c)
 					} else if len(v.Shelf.Rows) == 0 && v.Shelf.Empty != "" {
 						<p class="y-homeempty" data-index-empty>{ v.Shelf.Empty }</p>
 					}
-					@ShelfPage(v.Shelf, c.Lang)
+					@ShelfPage(v.Shelf)
 					{ children... }
 				</div>
 			</main>

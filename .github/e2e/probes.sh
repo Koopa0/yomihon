@@ -121,6 +121,7 @@ probes=(
   "marks-make.mjs|/notes/Notes/marks-on-page.md"
   "marks-margin.mjs|/notes/Notes/marks-on-page.md"
   "marks-page.mjs|/notes/Notes/marks-on-page.md"
+  "marks-list.mjs|/marks"
   "return-from-a-detour.mjs|/notes/Notes/Reading%20flow.md"
   "back-scroll-restore.mjs|/notes/Notes/Back%20restore.md"
   "position-return.mjs|/notes/Notes/Back%20restore.md"

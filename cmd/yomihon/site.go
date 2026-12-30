@@ -157,7 +157,7 @@ func composeReadingSite(ctx context.Context, source *vault.Reader, configDir con
 	keptPlace := func() (mark.Bookmark, bool) { return mark.Bookmark{}, false }
 	markAddress := ""
 	questionAddress := ""
-	var questions func() ([]machinemarks.Mark, error)
+	var allMarks func() ([]machinemarks.Mark, error)
 	var figureApproved func(string, [sha256.Size]byte) (render.Approval, error)
 	var marks *mark.Store
 	var kept *mark.VaultMarks
@@ -183,7 +183,7 @@ func composeReadingSite(ctx context.Context, source *vault.Reader, configDir con
 		keptPlace = bookmarkFrom(marks, log)
 		markAddress = mark.BookmarkPath
 		questionAddress = mark.QuestionPath
-		questions = kept.Questions
+		allMarks = kept.All
 		// Approvals are read, never written, by the reading server: only the
 		// approval command at a terminal writes them. A page and a frame ask
 		// on every request, so an approval or a revocation needs no restart.
@@ -194,12 +194,12 @@ func composeReadingSite(ctx context.Context, source *vault.Reader, configDir con
 			"reason", "the environment named no configuration directory")
 	}
 
-	// Every page that draws the library states how many things the reader left
-	// open, which only the marks can say, so the shell it draws from is
+	// Every page that draws the library states how many marks the reader has,
+	// which only the marks can say, so the shell it draws from is
 	// projected here with that count.
 	libraryShell := func(captured schema.Authority, snap *snapshot.Generation) nav.Shell {
 		projected := shell.Project(vaultName, captured, snap)
-		projected.Marks = note.OpenCount(snap, questions)
+		projected.Marks = note.MarkCount(snap, allMarks)
 		return projected
 	}
 	searchProvider := func() search.RequestSnapshot {
@@ -233,7 +233,7 @@ func composeReadingSite(ctx context.Context, source *vault.Reader, configDir con
 		Bookmark:        keptPlace,
 		MarkAddress:     markAddress,
 		QuestionAddress: questionAddress,
-		Questions:       questions,
+		Marks:           allMarks,
 		Kept:            kept,
 		FigureApproved:  figureApproved,
 		Log:             log,

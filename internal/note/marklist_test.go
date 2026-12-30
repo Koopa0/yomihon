@@ -38,10 +38,10 @@ func TestOpenThoughtsRetainsLostQuestionMarks(t *testing.T) {
 		remove   string
 		count    string
 	}{
-		{name: "english note gone", lang: "en", noteGone: true, missing: "Note not found", remove: "Remove mark", count: "1 item"},
-		{name: "chinese note gone", lang: "zh-Hant", noteGone: true, missing: "找不到這篇筆記", remove: "移除標記", count: "1 筆"},
-		{name: "english location gone", lang: "en", missing: "Question location not found", remove: "Remove mark", count: "1 item"},
-		{name: "chinese place gone", lang: "zh-Hant", missing: "找不到這則疑問的位置", remove: "移除標記", count: "1 筆"},
+		{name: "english note gone", lang: "en", noteGone: true, missing: "Note not found", remove: "Delete", count: "1 item"},
+		{name: "chinese note gone", lang: "zh-Hant", noteGone: true, missing: "找不到這篇筆記", remove: "刪除", count: "1 筆"},
+		{name: "english location gone", lang: "en", missing: "Section not found", remove: "Delete", count: "1 item"},
+		{name: "chinese place gone", lang: "zh-Hant", missing: "找不到原來的小節", remove: "刪除", count: "1 筆"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -60,7 +60,7 @@ func TestOpenThoughtsRetainsLostQuestionMarks(t *testing.T) {
 				Source: source, Authority: authority,
 				Snapshot: func() *snapshot.Generation { return current },
 
-				Bookmark: noMark, Questions: kept.Questions, Kept: kept,
+				Bookmark: noMark, Marks: kept.All, Kept: kept,
 				QuestionAddress: mark.QuestionPath, Log: log,
 			})
 			mux := http.NewServeMux()
@@ -90,7 +90,7 @@ func TestOpenThoughtsRetainsLostQuestionMarks(t *testing.T) {
 			for _, address := range []string{"/", "/marks"} {
 				page := lostMarkRequest(t, mux, http.MethodGet, address, "", tt.lang)
 				assertLostMarksUnchanged(t, mux, tt.lang, before)
-				marker, warning := "data-index-row", "y-openitem__tag--fault"
+				marker, warning := "data-index-row", "y-openitem__lost"
 				if address == "/" {
 					_, block, ok := strings.Cut(page, `data-home-block="marks"`)
 					if !ok {
@@ -110,36 +110,16 @@ func TestOpenThoughtsRetainsLostQuestionMarks(t *testing.T) {
 				for _, text := range texts {
 					hasText = hasText && strings.Contains(page, text)
 				}
-				buttonAt := strings.Index(page, "data-question-remove")
-				button := ""
-				outsideLink := false
-				if buttonAt >= 0 {
-					start := strings.LastIndex(page[:buttonAt], "<button")
-					if start >= 0 {
-						end := strings.Index(page[buttonAt:], ">")
-						if end >= 0 {
-							button = page[start : buttonAt+end+1]
-						}
-						outsideLink = strings.LastIndex(page[:start], "<a ") <= strings.LastIndex(page[:start], "</a>")
-					}
+				type row struct {
+					Rows                                                      int
+					Text, Missing, Fault, Counted, Link, DeadFragment, Delete bool
 				}
-				_, classes, hasClasses := strings.Cut(button, `class="`)
-				classes, _, closedClasses := strings.Cut(classes, `"`)
-				gatedRemove := hasClasses && closedClasses && slices.Contains(strings.Fields(classes), "y-markset")
-				got := struct {
-					Rows                                                                                                    int
-					Text, Missing, Fault, Counted, Link, DeadFragment, Remove, Pair, NativeRemove, OutsideLink, GatedRemove bool
-				}{
+				got := row{
 					Rows: strings.Count(page, marker), Text: hasText, Missing: strings.Contains(page, tt.missing), Fault: strings.Contains(page, warning), Counted: strings.Contains(inMain(page), tt.count),
 					Link: strings.Contains(page, `href="/notes/Lost%20%3Cnote%3E.md"`), DeadFragment: strings.Contains(page, `href="/notes/Lost%20%3Cnote%3E.md#chapter"`),
-					Remove:       strings.Contains(page, "data-question-remove") && strings.Contains(page, tt.remove),
-					NativeRemove: strings.Contains(button, `type="button"`) && strings.Contains(button, "disabled"), OutsideLink: outsideLink, GatedRemove: gatedRemove,
-					Pair: strings.Contains(page, `data-question-endpoint="/questions"`) && strings.Contains(page, `data-question-path="Lost &lt;note&gt;.md"`) && strings.Contains(page, `data-question-anchor="chapter"`),
+					Delete: strings.Contains(page, `data-mark-act="delete">`+tt.remove+`<`),
 				}
-				want := struct {
-					Rows                                                                                                    int
-					Text, Missing, Fault, Counted, Link, DeadFragment, Remove, Pair, NativeRemove, OutsideLink, GatedRemove bool
-				}{Rows: 1, Text: true, Missing: true, Fault: true, Counted: false, Link: !tt.noteGone, Remove: true, Pair: true, NativeRemove: true, OutsideLink: true, GatedRemove: true}
+				want := row{Rows: 1, Text: true, Missing: true, Fault: true, Link: !tt.noteGone, Delete: address == "/marks"}
 				if diff := cmp.Diff(want, got); diff != "" {
 					t.Errorf("caught: GET %s lost mark mismatch (-want +got):\n%s", address, diff)
 				}
@@ -215,7 +195,7 @@ func TestOpenThoughtsClassifiesInsideItsCapturedGeneration(t *testing.T) {
 					return first.Current()
 				},
 
-				Bookmark: noMark, Questions: kept.Questions, Kept: kept,
+				Bookmark: noMark, Marks: kept.All, Kept: kept,
 				QuestionAddress: mark.QuestionPath, Log: log,
 			})
 			marktest.Leave(t, root, confdir.At(configDir), marktest.Question("Source.md", "chapter", time.Date(2026, 9, 7, 0, 0, 0, 0, time.UTC)))
@@ -239,7 +219,7 @@ func TestOpenThoughtsClassifiesInsideItsCapturedGeneration(t *testing.T) {
 					CapturedTitle, CapturedLink, LaterTitle, Missing bool
 				}{
 					CapturedTitle: strings.Contains(page, ">Captured title</span>") && strings.Contains(page, ">Chapter</span>"), CapturedLink: strings.Contains(page, `href="/notes/Source.md#chapter"`),
-					LaterTitle: strings.Contains(page, "Later title"), Missing: strings.Contains(page, "Question location not found"),
+					LaterTitle: strings.Contains(page, "Later title"), Missing: strings.Contains(page, "Section not found"),
 				}
 				want := struct {
 					CapturedTitle, CapturedLink, LaterTitle, Missing bool
@@ -299,7 +279,7 @@ func TestOpenThoughtsSortsStoredLocationsBeforeHomeNarrowing(t *testing.T) {
 		Source: source, Authority: authority,
 		Snapshot: func() *snapshot.Generation { return current },
 
-		Bookmark: noMark, Questions: kept.Questions, Kept: kept,
+		Bookmark: noMark, Marks: kept.All, Kept: kept,
 		QuestionAddress: mark.QuestionPath, Log: log,
 	})
 	// Marks made at one moment are listed by id, so the ids rise in the order

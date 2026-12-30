@@ -44,9 +44,10 @@ func TestTwoColumnShellsUseOnlyTheirDeclaredColumns(t *testing.T) {
 		{"listen.templ", func(c layouts.Chrome) templ.Component {
 			return Listen(with(recordedListenView(), func(v *ListenView) { v.Sidebar = NewDrawerSidebar(recordedShell(model), LibraryNone) }), c)
 		}, []string{"left", "main"}},
-		{"modeindex.templ", func(c layouts.Chrome) templ.Component {
-			return ListIndex(with(recordedOpenThoughtsView(c.Lang), func(v *ListIndexView) { v.Sidebar = NewLibrarySidebar(recordedShell(model), LibraryMarks, "") }), c)
+		{"marklist.templ", func(c layouts.Chrome) templ.Component {
+			return Marks(with(recordedMarksView(c.Lang), func(v *MarksView) { v.Sidebar = NewLibrarySidebar(recordedShell(model), LibraryMarks, "") }), c)
 		}, []string{"left", "main"}},
+		{"modeindex.templ", func(c layouts.Chrome) templ.Component { return ListIndex(recordedReportIndexView(c.Lang), c) }, []string{"left", "main"}},
 		{"modeindex.templ", func(c layouts.Chrome) templ.Component {
 			return FolderIndex(with(NewFolderIndexView(model, ContractGoverning, ListQuery{}, recordedNow, c.Lang), func(v *FolderIndexView) { v.Sidebar = NewLibrarySidebar(recordedShell(model), LibraryNone, "") }), c)
 		}, []string{"left", "main"}},

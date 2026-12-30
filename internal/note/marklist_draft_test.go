@@ -58,7 +58,7 @@ func TestOpenThoughtsListsTheThoughtsStillDrafts(t *testing.T) {
 			t.Errorf("the shelf lists a finished thought %s; page = %q", finished, page)
 		}
 	}
-	if !strings.Contains(page, wording.OpenThoughtsLede.In(wording.ZhHant)) {
+	if !strings.Contains(page, wording.MarksAndDraftsLede.In(wording.ZhHant)) {
 		t.Errorf("the shelf does not say what it holds; page = %q", page)
 	}
 }

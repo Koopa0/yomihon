@@ -493,7 +493,7 @@ type openEntry struct {
 // in withheld ground and then hiding the heading would still have said it.
 func openEntries(snap *snapshot.Generation, gate *egress.Gate, kept []machinemarks.Mark, allowed func(string) bool) []openEntry {
 	var entries []openEntry
-	for _, item := range snap.MarkItems(note.MarkedQuestions(kept)) {
+	for _, item := range snap.MarkItems(markedQuestions(kept)) {
 		if !allowed(item.Path()) {
 			continue
 		}
@@ -671,4 +671,13 @@ func escapeTerminal(text string) string {
 func actsOnTerminal(r rune) bool {
 	return vault.EndsALine(r) || r == 0x200e || r == 0x200f || r == 0x061c ||
 		(r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069)
+}
+
+// markedQuestions is the reader's questions as the list of marks reads them.
+func markedQuestions(kept []machinemarks.Mark) []snapshot.MarkedQuestion {
+	marked := make([]snapshot.MarkedQuestion, 0, len(kept))
+	for i := range kept {
+		marked = append(marked, snapshot.MarkedQuestion{RelPath: kept[i].Path, Anchor: kept[i].Anchor, At: kept[i].At})
+	}
+	return marked
 }

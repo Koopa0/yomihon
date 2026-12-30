@@ -61,7 +61,7 @@ func TestOpenThoughtsComposesBothSourcesAndReachesOlderRows(t *testing.T) {
 			if got := strings.Count(block, "data-desk-item"); got != 4 {
 				t.Errorf("open desk rows = %d, want exactly four", got)
 			}
-			if got := strings.Count(block, "data-open-kind"); got != 4 {
+			if got := strings.Count(block, "data-mark-kind"); got != 4 {
 				t.Errorf("open desk rows drawn as open rows = %d, want four", got)
 			}
 			if !strings.Contains(block, `href="/marks"`) || !strings.Contains(block, `class="ui-navitem y-shelfall"`) {
@@ -112,7 +112,7 @@ func TestOpenThoughtsKeepsMarksWithoutGovernanceAndReportsCorruption(t *testing.
 			if strings.Contains(openThoughtPage(t, site, "/", "en"), `data-home-block="marks"`) {
 				t.Error("an empty marks-only block displaced the ordinary folder entry")
 			}
-			for lang, sentence := range map[string]string{"en": `No questions yet.`, "zh-Hant": "尚無疑問。"} {
+			for lang, sentence := range map[string]string{"en": `No marks yet.`, "zh-Hant": "還沒有標記。"} {
 				if !strings.Contains(openThoughtPage(t, site, "/marks", lang), sentence) {
 					t.Errorf("marks-only empty state is missing %q", sentence)
 				}
@@ -135,14 +135,14 @@ func TestOpenThoughtsKeepsMarksWithoutGovernanceAndReportsCorruption(t *testing.
 				t.Fatal(err)
 			}
 			page = openThoughtPage(t, site, "/marks", "en")
-			if !strings.Contains(page, "Marks cannot be read right now") || strings.Contains(page, "No questions yet") || strings.Contains(page, "0 items") {
+			if !strings.Contains(page, "Marks cannot be read right now") || strings.Contains(page, "No marks yet") || strings.Contains(page, "0 items") {
 				t.Error("corrupt marks were presented as an empty shelf rather than unavailable")
 			}
 			if strings.Contains(page, "Contract capabilities") || strings.Contains(page, "Some pages cannot be shown because of it") {
 				t.Error("the reader's damaged mark file was mislabeled as a vault contract failure")
 			}
 			home := openThoughtPage(t, site, "/", "en")
-			if !strings.Contains(home, "Marks cannot be read right now") || strings.Contains(openThoughtBlock(t, home), "No questions yet") {
+			if !strings.Contains(home, "Marks cannot be read right now") || strings.Contains(openThoughtBlock(t, home), "No marks yet") {
 				t.Error("Home hid unavailable marks behind an empty shelf")
 			}
 			data, err := os.ReadFile(filepath.Join(marks.earlierDir(), "marks.json"))
@@ -155,8 +155,7 @@ func TestOpenThoughtsKeepsMarksWithoutGovernanceAndReportsCorruption(t *testing.
 
 // TestOpenThoughtsEmptySaysWhatTheShelfHolds pins the empty shelf of a vault
 // that declares a thought type: the lede names both sources, no count is
-// stated, and the marks-only sentence — which would leave the thoughts out — is
-// not said. Its page says so; the desk draws no block for it, because a
+// stated, and the page says how a first mark is made; the desk draws no block for it, because a
 // heading over nothing is an empty block, and the desk draws none.
 func TestOpenThoughtsEmptySaysWhatTheShelfHolds(t *testing.T) {
 	t.Parallel()
@@ -165,7 +164,7 @@ func TestOpenThoughtsEmptySaysWhatTheShelfHolds(t *testing.T) {
 	site, _ := openThoughtSite(t, root)
 	for _, lang := range []wording.Lang{wording.En, wording.ZhHant} {
 		page := openThoughtPage(t, site, "/marks", lang.Tag())
-		if !strings.Contains(page, wording.OpenThoughtsLede.In(lang)) {
+		if !strings.Contains(page, wording.MarksAndDraftsLede.In(lang)) {
 			t.Errorf("%s: the lede does not say the shelf holds marks and unfinished thoughts", lang.Tag())
 		}
 		start := strings.Index(page, "<main")
@@ -177,8 +176,8 @@ func TestOpenThoughtsEmptySaysWhatTheShelfHolds(t *testing.T) {
 		if digits := regexp.MustCompile(`\d+`).FindString(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(main, " ")); digits != "" {
 			t.Errorf("%s: the empty shelf states a number, and the shelf counts nothing: %q", lang.Tag(), digits)
 		}
-		if strings.Contains(page, wording.OpenThoughtsMarksEmpty.In(lang)) {
-			t.Errorf("%s: the empty shelf speaks of marks alone in a vault that declares thoughts", lang.Tag())
+		if !strings.Contains(page, wording.MarksNone.In(lang)) {
+			t.Errorf("%s: the empty page does not say how a first mark is made", lang.Tag())
 		}
 		if desk := openThoughtPage(t, site, "/", lang.Tag()); strings.Contains(desk, `data-home-block="marks"`) {
 			t.Errorf("%s: the desk draws the marks block with nothing in it", lang.Tag())
@@ -202,14 +201,14 @@ func TestOpenThoughtsSkipsDeclaredNonInstances(t *testing.T) {
 			t.Errorf("GET %s lists a declared non-instance as an open thought", address)
 		}
 	}
-	if got := strings.Count(openThoughtPage(t, site, "/marks", "en"), "data-open-kind"); got != 1 {
+	if got := strings.Count(openThoughtPage(t, site, "/marks", "en"), "data-mark-kind"); got != 1 {
 		t.Errorf("the shelf lists %d rows, want 1: the non-instance is not an open thought", got)
 	}
 }
 
 // The #996 ruling explicitly reverses the former omission oracle: stored paths
 // remain visible as inert text even when this generation has no matching note.
-// Catches openMarkRow's early return and Home's no-Href filter.
+// Catches a list, or a desk, that drops a row it has no link for.
 func TestOpenThoughtsKeepsAMarkWhoseNoteIsNotInTheSnapshot(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

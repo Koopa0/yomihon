@@ -101,3 +101,54 @@ var endsALine = map[string]bool{
 	"section": true, "summary": true, "table": true, "tbody": true, "td": true,
 	"tfoot": true, "th": true, "thead": true, "tr": true, "ul": true,
 }
+
+// CodeAt is the block of code that holds the words from start to end, which are
+// offsets into TextContent of the same fragment: those words as the block writes
+// them, line ends and indentation and all, and the language the block is marked
+// with. ok is false for words that are not all inside one block.
+func CodeAt(fragment string, start, end int) (code, language string, ok bool) {
+	var words wordReader
+	opened := -1
+	tokens := html.NewTokenizer(strings.NewReader(fragment))
+	for {
+		kind := tokens.Next()
+		if kind == html.ErrorToken {
+			return "", "", false
+		}
+		token := tokens.Token()
+		words.take(kind, token)
+		switch {
+		case kind == html.StartTagToken && token.Data == "pre":
+			opened = words.text.Len()
+		case kind == html.StartTagToken:
+			language = blockLanguage(&token, language)
+		case kind == html.EndTagToken && token.Data == "pre" && start < words.text.Len():
+			if start < opened || end > words.text.Len() {
+				return "", "", false
+			}
+			return words.text.String()[start:end], language, true
+		}
+	}
+}
+
+// blockLanguage is the language of the block of code being entered once a tag is
+// read: none as its box opens, and the one the box's head names.
+func blockLanguage(token *html.Token, was string) string {
+	switch attribute(token, "class") {
+	case codeFigureClass:
+		return ""
+	case codeLanguageClass:
+		return attribute(token, "data-text")
+	default:
+		return was
+	}
+}
+
+func attribute(token *html.Token, name string) string {
+	for _, a := range token.Attr {
+		if a.Key == name {
+			return a.Val
+		}
+	}
+	return ""
+}

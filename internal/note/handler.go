@@ -1,8 +1,9 @@
 // Package note owns the general reading surface — every route a reader
 // reaches that is not one of the dedicated faces. Register mounts Home, one
 // rendered note, an external-editor thought stub, two notes read side by side, one folder, the
-// maps mode page, the folders mode page, the whole-vault health page, a vault
-// file's raw bytes, the freshness poll a page keeps open on the note it is
+// maps mode page, the folders mode page, the reader's marks, the copies a reader
+// takes of them and of a passage, the whole-vault health page, a vault file's raw
+// bytes, the freshness poll a page keeps open on the note it is
 // showing, the excerpt a hover card shows of the note under the reader's
 // pointer, and the catch-all that
 // answers a path the vault has nothing at. The last is deliberately last: it
@@ -29,6 +30,7 @@ import (
 	"time"
 
 	"github.com/koopa0/yomihon/internal/drill"
+	"github.com/koopa0/yomihon/internal/egress"
 	"github.com/koopa0/yomihon/internal/judge"
 	"github.com/koopa0/yomihon/internal/mark"
 	"github.com/koopa0/yomihon/internal/mark/confdir"
@@ -51,10 +53,10 @@ import (
 // counts from that coherent value. Authority captures one immutable contract
 // view for the request; source changes affect the next request.
 type Sources struct {
-	// Questions reads the reader's question marks. Nil means this process has
-	// no mark storage; a read error remains visible on the desk.
-	Questions func() ([]machinemarks.Mark, error)
-	Source    *vault.Reader
+	// Marks reads every mark the reader has made in a note. Nil means this
+	// process keeps none; a read error is said on the desk and the marks page.
+	Marks  func() ([]machinemarks.Mark, error)
+	Source *vault.Reader
 	// Contract supplies the field vocabulary a thought stub is written from;
 	// the note type it is for comes from the snapshot's roles.
 	Contract *schema.Contract
@@ -149,7 +151,10 @@ func movedTo(target string) http.HandlerFunc {
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /notes/{path...}", h.show)
 	mux.HandleFunc("GET /thought/{path...}", h.thought)
-	mux.HandleFunc("GET "+openThoughtsAddress, h.openThoughts)
+	mux.HandleFunc("GET "+pages.MarksAddress, h.marks)
+	mux.HandleFunc("GET "+pages.MarksCopyAddress, h.copyMarks)
+	mux.HandleFunc("GET "+mark.MarkPath+"/{id}/copy", h.copyMark)
+	mux.HandleFunc("POST "+pages.CiteAddress, h.citeSelection)
 	mux.HandleFunc("GET /compare/{path...}", h.compare)
 	mux.HandleFunc("GET /raw/{path...}", h.raw)
 	mux.HandleFunc("GET /embed/{path...}", h.figureDocument)
@@ -159,7 +164,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /health", h.health)
 	mux.HandleFunc("GET "+indexesAddress, h.maps)
 	mux.HandleFunc("GET /maps", movedTo(indexesAddress))
-	mux.HandleFunc("GET /open-thoughts", movedTo(openThoughtsAddress))
+	mux.HandleFunc("GET /open-thoughts", movedTo(pages.MarksAddress))
 	mux.HandleFunc("GET /journal", h.journal)
 	// The mode index sits beside the subtree pattern that serves one folder.
 	// Without a pattern of its own the bare address redirects into that
@@ -260,11 +265,11 @@ func (h *Handler) showMissing(
 }
 
 // projectShell is the shell a page's sidebar is drawn from: the folder's
-// navigation and the count of what the reader left open, which the library
-// states beside its row for the marks.
+// navigation and how many marks the reader has, which the library states
+// beside its row for them.
 func (h *Handler) projectShell(authority schema.Authority, snap *snapshot.Generation) nav.Shell {
 	projected := shell.Project(h.sources.VaultName, authority, snap)
-	projected.Marks = OpenCount(snap, h.sources.Questions)
+	projected.Marks = MarkCount(snap, h.sources.Marks)
 	return projected
 }
 
@@ -545,6 +550,7 @@ func (h *Handler) reading(
 		ThoughtDoor:       door,
 		MarksOn:           markable,
 		MarkRoutes:        markRoutes,
+		Copyable:          egress.Offered(snap.PrivacyPolicy(), authority.Governed(), n.RelPath),
 		TitleThoughts:     titleThoughts,
 		// The identity above covers the note's own bytes; what the render
 		// pulled in from other notes is bound by its own stamp, so an edit to

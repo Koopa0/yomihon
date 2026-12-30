@@ -75,7 +75,7 @@ func newShelfServer(t *testing.T, files map[string]string, marks []machinemarks.
 		Authority: func() schema.Authority { return schema.CaptureAuthority(contract, contract.Governance()) },
 		Snapshot:  current.Load,
 		Bookmark:  noMark,
-		Questions: func() ([]machinemarks.Mark, error) { return marks, nil },
+		Marks:     func() ([]machinemarks.Mark, error) { return marks, nil },
 		Log:       log,
 	})
 	mux := http.NewServeMux()
@@ -120,7 +120,7 @@ func TestTheShelfIsOrderedNewestFirstByDefaultAndByTheThreeChoices(t *testing.T)
 		"/marks":                newest,
 		"/marks?order=newest":   newest,
 		"/marks?order=oldest":   {"Thought on other", "Source › Cancel", "Thought on cancel", "Other › Part"},
-		"/marks?order=source":   {"Other › Part", "Thought on other", "Thought on cancel", "Source › Cancel"},
+		"/marks?order=source":   {"Part", "Thought on other", "Thought on cancel", "Cancel"},
 		"/marks?order=sideways": newest,
 		"/marks?order=":         newest,
 	} {
@@ -133,8 +133,10 @@ func TestTheShelfIsOrderedNewestFirstByDefaultAndByTheThreeChoices(t *testing.T)
 		"/marks?order=oldest": "Oldest first", "/marks?order=nonsense": "Newest first",
 	} {
 		page := shelf.page(t, address, "en")
-		_, rest, ok := strings.Cut(page, `aria-pressed="true">`)
-		if !ok || strings.Count(page, `aria-pressed="true"`) != 1 {
+		_, form, _ := strings.Cut(page, `data-choices="order"`)
+		form, _, _ = strings.Cut(form, "</form>")
+		_, rest, ok := strings.Cut(form, `aria-pressed="true">`)
+		if !ok || strings.Count(form, `aria-pressed="true"`) != 1 {
 			t.Fatalf("GET %s does not press exactly one order", address)
 		}
 		if got, _, _ := strings.Cut(rest, "<"); got != want {

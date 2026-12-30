@@ -223,6 +223,16 @@ installed.
   heading are theirs. What the export writes is handled by the program that
   called it, usually an agent, and can leave this machine through that agent's
   model provider; that is the caller's egress, not a request yomihon makes.
+- **A copy with its source leaves the page through the clipboard.** `GET
+  /mark/{id}/copy`, `GET /marks/copy` and `POST /cite` write out a passage, the
+  note it is in and the reader's words, in the shapes of the export, and keep
+  nothing. What is copied is meant to be pasted somewhere else, so a note under a
+  `never_egress_dirs` directory is refused by all three, its page draws no
+  control for it, and the copy of the whole list leaves its marks out and says
+  so. A folder whose rules declare no `[privacy]` that can be read hands out
+  nothing; a folder with no rules file withholds nothing. The gate is the note:
+  unlike the export, it does not look for a withheld name inside the words of a
+  note that may be copied, which are the words on the reader's own screen.
 - **`GET /questions` is not filtered.** The reading server hands the whole
   set of question marks, withheld paths included, to any local client that asks, as it
   hands every note to the reading room; the privacy declaration binds the

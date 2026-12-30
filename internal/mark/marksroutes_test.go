@@ -752,3 +752,24 @@ func TestAChangeToAnEarlierMarkTakesTheEarlierMarksIn(t *testing.T) {
 		t.Fatalf("the earlier file is gone: %v", err)
 	}
 }
+
+// A page shows a mark that only the earlier file holds, and asks for it before
+// it changes it. The mark is answered with nothing read of it, which a change is
+// then told is stale and sent again on top of, and the asking writes nothing.
+func TestAMarkOnlyTheEarlierFileHoldsIsAnsweredBeforeItIsChanged(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	id := markID(7)
+	r.writeEarlier(`{"version":1,"vault":"/somewhere","marks":[{"id":"` + id + `","kind":"thought","path":"` + aNote + `","anchor":"section-one","body":"from before","at":"2026-09-22T10:00:00Z"}]}`)
+	response := r.do(http.MethodGet, "/mark/"+id, "")
+	wantStatus(t, response, http.StatusOK)
+	got := decoded[answer](t, response)
+	if got.Body != "from before" || got.Seen == nil || len(got.Seen) != 0 {
+		t.Fatalf("the earlier mark is answered as %+v, want its words and an empty seen", got)
+	}
+	if lines := r.lines(); len(lines) != 0 {
+		t.Errorf("asking for the earlier mark wrote %d lines", len(lines))
+	}
+	told := decoded[conflict](t, r.do(http.MethodDelete, "/mark/"+id, `{"seen":`+seenJSON(t, got.Seen)+`}`))
+	wantStatus(t, r.do(http.MethodDelete, "/mark/"+id, `{"seen":`+seenJSON(t, told.Seen)+`}`), http.StatusOK)
+}

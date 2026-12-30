@@ -1,10 +1,6 @@
 package pages
 
-import (
-	"strconv"
-
-	"github.com/koopa0/yomihon/internal/wording"
-)
+import "github.com/koopa0/yomihon/internal/wording"
 
 // ShelfBlock is a shelf at its narrowest: what the organisation is called, how
 // much of it there is, and the first few linked or fault rows. It is a way in
@@ -48,11 +44,7 @@ templ ShelfBlock(s Shelf, id string, limit int, lang wording.Lang, lead bool) {
 		} else {
 			<div class="y-modeblock__rows">
 				for _, row := range shelfRows(&s, limit) {
-					if s.Open {
-						@openRow(row, lang, true)
-					} else {
-						@shelfRowLink(row)
-					}
+					@shelfRowLink(row)
 				}
 			</div>
 		}
@@ -60,8 +52,7 @@ templ ShelfBlock(s Shelf, id string, limit int, lang wording.Lang, lead bool) {
 	</section>
 }
 
-// shelfRowLink shows a narrow shelf row as a link or inert fault text. Its
-// removal action stays beside the row so it never becomes part of navigation.
+// shelfRowLink shows a narrow shelf row as a link or inert fault text.
 // A row read by date leads with its day here too, and a row read by its title
 // follows the title with it. A row that has a line of its own to lend — the
 // line a report opens with — carries it under the name, held to two lines, so
@@ -76,18 +67,13 @@ templ shelfRowLink(row Row) {
 			@shelfNarrowBody(row)
 		</a>
 	}
-	@shelfRemoval(row)
 }
 
 templ shelfNarrowBody(row Row) {
 	if row.When != "" && !row.ByTitle {
 		<span class="ui-navitem__when">{ row.When }</span>
 	}
-	if row.Place.Text == "" {
-		<span { authoredLanguageAttrs(row.Language)... }>{ row.Text }</span>
-	} else {
-		<span { authoredLanguageAttrs(row.Language)... }>{ row.Text }{ " — " }<span { authoredLanguageAttrs(row.Place.Language)... }>{ row.Place.Text }</span></span>
-	}
+	<span { authoredLanguageAttrs(row.Language)... }>{ row.Text }</span>
 	if row.When != "" && row.ByTitle {
 		<span class="ui-navitem__when">{ row.When }</span>
 	}
@@ -102,114 +88,18 @@ templ shelfNarrowBody(row Row) {
 	}
 }
 
-templ shelfRemoval(row Row) {
-	if row.Removal != nil {
-		<div class="y-question-removal" lang={ row.Removal.Language }>
-			<button
-				class="y-markset y-xbtn"
-				type="button"
-				disabled
-				data-question-remove
-				data-question-endpoint={ row.Removal.Endpoint }
-				data-question-path={ row.Removal.Path }
-				data-question-anchor={ row.Removal.Anchor }
-				data-question-unavailable={ row.Removal.Unavailable }
-				data-question-failed={ row.Removal.Failed }
-				data-question-cleared={ row.Removal.Cleared }
-			>{ row.Removal.Label }</button>
-			<p class="y-question__said" role="status"></p>
-		</div>
-	}
-}
-
 // ShelfPage is a shelf unfolded: everything on it, with a heading over each
 // division so the page's own contents can reach one. It is the same shelf the
 // desk shows a corner of, which is what keeps a block from ever listing
 // something its page does not. The name, the measure and the sentence belong to
 // the page's own header, which states them once above this.
-templ ShelfPage(s Shelf, lang wording.Lang) {
+templ ShelfPage(s Shelf) {
 	if len(s.Rows) > 0 {
-		<div class={ "y-list", templ.KV("y-list--open", s.Open) }>
+		<div class="y-list">
 			for _, row := range s.Rows {
-				if s.Open {
-					@openRow(row, lang, false)
-				} else {
-					@shelfPageRow(row)
-				}
+				@shelfPageRow(row)
 			}
 		</div>
-	}
-}
-
-// openRow is one thing the reader left open, on the desk and on the shelf: what
-// kind of thing it is and the day, then its name and the place in it that was
-// marked, then the sentence found there as the note reads now, then the notes a
-// thought says it came from. The name is the one link; the sentence and the
-// sources are what a reader scans to remember what the row was about, so they
-// are not inside it, and a row can offer a way back into the source of a
-// thought without nesting one link in another.
-//
-// A row that leads nowhere is still listed when it is itself a fault — a mark
-// whose note or place is gone — and is written as text rather than as a link,
-// with the one removal the reader has for it.
-templ openRow(row Row, lang wording.Lang, onDesk bool) {
-	<div class="y-openitem" { openRowAttrs(&row, onDesk)... }>
-		<p class="y-openitem__meta">
-			if row.Mark != "" {
-				<span class={ "y-openitem__tag", templ.KV("y-openitem__tag--thought", row.Thought), templ.KV("y-openitem__tag--fault", row.Fault) }>{ row.Mark }</span>
-			}
-			if row.Draft {
-				<span class="ui-status">{ wording.Draft.In(lang) }</span>
-			}
-			if row.When != "" {
-				<time datetime={ row.When }>{ row.When }</time>
-			}
-		</p>
-		if row.Href == "" {
-			<span class="y-openitem__name" { authoredLanguageAttrs(row.Language)... }>@openRowName(row)</span>
-		} else {
-			<a class="y-openitem__name" href={ templ.URL(row.Href) } { authoredLanguageAttrs(row.Language)... }>@openRowName(row)</a>
-		}
-		if row.Opening != "" {
-			<p class="y-openitem__opening" { authoredLanguageAttrs(row.Language)... }>{ row.Opening }</p>
-		}
-		if len(row.Sources) > 0 {
-			<p class="y-openitem__sources">
-				<span>{ wording.BasedOn.In(lang) }</span>
-				for _, source := range row.Sources {
-					if source.Href == "" {
-						<span { authoredLanguageAttrs(source.Language)... }>{ source.Text }</span>
-					} else {
-						<a href={ templ.URL(source.Href) } { authoredLanguageAttrs(source.Language)... }>{ source.Text }</a>
-					}
-				}
-			</p>
-		}
-		@shelfRemoval(row)
-	</div>
-}
-
-// openRowName is the name of a thing left open and, joined to it by the
-// course-to-section sign, the place in it the reader marked.
-templ openRowName(row Row) {
-	<span class="y-openitem__title">{ row.Text }</span>
-	if row.Place.Text != "" {
-		<span class="y-openitem__sign" aria-hidden="true">›</span>
-		<span class="y-openitem__place" { authoredLanguageAttrs(row.Place.Language)... }>{ row.Place.Text }</span>
-	}
-}
-
-// shelfOrder is the group of buttons that reorders a shelf. Each submits the
-// page's own address with the order it names, so it is a plain GET with no
-// script, and the one the shelf is in is marked pressed.
-templ shelfOrder(o ShelfOrder, action string) {
-	if len(o.Choices) > 0 {
-		<form class="y-order" method="get" action={ templ.URL(action) } role="group" aria-labelledby="shelf-order-label" data-shelf-order>
-			<span class="y-order__label" id="shelf-order-label">{ o.Label }</span>
-			for _, choice := range o.Choices {
-				<button type="submit" name="order" value={ choice.Value } aria-pressed={ strconv.FormatBool(choice.Pressed) }>{ choice.Text }</button>
-			}
-		</form>
 	}
 }
 
@@ -234,18 +124,13 @@ templ shelfPageRow(row Row) {
 			@shelfRowBody(row)
 		</a>
 	}
-	@shelfRemoval(row)
 }
 
 templ shelfRowBody(row Row) {
 	if row.When != "" && !row.ByTitle {
 		<span class="y-row__when">{ row.When }</span>
 	}
-	if row.Place.Text == "" {
-		<span class="y-row__title" { authoredLanguageAttrs(row.Language)... }>{ row.Text }</span>
-	} else {
-		<span class="y-row__title" { authoredLanguageAttrs(row.Language)... }>{ row.Text }{ " — " }<span { authoredLanguageAttrs(row.Place.Language)... }>{ row.Place.Text }</span></span>
-	}
+	<span class="y-row__title" { authoredLanguageAttrs(row.Language)... }>{ row.Text }</span>
 	if row.Opening != "" {
 		<span class="y-row__opening" { authoredLanguageAttrs(row.Language)... }>{ row.Opening }</span>
 	}

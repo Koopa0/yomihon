@@ -29,11 +29,12 @@ type HomeView struct {
 	Sidebar Sidebar
 	// VaultName and VaultPath say which folder this desk is of, at its foot.
 	// Either may be empty, and a desk with neither draws no such line.
-	VaultName         string
-	VaultPath         string
-	OpenThoughts      Shelf
-	OpenThoughtsFault string
-	Fault             string
+	VaultName string
+	VaultPath string
+	// Marks are the newest of the reader's marks. With none, and nothing wrong
+	// with reading them, the desk draws no block for them.
+	Marks MarkList
+	Fault string
 	// Restart and PrivacyRestart are the reader's sentence for the one cause
 	// the dictionary has words of its own for: the contract changed after
 	// yomihon read it. Each stands where the quotation beside it would, in
@@ -98,16 +99,10 @@ templ Home(v HomeView, c layouts.Chrome) {
 							</div>
 						}
 					}
-					// What the reader left open stands next, across the desk, before
+					// What the reader marked last stands next, across the desk, before
 					// the ways into the rest of the library.
-					if v.OpenThoughts.Title != "" {
-						@ShelfBlock(v.OpenThoughts, "marks", OpenThoughtsHomeRows, c.Lang, false) {
-							if v.OpenThoughtsFault != "" {
-								@nothingToShow(nothingNotice{Kind: "marks", Fault: true}) {
-									<p>{ v.OpenThoughtsFault }</p>
-								}
-							}
-						}
+					if !v.Marks.empty() || v.Marks.Fault != "" {
+						@MarksBlock(v.Marks, c.Lang)
 					}
 					<div class="y-homegrid">
 						// What changed last runs across the desk above the ways in, its

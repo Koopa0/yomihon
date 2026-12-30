@@ -43,9 +43,9 @@ const fail = (site, message) => {
 
 // rewriteModule edits the client module as served, never a file on disk. The
 // needle has to match exactly once in every load.
-const rewriteModule = (needle, replacement, label) => async (page) => {
+const rewriteModule = (needle, replacement, label, module = 'question.js') => async (page) => {
   const perLoad = [];
-  await page.route('**/question.js{,?*}', async (route) => {
+  await page.route(`**/${module}{,?*}`, async (route) => {
     const response = await route.fetch();
     const original = await response.text();
     perLoad.push(original.split(needle).length - 1);
@@ -59,9 +59,9 @@ const rewriteModule = (needle, replacement, label) => async (page) => {
 };
 
 const MUTATIONS = {
-  'lost-removal-stays-disabled': {
+  'lost-removal-does-nothing': {
     target: 'lost-mark-removes-original-pair',
-    apply: rewriteModule('button.disabled = !available || !keys.has(key);', 'button.disabled = true;', 'the initial stored-pair removal gate'),
+    apply: rewriteModule('else run(acts[act], id);', '', 'the change a row asks for', 'marks-list.js'),
   },
   'post-becomes-a-read': {
     target: 'slot-mark-survives-reload',
@@ -229,6 +229,7 @@ try {
   const saved = await records(page);
   await writeFile(file, `---\ntitle: Question ${id}\n---\n# Question ${id}\n\n## Changed place\n\nAfter ${id}.\n`);
   await publication(fixturePath, true, `After ${id}`);
+  const lost = `[data-mark-row]:has-text("Question ${id}") [data-mark-act="delete"]`;
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
     for (const language of ['zh-Hant', 'en']) {
@@ -237,7 +238,8 @@ try {
           { name: 'yomihon_lang', value: language, url: BASE },
           { name: 'yomihon_theme', value: theme, url: BASE },
         ]);
-        for (const address of ['/', '/marks']) {
+        {
+          const address = '/marks';
           await page.goto(BASE + address, { waitUntil: 'load' });
           await arrived(page);
           applied();
@@ -248,10 +250,9 @@ try {
           if (state.language !== language || state.theme !== theme) {
             throw new ProbeBroken(`BROKEN question-marks: ${address} rendered ${JSON.stringify(state)}, want ${language}/${theme}`);
           }
-          const selector = `[data-question-remove][data-question-path="${fixturePath}"]`;
+          const selector = lost;
           try {
-            await page.locator(selector).waitFor({ state: 'attached', timeout: 4000 });
-            await ready(page, selector);
+            await page.locator(selector).waitFor({ state: 'visible', timeout: 4000 });
           } catch {
             fail('lost-mark-removes-original-pair', `${address}: lost-pair removal never arrived usable`);
           }
@@ -265,11 +266,11 @@ try {
       }
     }
   }
-  const removal = page.locator(`[data-question-remove][data-question-path="${fixturePath}"]`);
+  const removal = page.locator(lost);
   await removal.focus();
   await removal.press('Enter');
   try {
-    await page.waitForFunction(() => !document.querySelector('[data-question-remove]'), {}, { timeout: 4000 });
+    await page.locator(lost).waitFor({ state: 'detached', timeout: 4000 });
   } catch {
     fail('lost-mark-removes-original-pair', 'native removal did not refresh the shelf');
   }

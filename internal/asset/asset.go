@@ -122,6 +122,8 @@ func buildRegistry() map[string]entry {
 		"mark.js",
 		"marks.js",
 		"marks-layer.js",
+		"marks-list.js",
+		"marks-send.js",
 		"marks-status.js",
 		"marks-text.js",
 		"positions.js",

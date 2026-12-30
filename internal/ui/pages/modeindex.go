@@ -43,13 +43,7 @@ type ListIndexView struct {
 	Count   string
 	Fault   string
 	Restart string
-	// Notice reports an unavailable input independent of the vault contract,
-	// such as the reader's own marks. It carries its complete translated words.
-	Notice string
-	Shelf  Shelf
-	// Order is how the reader may reorder the rows; empty where there is one
-	// order.
-	Order ShelfOrder
+	Shelf   Shelf
 }
 
 // NewPathIndex builds the study-path index. The measure is the course's extent

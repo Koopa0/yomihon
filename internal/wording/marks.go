@@ -45,6 +45,7 @@ var (
 	MarksSelectFirst  = both("先選一段原文", "Select a passage first")
 	MarksNowThought   = both("已改成想法", "Made a thought")
 	MarksNowHighlight = both("已改成劃線", "Made a highlight")
+	MarksNowResolved  = both("已標為已解決", "Marked as resolved")
 	MarksCancelled    = both("已取消", "Cancelled")
 	MarksDeleted      = both("已刪除", "Deleted")
 	MarksUndo         = both("復原", "Undo")
@@ -63,6 +64,9 @@ var (
 	// did not happen; the argument is a reason.
 	MarksNotDeletedFmt = both("沒有刪除：%s", "Not deleted: %s")
 	MarksNotUndoneFmt  = both("沒有復原：%s", "Not undone: %s")
+	// MarksNotChangedFmt answers a mark that could not be resolved, reopened or
+	// turned into another kind.
+	MarksNotChangedFmt = both("沒有更改：%s", "Not changed: %s")
 	MarksPressEscFirst = both("先按 Esc 取消選取，再刪除", "Press Esc to clear the selection, then delete")
 	// MarksAmbiguous answers a selection that cannot be placed.
 	MarksAmbiguous = both(
@@ -128,6 +132,7 @@ var (
 var (
 	KeysHighlight = both("劃線，旁邊打開欄位，寫了字就是想法。焦點在一則上：寫它的字", "Highlight, with a field beside it; what you type is a thought. On a mark: write its words")
 	KeysQuestion  = both("標為疑問，不打開欄位。焦點在一則上：把它轉成疑問", "Mark as a question, without a field. On a mark: make it a question")
+	KeysCopy      = both("複製選取的字或這一則，附上出處", "Copy the selection, or the mark, with its source")
 	KeysEnter     = both("焦點在一則上：寫想法或編輯", "On a mark: write or edit")
 	KeysDone      = both("欄位裡：完成", "In a field: done")
 	KeysEscape    = both("欄位裡：收起，字留著。其他：關掉最上層", "In a field: close it, the words stay. Otherwise: close the top layer")

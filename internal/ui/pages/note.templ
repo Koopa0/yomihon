@@ -153,6 +153,9 @@ type NoteView struct {
 	// to keep them in, or a reader folder that cannot be written to. The page
 	// then draws the marks and offers no way to make or change one.
 	MarkRoutes string
+	// Copyable is whether the text of the note can be copied with its source:
+	// the rules may keep the note from being handed out.
+	Copyable bool
 	// TranscludedIdentity is the render's digest over what every embed here came
 	// to — the excerpt pulled in, or the absence shown in its place — and is
 	// empty where the page carries none. It rides the freshness watch beside
@@ -184,6 +187,7 @@ templ Note(v NoteView, c layouts.Chrome) {
 	// offer, so every other page's header has nothing to draw.
 	{{ c.Mark = v.markOffer() }}
 	{{ c.MarkKeys = v.MarkRoutes != "" }}
+	{{ c.CopyKey = v.Copyable }}
 	{{ c.FilePath = v.FilePath }}
 	// The browser keeps where the reader stopped in this note, against this
 	// vault and this path, so the page says which note it is.
@@ -229,7 +233,7 @@ templ noteArticle(v NoteView, lang wording.Lang) {
 			}
 		</div>
 		if v.MarkRoutes != "" {
-			@marksTools(lang)
+			@marksTools(v.Copyable, lang)
 		}
 		@relatedAids(v, lang)
 		@colophon(v, lang)

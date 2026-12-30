@@ -11,10 +11,9 @@ const today = () => {
 
 // A mark records a location, never the sentence choices currently on a card.
 export function initQuestion() {
-  const articles = [...document.querySelectorAll('[data-question-endpoint]:not([data-question-remove])')];
-  const removals = [...document.querySelectorAll('[data-question-remove]')];
-  if (articles.length === 0 && removals.length === 0) return;
-  const endpoint = (articles[0] || removals[0]).dataset.questionEndpoint;
+  const articles = [...document.querySelectorAll('[data-question-endpoint]')];
+  if (articles.length === 0) return;
+  const endpoint = articles[0].dataset.questionEndpoint;
   const keys = new Map();
   let controls = [];
   let available = false;
@@ -38,35 +37,6 @@ export function initQuestion() {
     const result = await response.json();
     if (typeof result.marked !== 'boolean') throw new Error('invalid mark response');
     return result;
-  }
-
-  for (const button of removals) {
-    const { questionPath: path, questionAnchor: anchor } = button.dataset;
-    const key = keyOf(path, anchor);
-    const said = button.parentElement.querySelector('.y-question__said');
-    controls.push({ key, button });
-    ready.then(() => {
-      button.disabled = !available || !keys.has(key);
-      if (!available) said.textContent = button.dataset.questionUnavailable;
-      else if (!keys.has(key)) location.reload();
-    });
-    button.addEventListener('click', async () => {
-      button.disabled = true;
-      try {
-        const result = await toggle(path, anchor);
-        if (result.marked) keys.set(key, today());
-        else keys.delete(key);
-        if (!result.marked) {
-          said.textContent = button.dataset.questionCleared;
-          location.reload();
-          return;
-        }
-        said.textContent = button.dataset.questionFailed;
-      } catch {
-        said.textContent = button.dataset.questionFailed;
-      }
-      button.disabled = !keys.has(key);
-    });
   }
 
   function addControl(container, article, path, anchor) {

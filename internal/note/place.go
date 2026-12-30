@@ -24,7 +24,7 @@ import (
 // anchor names the note as a whole. Heading ids do not depend on the interface
 // language, so any one renders the same set.
 func (h *Handler) HasPlace(rel, anchor string) bool {
-	return newPlaceResolver(h.sources.Snapshot().Capture()).hasPlace(rel, anchor)
+	return newPlaceResolver(h.sources.Snapshot().Capture(), wording.ZhHant).hasPlace(rel, anchor)
 }
 
 // Reading is what a mark is placed in: the words of the note as its page shows
@@ -83,14 +83,20 @@ func relPaths(refs []nav.NoteRef) []string {
 // placeResolver owns a request's captured generation and lazily resolves each
 // shown note once. A note's complete rendered place set is built at most once.
 type placeResolver struct {
-	snap  *snapshot.Generation
+	snap *snapshot.Generation
+	// lang is the interface language a note's own words are drawn beside, and
+	// the one a card with no words of its own is named in.
+	lang  wording.Lang
 	notes map[string]*resolvedPlaces
 }
 
 type resolvedPlaces struct {
 	reading  snapshot.Reading
 	readable bool
-	anchors  map[string]resolvedPlace
+	// anchors and html are the note's one render, made when a place or the
+	// words are first asked for.
+	anchors map[string]resolvedPlace
+	html    string
 	// title is the anchor the title inherited from an opening heading, if any.
 	title string
 }
@@ -103,8 +109,8 @@ type resolvedPlace struct {
 	heading string
 }
 
-func newPlaceResolver(snap *snapshot.Generation) *placeResolver {
-	return &placeResolver{snap: snap, notes: make(map[string]*resolvedPlaces)}
+func newPlaceResolver(snap *snapshot.Generation, lang wording.Lang) *placeResolver {
+	return &placeResolver{snap: snap, lang: lang, notes: make(map[string]*resolvedPlaces)}
 }
 
 func (p *placeResolver) note(rel string) *resolvedPlaces {
@@ -125,26 +131,43 @@ func (p *placeResolver) hasPlace(rel, anchor string) bool {
 	if anchor == "" {
 		return true
 	}
-	if n.anchors == nil {
-		n.anchors = make(map[string]resolvedPlace)
-		result := p.snap.Render(rel, n.reading.Body, wording.ZhHant)
-		if result.TitleAnchor != "" {
-			n.anchors[result.TitleAnchor] = resolvedPlace{heading: strings.TrimSpace(n.reading.Title)}
-			n.title = result.TitleAnchor
-		}
-		for _, heading := range result.TOC {
-			n.anchors[heading.ID] = resolvedPlace{label: pages.RowPlace{Text: heading.Text, Language: n.reading.Language}, heading: heading.Text}
-		}
-		if sidecar, found := p.snap.Slots().Lookup(n.reading.Slug); found {
-			for i, pattern := range sidecar.Patterns {
-				n.anchors[pages.SlotPatternID(i)] = resolvedPlace{
-					label: pages.RowPlace{Text: drill.AbstractTemplate(pattern.Template), Language: "ja"}, card: i + 1,
-				}
+	p.render(rel, n)
+	_, found := n.anchors[anchor]
+	return found
+}
+
+// text is the words of rel as its page shows them, which a mark is placed in; it
+// is empty for a note a reader cannot open.
+func (p *placeResolver) text(rel string) string {
+	n := p.note(rel)
+	if !n.readable {
+		return ""
+	}
+	p.render(rel, n)
+	return render.TextContent(n.html)
+}
+
+func (p *placeResolver) render(rel string, n *resolvedPlaces) {
+	if n.anchors != nil {
+		return
+	}
+	n.anchors = make(map[string]resolvedPlace)
+	result := p.snap.Render(rel, n.reading.Body, p.lang)
+	n.html = result.HTML
+	if result.TitleAnchor != "" {
+		n.anchors[result.TitleAnchor] = resolvedPlace{heading: strings.TrimSpace(n.reading.Title)}
+		n.title = result.TitleAnchor
+	}
+	for _, heading := range result.TOC {
+		n.anchors[heading.ID] = resolvedPlace{label: pages.RowPlace{Text: heading.Text, Language: n.reading.Language}, heading: heading.Text}
+	}
+	if sidecar, found := p.snap.Slots().Lookup(n.reading.Slug); found {
+		for i, pattern := range sidecar.Patterns {
+			n.anchors[pages.SlotPatternID(i)] = resolvedPlace{
+				label: pages.RowPlace{Text: drill.AbstractTemplate(pattern.Template), Language: "ja"}, card: i + 1,
 			}
 		}
 	}
-	_, found := n.anchors[anchor]
-	return found
 }
 
 // titleAnchor is the anchor rel's title inherited, once its places are
@@ -153,13 +176,13 @@ func (p *placeResolver) titleAnchor(rel string) string {
 	return p.note(rel).title
 }
 
-func (p *placeResolver) label(rel, anchor string, lang wording.Lang) pages.RowPlace {
+func (p *placeResolver) label(rel, anchor string) pages.RowPlace {
 	if !p.hasPlace(rel, anchor) {
 		return pages.RowPlace{}
 	}
 	place := p.note(rel).anchors[anchor]
 	if place.card > 0 && place.label.Text == "" {
-		return pages.RowPlace{Text: fmt.Sprintf(wording.PracticeCardLabelFmt.In(lang), place.card), Language: lang.Tag()}
+		return pages.RowPlace{Text: fmt.Sprintf(wording.PracticeCardLabelFmt.In(p.lang), place.card), Language: p.lang.Tag()}
 	}
 	return place.label
 }
@@ -239,11 +262,11 @@ func LocateMark(snap *snapshot.Generation, rel, anchor string, lang wording.Lang
 // is not paid once for each mark. The function it returns is not safe to call
 // from more than one goroutine.
 func MarkLocator(snap *snapshot.Generation, lang wording.Lang) func(rel, anchor string) MarkedLocation {
-	places := newPlaceResolver(snap)
-	return func(rel, anchor string) MarkedLocation { return locateMark(snap, places, rel, anchor, lang) }
+	places := newPlaceResolver(snap, lang)
+	return func(rel, anchor string) MarkedLocation { return locateMark(places, rel, anchor) }
 }
 
-func locateMark(snap *snapshot.Generation, places *placeResolver, rel, anchor string, lang wording.Lang) MarkedLocation {
+func locateMark(places *placeResolver, rel, anchor string) MarkedLocation {
 	n := places.note(rel)
 	if !n.readable {
 		return MarkedLocation{Lost: LostNote}
@@ -252,7 +275,7 @@ func locateMark(snap *snapshot.Generation, places *placeResolver, rel, anchor st
 		return MarkedLocation{Lost: LostLocation}
 	}
 	var located MarkedLocation
-	cites := thoughtSourceAvailable(snap, rel)
+	cites := thoughtSourceAvailable(places.snap, rel)
 	whole := ""
 	if cites {
 		whole = wikilinkTo(rel, "")
@@ -263,7 +286,7 @@ func locateMark(snap *snapshot.Generation, places *placeResolver, rel, anchor st
 	}
 	place := n.anchors[anchor]
 	if place.heading == "" || anchor == places.titleAnchor(rel) {
-		located.AnchorText = cmp.Or(place.heading, places.label(rel, anchor, lang).Text)
+		located.AnchorText = cmp.Or(place.heading, places.label(rel, anchor).Text)
 		located.Wikilink = whole
 		return located
 	}

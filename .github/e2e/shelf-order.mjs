@@ -111,8 +111,8 @@ if (MUTATE && !Object.hasOwn(MUTATIONS, MUTATE)) {
 
 // The notes the rows lead to, top to bottom, and the word on the pressed button.
 const readShelf = (page) => page.evaluate(() => ({
-  notes: [...document.querySelectorAll('.y-openitem__name')].map((link) => decodeURIComponent(new URL(link.href).pathname.replace(/^\/notes\//, ''))),
-  pressed: [...document.querySelectorAll('.y-order [aria-pressed="true"]')].map((button) => button.value),
+  notes: [...document.querySelectorAll('.y-openitem [href^="/notes/"]')].map((link) => decodeURIComponent(new URL(link.href).pathname.replace(/^\/notes\//, ''))),
+  pressed: [...document.querySelectorAll('[data-choices="order"] [aria-pressed="true"]')].map((button) => button.value),
 }));
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
@@ -150,7 +150,7 @@ try {
 
     for (const choice of ['oldest', 'source', 'newest']) {
       const asked = page.url();
-      await page.locator(`.y-order button[value="${choice}"]`).click();
+      await page.locator(`[data-choices="order"] button[value="${choice}"]`).click();
       await page.waitForLoadState('domcontentloaded');
       await arrived(page);
       if (choice !== 'newest' || asked !== page.url()) {
@@ -169,7 +169,7 @@ try {
 
     // Nothing remembers the choice: leave it on oldest and come back by the
     // shelf's own address.
-    await page.locator('.y-order button[value="oldest"]').click();
+    await page.locator('[data-choices="order"] button[value="oldest"]').click();
     await page.waitForLoadState('domcontentloaded');
     await page.goto(BASE + PAGE, { waitUntil: 'load' });
     await arrived(page);

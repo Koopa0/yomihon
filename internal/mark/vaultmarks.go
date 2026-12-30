@@ -149,46 +149,41 @@ func (vm *VaultMarks) Pending(view *machinemarks.View) ([]machinemarks.Mark, err
 	return out, nil
 }
 
-// Holds says the earlier file has a mark with this id that the vault does not
-// show yet, so that a change addressed to it takes the earlier marks in first.
-func (vm *VaultMarks) Holds(view *machinemarks.View, id string) bool {
+// earlier is the mark with this id that only the earlier file has.
+func (vm *VaultMarks) earlier(view *machinemarks.View, id string) (machinemarks.Mark, bool) {
 	pending, err := vm.Pending(view)
-	return err == nil && slices.ContainsFunc(pending, func(m machinemarks.Mark) bool { return m.ID == id })
+	if err != nil {
+		return machinemarks.Mark{}, false
+	}
+	at := slices.IndexFunc(pending, func(m machinemarks.Mark) bool { return m.ID == id })
+	if at < 0 {
+		return machinemarks.Mark{}, false
+	}
+	return pending[at], true
 }
 
-// Questions is the questions the reader has open: the ones that are not deleted
-// and not resolved, the vault's in the order they were made and then the earlier
-// file's, until they are taken in. A conflict is shown as the value that counts.
+// Questions is the questions the reader has open: the ones that are not
+// resolved.
 func (vm *VaultMarks) Questions() ([]machinemarks.Mark, error) {
-	view, err := vm.View()
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
-	}
-	pending, err := vm.Pending(view)
-	if err != nil {
-		return nil, err
-	}
-	var out []machinemarks.Mark
-	for _, e := range view.Entries(AllMarks) {
-		if m := e.Mark(); !e.Deleted() && m.Kind == machinemarks.Question && m.Resolved.IsZero() {
-			out = append(out, m)
-		}
-	}
-	for i := range pending {
-		if pending[i].Kind == machinemarks.Question && pending[i].Resolved.IsZero() {
-			out = append(out, pending[i])
-		}
-	}
-	return out, nil
+	return vm.kept(func(m *machinemarks.Mark) bool {
+		return m.Kind == machinemarks.Question && m.Resolved.IsZero()
+	})
 }
 
-// Live is the marks of one note the reader has kept and not deleted, the
-// vault's in the order they were made and then the earlier file's, until they
-// are taken in. A
-// conflict is shown as the value that counts, so a page that draws these draws
-// what the newest of the writers wrote. An error says the marks cannot be read;
-// the page is then drawn without them.
+// Live is the marks of one note.
 func (vm *VaultMarks) Live(rel string) ([]machinemarks.Mark, error) {
+	return vm.kept(func(m *machinemarks.Mark) bool { return m.Path == rel })
+}
+
+// All is every mark.
+func (vm *VaultMarks) All() ([]machinemarks.Mark, error) { return vm.kept(AllMarks) }
+
+// kept is the marks the reader has kept and not deleted that want asks for, the
+// vault's in the order they were made and then the earlier file's, until they
+// are taken in. A conflict is shown as the value that counts, so a page that
+// draws these draws what the newest of the writers wrote. An error says the
+// marks cannot be read.
+func (vm *VaultMarks) kept(want func(*machinemarks.Mark) bool) ([]machinemarks.Mark, error) {
 	view, err := vm.View()
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
@@ -199,12 +194,12 @@ func (vm *VaultMarks) Live(rel string) ([]machinemarks.Mark, error) {
 	}
 	var out []machinemarks.Mark
 	for _, e := range view.Entries(AllMarks) {
-		if m := e.Mark(); !e.Deleted() && m.Path == rel {
+		if m := e.Mark(); !m.Deleted && want(&m) {
 			out = append(out, m)
 		}
 	}
 	for i := range pending {
-		if pending[i].Path == rel && !pending[i].Deleted {
+		if !pending[i].Deleted && want(&pending[i]) {
 			out = append(out, pending[i])
 		}
 	}

@@ -409,6 +409,7 @@ try {
   // thought in the margin where a column offers the link that opens a draft. That
   // is all it adds, and it is taken out of both before they are compared.
   const withoutOwnMarks = (html) => html
+    .replace(/ data-marks-cite="[^"]*"/, '')
     .replace(/ data-marks-endpoint="[^"]*" data-marks-path="[^"]*" data-marks-strings="[^"]*"/, '')
     .replace(/<div class="y-mbar" role="toolbar"[^>]*data-marks-toolbar hidden>[\s\S]*?<\/div><div class="y-mstatus"[^>]*data-marks-status data-idle>[\s\S]*?<\/svg><\/button><\/div>/, '')
     .replace(/<button type="button" class="y-margin__act" data-section-thought [^>]*><\/button>/g, '')

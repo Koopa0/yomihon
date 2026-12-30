@@ -70,31 +70,22 @@ func (h *Handler) home(w http.ResponseWriter, r *http.Request) {
 	if keptRow.Show && !kept.At.IsZero() {
 		keptRow.Age, keptRow.AgeAt = pages.Ago(kept.At, now, lang), kept.At.Format(time.RFC3339)
 	}
-	open, openFault := h.openThoughtShelf(snap, authority.Governed(), lang, pages.OpenThoughtsHomeRows, pages.OpenNewest)
-	// An empty block is not drawn, whether or not the rules declare a thought
-	// type: on the desk the shelf has no sentence for having nothing, so what
-	// would stand is its heading over nothing. The marks page says it is empty.
-	// A mark file that cannot be read is not an empty shelf, and is said.
-	if len(open.Rows) == 0 && openFault == "" {
-		open = pages.Shelf{}
-	}
 	view := pages.HomeView{
-		VaultName:         visible.Vault.Name,
-		VaultPath:         vault.Tilde(h.sources.Source.Name()),
-		Fault:             fault,
-		Restart:           restart,
-		OpenThoughts:      open,
-		OpenThoughtsFault: openFault,
-		PrivacyFault:      privacyFault,
-		PrivacyRestart:    privacyRestart,
-		Degraded:          degradedNotice(&fresh, lang),
-		DegradedDetail:    blockedDetail(fresh.Blocked),
-		Notices:           folderNotices(fresh.Collision, fresh.Root, lang),
-		Blocks:            blocks,
-		ReadmeMissing:     !hasReadme,
-		Continue:          keptRow,
-		Recent:            pages.NewRecentShelf(visibleNav.KnowledgeNotes(), now, lang, articleLang),
-		Sidebar:           pages.NewLibrarySidebar(visible, pages.LibraryDesk, ""),
+		VaultName:      visible.Vault.Name,
+		VaultPath:      vault.Tilde(h.sources.Source.Name()),
+		Fault:          fault,
+		Restart:        restart,
+		Marks:          h.newestMarks(snap, authority, lang),
+		PrivacyFault:   privacyFault,
+		PrivacyRestart: privacyRestart,
+		Degraded:       degradedNotice(&fresh, lang),
+		DegradedDetail: blockedDetail(fresh.Blocked),
+		Notices:        folderNotices(fresh.Collision, fresh.Root, lang),
+		Blocks:         blocks,
+		ReadmeMissing:  !hasReadme,
+		Continue:       keptRow,
+		Recent:         pages.NewRecentShelf(visibleNav.KnowledgeNotes(), now, lang, articleLang),
+		Sidebar:        pages.NewLibrarySidebar(visible, pages.LibraryDesk, ""),
 	}
 	view.Sidebar.FaultsStated = true
 	if err := pages.Home(view, layouts.ChromeFromRequest(r, "")).Render(r.Context(), w); err != nil {
@@ -125,7 +116,7 @@ func continueRow(kept *mark.Bookmark, hasMark bool, snap *snapshot.Generation, m
 		Title:    cmp.Or(reading.Title, kept.RelPath),
 		Language: reading.Language,
 		Href:     pages.ResumeHref(kept.RelPath, kept.Anchor, kept.Offset),
-		Section:  newPlaceResolver(snap).label(kept.RelPath, kept.Anchor, lang),
+		Section:  newPlaceResolver(snap, lang).label(kept.RelPath, kept.Anchor),
 	}
 	row.Kicker, row.KickerLanguage = continueKicker(model, snap, kept.RelPath)
 	if hex.EncodeToString(reading.ContentIdentity[:]) != kept.Identity {

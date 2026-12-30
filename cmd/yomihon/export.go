@@ -13,6 +13,7 @@ import (
 	"github.com/koopa0/yomihon/internal/mark/machinemarks"
 	"github.com/koopa0/yomihon/internal/note"
 	"github.com/koopa0/yomihon/internal/snapshot"
+	"github.com/koopa0/yomihon/internal/ui/pages"
 	"github.com/koopa0/yomihon/internal/wording"
 )
 
@@ -49,52 +50,9 @@ const (
 	exportTimeLayout = "2006-01-02 15:04 UTC"
 )
 
-// exportGroup is one of the four groups an export is made of, in the order it
-// prints them: what the reader still has to answer comes first.
-type exportGroup int
-
-const (
-	groupOpenQuestions exportGroup = iota
-	groupThoughts
-	groupHighlights
-	groupResolvedQuestions
-	groupCount
-)
-
-func (g exportGroup) heading(lang wording.Lang) string {
-	switch g {
-	case groupOpenQuestions:
-		return wording.ExportOpenQuestions.In(lang)
-	case groupThoughts:
-		return wording.ExportThoughts.In(lang)
-	case groupHighlights:
-		return wording.ExportHighlights.In(lang)
-	case groupResolvedQuestions:
-		return wording.ExportResolvedQuestions.In(lang)
-	default:
-		panic(fmt.Sprintf("main: unknown exportGroup: %d", int(g)))
-	}
-}
-
-func groupOf(m *machinemarks.Mark) exportGroup {
-	switch m.Kind {
-	case machinemarks.Question:
-		if m.Resolved.IsZero() {
-			return groupOpenQuestions
-		}
-		return groupResolvedQuestions
-	case machinemarks.Thought:
-		return groupThoughts
-	case machinemarks.Highlight:
-		return groupHighlights
-	default:
-		panic("main: unknown mark Kind: " + string(m.Kind))
-	}
-}
-
 // stateWord is what a value of a mark is, in a line that lists the values.
 func stateWord(m *machinemarks.Mark) string {
-	if groupOf(m) == groupResolvedQuestions {
+	if note.KindOf(m) == pages.MarkResolved {
 		return "resolved question"
 	}
 	return string(m.Kind)
@@ -132,7 +90,7 @@ func (r *openRequest) exportMarks(ctx context.Context) (payload egress.Payload, 
 	if err != nil {
 		return egress.Payload{}, nil, errOpenMarksUnreadable
 	}
-	x := &exporter{snap: snap, gate: gate, allowed: opened.allowed, lang: wording.En, locate: note.MarkLocator(snap, wording.En)}
+	x := &exporter{snap: snap, gate: gate, allowed: opened.allowed, lang: wording.En, cite: note.Citer(snap, wording.En)}
 	kept := mark.OpenVaultMarks(store, source, slog.New(slog.DiscardHandler))
 	defer func() {
 		if closeErr := kept.Close(); closeErr != nil && err == nil {
@@ -171,8 +129,8 @@ type exporter struct {
 	allowed func(string) bool
 	// lang is the language the export is written in: the command line speaks
 	// English only, and a page that copies a group is handed the reader's.
-	lang   wording.Lang
-	locate func(rel, anchor string) note.MarkedLocation
+	lang wording.Lang
+	cite func(*machinemarks.Mark) note.Citation
 }
 
 // citation is the mark as it is written out, and false when the gate withholds
@@ -184,24 +142,16 @@ func (x *exporter) citation(m *machinemarks.Mark) (note.Citation, bool) {
 	if !x.allowed(m.Path) {
 		return note.Citation{}, false
 	}
-	located := x.locate(m.Path, m.Anchor)
-	var title, section string
-	if located.Lost != note.LostNote {
-		title = x.snap.DeclaredTitle(m.Path)
-	}
-	if located.Lost == note.LostNothing && m.Anchor != "" && located.AnchorText != title {
-		section = located.AnchorText
-	}
+	cite := x.cite(m)
 	reading, _ := x.snap.Note(m.Path)
-	for _, text := range []string{title, section, m.Quote, m.Body} {
+	for _, text := range []string{cite.Title, cite.Section, cite.Quote, cite.Words} {
 		if text != "" && x.gate.Spells(text, reading.Body, x.snap) {
 			return note.Citation{}, false
 		}
 	}
-	return note.Citation{
-		Title: escapeTerminal(title), Path: escapeTerminal(m.Path), Section: escapeTerminal(section),
-		Quote: escapeText(m.Quote), Words: escapeText(m.Body),
-	}, true
+	cite.Title, cite.Path, cite.Section = escapeTerminal(cite.Title), escapeTerminal(cite.Path), escapeTerminal(cite.Section)
+	cite.Quote, cite.Words = escapeText(cite.Quote), escapeText(cite.Words)
+	return cite, true
 }
 
 // admit is the gate the marks are read under.
@@ -233,11 +183,15 @@ func (x *exporter) gather(kept *mark.VaultMarks) (marks []exportedMark, incomple
 		}
 	}
 	slices.SortStableFunc(marks, func(a, b exportedMark) int {
-		return cmp.Or(cmp.Compare(groupOf(&a.mark), groupOf(&b.mark)), a.mark.At.Compare(b.mark.At), strings.Compare(a.mark.ID, b.mark.ID))
+		return cmp.Or(cmp.Compare(exportRank(&a.mark), exportRank(&b.mark)), a.mark.At.Compare(b.mark.At), strings.Compare(a.mark.ID, b.mark.ID))
 	})
 	incomplete = view.Unreadable()+view.Damaged()+view.Newer()+view.LegacySkipped()+view.LedgerChanged() > 0 || view.OwnUnreadable()
 	return marks, incomplete, nil
 }
+
+// exportRank is where the group of a mark stands in an export: what the reader
+// still has to answer comes first.
+func exportRank(m *machinemarks.Mark) int { return slices.Index(pages.MarkKinds, note.KindOf(m)) }
 
 // otherValues are the values of a mark that do not count, newest first: the
 // others of a conflict and the values set aside. A value that says what an
@@ -274,14 +228,14 @@ func (x *exporter) write(marks []exportedMark) string {
 		b.WriteString("\n" + exportNone + "\n")
 		return b.String()
 	}
-	for g := range groupCount {
+	for _, kind := range pages.MarkKinds {
 		first := true
 		for i := range marks {
-			if groupOf(&marks[i].mark) != g {
+			if note.KindOf(&marks[i].mark) != kind {
 				continue
 			}
 			if first {
-				b.WriteString("\n## " + g.heading(x.lang) + "\n")
+				b.WriteString("\n## " + kind.Heading().In(x.lang) + "\n")
 				first = false
 			}
 			b.WriteString("\n" + x.entry(&marks[i]) + "\n")

@@ -73,6 +73,9 @@ type Chrome struct {
 	// MarkKeys is whether the keys of the reader's own marks are listed in the
 	// keyboard help: only a page that can keep a mark answers them.
 	MarkKeys bool
+	// CopyKey is whether the key that copies with the source is listed among
+	// them: a note the rules keep from being handed out offers no copy.
+	CopyKey bool
 	// Marks is whether the reader's own marks are drawn in the text: "show" or
 	// "hide". The root carries it so the first paint is already as they left it.
 	Marks string

@@ -55,6 +55,8 @@ func TestProductScriptRegistryIsExact(t *testing.T) {
 		"list.js",
 		"mark.js",
 		"marks-layer.js",
+		"marks-list.js",
+		"marks-send.js",
 		"marks-status.js",
 		"marks-text.js",
 		"marks.js",

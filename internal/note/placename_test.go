@@ -27,7 +27,7 @@ func TestOpenThoughtsNamesShownPlacesInTheirOwnLanguage(t *testing.T) {
 		Snapshot: func() *snapshot.Generation { return store.Current() },
 
 		Bookmark: noMark, Log: log,
-		Questions: func() ([]machinemarks.Mark, error) {
+		Marks: func() ([]machinemarks.Mark, error) {
 			return []machinemarks.Mark{
 				{Kind: machinemarks.Question, Path: "Writing/Cutoverzh.md", Anchor: "ledger", At: time.Date(2026, 9, 7, 0, 0, 0, 0, time.UTC)},
 				{Kind: machinemarks.Question, Path: "Writing/Cutoverzh.md", Anchor: "slot-pattern-1", At: time.Date(2026, 9, 7, 0, 0, 0, 0, time.UTC)},

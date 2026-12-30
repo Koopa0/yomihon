@@ -129,8 +129,31 @@ func Open(ctx context.Context, reader *vault.Reader, links LinkTargets) (*Gate, 
 // cannot be honoured, or that sits inside or above another's, answers no, as
 // Open refuses it, because it may withhold ground this process never learned.
 func Allowed(ctx context.Context, reader *vault.Reader, rel string) bool {
-	_, privacy, err := schema.LoadForAgents(ctx, reader)
-	return err == nil && privacy.EgressAllowed(rel)
+	return Allowing(ctx, reader)(rel)
+}
+
+// Allowing is Allowed for a caller with several notes to ask about, all under the
+// rules file as it stands now. The look is made through a Reader of its own: in a
+// folder with no rules file it watches every folder it enters, and a watch left
+// on the Reader a server reads with would be paid for by every scan after it.
+func Allowing(ctx context.Context, reader *vault.Reader) func(rel string) bool {
+	refuse := func(string) bool { return false }
+	own, err := vault.Open(reader.Name())
+	if err != nil {
+		return refuse
+	}
+	_, privacy, err := schema.LoadForAgents(ctx, own)
+	if errors.Join(err, own.Close()) != nil {
+		return refuse
+	}
+	return privacy.EgressAllowed
+}
+
+// Offered reports whether a page may draw a control that hands out rel, from the
+// policy the page was built under and without a look at the disk. It says what to
+// draw and not what to send: the route that answers the control asks Allowed.
+func Offered(privacy schema.PrivacyPolicy, governed bool, rel string) bool {
+	return !governed || privacy.EgressAllowed(rel)
 }
 
 // Rules is the rules file's other half, read in the same load: the scan

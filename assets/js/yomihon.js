@@ -12,6 +12,7 @@ import { initLesson } from './lesson.js';
 import { initList } from './list.js';
 import { initMark } from './mark.js';
 import { initMarks } from './marks.js';
+import { initMarksList } from './marks-list.js';
 import { initPreferences } from './preferences.js';
 import { initPreview } from './preview.js';
 import { initRail } from './rail.js';
@@ -42,7 +43,7 @@ function init() {
   const search = initSearch();
   // The reader's marks are laid out before the reading position is put back, so
   // what stands in the margin is where it will stand when the page is read.
-  const marks = initMarks();
+  const marks = initMarks() ?? initMarksList();
   initShortcuts({ drawer, rail, sidebar, search, marks });
   const enhanceCodeCopy = initCodeCopy();
   initLesson(enhanceCodeCopy);

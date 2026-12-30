@@ -62,7 +62,7 @@ func TestAPageDrawsTheMarksTheRoutesKeptWithoutAScript(t *testing.T) {
 	}
 	body := page()
 	for _, want := range []string{
-		`<mark class="y-mark" data-mark="` + hid + `" data-kind="highlight" data-state="highlight" tabindex="0" aria-label="劃線：The topic particle">The topic particle</mark>`,
+		`<mark id="mark-` + hid + `" class="y-mark" data-mark="` + hid + `" data-kind="highlight" data-state="highlight" tabindex="0" aria-label="劃線：The topic particle">The topic particle</mark>`,
 		`data-mark="` + tid + `" data-kind="thought"`,
 		`aria-describedby="mn-` + tid + `"`,
 		// The paragraph closes before its note, and the list item holds its own at the end.

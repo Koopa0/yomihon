@@ -1,6 +1,7 @@
 package render_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/koopa0/yomihon/internal/render"
@@ -47,5 +48,35 @@ func TestTextContentKeepsNothingAScriptCouldSay(t *testing.T) {
 	got := render.TextContent(`<template>x<template>y</template>z</template><p>w</p>`)
 	if want := " w "; got != want {
 		t.Errorf("a nested template left %q, want %q", got, want)
+	}
+}
+
+// The words of a mark in a block of code are taken back as the block writes them,
+// and only when they are all inside one.
+func TestCodeAtIsTheBlockAsItIsWritten(t *testing.T) {
+	t.Parallel()
+	const fragment = `<p>before</p>` +
+		`<div class="y-code"><div class="y-code__head"><span class="y-code__lang" data-text="go"></span></div><pre><code>for {
+	<span>work</span>()
+}</code></pre></div>` +
+		`<p>between</p>` +
+		`<div class="y-code"><div class="y-code__head"></div><pre><code>plain</code></pre></div>`
+	text := render.TextContent(fragment)
+	for _, tt := range []struct {
+		name, from, to, code, language string
+		ok                             bool
+	}{
+		{name: "part of a block", from: "\twork", to: "()", code: "\twork()", language: "go", ok: true},
+		{name: "a block of no language", from: "plain", to: "plain", code: "plain", ok: true},
+		{name: "words outside a block", from: "between", to: "between"},
+		{name: "out of a block into the text", from: "work", to: "between"},
+		{name: "across two blocks", from: "work", to: "plain"},
+	} {
+		start := strings.Index(text, tt.from)
+		end := strings.Index(text, tt.to) + len(tt.to)
+		code, language, ok := render.CodeAt(fragment, start, end)
+		if code != tt.code || language != tt.language || ok != tt.ok {
+			t.Errorf("%s = %q, %q, %t; want %q, %q, %t", tt.name, code, language, ok, tt.code, tt.language, tt.ok)
+		}
 	}
 }

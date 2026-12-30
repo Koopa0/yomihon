@@ -75,8 +75,8 @@ type Sidebar struct {
 	// Library: the row the page stands on, and the top-level folder it is in.
 	selected LibraryItem
 	inFolder string
-	// marks is how many things the reader left open, which the library's row
-	// for them states.
+	// marks is how many marks the reader has, which the library's row for them
+	// states.
 	marks int
 	// Course.
 	book      *nav.Course
@@ -253,7 +253,7 @@ func (s *Sidebar) libraryLinks(lang wording.Lang) []sidebarLink {
 		{LibraryIndexes, wording.Maps, indexHref(mapMode), s.Model.MapCount()},
 		{LibraryJournal, wording.Journal, indexHref(journalMode), s.Model.JournalCount()},
 		{LibraryReports, wording.Reports, indexHref(reportMode), len(s.Model.Reports())},
-		{LibraryMarks, wording.OpenThoughtsTitle, MarksAddress, s.marks},
+		{LibraryMarks, wording.MarksTitle, MarksAddress, s.marks},
 	} {
 		if item.count > 0 || s.selected == item.id {
 			links = append(links, sidebarLink{Text: item.text.In(lang), Href: item.href, Count: item.count, Current: s.selected == item.id})

@@ -28,11 +28,12 @@ type privacySection struct {
 // capability where an unclaimed declaration and a rejected one behave alike;
 // only the reporting differs.
 //
-// What it binds is the agent-facing output — the check, coverage, exists and
-// marks commands, which are its only consumers. The reading pages serve
-// every note the folder holds and never ask this question, so a note withheld
-// from a command is still served to the reader at the keyboard. Binding the
-// pages too would be a different decision, not a repair to this one.
+// What it binds is what leaves for somewhere else: the output of the check,
+// coverage, exists and marks commands, and the text a page hands the clipboard
+// with its source, which is written to be pasted. Reading is not that. The pages
+// serve every note the folder holds, so a note withheld here is still served to
+// the reader at the keyboard, without the control that copies it. Binding the
+// reading too would be a different decision, not a repair to this one.
 type PrivacyPolicy struct {
 	state *privacyPolicyState
 }

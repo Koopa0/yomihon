@@ -274,7 +274,7 @@ templ header(c Chrome) {
 		@paperSwitch(c)
 		// The page of what the reader has left in the notes, by its name, as
 		// the settings link beside it is.
-		<a class="y-headerlink" href="/marks" { destinationAttrs(c.Path, "/marks")... }>{ wording.OpenThoughtsTitle.In(c.Lang) }</a>
+		<a class="y-headerlink" href="/marks" { destinationAttrs(c.Path, "/marks")... }>{ wording.MarksTitle.In(c.Lang) }</a>
 		// The way to the reading choices. It carries the page the reader is on,
 		// so applying a choice returns them to it. Where the row is narrow the
 		// word gives way to a mark of three sliders — not a gear, which promises
@@ -403,7 +403,7 @@ templ headerPath(path string, lang wording.Lang) {
 templ keyboardHelp(c Chrome) {
 	<div id="_y-kbd-help" popover class="y-kbdhelp" aria-label={ wording.KeyboardHelp.In(c.Lang) }>
 		<h2 class="y-kbdhelp__title">{ wording.KeyboardHelp.In(c.Lang) }</h2>
-		@keyboardKeys(c.Lang, c.MarkKeys)
+		@keyboardKeys(c.Lang, c.MarkKeys, c.CopyKey)
 		// A reader who opened this panel came looking for how the interface
 		// behaves, and the rest of that answer, the switch for the single keys
 		// included, is one page away.
@@ -417,13 +417,13 @@ templ keyboardHelp(c Chrome) {
 // promising a key the day that key moves, and a promise the keyboard does not
 // keep is worse than no help panel.
 templ KeyboardKeys(lang wording.Lang) {
-	@keyboardKeys(lang, false)
+	@keyboardKeys(lang, false, false)
 }
 
 // keyboardKeys is the list, with the keys of the reader's own marks added on a
 // page that can keep them. A page that cannot keep a mark answers none of them,
 // so it does not promise them.
-templ keyboardKeys(lang wording.Lang, marks bool) {
+templ keyboardKeys(lang wording.Lang, marks, copies bool) {
 	<dl class="y-kbdhelp__list">
 		<dt><span class="ui-kbd">⌘K</span> / <span class="ui-kbd">Ctrl K</span></dt>
 		<dd>{ wording.ShortcutSearch.In(lang) }</dd>
@@ -444,6 +444,10 @@ templ keyboardKeys(lang wording.Lang, marks bool) {
 			<dd>{ wording.KeysHighlight.In(lang) }</dd>
 			<dt><span class="ui-kbd">q</span></dt>
 			<dd>{ wording.KeysQuestion.In(lang) }</dd>
+			if copies {
+				<dt><span class="ui-kbd">c</span></dt>
+				<dd>{ wording.KeysCopy.In(lang) }</dd>
+			}
 			<dt><span class="ui-kbd">Enter</span></dt>
 			<dd>{ wording.KeysEnter.In(lang) }</dd>
 			<dt><span class="ui-kbd">⌘↵</span></dt>

@@ -337,10 +337,10 @@ func (g *Generation) ArtifactPolicy() schema.ArtifactPolicy {
 }
 
 // PrivacyPolicy returns this Generation's egress authority, as the generation that
-// read the contract found it. Nothing this Generation serves consults it: egress
-// authority governs the adjudication commands, and a page is not one. It travels
-// here so a reader can be told why those commands are unusable, which their own
-// output cannot say without quoting the vault out under the missing policy.
+// read the contract found it. Serving a page does not consult it: it governs the
+// adjudication commands and the copies a page hands out. It also travels here so
+// a reader can be told why those commands are unusable, which their own output
+// cannot say without quoting the vault out under the missing policy.
 func (g *Generation) PrivacyPolicy() schema.PrivacyPolicy {
 	return g.privacyPolicy
 }

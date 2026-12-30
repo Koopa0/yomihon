@@ -34,9 +34,9 @@ export function readWords(container) {
     }
     if (node.nodeType !== Node.ELEMENT_NODE || skipped(node)) return;
     const line = LINES.has(node.tagName.toUpperCase());
-    if (line) text += ' ';
+    if (line) text += BLOCK;
     for (const child of node.childNodes) walk(child);
-    if (line) text += ' ';
+    if (line) text += BLOCK;
   };
   for (const child of container.childNodes) walk(child);
   return {
@@ -85,6 +85,18 @@ function endBefore(pieces, node, container) {
 // looks for words.
 const squeeze = (s) => s.replace(/\s+/g, ' ');
 
+// BLOCK stands in the words where a block of the page begins or ends. It is white
+// space, so it is one space to a quote, and a passage that is copied can still
+// tell a paragraph's end from a line that wraps.
+const BLOCK = '\u2029';
+
+// passageOf is the words of a selection as a reader copies them: each paragraph
+// on lines of its own, and a selection inside a block of code as it is written.
+function passageOf(text, code) {
+  if (code) return text;
+  return text.split(BLOCK).map((block) => squeeze(block).trim()).filter(Boolean).join('\n\n');
+}
+
 // within says whether a node is in the note's text and not in anything the page
 // added to it.
 export function within(prose, node) {
@@ -113,7 +125,8 @@ function utf8Head(s, limit) {
 }
 
 // capture is what a selection says to the server: the words chosen, the words
-// before and after them, and the section they stand in. It is null where the
+// before and after them, and the section they stand in, and for a copy the passage
+// with its paragraphs apart. It is null where the
 // selection holds no words or reaches out of the note.
 export function capture(prose, range) {
   if (!within(prose, range.startContainer) || !within(prose, range.endContainer)) return null;
@@ -121,6 +134,9 @@ export function capture(prose, range) {
   let start = words.offsetOf(range.startContainer, range.startOffset);
   let end = words.offsetOf(range.endContainer, range.endOffset);
   if (start < 0 || end < 0 || end <= start) return null;
+  const from = range.commonAncestorContainer;
+  const pre = (from.nodeType === Node.ELEMENT_NODE ? from : from.parentElement).closest('pre');
+  const passage = passageOf(words.text.slice(start, end), pre);
   // A selection that begins or ends in white space is the words between.
   while (start < end && /\s/.test(words.text[start])) start++;
   while (end > start && /\s/.test(words.text[end - 1])) end--;
@@ -128,7 +144,10 @@ export function capture(prose, range) {
   const quote = squeeze(words.text.slice(start, end)).trim();
   const before = utf8Tail(squeeze(words.text.slice(0, start)), CONTEXT);
   const after = utf8Head(squeeze(words.text.slice(end)), CONTEXT);
-  return { start, end, quote, before, after, anchor: sectionAt(prose, range.startContainer) };
+  return {
+    start, end, quote, before, after, anchor: sectionAt(prose, range.startContainer),
+    passage, code: Boolean(pre), language: pre?.closest('.y-code')?.querySelector('.y-code__lang')?.dataset.text ?? '',
+  };
 }
 
 // sectionAt is the id of the heading a node stands under. Marks are kept only on

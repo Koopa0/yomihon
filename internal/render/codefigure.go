@@ -28,11 +28,11 @@ import (
 // figure the measures it is wider than (plateLonePictures, diagramPlate).
 func codeFigureOpen(lang, wide string) string {
 	var b strings.Builder
-	b.WriteString(`<div class="y-code"`)
+	b.WriteString(`<div class="` + codeFigureClass + `"`)
 	b.WriteString(wideAttribute(wide))
 	b.WriteString(`><div class="y-code__head">`)
 	if lang != "" {
-		b.WriteString(`<span class="y-code__lang" data-text="`)
+		b.WriteString(`<span class="` + codeLanguageClass + `" data-text="`)
 		b.WriteString(html.EscapeString(lang))
 		b.WriteString(`"></span>`)
 	}
@@ -42,6 +42,13 @@ func codeFigureOpen(lang, wide string) string {
 }
 
 const codeFigureClose = `</div>`
+
+// The classes of the box around a block of code and of the language it is marked
+// with, which CodeAt reads back.
+const (
+	codeFigureClass   = "y-code"
+	codeLanguageClass = "y-code__lang"
+)
 
 // codeFigure is a whole block: the box, its head and the pre the highlighter or
 // the plain fallback wrote.

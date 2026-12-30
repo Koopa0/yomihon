@@ -175,8 +175,8 @@ func TestRenderedBytesAreUnchanged(t *testing.T) {
 			v.Sidebar = NewLibrarySidebar(recordedShell(model), LibraryDesk, "")
 			v.Sidebar.FaultsStated = true
 		}), recordedChrome())},
-		{"marks-page", ListIndex(with(recordedOpenThoughtsView(wording.ZhHant), func(v *ListIndexView) { v.Sidebar = NewLibrarySidebar(recordedShell(model), LibraryMarks, "") }), recordedChrome())},
-		{"marks-page-english", ListIndex(with(recordedOpenThoughtsView(wording.En), func(v *ListIndexView) { v.Sidebar = NewLibrarySidebar(recordedShell(model), LibraryMarks, "") }), recordedEnglishChrome())},
+		{"marks-page", Marks(with(recordedMarksView(wording.ZhHant), func(v *MarksView) { v.Sidebar = NewLibrarySidebar(recordedShell(model), LibraryMarks, "") }), recordedChrome())},
+		{"marks-page-english", Marks(with(recordedMarksView(wording.En), func(v *MarksView) { v.Sidebar = NewLibrarySidebar(recordedShell(model), LibraryMarks, "") }), recordedEnglishChrome())},
 		{"health-page", Health(recordedHealthView(model), recordedChrome())},
 		{"health-page-english", Health(recordedHealthView(model), recordedEnglishChrome())},
 		{"health-page-unreadable", Health(recordedUnreadableHealthView(t, model), recordedChrome())},
@@ -685,7 +685,7 @@ func recordedHomeView(model *nav.Model) HomeView {
 // rather than above them.
 func recordedKeptHomeView(model *nav.Model) HomeView {
 	view := recordedHomeView(model)
-	view.OpenThoughts = recordedOpenShelf(recordedChrome().Lang)
+	view.Marks = recordedMarks(recordedChrome().Lang)
 	view.Continue = ContinueRow{
 		Show: true, Title: "L01", Language: "en", Kicker: "Go path · Part one",
 		Section: RowPlace{Text: "A second look", Language: "en"},
@@ -708,49 +708,39 @@ func recordedKeptHomeView(model *nav.Model) HomeView {
 	return view
 }
 
-// recordedOpenShelf is what a reader left open, one row of each kind the shelf
-// draws: a marked place with the sentence found there, a thought with the notes
-// it declares, a place whose heading is gone, and a mark on a whole note.
-func recordedOpenShelf(lang wording.Lang) Shelf {
-	mark, thought := wording.QuestionControl.In(lang), wording.OpenThoughtKind.In(lang)
-	return Shelf{
-		Title: wording.OpenThoughtsTitle.In(lang), Href: "/marks", Open: true, Lede: wording.OpenThoughtsLede.In(lang),
-		Rows: []Row{
+// recordedMarks is a row of each kind the list draws: a passage with the
+// reader's words, a question on a section with the sentence found there, a
+// passage that has changed, a mark whose note is gone, and a thought that is a
+// note of the reader's own with the notes it declares.
+func recordedMarks(lang wording.Lang) MarkList {
+	l01 := ResumeHref("Writing/lessons/go/L01.md", "a-second-look", 0)
+	return MarkList{
+		Lede: wording.MarksAndDraftsLede.In(lang), Changeable: true, Withheld: true,
+		Groups: []MarkGroup{{Items: []MarkItem{
 			{
-				Text: "L01", Language: "en", Href: ResumeHref("Writing/lessons/go/L01.md", "a-second-look", 0), Mark: mark, When: "2026-11-10",
-				Place: RowPlace{Text: "A second look", Language: "en"}, Opening: "The second pass reads what the first one skipped.",
+				ID: "0a", Kind: MarkThought, When: "2026-11-12", Href: ResumeHref("Writing/lessons/go/L01.md", MarkPassageID("0a"), 0), Language: "en", Copyable: true,
+				Quote: "The first pass reads everything.", Words: "It does not: see the second look.", Title: "L01", Place: RowPlace{Text: "A second look", Language: "en"},
 			},
 			{
-				Text: "A thought on L01", Href: ResumeHref("Notes/thought.md", "", 0), Mark: thought, Thought: true, Draft: true, When: "2026-10-31",
-				Opening: "I thought the first pass had read everything.",
-				Sources: []RowSource{{Text: "L01 › A second look", Href: ResumeHref("Writing/lessons/go/L01.md", "a-second-look", 0), Language: "en"}, {Text: "A note nobody wrote"}},
+				ID: "0b", Kind: MarkQuestion, When: "2026-11-10", Href: l01, Language: "en", Copyable: true,
+				Title: "L01", Place: RowPlace{Text: "A second look", Language: "en"}, Opening: "The second pass reads what the first one skipped.",
 			},
 			{
-				Text: "L01", Language: "en", Mark: wording.QuestionPlaceNotFound.In(lang), Fault: true, When: "2026-10-20",
-				Place: RowPlace{Text: "#renamed", Language: "en"}, Href: ResumeHref("Writing/lessons/go/L01.md", "", 0),
-				Removal: &QuestionRemoval{
-					Label: wording.QuestionClearControl.In(lang), Unavailable: wording.QuestionUnavailable.In(lang),
-					Failed: wording.QuestionNotStored.In(lang), Cleared: wording.QuestionCleared.In(lang), Language: string(lang),
-					Endpoint: "/questions", Path: "Writing/lessons/go/L01.md", Anchor: "renamed",
-				},
+				ID: "0c", Kind: MarkHighlight, When: "2026-10-31", Href: ResumeHref("Concepts/go/C01.md", MarkNoteID("0c"), 0),
+				Quote: "A sentence the author has since rewritten.", Title: "C01", Lost: wording.MarksChanged.In(lang),
 			},
-			{Text: "C01", Href: ResumeHref("Concepts/go/C01.md", "", 0), Mark: mark, When: "2026-10-01"},
-		},
+			{ID: "0d", Kind: MarkResolved, When: "2026-10-20", Title: "Notes/gone.md", Lost: wording.NoteNotFound.In(lang)},
+			{
+				Kind: MarkThought, Draft: true, When: "2026-10-01", Href: ResumeHref("Notes/thought.md", "", 0), Copyable: true,
+				Title: "A thought on L01", Opening: "I thought the first pass had read everything.",
+				Sources: []MarkSource{{Text: "L01 › A second look", Href: l01, Language: "en"}, {Text: "A note nobody wrote"}},
+			},
+		}}},
 	}
 }
 
-// recordedOpenThoughtsView is the shelf of what was left open with its choice of
-// order, the one it opens in pressed.
-func recordedOpenThoughtsView(lang wording.Lang) ListIndexView {
-	shelf := recordedOpenShelf(lang)
-	order := ShelfOrder{Label: wording.OpenOrderLabel.In(lang)}
-	for _, choice := range []struct {
-		value OpenOrder
-		text  wording.Phrase
-	}{{OpenNewest, wording.OpenOrderNewest}, {OpenBySource, wording.OpenOrderSource}, {OpenOldest, wording.OpenOrderOldest}} {
-		order.Choices = append(order.Choices, ShelfOrderChoice{Value: string(choice.value), Text: choice.text.In(lang), Pressed: choice.value == OpenNewest})
-	}
-	return ListIndexView{Mode: "marks", Shelf: shelf, Order: order}
+func recordedMarksView(lang wording.Lang) MarksView {
+	return MarksView{List: recordedMarks(lang), Order: MarksNewest, MarkRoutes: "/mark"}
 }
 
 // recordedWithheldHomeView is the desk over a vault whose contract could not be

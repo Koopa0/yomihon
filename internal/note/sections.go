@@ -90,11 +90,11 @@ func outlineIDs(result *render.Result) []string {
 // page reads the same without them, and the script that keeps the marks asks the
 // file again and says so when it cannot answer either.
 func (h *Handler) marksIn(rel string) map[string]time.Time {
-	if h.sources.Questions == nil {
+	if h.sources.Marks == nil {
 		return nil
 	}
 	h.mend()
-	kept, err := h.sources.Questions()
+	kept, err := h.sources.Marks()
 	if err != nil {
 		return nil
 	}
@@ -102,7 +102,7 @@ func (h *Handler) marksIn(rel string) map[string]time.Time {
 	for i := range kept {
 		// A question about a passage is not a mark of a section; only the whole
 		// section's is what the margin's button makes and takes away.
-		if kept[i].Path == rel && kept[i].Quote == "" {
+		if kept[i].Path == rel && kept[i].Quote == "" && KindOf(&kept[i]) == pages.MarkQuestion {
 			marked[kept[i].Anchor] = kept[i].At
 		}
 	}

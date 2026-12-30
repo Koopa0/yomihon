@@ -268,7 +268,7 @@ await probe.run(async ({ open }) => {
     const mark = bar.page.locator('mark[data-kind="highlight"]', { hasText: ETA }).first();
     await mark.focus();
     const actions = await bar.page.locator('.y-mbar[data-for]:not([hidden]) .y-mbar__act').allInnerTexts();
-    if (actions.join('|') !== '寫想法|標為疑問|刪除') fire('a-highlight-is-acted-on-by-its-bar', `a highlight that has the keyboard offers ${JSON.stringify(actions)}, want 寫想法, 標為疑問 and 刪除`);
+    if (actions.join('|') !== '寫想法|標為疑問|複製（含出處）|刪除') fire('a-highlight-is-acted-on-by-its-bar', `a highlight that has the keyboard offers ${JSON.stringify(actions)}, want 寫想法, 標為疑問, 複製（含出處） and 刪除`);
     await bar.page.click('.y-mbar[data-for] [data-act="delete"]');
     await bar.page.waitForFunction((words) => ![...document.querySelectorAll('mark[data-mark]')].some((m) => m.textContent.includes(words)), ETA, { timeout: 3000 }).catch(() => {});
     if (await find(bar.page, ETA)) fire('a-highlight-is-acted-on-by-its-bar', 'a highlight deleted from its actions is still drawn');

@@ -1,0 +1,198 @@
+package pages
+
+import (
+	"github.com/koopa0/yomihon/internal/ui/layouts"
+	"github.com/koopa0/yomihon/internal/wording"
+)
+
+// Marks is the page of everything the reader marked: the passages they
+// highlighted, what they wrote beside them, the questions they asked, and the
+// thoughts of their own that are still drafts.
+//
+// What a change to a mark alters stands in one region, so that the script asks
+// for this page again after a change and puts the region in place: the page that
+// was changed and the page that arrives are the same page.
+templ Marks(v MarksView, c layouts.Chrome) {
+	@layouts.Base(c) {
+		<div class="y-nav-scrim" data-nav-close></div>
+		<div class="y-shell2">
+			@sidebar(v.Sidebar, c)
+			<main id="_y-main" tabindex="-1" class="y-main y-deskmain" data-index="marks">
+				<div class="y-home">
+					@indexHead("", wording.MarksTitle.In(c.Lang), v.List.Lede, c.Lang)
+					<div data-marks-region { markListAttrs(&v, c.Lang)... }>
+						<div class="y-choices">
+							@choices(v.kinds(c.Lang), MarksAddress)
+							@choices(v.orders(c.Lang), MarksAddress)
+							if v.List.copyable() {
+								<button type="button" class="y-xbtn y-markscopy" data-marks-copy={ v.copyAddress() } data-withheld?={ v.List.Withheld }>{ wording.MarksCopyAll.In(c.Lang) }</button>
+							}
+						</div>
+						if v.List.Fault != "" {
+							@nothingToShow(nothingNotice{Kind: "marks", Fault: true}) {
+								<p>{ v.List.Fault }</p>
+							}
+						}
+						if v.List.empty() && v.List.Fault == "" {
+							<p class="y-homeempty" data-index-empty>{ v.List.Empty }</p>
+						}
+						for _, group := range v.List.Groups {
+							if group.Note != "" {
+								<h2 class="y-marksnote" { authoredLanguageAttrs(group.Language)... }>
+									if group.Href == "" {
+										{ group.Note }
+									} else {
+										<a href={ templ.URL(group.Href) }>{ group.Note }</a>
+									}
+								</h2>
+							}
+							<div class="y-list y-list--open">
+								for _, item := range group.Items {
+									@markRow(item, v.List.Changeable, c.Lang, false)
+								}
+							</div>
+						}
+					</div>
+					@marksStatus(c.Lang)
+				</div>
+			</main>
+		</div>
+	}
+}
+
+// MarksBlock is the newest marks on the desk, and the way to all of them.
+templ MarksBlock(l MarkList, lang wording.Lang) {
+	<section class="y-homeblock y-modeblock" data-home-block="marks" aria-labelledby="home-marks-title">
+		<header class="y-homeblock__head">
+			<h2 id="home-marks-title"><a href={ MarksAddress }>{ wording.MarksTitle.In(lang) }</a></h2>
+			if !l.empty() {
+				<a class="ui-navitem y-shelfall" href={ MarksAddress }>{ wording.ShelfAll.In(lang) }</a>
+			}
+		</header>
+		if !l.empty() {
+			<div class="y-modeblock__rows">
+				for _, group := range l.Groups {
+					for _, item := range group.Items {
+						@markRow(item, false, lang, true)
+					}
+				}
+			</div>
+		}
+		if l.Fault != "" {
+			@nothingToShow(nothingNotice{Kind: "marks", Fault: true}) {
+				<p>{ l.Fault }</p>
+			}
+		}
+	</section>
+}
+
+// markRow is one mark: what kind of thing it is and the day, then what it stands
+// on, then what the reader wrote, then where it is. A mark on a passage is read
+// for the passage, so the passage is the name of the row and its one link; a mark
+// of a whole section, and a thought that is a note, are named by where they are.
+//
+// A row whose note is gone is written as text and not as a link, and keeps its
+// actions: the reader still has the words, and the mark is theirs to delete.
+templ markRow(m MarkItem, changeable bool, lang wording.Lang, onDesk bool) {
+	<div class="y-openitem" { m.rowAttrs(onDesk)... }>
+		<p class="y-openitem__meta">
+			<span class={ "y-openitem__tag", "y-openitem__tag--" + string(m.Kind) }>{ m.Kind.noun().In(lang) }</span>
+			if m.Draft {
+				<span class="ui-status">{ wording.Draft.In(lang) }</span>
+			}
+			if m.When != "" {
+				<time datetime={ m.When }>{ m.When }</time>
+			}
+			if m.Lost != "" {
+				<span class="y-openitem__lost">{ m.Lost }</span>
+			}
+		</p>
+		if m.Href == "" {
+			<span class={ "y-openitem__name", templ.KV("y-openitem__name--quote", m.Quote != "") } { authoredLanguageAttrs(m.Language)... }>@markRowName(m)</span>
+		} else {
+			<a class={ "y-openitem__name", templ.KV("y-openitem__name--quote", m.Quote != "") } href={ templ.URL(m.Href) } { authoredLanguageAttrs(m.Language)... }>@markRowName(m)</a>
+		}
+		if m.Quote == "" && m.Opening != "" {
+			<p class="y-openitem__opening" { authoredLanguageAttrs(m.Language)... }>{ m.Opening }</p>
+		}
+		if m.Words != "" {
+			<p class="y-openitem__words">{ m.Words }</p>
+		}
+		if m.Quote != "" && (m.Title != "" || m.Place.Text != "") {
+			<p class="y-openitem__from" { authoredLanguageAttrs(m.Language)... }>
+				@markRowPlace(m)
+			</p>
+		}
+		if len(m.Sources) > 0 {
+			<p class="y-openitem__sources">
+				<span>{ wording.BasedOn.In(lang) }</span>
+				for _, source := range m.Sources {
+					if source.Href == "" {
+						<span { authoredLanguageAttrs(source.Language)... }>{ source.Text }</span>
+					} else {
+						<a href={ templ.URL(source.Href) } { authoredLanguageAttrs(source.Language)... }>{ source.Text }</a>
+					}
+				}
+			</p>
+		}
+		if !onDesk && m.ID != "" {
+			@markRowActions(m, changeable, lang)
+		}
+	</div>
+}
+
+templ markRowName(m MarkItem) {
+	if m.Quote != "" {
+		{ openingOf(m.Quote, quoteRunes) }
+	} else {
+		@markRowPlace(m)
+	}
+}
+
+// markRowPlace is the note and, joined to it by the course-to-section sign, the
+// place in it. Under a heading that names the note it is the place alone.
+templ markRowPlace(m MarkItem) {
+	if m.Title != "" {
+		<span>{ m.Title }</span>
+	}
+	if m.Title != "" && m.Place.Text != "" {
+		<span class="y-openitem__sign" aria-hidden="true">›</span>
+	}
+	if m.Place.Text != "" {
+		<span class="y-openitem__place" { authoredLanguageAttrs(m.Place.Language)... }>{ m.Place.Text }</span>
+	}
+}
+
+// markRowActions is what a mark can be asked to do from the list. Each is a
+// button that needs the script, and the stylesheet draws none without it.
+templ markRowActions(m MarkItem, changeable bool, lang wording.Lang) {
+	<div class="y-openitem__acts" role="group" aria-label={ wording.MarksActions.In(lang) }>
+		if changeable && m.Kind == MarkQuestion {
+			<button type="button" data-mark-act="resolve">{ wording.MarksResolve.In(lang) }</button>
+		}
+		if changeable && m.Kind == MarkResolved {
+			<button type="button" data-mark-act="reopen">{ wording.MarksReopen.In(lang) }</button>
+		}
+		if m.Copyable {
+			<button type="button" data-mark-act="copy">{ wording.MarksCopy.In(lang) }</button>
+		}
+		if changeable {
+			<button type="button" data-mark-act="delete">{ wording.MarksDelete.In(lang) }</button>
+		}
+	</div>
+}
+
+// choices is a group of buttons that ask for the same page another way. Each
+// submits the page's own address with the value it names, so it is a plain GET
+// with no script, and the one in force is marked pressed.
+templ choices(c Choices, action string) {
+	<form class="y-order" method="get" action={ templ.URL(action) } role="group" aria-labelledby={ "choices-" + c.Name } data-choices={ c.Name }>
+		for _, kept := range c.Kept {
+			<input type="hidden" name={ kept[0] } value={ kept[1] }/>
+		}
+		<span class="y-order__label" id={ "choices-" + c.Name }>{ c.Label }</span>
+		for _, member := range c.Members {
+			<button type="submit" name={ c.Name } value={ member.Value } aria-pressed={ pressed(member) }>{ member.Text }</button>
+		}
+	</form>
+}

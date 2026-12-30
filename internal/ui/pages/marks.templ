@@ -52,14 +52,21 @@ templ markNote(m *MarkNote) {
 // marksTools is the parts of the page that only a reader who can keep marks has:
 // the toolbar over a selection, and the line a change says what it did in. Both
 // start hidden and are shown by the script; nothing here is drawn for a page that
-// runs none. The copy button is the next slice's: it is drawn and not offered
-// until it can do what it says.
-templ marksTools(lang wording.Lang) {
+// runs none. A note the rules keep from being handed out has no copy button.
+templ marksTools(copyable bool, lang wording.Lang) {
 	<div class="y-mbar" role="toolbar" lang={ lang.Tag() } aria-label={ wording.MarksToolbar.In(lang) } data-marks-toolbar hidden>
 		<button type="button" class="y-mbar__act" data-mbar="highlight">{ wording.MarksHighlight.In(lang) } <kbd class="ui-kbd">h</kbd></button>
 		<button type="button" class="y-mbar__act" data-mbar="question">{ wording.MarksAskAbout.In(lang) } <kbd class="ui-kbd">q</kbd></button>
-		<button type="button" class="y-mbar__act" data-mbar="copy" hidden>{ wording.MarksCopy.In(lang) } <kbd class="ui-kbd">c</kbd></button>
+		if copyable {
+			<button type="button" class="y-mbar__act" data-mbar="copy">{ wording.MarksCopy.In(lang) } <kbd class="ui-kbd">c</kbd></button>
+		}
 	</div>
+	@marksStatus(lang)
+}
+
+// marksStatus is the line a change to a mark says what it did in, with the way
+// back from it.
+templ marksStatus(lang wording.Lang) {
 	<div class="y-mstatus" lang={ lang.Tag() } data-marks-status data-idle>
 		<p class="y-mstatus__said" role="status" data-mstatus-said></p>
 		<p class="y-mstatus__said" role="alert" data-mstatus-alert></p>
