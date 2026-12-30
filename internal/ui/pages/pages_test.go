@@ -151,7 +151,7 @@ func everyPage(t *testing.T, settings *layouts.Chrome) []page {
 		{"unreadable", NotFound(NotFoundView{Asked: "/notes/x.md", Unreadable: true}, chrome)},
 		{"search", Search(search, chrome)},
 		{"search unasked", Search(SearchView{FilterKeys: lexical.FilterKeys()}, chrome)},
-		{"preferences", Preferences(PreferencesView{Settings: "/preferences", Fields: []PreferenceField{{Name: "theme", Legend: "Look", Options: []PreferenceOption{{Value: "light", Label: "Light", Checked: true, Stores: true}, {Value: "dark", Label: "Dark", Stores: true}}}}}, chrome)},
+		{"preferences", Preferences(PreferencesView{Settings: "/preferences", Fields: []PreferenceField{{Name: "theme", Legend: "Look", Group: "Reading", Note: "Why.", Options: []PreferenceOption{{Value: "light", Label: "Light", Checked: true, Stores: true}, {Value: "dark", Label: "Dark", Stores: true}}}}}, chrome)},
 		{"scanning", Scanning(ScanningView{VaultName: "V", VaultPath: "/v", Done: 2, Total: 5}, chrome)},
 		{"courses closed", CoursesClosed(Fault{Quoted: "x"}, chrome)},
 		{"request refused", RequestRefused(RequestRefusedView{Title: "No", Lede: "Not that way.", Sidebar: NewDrawerSidebar(shell, LibraryNone)}, chrome)},

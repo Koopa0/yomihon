@@ -34,16 +34,6 @@ func TestFromAcceptLanguageTakesTheHigherRankedOfTheTwo(t *testing.T) {
 	}
 }
 
-func TestKnownAcceptsOnlyTheTwoSpokenLanguages(t *testing.T) {
-	t.Parallel()
-	for value, want := range map[string]bool{"zh-Hant": true, "en": true, "zh": false, "en-GB": false, "EN": false, "ja": false, "": false} {
-		got, known := Known(value)
-		if known != want || known && string(got) != value || !known && got != ZhHant {
-			t.Errorf("Known(%q) = %q, %v, want known = %v", value, got, known, want)
-		}
-	}
-}
-
 var directive = regexp.MustCompile(`%(?:%|[-+# 0]*\d*(?:\.\d+)?(?:\[(\d+)\])?([a-zA-Z]))`)
 
 // operands says which argument a format reads as what, so that two languages

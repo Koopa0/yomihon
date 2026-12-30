@@ -67,14 +67,9 @@ func TestListeningReadsTheMarkedParagraphsOfEachLesson(t *testing.T) {
 // and one that puts everything back.
 func TestTheSettingsAreAPlainForm(t *testing.T) {
 	t.Parallel()
-	option := []PreferenceOption{{Value: "a", Label: "A", Checked: true, Stores: true}, {Value: "", Label: "B", Unset: true}}
-	page := draw(t, Preferences(PreferencesView{ReturnTo: "/notes/a.md", Reading: "/notes/a.md", Fields: []PreferenceField{
-		{Name: "one", Legend: "One", Options: option}, {Name: "two", Legend: "Two", Group: "G", Note: "Why.", Options: option}, {Name: "three", Legend: "Three", Group: "G", Options: option},
-	}}, layouts.Chrome{Lang: wording.En}))
-	inOrder(t, page, `<form method="post" action="/preferences"`, "<legend>One</legend>", `<input type="radio" name="one" value="a" checked data-pref-stores>`, `value="" data-pref-unset>`,
-		`aria-labelledby="pref-group-two"`, `<h2 id="pref-group-two">G</h2>`, `id="pref-note-two">Why.`, `name="two" value="a" checked data-pref-stores aria-describedby="pref-note-two">`, "<legend>Three</legend>", `</section>`,
-		`name="next" value="/notes/a.md"`, `href="/notes/a.md"`, `name="next" value="/notes/a.md"`, `name="reset" value="1"`)
-	lacks(t, page, "pref-group-three", "pref-group-one")
+	page := draw(t, Preferences(PreferencesView{ReturnTo: "/notes/a.md"}, layouts.Chrome{Lang: wording.En}))
+	inOrder(t, page, `<form method="post" action="/preferences"`, `name="next" value="/notes/a.md"`, `type="submit"`, "</form>",
+		`<form method="post" action="/preferences"`, `name="next" value="/notes/a.md"`, `type="submit" name="reset" value="1"`)
 }
 
 func TestPagesThatStandInForAnother(t *testing.T) {

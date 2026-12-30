@@ -54,23 +54,3 @@ func TestVendoredFilesCarryTheirLicences(t *testing.T) {
 		}
 	}
 }
-
-// An icon is drawn by a rule that names it, and one without a rule is a blank
-// square on a button.
-func TestEveryIconHasTheRuleThatDrawsIt(t *testing.T) {
-	t.Parallel()
-	css, err := Files.ReadFile("css/art.css")
-	if err != nil {
-		t.Fatal(err)
-	}
-	icons, err := fs.Glob(Files, "icons/*.png")
-	if err != nil || len(icons) == 0 {
-		t.Fatalf("there are no icons (%v)", err)
-	}
-	for _, icon := range icons {
-		name := strings.TrimSuffix(path.Base(icon), ".png")
-		if want := ".y-icon[data-icon='" + name + "'] {\n  mask-image: url('/static/" + icon + "');"; !strings.Contains(string(css), want) {
-			t.Errorf("art.css has no rule drawing %s", icon)
-		}
-	}
-}

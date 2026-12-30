@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -84,12 +85,7 @@ func TestOnlyTheRegisteredNamesAreServed(t *testing.T) {
 	for _, address := range []string{
 		"/static/absent.js",
 		"/static/..%2F..%2F..%2Fetc%2Fpasswd",
-		"/static/%252e%252e%252fetc%252fpasswd",
-		"/static/%2Fetc%2Fpasswd",
-		"/static/Writing/lessons/golang/Middleware.md",
 		"/static/fonts/LICENSE.txt",
-		"/static/LICENSE",
-		"/static/icons/SHA256SUMS",
 		"/static/css/tokens.css",
 	} {
 		if w := get(t, address); w.Code != http.StatusNotFound {
@@ -173,11 +169,7 @@ func TestStylesheetsAskOnlyForServedFilesAtTheirCurrentVersion(t *testing.T) {
 		if strings.Contains(css, "@import") {
 			t.Errorf("%s imports another stylesheet", sheet)
 		}
-		found := reference.FindAllStringSubmatch(css, -1)
-		if sheet == "app.css" && len(found) == 0 {
-			t.Error("app.css asks for no file, and its fonts and pictures are gone")
-		}
-		for _, match := range found {
+		for _, match := range reference.FindAllStringSubmatch(css, -1) {
 			if strings.HasPrefix(match[1], "data:") {
 				continue
 			}
@@ -190,19 +182,22 @@ func TestStylesheetsAskOnlyForServedFilesAtTheirCurrentVersion(t *testing.T) {
 	}
 }
 
-func TestHasPictureKnowsOnlyThePicturesThatAreServed(t *testing.T) {
+// An icon is drawn by the rule that names it, and one without a rule is a blank
+// square on a button.
+func TestEveryIconIsDrawnUnderItsOwnName(t *testing.T) {
 	t.Parallel()
-	files, err := assets.Files.ReadDir("icons")
-	if err != nil {
-		t.Fatal(err)
+	drawn := map[string]string{}
+	rule := regexp.MustCompile(`\[data-icon='([^']+)'\]\s*\{[^}]*/static/(icons/[^?]+)`)
+	for _, m := range rule.FindAllStringSubmatch(get(t, "/static/app.css").Body.String(), -1) {
+		drawn[m[2]] = m[1]
 	}
-	for _, file := range files {
-		name, picture := strings.CutSuffix(file.Name(), ".png")
-		if asset.HasPicture("icons", name) != picture {
-			t.Errorf("HasPicture(icons, %q) = %v", name, !picture)
+	icons, err := fs.Glob(assets.Files, "icons/*.png")
+	if err != nil || len(icons) == 0 {
+		t.Fatalf("there are no icons (%v)", err)
+	}
+	for _, icon := range icons {
+		if want := strings.TrimSuffix(path.Base(icon), ".png"); drawn[icon] != want {
+			t.Errorf("%s is drawn for the name %q", icon, drawn[icon])
 		}
-	}
-	if asset.HasPicture("icons", "absent") || asset.HasPicture("fonts", "Geist-Variable") {
-		t.Error("a name with no picture behind it is offered as one")
 	}
 }

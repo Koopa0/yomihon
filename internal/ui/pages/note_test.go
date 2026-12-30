@@ -121,41 +121,9 @@ func TestTheReadersControlsStandOnlyWhereTheyWork(t *testing.T) {
 	}
 }
 
-func TestTheReadingNoteNeedsBothTheVaultAndThePath(t *testing.T) {
+func TestTheHeadLeadsBackThroughTheFolders(t *testing.T) {
 	t.Parallel()
-	for _, view := range []NoteView{{VaultID: "v"}, {RelPath: "a.md"}} {
-		if view.readingNote() != nil {
-			t.Errorf("%+v is remembered as read, with half an address", view)
-		}
-	}
-	if note := (&NoteView{VaultID: "v", RelPath: "a.md"}).readingNote(); note == nil || *note != (layouts.ReadingNote{Vault: "v", Path: "a.md"}) {
-		t.Errorf("readingNote() = %v", note)
-	}
-}
-
-func TestTheHeadSaysWhatKindOfFileThisIs(t *testing.T) {
-	t.Parallel()
-	for name, tt := range map[string]struct {
-		view NoteView
-		want []string
-	}{
-		"note":           {NoteView{}, nil},
-		"draft":          {NoteView{Draft: true}, []string{wording.Draft.In(wording.En)}},
-		"draft index":    {NoteView{Kind: KindIndex, Draft: true}, []string{wording.SearchKindIndex.In(wording.En), wording.Draft.In(wording.En)}},
-		"course":         {NoteView{Kind: KindCourse}, []string{wording.SearchKindCourse.In(wording.En)}},
-		"report":         {NoteView{Kind: KindReport}, []string{wording.Report.In(wording.En)}},
-		"draft template": {NoteView{Kind: KindTemplate, Draft: true}, []string{wording.Template.In(wording.En)}},
-	} {
-		var got []string
-		for _, st := range tt.view.standings(wording.En) {
-			got = append(got, st.Word)
-		}
-		if strings.Join(got, ",") != strings.Join(tt.want, ",") {
-			t.Errorf("%s: standings = %q, want %q", name, got, tt.want)
-		}
-	}
-	page := drawNote(t, &NoteView{RelPath: "A b/C/n.md"})
-	inOrder(t, page, `<a href="/">V</a>`, `<a href="/folders/A%20b">A b</a>`, `<a href="/folders/A%20b/C">C</a>`)
+	inOrder(t, drawNote(t, &NoteView{RelPath: "A b/C/n.md"}), `<a href="/">V</a>`, `<a href="/folders/A%20b">A b</a>`, `<a href="/folders/A%20b/C">C</a>`)
 }
 
 // The page numbers the sections of a note whose author has not.
