@@ -59,7 +59,6 @@ var (
 	// argument is a reason below.
 	MarksNotKeptFmt = both("剛寫的字沒有留下來：%s", "The words you just wrote were not kept: %s")
 	MarksRetry      = both("再試一次", "Try again")
-	MarksKept       = both("留下來了", "Kept")
 	// MarksNotDeletedFmt and MarksNotUndoneFmt answer a delete and an undo that
 	// did not happen; the argument is a reason.
 	MarksNotDeletedFmt = both("沒有刪除：%s", "Not deleted: %s")

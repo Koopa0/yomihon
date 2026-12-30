@@ -211,11 +211,6 @@ func literal(e ast.Expr) (string, bool) {
 	return s, true
 }
 
-// Known is the refusing half of the pair, so what matters is which values it
-// turns away. FromCookieValue beside it answers with the default for the same
-// inputs, and a reader who lands on one when they asked for the other gets
-// either a page in a language they did not choose or a receipt for a change
-// nothing made.
 func TestKnownAcceptsOnlyTheTwoSpokenLanguages(t *testing.T) {
 	t.Parallel()
 
@@ -241,9 +236,6 @@ func TestKnownAcceptsOnlyTheTwoSpokenLanguages(t *testing.T) {
 			}
 			if got != tt.want {
 				t.Errorf("Known(%q) = %q, want %q", tt.value, got, tt.want)
-			}
-			if normalised := FromCookieValue(tt.value); !tt.known && normalised != ZhHant {
-				t.Errorf("FromCookieValue(%q) = %q; the normalising half must still fall to the default", tt.value, normalised)
 			}
 		})
 	}

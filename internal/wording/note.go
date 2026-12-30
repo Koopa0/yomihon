@@ -117,14 +117,6 @@ var (
 	)
 )
 
-// What the page says once, on arrival, about the change the reader just made.
-// It is split around the two values, which are marked up where they appear.
-var (
-	FlipReceiptBefore  = both("狀態已從 ", "The status changed from ")
-	FlipReceiptBetween = both(" 改為 ", " to ")
-	FlipReceiptAfter   = both("。", ".")
-)
-
 // The panel's label and sentence for a citation that named a note's title.
 var (
 	DiagLinkTitleOnly = both("連結寫到 title", "Link written to a title")

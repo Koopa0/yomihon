@@ -56,10 +56,6 @@ var (
 	Folders        = both("資料夾", "Folders")
 )
 
-// OpenMap is the link from a rail branch to the whole index it is a branch of.
-// The link to a course's own page is ContentsLink.
-var OpenMap = both("開啟索引", "Open the index")
-
 // What the rail says when a projection it would have listed cannot be built.
 var (
 	CoursesMapsAndArtifactsUnavailable = both(
@@ -71,15 +67,8 @@ var (
 	JournalUnavailable        = both("日記目前無法使用。", "Journal is unavailable.")
 )
 
-// CourseOrderOf names a course's own order for the steps the sidebar
-// offers on pages that have no article foot. It carries the path's title, so it
-// is a format. The foot of the article names the step onward with
-// CourseOnwardOf, so landmark navigation does not hear the same name twice.
-var CourseOrderOf = both("%s 的順序", "The order of %s")
-
-// CourseOnwardOf names the step onward from this note inside a course,
-// which the foot of the article offers. The sidebar's steps name the path's
-// whole order with CourseOrderOf.
+// CourseOnwardOf names the step onward from this note inside a course, which the
+// foot of the article offers.
 var CourseOnwardOf = both("%s 從此步往下", "%s onward from this step")
 
 // FolderAdjacency is the other order the foot can walk: the files either side
