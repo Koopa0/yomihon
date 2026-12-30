@@ -62,10 +62,14 @@ func (r *Reader) AncestorHolds(rel string) (string, error) {
 // the only one: see WatchFor.
 func (r *Reader) HoldsBelow(ctx context.Context, rel string) (string, error) {
 	r.WatchFor(rel)
-	if _, err := r.scan(ctx, scanAvailable); err != nil {
-		return "", err
+	_, scanErr := r.scan(ctx, scanAvailable)
+	// What the walk had already found answers before what stopped it: past a
+	// rules file, or a folder that may hold one, the names a fault carries may
+	// be ones those rules withhold.
+	if held, err := r.Watched(); held != "" || err != nil {
+		return held, err
 	}
-	return r.Watched()
+	return "", scanErr
 }
 
 // WatchFor makes every walk of this Reader from now on note whether a folder it

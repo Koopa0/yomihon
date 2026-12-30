@@ -63,7 +63,8 @@ is why the entry point's probe reads `$?`:
 
 | Refusal | Why |
 |---|---|
-| a folder with no rules file of its own that has one above it or inside it | the rules that govern it are not the ones the command would read. Run it from the vault's own folder |
+| a folder with no `System/schemas/vault-schema.toml` of its own that lies inside a vault, or above one | the rules that govern it are not the ones this run would read. The message names the vault's own folder; run it from there |
+| a folder with no rules file, holding a folder that cannot be listed | a rules file may lie in it, so what is withheld is unknown. The message names the folder |
 | a rules file yomihon could not use | permission to report is positive authority, and a rules file it could not load has granted none. This disables `check`, `coverage` and `exists` for the whole vault |
 | a `[path...]` inside a `[privacy] never_egress_dirs` directory | that ground is scanned, but nothing from it may be reported, and an empty answer would read as a clean verdict |
 | a `[path...]` written as an absolute path | a filter names part of the vault from the vault's own root; the vault itself goes after `--root` |

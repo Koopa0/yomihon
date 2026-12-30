@@ -412,33 +412,35 @@ func TestLeftOpenRefusesAFolderInsideOrAboveAVault(t *testing.T) {
 	hidden := openThoughtNote("Hidden thought", "thought", draftFlag, "2026-09-02")
 	shapes := []struct {
 		name string
-		// unknown is a shape whose surroundings cannot be looked at, which is
-		// refused as such rather than as a rules file found.
-		unknown bool
+		// unknown is what is said of a shape whose surroundings cannot be looked
+		// at, which is refused as such rather than as a rules file found. It
+		// names what stopped the look, which no rules file withholds: every
+		// folder on the way there was looked in first.
+		unknown string
 		build   func(t *testing.T) string
 	}{
-		{"started inside the folder the rules withhold", false, func(t *testing.T) string {
+		{"started inside the folder the rules withhold", "", func(t *testing.T) string {
 			t.Helper()
 			wrap := t.TempDir()
 			putOpenThoughtFile(t, wrap, "v/"+schema.ContractRelPath, leftOpenContract)
 			putOpenThoughtFile(t, wrap, "v/Private/Hidden thought.md", hidden)
 			return filepath.Join(wrap, "v", "Private")
 		}},
-		{"started two folders inside the vault", false, func(t *testing.T) string {
+		{"started two folders inside the vault", "", func(t *testing.T) string {
 			t.Helper()
 			wrap := t.TempDir()
 			putOpenThoughtFile(t, wrap, "v/"+schema.ContractRelPath, leftOpenContract)
 			putOpenThoughtFile(t, wrap, "v/Private/2026/Hidden thought.md", hidden)
 			return filepath.Join(wrap, "v", "Private", "2026")
 		}},
-		{"started one folder above a vault", false, func(t *testing.T) string {
+		{"started one folder above a vault", "", func(t *testing.T) string {
 			t.Helper()
 			wrap := t.TempDir()
 			putOpenThoughtFile(t, wrap, "v/"+schema.ContractRelPath, leftOpenContract)
 			putOpenThoughtFile(t, wrap, "v/Private/Hidden thought.md", hidden)
 			return wrap
 		}},
-		{"started above a vault nested below the root", false, func(t *testing.T) string {
+		{"started above a vault nested below the root", "", func(t *testing.T) string {
 			t.Helper()
 			wrap := t.TempDir()
 			putOpenThoughtFile(t, wrap, "a/b/v/"+schema.ContractRelPath, leftOpenContract)
@@ -447,7 +449,7 @@ func TestLeftOpenRefusesAFolderInsideOrAboveAVault(t *testing.T) {
 		}},
 		// What the scan leaves out is where a rules file hides. The withheld
 		// folder is an ordinary one to a command that never learned the rules.
-		{"above a vault whose rules file is a symlink", false, func(t *testing.T) string {
+		{"above a vault whose rules file is a symlink", "", func(t *testing.T) string {
 			t.Helper()
 			wrap, shared := t.TempDir(), t.TempDir()
 			putOpenThoughtFile(t, shared, "vault-schema.toml", leftOpenContract)
@@ -455,7 +457,7 @@ func TestLeftOpenRefusesAFolderInsideOrAboveAVault(t *testing.T) {
 			linkTo(t, filepath.Join(shared, "vault-schema.toml"), filepath.Join(wrap, "Vs", "System", "schemas", "vault-schema.toml"))
 			return wrap
 		}},
-		{"above a vault whose schemas folder is a symlink", false, func(t *testing.T) string {
+		{"above a vault whose schemas folder is a symlink", "", func(t *testing.T) string {
 			t.Helper()
 			wrap, shared := t.TempDir(), t.TempDir()
 			putOpenThoughtFile(t, shared, "vault-schema.toml", leftOpenContract)
@@ -463,7 +465,7 @@ func TestLeftOpenRefusesAFolderInsideOrAboveAVault(t *testing.T) {
 			linkTo(t, shared, filepath.Join(wrap, "Vs", "System", "schemas"))
 			return wrap
 		}},
-		{"above a vault whose System folder is a symlink", false, func(t *testing.T) string {
+		{"above a vault whose System folder is a symlink", "", func(t *testing.T) string {
 			t.Helper()
 			wrap, shared := t.TempDir(), t.TempDir()
 			putOpenThoughtFile(t, shared, "schemas/vault-schema.toml", leftOpenContract)
@@ -471,14 +473,14 @@ func TestLeftOpenRefusesAFolderInsideOrAboveAVault(t *testing.T) {
 			linkTo(t, shared, filepath.Join(wrap, "Vs", "System"))
 			return wrap
 		}},
-		{"above a vault whose System is a file", false, func(t *testing.T) string {
+		{"above a vault whose System is a file", "", func(t *testing.T) string {
 			t.Helper()
 			wrap := t.TempDir()
 			putOpenThoughtFile(t, wrap, "Vf/System", "not a folder\n")
 			putOpenThoughtFile(t, wrap, "Vf/Private/Hidden thought.md", hidden)
 			return wrap
 		}},
-		{"above a vault whose rules file an ignore rule hides from the scan", false, func(t *testing.T) string {
+		{"above a vault whose rules file an ignore rule hides from the scan", "", func(t *testing.T) string {
 			t.Helper()
 			wrap := t.TempDir()
 			putOpenThoughtFile(t, wrap, ".gitignore", "schemas/\n")
@@ -486,7 +488,7 @@ func TestLeftOpenRefusesAFolderInsideOrAboveAVault(t *testing.T) {
 			putOpenThoughtFile(t, wrap, "Vg/Private/Hidden thought.md", hidden)
 			return wrap
 		}},
-		{"above a vault whose System folder cannot be listed", true, func(t *testing.T) string {
+		{"above a vault whose System folder cannot be listed", "because Vu/System could not be listed: permission denied", func(t *testing.T) string {
 			t.Helper()
 			if os.Geteuid() == 0 {
 				t.Skip("directory permissions do not hold for root")
@@ -494,6 +496,53 @@ func TestLeftOpenRefusesAFolderInsideOrAboveAVault(t *testing.T) {
 			wrap := t.TempDir()
 			putOpenThoughtFile(t, wrap, "Vu/"+schema.ContractRelPath, leftOpenContract)
 			putOpenThoughtFile(t, wrap, "Vu/Private/Hidden thought.md", hidden)
+			lockDir(t, filepath.Join(wrap, "Vu", "System"))
+			return wrap
+		}},
+		// The parent is not this vault's, and a folder that was reached through
+		// a link has parents the reader never typed.
+		{"below a folder that cannot be listed", "because a folder above it could not be listed", func(t *testing.T) string {
+			t.Helper()
+			if os.Geteuid() == 0 {
+				t.Skip("directory permissions do not hold for root")
+			}
+			wrap := t.TempDir()
+			putOpenThoughtFile(t, wrap, "above/notes/Hidden thought.md", hidden)
+			// Entered and not listed: the folder below still opens.
+			above := filepath.Join(wrap, "above")
+			if err := os.Chmod(above, 0o100); err != nil { // #nosec G302 -- the test's own temp dir
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.Chmod(above, 0o750); err != nil { // #nosec G302 -- restoring the read bit lets cleanup remove the temp dir
+					t.Errorf("restore %q: %v", above, err)
+				}
+			})
+			return filepath.Join(above, "notes")
+		}},
+		{"a folder where two names are one", `("Notes/\u304b\u3099.md")`, func(t *testing.T) string {
+			t.Helper()
+			wrap := t.TempDir()
+			putTwoNamesThatAreOne(t, wrap, "Notes", hidden)
+			return wrap
+		}},
+		// The colliding pair is in ground the nested vault withholds, so what is
+		// said is the vault, never the pair.
+		{"above a vault that withholds two names that are one", "", func(t *testing.T) string {
+			t.Helper()
+			wrap := t.TempDir()
+			putOpenThoughtFile(t, wrap, "v/"+schema.ContractRelPath, leftOpenContract)
+			putTwoNamesThatAreOne(t, wrap, "v/Private", hidden)
+			return wrap
+		}},
+		{"above a vault whose rules cannot be looked for, over two names that are one", "because Vu/System could not be listed: permission denied", func(t *testing.T) string {
+			t.Helper()
+			if os.Geteuid() == 0 {
+				t.Skip("directory permissions do not hold for root")
+			}
+			wrap := t.TempDir()
+			putOpenThoughtFile(t, wrap, "Vu/"+schema.ContractRelPath, leftOpenContract)
+			putTwoNamesThatAreOne(t, wrap, "Vu/Private", hidden)
 			lockDir(t, filepath.Join(wrap, "Vu", "System"))
 			return wrap
 		}},
@@ -509,9 +558,14 @@ func TestLeftOpenRefusesAFolderInsideOrAboveAVault(t *testing.T) {
 				if exit != 2 || stdout.Len() != 0 {
 					t.Errorf("caught: marks listed from a folder inside or above a vault: exit %d, stdout %q", exit, stdout.String())
 				}
-				if shape.unknown {
-					if want := "yomihon: " + egress.ErrRulesFileUnknown.Error() + "\n"; stderr.String() != want {
-						t.Errorf("stderr = %q, want %q and no path: which folder holds the rules is not known", stderr.String(), want)
+				if shape.unknown != "" {
+					if !strings.Contains(stderr.String(), shape.unknown) {
+						t.Errorf("stderr = %q, want %q", stderr.String(), shape.unknown)
+					}
+					for _, named := range []string{root, "Vu", "System", "Private"} {
+						if strings.Contains(strings.ReplaceAll(stderr.String(), shape.unknown, ""), named) {
+							t.Errorf("stderr names a path (%q): %q", named, stderr.String())
+						}
 					}
 					return
 				}
@@ -543,6 +597,21 @@ func linkTo(t *testing.T, target, link string) {
 	}
 	if err := os.Symlink(target, link); err != nil {
 		t.Skipf("symlinks are not available here: %v", err)
+	}
+}
+
+// putTwoNamesThatAreOne writes a note under both spellings of one name, composed
+// and decomposed, where the filesystem keeps the two apart.
+func putTwoNamesThatAreOne(t *testing.T, root, dir, content string) {
+	t.Helper()
+	putOpenThoughtFile(t, root, dir+"/\u304c.md", content)
+	putOpenThoughtFile(t, root, dir+"/\u304b\u3099.md", content)
+	entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(dir)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Skip("this filesystem folds the two spellings into one file")
 	}
 }
 

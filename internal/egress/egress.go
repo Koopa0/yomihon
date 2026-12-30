@@ -70,10 +70,6 @@ func rulesNearby(root, folder string) error {
 	}
 }
 
-// ErrRulesFileUnknown reports a folder whose surroundings could not be looked at
-// to see whether a rules file governs it. It names no path.
-var ErrRulesFileUnknown = errors.New("yomihon could not tell whether a rules file lies above or inside this folder, because a folder could not be listed")
-
 // NoRulesFile is what a command says, at the top of what it prints for a
 // person, about a folder that has no rules file. It is not a refusal: a folder
 // that declared nothing withholds nothing, and the commands read it as they read
@@ -137,7 +133,9 @@ func Open(ctx context.Context, reader *vault.Reader, links LinkTargets) (*Gate, 
 	case found:
 		return nil, rulesNearby(reader.Name(), near.Folder)
 	case errors.Is(err, schema.ErrRulesFileUnknown):
-		return nil, ErrRulesFileUnknown
+		// What it names is known to be withheld by nothing, which
+		// schema.ErrRulesFileUnknown says why.
+		return nil, err
 	case err != nil:
 		// The decoder's own words are deliberately dropped. A parse failure
 		// names keys from the rules file, and this face exists to hand its

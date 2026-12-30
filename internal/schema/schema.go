@@ -305,8 +305,10 @@ var (
 )
 
 // ErrRulesFileUnknown is a folder whose surroundings could not be looked at, so
-// it is not known to have no rules file. It carries no path: the one that could
-// not be listed is the vault's own to name.
+// it is not known to have no rules file. An error wrapping it may name what lies
+// inside the folder and stopped the look: every folder on the way to it was
+// looked in first and holds no rules file, so nothing withholds that name. What
+// lies above the folder is not the reader's vault, and is not named.
 var ErrRulesFileUnknown = errors.New("could not tell whether a rules file lies above or inside this folder")
 
 // RulesFileNearbyError is a folder with no rules file of its own that sits inside
@@ -333,7 +335,7 @@ func (e *RulesFileNearbyError) Error() string {
 func rulesFileNearby(ctx context.Context, reader *vault.Reader) error {
 	above, err := reader.AncestorHolds(ContractRelPath)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrRulesFileUnknown, err)
+		return fmt.Errorf("%w, because a folder above it could not be listed", ErrRulesFileUnknown)
 	}
 	if above != "" {
 		return &RulesFileNearbyError{Folder: above}
@@ -341,6 +343,9 @@ func rulesFileNearby(ctx context.Context, reader *vault.Reader) error {
 	below, err := reader.HoldsBelow(ctx, ContractRelPath)
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
+	}
+	if unlisted, ok := errors.AsType[*fs.PathError](err); ok {
+		return fmt.Errorf("%w, because %s could not be listed: %w", ErrRulesFileUnknown, unlisted.Path, unlisted.Err)
 	}
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrRulesFileUnknown, err)

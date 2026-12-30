@@ -304,8 +304,10 @@ func contractGuidance(err error) string {
 	}
 }
 
+// commandError says why a command did not run. An error may spell a name from
+// the vault, so it is written as one line no terminal acts on.
 func commandError(stderr io.Writer, err error) int {
-	_, _ = fmt.Fprintf(stderr, "yomihon: %v\n", err) //nolint:errcheck // an already-failing command has no second channel for a stderr failure
+	_, _ = fmt.Fprintf(stderr, "yomihon: %s\n", escapeTerminal(err.Error())) //nolint:errcheck // an already-failing command has no second channel for a stderr failure
 	if guidance := contractGuidance(err); guidance != "" {
 		_, _ = fmt.Fprint(stderr, guidance) //nolint:errcheck // the same already-failing channel
 	}

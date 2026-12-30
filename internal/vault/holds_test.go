@@ -222,7 +222,7 @@ func TestHoldsBelowFindsARulesFileTheScanDoesNotList(t *testing.T) {
 }
 
 // A folder the walk enters and cannot list could hold a rules file, so it is
-// refused rather than counted as holding none, and the error names no path.
+// refused rather than counted as holding none.
 func TestHoldsBelowRefusesAFolderItCannotList(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("directory permissions do not hold here")

@@ -265,6 +265,12 @@ installed.
   and never described. An `exists` report on a name, including a vault path or
   path suffix, may carry a bare `withheld` flag, naming no path, field, or
   value.
+- **The withholding is by folder name, as the commands find it when they look.**
+  A withheld note given a second name by a hard link in another folder is read
+  as that folder's note. A folder with no rules file of its own is walked twice,
+  once for a rules file inside it and once for its notes, and both walks look
+  for one in each folder they enter; a rules file written into a folder after
+  the second walk has passed it is not seen by that run.
 - **`obsidian://open` links and the Copy path control carry the note's
   absolute path inside the page.** Following a link hands that URI to the local
   Obsidian application. Pressing the control writes the path, with the line of

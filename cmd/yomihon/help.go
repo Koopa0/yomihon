@@ -89,6 +89,8 @@ var commandHelp = map[string]string{
 		"finding named scan.unreadable, and the rest of the vault is judged. The\n" +
 		"rules that conclude something is nowhere in the vault report nothing for\n" +
 		"that run, since the file nobody read may hold it, and the finding says so.\n" +
+		"In a folder with no rules file, a folder inside it that cannot be listed\n" +
+		"stops the command and is named: a rules file may lie there.\n" +
 		"\n" +
 		"Exits 0 when nothing named by --deny was found, 1 when something was, and\n" +
 		"2 when the command itself could not run. Findings alone do not fail the\n" +
