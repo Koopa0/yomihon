@@ -71,6 +71,7 @@ func TestProductScriptRegistryIsExact(t *testing.T) {
 		"runninghead.js",
 		"search.js",
 		"shortcuts.js",
+		"shown.js",
 		"sidebar.js",
 		"thought.js",
 		"yomihon.js",

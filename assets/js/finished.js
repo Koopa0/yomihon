@@ -7,6 +7,7 @@
 // drawn as it is now.
 
 import { lapse } from './mark.js';
+import { whenShownAgain } from './shown.js';
 
 export function initFinished() {
   const endpoint = document.querySelector('[data-finished-endpoint]')?.dataset.finishedEndpoint;
@@ -67,7 +68,5 @@ export function initFinished() {
   });
 
   recall();
-  window.addEventListener('pageshow', (event) => {
-    if (event.persisted) recall();
-  });
+  whenShownAgain(recall);
 }

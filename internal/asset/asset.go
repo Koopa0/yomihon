@@ -116,6 +116,7 @@ func buildRegistry() map[string]entry {
 		"langform.js",
 		"search.js",
 		"shortcuts.js",
+		"shown.js",
 		"diagrams.js",
 		"lesson.js",
 		"list.js",

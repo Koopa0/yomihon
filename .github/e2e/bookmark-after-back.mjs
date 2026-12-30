@@ -69,12 +69,12 @@ const notApplied = (message) => { throw new NotApplied(`NOT-APPLIED bookmark-aft
 // that is there to notice. The needles are the module's own statements, and each
 // has to match exactly once in every copy served (see rewriteModule below).
 const MUTATIONS = {
-  // The module never asks where the place is when a page loads.
+  // The module never asks where the place is.
   'never-ask-where-the-place-is': {
     target: SITES[0],
-    needle: '  land();\n  recall();\n',
-    replacement: '  land();\n',
-    label: 'the reading of where the place is when a page loads',
+    needle: 'async function recall() {\n',
+    replacement: 'async function recall() {\n  return;\n',
+    label: 'the reading of where the place is',
   },
   // The control is corrected and the ribbon beside the section is left as the
   // document drew it.
@@ -102,8 +102,8 @@ const MUTATIONS = {
   // A page restored from the back/forward cache is not asked again.
   'ignore-a-persisted-show': {
     target: SITES[3],
-    needle: 'if (event.persisted) recall();',
-    replacement: 'if (event.persisted) return;',
+    needle: '  whenShownAgain(() => {\n    recall();\n',
+    replacement: '  whenShownAgain(() => {\n',
     label: 'the reading of where the place is when a page is restored',
   },
   // An answer that began before a press is drawn after it.

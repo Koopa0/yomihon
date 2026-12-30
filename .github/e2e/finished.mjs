@@ -52,12 +52,12 @@ const MUTATIONS = {
   },
   'never-read-when-a-page-loads': {
     target: SITES[2],
-    needle: '  recall();\n  window.addEventListener',
-    replacement: '  window.addEventListener',
+    needle: '  recall();\n  whenShownAgain(',
+    replacement: '  whenShownAgain(',
   },
   'ignore-a-persisted-show': {
     target: SITES[3],
-    needle: 'if (event.persisted) recall();',
+    needle: 'whenShownAgain(recall);',
     replacement: '',
   },
   'draw-an-answer-older-than-a-press': {

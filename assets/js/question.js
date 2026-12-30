@@ -9,6 +9,7 @@
 // itself.
 import { lapse } from './mark.js';
 import { send } from './marks-send.js';
+import { pageNow, whenShownAgain } from './shown.js';
 
 const today = () => {
   const now = new Date();
@@ -25,9 +26,14 @@ export function initQuestion(marks) {
   // since: what they are now is always asked for.
   const asked = new Map();
   const known = (key, id) => asked.set(key, (asked.get(key) ?? new Set()).add(id));
-  for (const article of articles) {
-    for (const { path, anchor, id } of JSON.parse(article.dataset.questionAsked)) known(keyOf(path, anchor), id);
-  }
+  const learn = (page) => {
+    for (const article of page.querySelectorAll('[data-question-endpoint]')) {
+      for (const { path, anchor, id } of JSON.parse(article.dataset.questionAsked)) known(keyOf(path, anchor), id);
+    }
+  };
+  learn(document);
+  // Each button this page draws no mark at, to be set again when it is shown again.
+  const bound = [];
 
   // questionAt is the open question of a place, null where it has none. Two
   // computers may each have marked it, so there can be more than one.
@@ -77,6 +83,7 @@ export function initQuestion(marks) {
       }
     });
     button.disabled = false;
+    bound.push({ key: keyOf(path, anchor), button, show });
     return show;
   }
 
@@ -130,6 +137,14 @@ export function initQuestion(marks) {
       else bind(article, button, path, anchor, { say })(asked.has(keyOf(path, anchor)));
     }
   }
+
+  whenShownAgain(async () => {
+    const now = await pageNow();
+    if (now) learn(now);
+    for (const { key, button, show } of bound) {
+      if (button.isConnected) questionAt(key).then((there) => show(Boolean(there)), () => {});
+    }
+  });
 
   // lesson.js has already opened and filled this native dialog from the link.
   document.addEventListener('click', (event) => {

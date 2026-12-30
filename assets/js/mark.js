@@ -39,6 +39,7 @@
 
 import { send } from './marks-send.js';
 import { forgetPosition, positionOn, recallPosition, rememberPosition } from './positions.js';
+import { pageNow, whenShownAgain } from './shown.js';
 
 // The distance below the anchor rides on the address as a query, spent and
 // removed here. The anchor itself is the fragment, so a browser running none
@@ -324,6 +325,7 @@ async function takeBack(control, said, made) {
   } else {
     say(said, answer.status === 409 ? control.dataset.markElsewhere : control.dataset.markFailed, 'refused');
     recall();
+    drawRows();
   }
 }
 
@@ -365,6 +367,22 @@ async function recall() {
 // before the move is moved off its place by it. DOMContentLoaded is dispatched
 // just ahead of the move, so what a task queued from it does comes after; the
 // load event is the latest this waits, for a document whose parsing was over
+// drawRows puts the bookmark on the row of the note that holds it, in the lists
+// beside the page, and takes it off every other.
+async function drawRows() {
+  const rows = '.y-shell2__left a.ui-navitem[href]';
+  if (!document.querySelector(rows)) return;
+  const now = await pageNow();
+  if (!now) return;
+  const signs = new Map([...now.querySelectorAll(rows)].map((row) => [row.getAttribute('href'), row.querySelector('.y-bookmark')]));
+  for (const row of document.querySelectorAll(rows)) {
+    const sign = signs.get(row.getAttribute('href'));
+    const drawn = row.querySelector('.y-bookmark');
+    if (drawn && !sign) drawn.remove();
+    if (sign && !drawn) row.insertBefore(document.importNode(sign, true), row.querySelector('.ui-navitem__count'));
+  }
+}
+
 // before this file ran.
 function afterBrowserPlacement(then) {
   let called = false;
@@ -688,8 +706,9 @@ export function initMark() {
   land();
   recall();
   initRemove();
-  window.addEventListener('pageshow', (event) => {
-    if (event.persisted) recall();
+  whenShownAgain(() => {
+    recall();
+    drawRows();
   });
   for (const control of document.querySelectorAll('[data-mark-control]')) {
     const button = control.querySelector('[data-mark-button]');

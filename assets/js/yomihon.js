@@ -21,6 +21,7 @@ import { initRunningHead } from './runninghead.js';
 import { initSearch } from './search.js';
 import { initShortcuts } from './shortcuts.js';
 import { initSidebar } from './sidebar.js';
+import { initShown } from './shown.js';
 import { initThought } from './thought.js';
 import { initQuestion } from './question.js';
 
@@ -29,6 +30,7 @@ function init() {
   root.dataset.js = 'on';
   if ('speechSynthesis' in window) root.dataset.speech = 'on';
 
+  initShown();
   const drawer = initDrawer();
   const sidebar = initSidebar();
   initLangForm();
