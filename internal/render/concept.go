@@ -8,8 +8,9 @@ import (
 
 // conceptLink matches one resolved wikilink as renderWikilink emits it, the
 // unique case only. An ambiguous or broken one is a span, never this shape, so a
-// term the reader cannot reliably follow never opens a sheet.
-var conceptLink = regexp.MustCompile(`<a href="([^"]*)" class="wikilink">`)
+// term the reader cannot reliably follow never opens a sheet. A link written
+// with a heading path also carries the section its hover card cuts.
+var conceptLink = regexp.MustCompile(`<a href="([^"]*)" class="wikilink"(?: data-preview-section="[^"]*")?>`)
 
 // InjectConceptTriggers upgrades the wikilinks pointing at concept notes into
 // concept-sheet triggers, and reports which concepts a body references. A trigger

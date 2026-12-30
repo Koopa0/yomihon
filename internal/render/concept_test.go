@@ -102,16 +102,15 @@ func TestInjectConceptTriggersReadsAnEscapedHref(t *testing.T) {
 // TestInjectConceptTriggersFollowsTheNoteNotTheFragment is the lock for a
 // wikilink that names a section of a concept note. The trigger follows the
 // note: a fragment is an address inside it, not a different destination, and
-// the alias form is the same citation with a different face. The four rows
-// are markdown the page actually writes — plain, aliased, section, and
-// aliased section — rendered through HTML so the fragment is folded where
-// a wikilink becomes an href, then handed to the trigger pass. A lock that
-// started from a pre-folded anchor would leave that fold unexercised.
+// the alias form is the same citation with a different face. The rows are
+// markdown the page actually writes, rendered through HTML so the fragment is
+// folded where a wikilink becomes an href, then handed to the trigger pass. A
+// lock that started from a pre-folded anchor would leave that fold unexercised.
 func TestInjectConceptTriggersFollowsTheNoteNotTheFragment(t *testing.T) {
 	t.Parallel()
 
 	const rel = "Concepts/golang/Section probe.md"
-	dest := "## One section\n\nwords\n"
+	dest := "## One section\n\nwords\n\n## Part 1\n\n### Usage\n\n## Part 2\n\n### Usage\n"
 	r := newRenderer(t, []graph.NoteInput{{RelPath: rel}}, nil, transclusions{rel: dest})
 	lookup := conceptLookup(map[string]string{rel: "section-probe"})
 	href := `/notes/Concepts/golang/Section%20probe.md`
@@ -124,6 +123,8 @@ func TestInjectConceptTriggersFollowsTheNoteNotTheFragment(t *testing.T) {
 		{"alias", "[[Section probe|概念]]", href},
 		{"section", "[[Section probe#One section]]", sectionHref},
 		{"alias with section", "[[Section probe#One section|概念]]", sectionHref},
+		{"heading path", "[[Section probe#Part 2#Usage]]", href + "#usage-2"},
+		{"alias with heading path", "[[Section probe#Part 2#Usage|用法]]", href + "#usage-2"},
 	}
 
 	for _, row := range rows {
