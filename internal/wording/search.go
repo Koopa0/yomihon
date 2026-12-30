@@ -23,18 +23,14 @@ func SearchTitleFor(lang Lang, query string) string {
 	return SearchTitle.In(lang) + both("：", ": ").In(lang) + words
 }
 
-// What the results say about their own limits.
-var (
-	MetadataSearchUnavailable = both("依欄位篩選目前無法使用。", "Filtering by field is unavailable right now.")
-)
-
 // What the search face says when the query itself is refused, and when the
 // index behind it cannot answer. The two refusals name what is wrong with the
 // query rather than restating that it failed.
 var (
-	SearchUnavailable   = both("搜尋目前無法使用。", "Search is unavailable right now.")
-	QueryTooLong        = both("搜尋字串過長", "The query is too long")
-	QueryHasControlByte = both("搜尋字串含有控制字元", "The query contains a control character")
+	SearchUnavailable         = both("搜尋目前無法使用。", "Search is unavailable right now.")
+	MetadataSearchUnavailable = both("依欄位篩選目前無法使用。", "Filtering by field is unavailable right now.")
+	QueryTooLong              = both("搜尋字串過長", "The query is too long")
+	QueryHasControlByte       = both("搜尋字串含有控制字元", "The query contains a control character")
 )
 
 // ListSeparator joins the items of a short list written into a sentence. The
