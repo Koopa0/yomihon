@@ -15,8 +15,7 @@ import (
 // triage view: a per-domain debt scoreboard, a most-leveraged callout, the
 // actionable findings grouped by domain and folded by identity, and the
 // retained informational occurrences. Both renderers share one packing, so
-// their counts agree; the human listing also names each occurrence's line
-// when available.
+// their counts agree, and both say of each finding its rule and its place.
 
 // domainRoots are the folders under which a note's own folder names its
 // knowledge domain. The contract declares them, under the same key the
@@ -45,10 +44,11 @@ func (r domainRoots) of(path string) string {
 // packedItem is one folded group of identical findings — same rule and target
 // within a domain — carrying the running blast radius (fan-in) of the group.
 type packedItem struct {
-	severity   Severity
-	message    string
-	blast      int
-	samplePath string
+	// first is the group's first finding, whose message and place stand for it.
+	first *Finding
+	blast int
+	// more is how many other findings the group folds.
+	more int
 }
 
 // leverageEntry is one high-leverage target: creating it would resolve count
@@ -219,7 +219,9 @@ func domainSections(findings []Finding, roots domainRoots) []domainSection {
 			continue
 		}
 		d := roots.of(f.Path)
-		target := f.Path
+		// With no target, only the same words about the same file are the same
+		// finding: one note can lack two fields.
+		target := f.Path + "\x1f" + f.Message
 		if f.Target != nil {
 			target = *f.Target
 		}
@@ -227,8 +229,10 @@ func domainSections(findings []Finding, roots domainRoots) []domainSection {
 		blast := max(len(f.CollisionMembers), 1)
 		g := groups[key]
 		if g == nil {
-			g = &folded{domain: d, item: packedItem{severity: f.Severity, message: f.Message, samplePath: f.Path}}
+			g = &folded{domain: d, item: packedItem{first: f}}
 			groups[key] = g
+		} else {
+			g.item.more++
 		}
 		g.item.blast += blast
 	}
@@ -241,13 +245,13 @@ func domainSections(findings []Finding, roots domainRoots) []domainSection {
 	for _, d := range slices.Sorted(maps.Keys(byDomain)) {
 		items := byDomain[d]
 		slices.SortStableFunc(items, func(a, b packedItem) int {
-			if c := cmp.Compare(int(b.severity), int(a.severity)); c != 0 {
+			if c := cmp.Compare(int(b.first.Severity), int(a.first.Severity)); c != 0 {
 				return c
 			}
 			if c := cmp.Compare(b.blast, a.blast); c != 0 {
 				return c
 			}
-			return strings.Compare(a.message, b.message)
+			return strings.Compare(a.first.Message, b.first.Message)
 		})
 		out = append(out, domainSection{domain: d, items: items})
 	}
@@ -273,8 +277,8 @@ func sumBlast(items []packedItem) int {
 func humanReport(findings []Finding, roots domainRoots) string {
 	p := pack(findings, roots)
 	var s strings.Builder
-	fmt.Fprintf(&s, "%d findings: %d error, %d warn, %d hidden (%d planned forward-refs, %d external paths, %d other)\n",
-		len(findings), p.errors, p.warns, p.hidden(), p.planned, p.external, p.otherInfo)
+	fmt.Fprintf(&s, "%s: %d error, %d warn, %d hidden (%d planned forward-refs, %d external paths, %d other)\n",
+		numbered(len(findings), "finding"), p.errors, p.warns, p.hidden(), p.planned, p.external, p.otherInfo)
 
 	if len(p.scoreboard) > 0 {
 		s.WriteString("\ndebt by domain:\n")
@@ -293,7 +297,11 @@ func humanReport(findings []Finding, roots domainRoots) string {
 	for _, sec := range p.sections {
 		fmt.Fprintf(&s, "\n▌ %s\n", sec.domain)
 		for _, i := range sec.items {
-			fmt.Fprintf(&s, "  [%s] %s%s%s\n", i.severity.String(), blastPrefix(i.blast), i.message, humanWhere(i.samplePath))
+			fmt.Fprintf(&s, "  [%s] %s  %s%s", i.first.Severity.String(), i.first.RuleID, blastPrefix(i.blast), i.first.Message)
+			if where := i.where(); where != "" {
+				s.WriteString("  (" + where + ")")
+			}
+			s.WriteByte('\n')
 		}
 	}
 	hiddenHeading := false
@@ -306,11 +314,7 @@ func humanReport(findings []Finding, roots domainRoots) string {
 			s.WriteString("\nhidden (info):\n")
 			hiddenHeading = true
 		}
-		fmt.Fprintf(&s, "  [%s] %s — %s", f.RuleID, f.Message, f.Path)
-		if f.Line != nil {
-			fmt.Fprintf(&s, ":%d", *f.Line)
-		}
-		s.WriteByte('\n')
+		fmt.Fprintf(&s, "  [%s] %s — %s\n", f.RuleID, f.Message, place(f))
 	}
 	return s.String()
 }
@@ -321,7 +325,7 @@ func markdownReport(findings []Finding, roots domainRoots) string {
 	p := pack(findings, roots)
 	var s strings.Builder
 	s.WriteString("# yomihon check\n\n")
-	fmt.Fprintf(&s, "%d findings — **%d error**, **%d warn**, %d hidden.\n\n", len(findings), p.errors, p.warns, p.hidden())
+	fmt.Fprintf(&s, "%s — **%d error**, **%d warn**, %d hidden.\n\n", numbered(len(findings), "finding"), p.errors, p.warns, p.hidden())
 
 	if len(p.scoreboard) > 0 {
 		s.WriteString("## Debt by domain\n\n| domain | error | warn |\n|---|--:|--:|\n")
@@ -342,7 +346,11 @@ func markdownReport(findings []Finding, roots domainRoots) string {
 	for _, sec := range p.sections {
 		fmt.Fprintf(&s, "## %s\n\n", escapeMd(sec.domain))
 		for _, i := range sec.items {
-			fmt.Fprintf(&s, "- `%s` %s%s%s\n", i.severity.String(), blastPrefix(i.blast), escapeMd(i.message), markdownWhere(i.samplePath))
+			fmt.Fprintf(&s, "- `%s` `%s` %s%s", i.first.Severity.String(), i.first.RuleID, blastPrefix(i.blast), escapeMd(i.first.Message))
+			if where := i.where(); where != "" {
+				s.WriteString(" — " + escapeMd(where))
+			}
+			s.WriteByte('\n')
 		}
 		s.WriteByte('\n')
 	}
@@ -352,7 +360,7 @@ func markdownReport(findings []Finding, roots domainRoots) string {
 		for i := range findings {
 			f := &findings[i]
 			if f.Severity == SeverityInfo {
-				fmt.Fprintf(&s, "- `%s` %s — %s\n", f.RuleID, escapeMd(f.Message), escapeMd(f.Path))
+				fmt.Fprintf(&s, "- `%s` %s — %s\n", f.RuleID, escapeMd(f.Message), escapeMd(place(f)))
 			}
 		}
 		s.WriteString("\n</details>\n")
@@ -369,23 +377,34 @@ func leverageTag(planned bool) string {
 	return "broken"
 }
 
-// humanWhere and markdownWhere are the trailing "where" a line carries, and
-// nothing at all when the finding has no path to give. A finding is normally
-// about a file, and the one that is not says a file under a withheld directory
-// could not be read — naming which would describe the ground the rules file
-// closed — and that line ends at its message rather than at an empty bracket.
-func humanWhere(path string) string {
-	if path == "" {
-		return ""
+// where is the place a folded group's line ends with: its first finding's, and
+// how many more there are. It is empty when the finding has no path to give. A
+// finding is normally about a file, and the one that is not says a file under a
+// withheld directory could not be read — naming which would describe the ground
+// the rules file closed — and that line ends at its message rather than at an
+// empty bracket.
+func (i *packedItem) where() string {
+	at := place(i.first)
+	if at == "" || i.more == 0 {
+		return at
 	}
-	return "  (" + path + ")"
+	return at + ", and " + numbered(i.more, "more place")
 }
 
-func markdownWhere(path string) string {
-	if path == "" {
-		return ""
+// place is the file a finding is about and the line in it, where it has one.
+func place(f *Finding) string {
+	if f.Path == "" || f.Line == nil {
+		return f.Path
 	}
-	return " — " + escapeMd(path)
+	return fmt.Sprintf("%s:%d", f.Path, *f.Line)
+}
+
+// numbered is a count and what it counts, in the singular for one.
+func numbered(n int, one string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %ss", n, one)
 }
 
 // blastPrefix is the "×N " marker a folded group of more than one carries, and

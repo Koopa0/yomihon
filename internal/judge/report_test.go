@@ -12,6 +12,53 @@ func link(path string, line int, target string) Finding {
 	}
 }
 
+// An author reads the report to go and mend what it names, so each line says
+// the rule that --deny takes and the line to open, and a folded one says there
+// are more.
+func TestAReportSaysTheRuleAndThePlaceOfEachFinding(t *testing.T) {
+	t.Parallel()
+	once := link("Notes/One.md", 19, "Nobody wrote this")
+	missing := func(field string) Finding {
+		return Finding{RuleID: RuleSchemaRequired, Severity: SeverityError, Path: "Notes/Bare.md", Field: &field, Message: field + " is missing"}
+	}
+	folded := []Finding{link("Notes/A.md", 3, "Twice"), link("Notes/B.md", 7, "Twice")}
+	for _, tt := range []struct {
+		name            string
+		findings        []Finding
+		human, markdown []string
+	}{
+		{
+			"one finding", []Finding{once},
+			[]string{"1 finding: ", "  [warn] link.broken  [[Nobody wrote this]] resolves to no note  (Notes/One.md:19)\n"},
+			[]string{"1 finding — ", "- `warn` `link.broken` [\\[Nobody wrote this]\\] resolves to no note — Notes/One.md:19\n"},
+		},
+		{
+			"one target from two notes", folded,
+			[]string{"2 findings: ", "(Notes/A.md:3, and 1 more place)\n"},
+			[]string{"2 findings — ", " — Notes/A.md:3, and 1 more place\n"},
+		},
+		{
+			"two fields one note lacks", []Finding{missing("slug"), missing("lang")},
+			[]string{"schema.required  slug is missing  (Notes/Bare.md)\n", "schema.required  lang is missing  (Notes/Bare.md)\n"},
+			[]string{"`schema.required` slug is missing — Notes/Bare.md\n", "`schema.required` lang is missing — Notes/Bare.md\n"},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			for _, report := range []struct {
+				text string
+				want []string
+			}{{humanReport(tt.findings, nil), tt.human}, {markdownReport(tt.findings, nil), tt.markdown}} {
+				for _, want := range report.want {
+					if !strings.Contains(report.text, want) {
+						t.Errorf("the report lacks %q:\n%s", want, report.text)
+					}
+				}
+			}
+		})
+	}
+}
+
 // A target is a note's own words, and the markdown report shows it as code. A
 // backtick in it does not end the code: what follows would be read as Markdown,
 // and a link in it would be one the vault never wrote.

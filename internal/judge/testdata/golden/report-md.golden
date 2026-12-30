@@ -16,13 +16,13 @@
 
 ## golang
 
-- `error` frontmatter "status" is not a known field — Concepts/golang/Bad.md
-- `warn` ×2 [\[Foo]\] resolves to no note — Concepts/golang/Map.md
-- `warn` ×2 alias "shared" is declared by 2 notes, so [\[shared]\] cannot resolve deterministically — Concepts/golang/Map.md
-- `warn` [\[Bar]\] resolves to no note — Concepts/golang/Slice.md
-- `warn` based_on -&gt; [\[Missing]\] resolves to nothing — Concepts/golang/Map.md
+- `error` `schema.unknown_key` frontmatter "status" is not a known field — Concepts/golang/Bad.md
+- `warn` `link.broken` ×2 [\[Foo]\] resolves to no note — Concepts/golang/Map.md:12, and 1 more place
+- `warn` `collision.alias` ×2 alias "shared" is declared by 2 notes, so [\[shared]\] cannot resolve deterministically — Concepts/golang/Map.md
+- `warn` `link.broken` [\[Bar]\] resolves to no note — Concepts/golang/Slice.md:10
+- `warn` `provenance.unresolved` based_on -&gt; [\[Missing]\] resolves to nothing — Concepts/golang/Map.md
 
 ## japanese
 
-- `warn` [\[Bar]\] resolves to no note — Concepts/japanese/Kana.md
+- `warn` `link.broken` [\[Bar]\] resolves to no note — Concepts/japanese/Kana.md:8
 
