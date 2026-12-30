@@ -91,12 +91,6 @@ func Open(configDir confdir.ConfigDir, vaultRoot string) (*Store, error) {
 	return &Store{dir: dir, vaultRoot: vaultRoot}, nil
 }
 
-// Path is the file the approvals are kept in. It is what a message names when
-// it tells the owner where to look.
-func (s *Store) Path() string {
-	return s.dir.Join(fileName)
-}
-
 // Approved reports whether the figure at relPath with digest sum is approved,
 // and, when it is not, whether relPath was approved for other bytes: an
 // approval that lapsed when the file changed. No file is no approval. A file

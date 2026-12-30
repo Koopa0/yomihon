@@ -180,11 +180,23 @@ func TestAnApprovedFigureRunsOnlyItsOwnScripts(t *testing.T) {
 func TestUnreadableApprovalsServeNoScript(t *testing.T) {
 	t.Parallel()
 	root := figureVault(t)
-	marks := approvalsFor(t)
-	if err := marks.Approve("Figures/moving.html", sha256.Sum256([]byte(scriptedFigure)), time.Now()); err != nil {
+	configDir := confdir.At(t.TempDir())
+	marks, err := approval.Open(configDir, "/vaults/figures")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(marks.Path(), []byte("{"), 0o600); err != nil {
+	if err = marks.Approve("Figures/moving.html", sha256.Sum256([]byte(scriptedFigure)), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := confdir.VaultDir(configDir, "/vaults/figures")
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := dir.Join("figures.json")
+	if _, err = os.Stat(record); err != nil {
+		t.Fatalf("the approval was not recorded where this test damages it: %v", err)
+	}
+	if err = os.WriteFile(record, []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	srv := newFigureServer(t, root, marks)

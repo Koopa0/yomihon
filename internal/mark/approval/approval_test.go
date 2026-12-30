@@ -20,11 +20,23 @@ var approvedAt = time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC)
 
 func newStore(t *testing.T) *approval.Store {
 	t.Helper()
-	store, err := approval.Open(confdir.At(t.TempDir()), "/vaults/notes")
+	store, _ := newStoreAt(t)
+	return store
+}
+
+// newStoreAt is newStore with the path of the file the approvals are kept in.
+func newStoreAt(t *testing.T) (store *approval.Store, path string) {
+	t.Helper()
+	configDir := confdir.At(t.TempDir())
+	dir, err := confdir.VaultDir(configDir, "/vaults/notes")
+	if err != nil {
+		t.Fatalf("confdir.VaultDir: %v", err)
+	}
+	store, err = approval.Open(configDir, "/vaults/notes")
 	if err != nil {
 		t.Fatalf("approval.Open: %v", err)
 	}
-	return store
+	return store, dir.Join("figures.json")
 }
 
 // TestAnApprovalNamesExactBytes is the approval's whole meaning: it holds for
@@ -107,11 +119,11 @@ func TestUnreadableApprovalsFailClosed(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			store := newStore(t)
-			if err := os.MkdirAll(filepath.Dir(store.Path()), 0o700); err != nil {
+			store, path := newStoreAt(t)
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(store.Path(), []byte(tc.data), 0o600); err != nil {
+			if err := os.WriteFile(path, []byte(tc.data), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			ok, _, err := store.Approved("a.html", sum)
@@ -121,7 +133,7 @@ func TestUnreadableApprovalsFailClosed(t *testing.T) {
 			if approveErr := store.Approve("a.html", sum, approvedAt); !errors.Is(approveErr, approval.ErrUnreadable) {
 				t.Errorf("Approve over %s = %v; want ErrUnreadable", tc.name, approveErr)
 			}
-			after, err := os.ReadFile(store.Path())
+			after, err := os.ReadFile(path) // #nosec G304 -- the path is under t.TempDir
 			if err != nil {
 				t.Fatal(err)
 			}
