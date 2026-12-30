@@ -55,19 +55,6 @@ func TestDynamicContractMapKeysDecode(t *testing.T) {
 	}
 }
 
-// TestAVersionKeyIsAnUnknownKey holds that a rules file declares no version.
-// The key the rules files of an earlier yomihon began with is refused like any
-// key nothing reads, and named: it is not read, not asked for, and not quietly
-// ignored.
-func TestAVersionKeyIsAnUnknownKey(t *testing.T) {
-	t.Parallel()
-
-	_, err := decodeContract([]byte("schema_version = \"1\"\n"+validContract), policySource{})
-	if !errors.Is(err, errUnknownKeys) || !strings.Contains(err.Error(), `"schema_version"`) {
-		t.Errorf("decodeContract(schema_version) error = %v, want the key refused by name", err)
-	}
-}
-
 func TestCoreDecodeErrorsCloseContract(t *testing.T) {
 	t.Parallel()
 

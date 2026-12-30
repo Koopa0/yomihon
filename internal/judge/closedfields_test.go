@@ -43,8 +43,8 @@ func TestDraftMustBeABoolean(t *testing.T) {
 }
 
 // TestTheFieldListIsClosed holds schema.unknown_key to the list yomihon
-// defines and the contract hands out. The derived names and the retired
-// workflow fields are unknown wherever they are written; the type, the draft
+// defines and the contract hands out. The derived names and any name nobody
+// defined are unknown wherever they are written; the type, the draft
 // flag and the names Obsidian reserves need no declaration; a field one type
 // lists is unknown on another declared type and deferred on an undeclared one;
 // and the concept type carries the provenance fields the concept rule names.
@@ -65,7 +65,7 @@ func TestTheFieldListIsClosed(t *testing.T) {
 		want   []string
 	}{
 		{
-			name:   "derived and retired names",
+			name:   "derived names and one nobody defined",
 			path:   "Writing/Probe.md",
 			fields: "type: note\ntitle: Probe\ndomain: golang\nstatus: draft\n",
 			want:   []string{unknown("domain"), unknown("status"), unknown("title")},

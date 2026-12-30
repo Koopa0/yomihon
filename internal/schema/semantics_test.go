@@ -197,7 +197,7 @@ func TestTheFieldListIsClosed(t *testing.T) {
 	const commonLine = `common = ["type", "aliases", "lang", "created"]`
 	const lessonFields = `fields = ["slug", "level", "prerequisites"]`
 	var tests []semanticCase
-	for _, field := range []string{"title", "domain", "status", "updated", "replaces", "topics", "source_kind"} {
+	for _, field := range []string{"title", "domain", "status"} {
 		tests = append(tests,
 			semanticCase{
 				name:    field + " in common",
@@ -225,7 +225,7 @@ func TestTheFieldListIsClosed(t *testing.T) {
 
 // TestTheProvenanceDoorCannotReopenTheClosedList holds the one list a concept
 // may borrow field names from: it names fields beside the ones yomihon
-// defines, and it cannot name one yomihon builds in, derives or has removed,
+// defines, and it cannot name one yomihon builds in or derives,
 // which would let a concept write it with no finding.
 func TestTheProvenanceDoorCannotReopenTheClosedList(t *testing.T) {
 	t.Parallel()
@@ -234,8 +234,6 @@ func TestTheProvenanceDoorCannotReopenTheClosedList(t *testing.T) {
 	var tests []semanticCase
 	shut := []string{
 		"title", "domain",
-		"status", "replaces", "supersedes", "superseded_by", "archived", "published", "topics", "updated",
-		"source_kind", "source_provider", "map_kind",
 		"type", "draft", "tags", "aliases", "cssclasses",
 	}
 	for _, field := range shut {
@@ -243,7 +241,7 @@ func TestTheProvenanceDoorCannotReopenTheClosedList(t *testing.T) {
 			name:    field + " cannot be named",
 			from:    provenance,
 			to:      `concept_requires_provenance = ["based_on", "` + field + `"]`,
-			wantErr: `rules.concept_requires_provenance: "` + field + `" is a field yomihon builds in, derives or has removed`,
+			wantErr: `rules.concept_requires_provenance: "` + field + `" is a field yomihon builds in or derives`,
 		})
 	}
 	for _, field := range []string{"source_locator", "page", "level", "verified_on"} {
@@ -256,8 +254,8 @@ func TestTheProvenanceDoorCannotReopenTheClosedList(t *testing.T) {
 	runSemanticCases(t, tests)
 
 	withoutConcept := replaceContractText(t, semanticallyValidContract, "[types.concept]\n\n", "")
-	withoutConcept = replaceContractText(t, withoutConcept, provenance, `concept_requires_provenance = ["based_on", "status"]`)
-	want := `rules.concept_requires_provenance: "status" is a field yomihon builds in, derives or has removed`
+	withoutConcept = replaceContractText(t, withoutConcept, provenance, `concept_requires_provenance = ["based_on", "title"]`)
+	want := `rules.concept_requires_provenance: "title" is a field yomihon builds in or derives`
 	if got := decodeError(t, withoutConcept); !strings.Contains(got, want) {
 		t.Errorf("decodeContract() with no concept type error = %q, want substring %q", got, want)
 	}

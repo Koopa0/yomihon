@@ -765,7 +765,7 @@ func validateRules(contract *Contract) error {
 	}
 	for _, field := range rules.ConceptRequiresProvenance {
 		if shutProvenanceNames(field) {
-			return fmt.Errorf("rules.concept_requires_provenance: %q is a field yomihon builds in, derives or has removed", field)
+			return fmt.Errorf("rules.concept_requires_provenance: %q is a field yomihon builds in or derives", field)
 		}
 	}
 	if _, hasConcept := contract.typeByName[conceptType]; hasConcept && len(rules.ConceptRequiresProvenance) == 0 {

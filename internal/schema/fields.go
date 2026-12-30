@@ -50,19 +50,11 @@ var obsidianReserved = []string{"tags", "aliases", "cssclasses"}
 // the names Obsidian reserves.
 var builtInFields = append([]string{FieldType, DraftField}, obsidianReserved...)
 
-// removedFields are the names earlier contracts let a note write that yomihon
-// no longer defines. Like the derived names they stay out of the closed list.
-var removedFields = []string{
-	"status", "replaces", "supersedes", "superseded_by", "archived", "published",
-	"topics", "updated", "source_kind", "source_provider", "map_kind",
-}
-
 // shutProvenanceNames reports whether the concept provenance list may not name
-// field: it is built in, derived or removed, so a concept would be let write it
-// with no finding.
+// field: it is built in or derived, so a concept would be let write a derived
+// name with no finding.
 func shutProvenanceNames(field string) bool {
-	return slices.Contains(builtInFields, field) || field == FieldDomain || field == fieldTitle ||
-		slices.Contains(removedFields, field)
+	return slices.Contains(builtInFields, field) || field == FieldDomain || field == fieldTitle
 }
 
 // Fields returns the frontmatter fields yomihon defines, in the order the
