@@ -11210,6 +11210,7 @@ mark[data-mark] {
 /* The actions are there while the note has the keyboard, and the pointer does
    not bring them up: pointing at a note only lights its words. */
 .y-mnote__acts {
+  align-items: flex-start;
   display: none;
   flex-wrap: wrap;
   gap: var(--sp-1) var(--sp-3);
@@ -11246,7 +11247,9 @@ mark[data-mark] {
 }
 
 .y-mnote__more > summary {
+  align-items: center;
   cursor: pointer;
+  display: flex;
   list-style: none;
   min-height: 24px;
   text-decoration: underline;
