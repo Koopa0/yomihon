@@ -3456,7 +3456,7 @@ button.y-freshness__action {
   content: '';
   height: 9px;
   inset-block-start: 50%;
-  inset-inline-start: -15px;
+  inset-inline-start: -9px;
   position: absolute;
   translate: 0 -50%;
   width: 9px;
@@ -3474,7 +3474,8 @@ button.y-freshness__action {
   opacity: 0.6;
 }
 
-.y-margin [lang] {
+.y-margin [lang],
+.y-mnote [lang] {
   font-family: inherit;
 }
 
@@ -11402,6 +11403,7 @@ mark[data-mark] {
 }
 
 .y-mnote__morelist {
+  align-items: flex-start;
   display: flex;
   flex-direction: column;
   gap: var(--sp-1);
@@ -11590,7 +11592,6 @@ mark[data-mark] {
   font: inherit;
   line-height: 24px;
   min-block-size: calc(3 * 24px);
-  outline: 0;
   padding: 0;
   resize: none;
   width: 100%;
@@ -11654,6 +11655,11 @@ mark[data-mark] {
   border: 1px solid var(--line-strong);
   border-radius: var(--r-lg);
   box-shadow: var(--shadow-1);
+/* The card is what shows the focus, as its border. */
+.yomihon .y-mfield__text:focus-visible {
+  outline: 0;
+}
+
   display: flex;
   font-family: var(--font-sans);
   font-size: var(--fs-13);
