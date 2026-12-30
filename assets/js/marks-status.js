@@ -39,9 +39,10 @@ export function createStatus(element) {
     delete element.dataset.idle;
   }
 
-  act.addEventListener('click', () => {
-    const go = run;
-    if (go) go();
+  // The second press of a double one would fall on what the first has put there:
+  // the way back from what it just did.
+  act.addEventListener('click', (event) => {
+    if (event.detail < 2) run?.();
   });
   close.addEventListener('click', clear);
   return { say, clear, says: (text) => said.textContent === text, shown: () => !('idle' in element.dataset), element };
