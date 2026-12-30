@@ -78,6 +78,7 @@ func TestTheMarksPageListsQuestionsAndDraftedThoughts(t *testing.T) {
 			{Kind: machinemarks.Question, Path: "Notes/Source.md", Anchor: "cancel", At: on(2)},
 			{Kind: machinemarks.Question, Path: "Notes/Source.md", Anchor: "wait", At: on(2)},
 			{Kind: machinemarks.Question, Path: "Notes/Other.md", Anchor: "part", At: on(4)},
+			{Kind: machinemarks.Question, Path: "Notes/Source.md", At: on(5)},
 		}, nil
 	}
 	h := handlerOf(from)
@@ -85,15 +86,15 @@ func TestTheMarksPageListsQuestionsAndDraftedThoughts(t *testing.T) {
 		part, cancel, wait       = "Other › Part: Other's opening.", "Source › Cancel: Cancelling is a signal.", "Source › Wait: 辞書はここにあります。"
 		onOther, onCancel, noDay = "On other: Thought one.", "On cancel: Thought two.", "No day: Thought three."
 	)
-	newest := []string{part, onCancel, cancel, wait, onOther, noDay}
+	newest := []string{"Source", part, onCancel, cancel, wait, onOther, noDay}
 	for query, want := range map[string]struct {
 		pressed string
 		rows    []string
 	}{
 		"":                {"Newest first", newest},
 		"?order=sideways": {"Newest first", newest},
-		"?order=oldest":   {"Oldest first", []string{onOther, cancel, wait, onCancel, part, noDay}},
-		"?order=source":   {"By note", []string{"Part: Other's opening.", onOther, onCancel, "Cancel: Cancelling is a signal.", "Wait: 辞書はここにあります。", noDay}},
+		"?order=oldest":   {"Oldest first", []string{onOther, cancel, wait, onCancel, part, "Source", noDay}},
+		"?order=source":   {"By note", []string{"Part: Other's opening.", onOther, "Whole note", onCancel, "Cancel: Cancelling is a signal.", "Wait: 辞書はここにあります。", noDay}},
 	} {
 		body := page(t, h, "/marks"+query, inEnglish)
 		if diff := cmp.Diff(want.rows, openItems(body)); diff != "" {
