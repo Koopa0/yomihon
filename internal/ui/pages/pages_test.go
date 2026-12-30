@@ -77,7 +77,7 @@ func fullHealth() HealthView {
 		FrontmatterUnreadable: []HealthNoteFindings{{Note: ref, Severity: judge.SeverityError, Count: 1}},
 		SchemaFaults:          []HealthNoteFindings{{Note: ref, Severity: judge.SeverityWarn, Count: 3}},
 		UnmappedConcepts:      []nav.NoteRef{other},
-		EmptyBranches:         []snapshot.HealthEmptyBranch{{Map: nav.NoteRef{Name: "Reading map", RelPath: "Maps/Reading map.md"}, Heading: "Waiting", Level: 2}},
+		EmptyBranches:         []snapshot.HealthEmptyBranch{{Map: nav.NoteRef{Name: "Reading map", RelPath: "Maps/Reading map.md"}, Heading: "Waiting"}},
 	}
 }
 
@@ -355,7 +355,7 @@ func TestWhatTheVaultSaysIsWrittenAsText(t *testing.T) {
 		"health":      Health(health, chrome),
 		"search":      Search(SearchView{Query: hostile, Total: 1, Results: []SearchResult{{RelPath: hostile, Title: hostile, Language: hostile, TitleRuns: runs, Lead: runs, WhereRuns: runs, AliasRuns: runs, TagRuns: runs, Kind: hostile}}, Near: SearchNear{Word: hostile, Href: hostile}, Fault: fault, Unavailable: hostile}, chrome),
 		"panel":       SearchPanel(SearchPanelView{Query: hostile, Total: 1, Notes: []SearchPanelNote{{TitleRuns: runs, Folder: hostile, Href: hostile}}, Folders: []SearchPanelFolder{{NameRuns: runs, Parent: hostile, Href: hostile}}}, wording.En),
-		"course":      Syllabus(PathView{Title: hostile, RelPath: hostile, GuideHref: hostile, Entries: 1, Branches: []PathBranchView{{Heading: hostile, Anchor: hostile, Items: []PathItemView{{Entry: &entry}}}}, Action: CourseAction{Href: hostile, Lesson: hostile}}, chrome),
+		"course":      Syllabus(PathView{Title: hostile, GuideHref: hostile, Entries: 1, Branches: []PathBranchView{{Heading: hostile, Anchor: hostile, Items: []PathItemView{{Entry: &entry}}}}, Action: CourseAction{Href: hostile, Lesson: hostile}}, chrome),
 		"file":        File(FileView{Kind: FileInfo, Title: hostile, RelPath: hostile, ContentType: hostile}, chrome),
 		"folder":      Folder(FolderView{Title: hostile, Crumbs: []nav.NoteRef{ref}, List: List{Label: hostile, Filter: &ListFilter{Hint: hostile, Value: hostile, Action: hostile}, Groups: []ListGroup{{Heading: hostile, Rows: []ListRow{{Title: hostile, Href: hostile, Fact: hostile, Before: hostile, Match: hostile, After: hostile}}}}}}, chrome),
 		"index":       ListIndex(ListIndexView{Shelf: shelf, Fault: fault}, chrome),

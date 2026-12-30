@@ -94,7 +94,7 @@ func TestHealthCoverage(t *testing.T) {
 	if diff := cmp.Diff([]nav.NoteRef{ref("Alone", "Concepts/Alone.md"), ref("Essay only", "Concepts/Essay only.md")}, h.UnmappedConcepts); diff != "" {
 		t.Errorf("UnmappedConcepts (-want +got):\n%s", diff)
 	}
-	if diff := cmp.Diff([]HealthEmptyBranch{{Map: ref("Go", "Maps/Go.md"), Heading: "Waiting", Level: 2}}, h.EmptyBranches); diff != "" {
+	if diff := cmp.Diff([]HealthEmptyBranch{{Map: ref("Go", "Maps/Go.md"), Heading: "Waiting"}}, h.EmptyBranches); diff != "" {
 		t.Errorf("EmptyBranches (-want +got):\n%s", diff)
 	}
 	if got := open(t, files, nil).Current().Health().UnmappedConcepts; got != nil {

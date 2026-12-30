@@ -49,7 +49,7 @@ templ sidebar(s Sidebar, c layouts.Chrome) {
 			case SidebarIndex:
 				@indexBody(s, c.Lang)
 		}
-		@railFoot(s.Vault, c.Lang)
+		@railFoot(s.VaultName, c.Lang)
 	</aside>
 	@settleRail(c, s.FilterShown(c.Lang))
 }
@@ -192,7 +192,6 @@ templ bookRailEntry(c layouts.Chrome, entry PathEntryView, note *NoteView) {
 	} else {
 		<span
 			class="ui-navitem y-navitem--broken"
-			data-resolution={ entryResolutionCode(entry.Kind) }
 			title={ entryResolutionTitle(entry.Kind, c.Lang) }
 		>
 			<span class="y-navmark y-navmark--warn" aria-hidden="true">!</span>

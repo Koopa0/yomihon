@@ -188,10 +188,10 @@ func NewMapIndex(maps []nav.Map, roles schema.NavigationRoles, closure nav.Closu
 }
 
 // countBranches totals a map's branches at every depth.
-func countBranches(branches []nav.Branch) int {
+func countBranches(branches []*nav.Branch) int {
 	total := len(branches)
-	for i := range branches {
-		total += countBranches(branches[i].Subbranches)
+	for _, b := range branches {
+		total += countBranches(b.Subbranches)
 	}
 	return total
 }

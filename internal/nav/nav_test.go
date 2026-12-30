@@ -132,7 +132,7 @@ func TestNewReadsTheScanItIsGiven(t *testing.T) {
 		c.JournalDir(), c.ArticleLanguage(), c.AuthoredDate())
 
 	wantNotes := []NoteSummary{
-		{Title: "Nine", RelPath: "Concepts/9.md", Type: "concept", Draft: true, Modified: taken},
+		{Title: "Nine", RelPath: "Concepts/9.md", Draft: true, Modified: taken},
 		{Title: "10", RelPath: "Concepts/10.md", Modified: taken},
 	}
 	if diff := cmp.Diff(wantNotes, m.KnowledgeNotes()); diff != "" {
@@ -269,14 +269,11 @@ func TestKnowledgeNotes(t *testing.T) {
 	if diff := cmp.Diff([]string{"Concepts/typed.md", "Concepts/untyped.md"}, relPaths(m.KnowledgeNotes(), summaryPath)); diff != "" {
 		t.Errorf("declared layer (-want +got):\n%s", diff)
 	}
-	if !m.KnowledgeScoped() {
-		t.Error("KnowledgeScoped = false under a declared layer")
-	}
 
 	f.contract = new(schema.Contract)
 	m = f.model(t)
-	if got := len(m.KnowledgeNotes()); got != 4 || m.KnowledgeScoped() {
-		t.Errorf("no contract: %d notes, scoped = %t, want all 4 and no layer", got, m.KnowledgeScoped())
+	if got := len(m.KnowledgeNotes()); got != 4 {
+		t.Errorf("no contract: %d notes, want all 4", got)
 	}
 	if m.DeclaredClosure().Closed() || m.JournalClosure().Closed() {
 		t.Error("no contract closed a projection: nothing was declared, so nothing is withheld")
@@ -315,7 +312,7 @@ func TestADeclarationThatCannotBeReadWithholdsOnlyWhatItDeclares(t *testing.T) {
 					t.Errorf("%s closure: closed %t, says %q, want the reason to hold %q", closure.name, closure.got.Closed(), diagnostic, closure.want)
 				}
 			}
-			if m.MapCount() != 0 || len(m.Placements("Concepts/A.md")) != 0 {
+			if len(m.Maps()) != 0 || len(m.Placements("Concepts/A.md")) != 0 {
 				t.Error("a map was built from a declaration that could not be read")
 			}
 			if len(m.KnowledgeNotes()) != 2 || len(m.Folders()) != 2 {
@@ -340,20 +337,20 @@ func TestWithoutInstanceProjections(t *testing.T) {
 
 	type projection struct {
 		Paths, Maps, Placements, Shelf    int
-		Scoped, Closed                    bool
+		Closed                            bool
 		Folders, Notes, Journals, Reports int
 	}
 	read := func(m *Model) projection {
 		return projection{
-			m.PathCount(), m.MapCount(), len(m.Placements("Concepts/A.md")), len(m.ShelfFolders()),
-			m.KnowledgeScoped(), m.DeclaredClosure().Closed(),
-			len(m.Folders()), len(m.KnowledgeNotes()), m.JournalCount(), len(m.Reports()),
+			len(m.Paths()), len(m.Maps()), len(m.Placements("Concepts/A.md")), len(m.ShelfFolders()),
+			m.DeclaredClosure().Closed(),
+			len(m.Folders()), len(m.KnowledgeNotes()), len(m.Journal()), len(m.Reports()),
 		}
 	}
-	if diff := cmp.Diff(projection{0, 0, 0, 4, false, true, 4, 3, 1, 1}, read(withheld)); diff != "" {
+	if diff := cmp.Diff(projection{0, 0, 0, 4, true, 4, 3, 1, 1}, read(withheld)); diff != "" {
 		t.Errorf("withheld model (-want +got):\n%s", diff)
 	}
-	if diff := cmp.Diff(projection{1, 1, 2, 2, true, false, 4, 3, 1, 1}, read(m)); diff != "" {
+	if diff := cmp.Diff(projection{1, 1, 2, 2, false, 4, 3, 1, 1}, read(m)); diff != "" {
 		t.Errorf("source model (-want +got):\n%s", diff)
 	}
 	if got := withheld.DeclaredClosure().Claim().Diagnostic(); got != "contract moved" {
@@ -389,7 +386,7 @@ func TestJournal(t *testing.T) {
 		{Title: "2025-08-06", RelPath: "Diary/2025-08-06.md", Date: "2025-08-06"},
 		{Title: "2025-08-05 night", RelPath: "Diary/2025-08-05 night.md", Date: "2025-08-05"},
 		{Title: "2025-08-05 a", RelPath: "Diary/2025-08-05 a.md", Date: "2025-08-05"},
-		{Title: "Fourth", RelPath: "Diary/2025-08-04.md", Date: "2025-08-04", Modified: touched},
+		{Title: "Fourth", RelPath: "Diary/2025-08-04.md", Date: "2025-08-04"},
 		{Title: "2025-08-03 empty", RelPath: "Diary/2025-08-03 empty.md", Date: "2025-08-03"},
 		{Title: "v2025-08-01", RelPath: "Diary/v2025-08-01.md"},
 		{Title: "2025_08_01", RelPath: "Diary/2025_08_01.md"},
@@ -398,12 +395,9 @@ func TestJournal(t *testing.T) {
 	if diff := cmp.Diff(want, m.Journal()); diff != "" {
 		t.Errorf("Journal (-want +got):\n%s", diff)
 	}
-	if !m.InJournal("Diary/2025-08-06.md") || m.InJournal("Concepts/2025-08-08.md") {
-		t.Error("InJournal does not answer for the declared folder")
-	}
 
 	f.contract = editedContract(t, `journal = "Diary"`, "")
-	if m := f.model(t); m.JournalCount() != 0 || m.JournalClosure().Closed() || m.InJournal("Diary/2025-08-06.md") {
+	if m := f.model(t); len(m.Journal()) != 0 || m.JournalClosure().Closed() {
 		t.Error("a vault that names no journal has one, or says one was withheld")
 	}
 }
@@ -457,46 +451,6 @@ func TestReports(t *testing.T) {
 	}
 }
 
-// TestACallerCannotReachTheModel holds the snapshot every request reads at
-// once: what a page was handed is its own to change.
-func TestACallerCannotReachTheModel(t *testing.T) {
-	t.Parallel()
-
-	f := folder{files: map[string]string{
-		"Concepts/deep/A.md": "", "A/Dup.md": "", "B/Dup.md": "",
-		"Maps/M.md": "---\ntype: moc\n---\n## Shelf\n### Low\n- [[A]]\n",
-		"Maps/C.md": "---\ntype: study-path\n---\n## Shelf {sequence=primary}\n- [[Dup]]\n\t- side {sequence=local}\n\t\t- [[A]]\n## Loose\n- [[A]]\n",
-	}}
-	m := f.model(t)
-
-	m.Folders()[0].Subfolders[0].Notes[0].Name = "changed"
-	_, subfolders, _ := m.Directory("Concepts")
-	subfolders[0].Notes[0].Name = "changed"
-	_, siblings := m.Siblings("Concepts/deep/A.md")
-	siblings[0].Name = "changed"
-	m.Placements("Concepts/deep/A.md")[0].Headings[0] = "changed"
-	m.Maps()[0].Branches[0].Subbranches[0].Entries[0].Name = "changed"
-	m.Map("Maps/M.md").Branches[0].Heading = "changed"
-	for _, course := range []*Course{&m.Paths()[0], m.Path("Maps/C.md")} {
-		course.Diagnostics[0].Rule = "changed"
-		course.Groups[0].Items[0].Entry.Candidates[0] = "changed"
-		course.Groups[0].Items[1].Group.Items[0].Entry.Name = "changed"
-	}
-
-	fresh := f.model(t)
-	for _, pair := range [][2]any{
-		{fresh.Folders(), m.Folders()},
-		{fresh.dirNotes, m.dirNotes},
-		{fresh.placementIndex, m.placementIndex},
-		{fresh.Maps(), m.Maps()},
-		{fresh.Paths(), m.Paths()},
-	} {
-		if diff := cmp.Diff(pair[0], pair[1], cmp.AllowUnexported(Course{}, componentInfo{}, branchExit{})); diff != "" {
-			t.Errorf("a caller changed the model (-want +got):\n%s", diff)
-		}
-	}
-}
-
 // TestAPanicLosesOneCourseOrMapAndSaysWhich holds a tree that cannot be built
 // to itself: it is named with the reason, and its neighbors stay.
 func TestAPanicLosesOneCourseOrMapAndSaysWhich(t *testing.T) {
@@ -513,11 +467,11 @@ func TestAPanicLosesOneCourseOrMapAndSaysWhich(t *testing.T) {
 		}
 		return buildPath(n, idx, facts, policy)
 	}
-	f.walkers.mapping = func(n *vault.Note, idx *graph.Index, facts map[string]noteFacts, policy schema.ArtifactPolicy) Map {
+	f.walkers.mapping = func(n *vault.Note, idx *graph.Index, policy schema.ArtifactPolicy) Map {
 		if n.RelPath == "Maps/B-map.md" {
 			panic("walk failed")
 		}
-		return parseMap(n, idx, facts, policy)
+		return parseMap(n, idx, policy)
 	}
 	m := f.model(t)
 

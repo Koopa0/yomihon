@@ -11,9 +11,9 @@ import (
 // title.
 func (g *Generation) Shell(folder string, authority schema.Authority) nav.Shell {
 	projected := nav.Shell{
-		Nav:      g.Navigation(),
-		Governed: authority.Governed(),
-		Vault:    nav.Vault{Name: g.VaultTitle(folder), Notes: g.NoteCount()},
+		Nav:       g.Navigation(),
+		Governed:  authority.Governed(),
+		VaultName: g.VaultTitle(folder),
 	}
 	// Either authority refusing closes the instance-derived navigation and
 	// counts: the two are sampled at different instants and both must answer.

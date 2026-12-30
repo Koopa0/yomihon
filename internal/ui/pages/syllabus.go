@@ -17,7 +17,6 @@ import (
 // entry, so the page never resolves a wikilink.
 type PathView struct {
 	Title     string
-	RelPath   string
 	GuideHref string
 	// ListenHref is the same path as something to be listened to, and is empty
 	// where nothing in it is marked to be read aloud: an offer whose page says
@@ -148,10 +147,6 @@ func (a CourseAction) Verb(lang wording.Lang) string {
 // under, which is how the author attached it, and is carried by that row.
 type PathBranchView struct {
 	Anchor string
-	// Ordinal is a part's number as a roman numeral, the compact form the
-	// rail's jump list uses. The cover's own heading says it in words with
-	// PartLabel, which is language dependent.
-	Ordinal string
 	// Num is a part's position among the parts, from one. Zero for a nested
 	// branch, which has no number of its own.
 	Num     int
@@ -337,7 +332,6 @@ func (v *PathBranchView) runLabel(first int, lang wording.Lang) string {
 func BuildPathView(current *nav.Course, cover *CourseCover) PathView {
 	v := PathView{
 		Title:           current.Title,
-		RelPath:         current.RelPath,
 		GuideHref:       notesHref(current.RelPath),
 		Entries:         current.Planned,
 		Branched:        current.Branched,
@@ -515,7 +509,6 @@ func buildPathBranch(g *nav.PathGroup, depth, num int, cover *CourseCover) (Path
 	}
 	if depth == 0 {
 		sv.Anchor = "part-" + strconv.Itoa(num)
-		sv.Ordinal = roman(num)
 	}
 	// anchors maps a drawn row's source span to its place among the items, so
 	// a side branch can be handed to the row it hangs from.
@@ -585,10 +578,8 @@ func hereAttr(here bool) templ.Attributes {
 	return nil
 }
 
-// A row says three things about how its target resolved: the words a reader
-// sees, the token the markup carries, and the explanation behind the row. A kind
-// none of them answers for is reported as its number rather than aborting — a
-// kind added in navigation compiles here and must not take down every page.
+// entryResolutionLabel is what a row that cannot be opened says of its target;
+// entryResolutionTitle is the explanation behind it.
 func entryResolutionLabel(kind nav.EntryKind, lang wording.Lang) string {
 	switch kind {
 	case nav.EntryUnresolved:
@@ -598,22 +589,8 @@ func entryResolutionLabel(kind nav.EntryKind, lang wording.Lang) string {
 	case nav.EntryNonInstance:
 		return wording.EntryNonInstance.In(lang)
 	default:
-		return entryResolutionCode(kind)
+		return ""
 	}
-}
-
-// entryResolutionCode is the stable machine token carried by data-resolution. It
-// stays English; entryResolutionLabel owns the reader's own words. The token
-// itself belongs to navigation, which classified the entry, so this asks for it
-// rather than keeping a copy: a copy goes on stamping the old spelling after the
-// outcome is renamed, and the rail looks right while it says something the rest
-// of the program no longer says.
-func entryResolutionCode(kind nav.EntryKind) string {
-	token, known := kind.Token()
-	if !known {
-		return strconv.Itoa(int(kind))
-	}
-	return token
 }
 
 func entryResolutionTitle(kind nav.EntryKind, lang wording.Lang) string {
@@ -625,8 +602,6 @@ func entryResolutionTitle(kind nav.EntryKind, lang wording.Lang) string {
 	case nav.EntryNonInstance:
 		return wording.EntryNonInstanceTitle.In(lang)
 	default:
-		// A resolved row has nothing to explain, and neither has a kind this
-		// page has no words for: the row already carries its token.
 		return ""
 	}
 }

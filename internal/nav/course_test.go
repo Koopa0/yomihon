@@ -41,7 +41,7 @@ func outline(groups []*PathGroup, indent string) string {
 				continue
 			}
 			e := item.Entry
-			row := append([]string{e.Kind.String()}, e.Candidates...)
+			row := []string{map[EntryKind]string{EntryResolved: "resolved", EntryUnresolved: "unresolved", EntryAmbiguous: "ambiguous", EntryNonInstance: "non-instance"}[e.Kind]}
 			if g.Teaches(e) {
 				row = append(row, "*")
 			}
@@ -104,7 +104,7 @@ func TestACourseIsReadAsDeclared(t *testing.T) {
       2 Nobody wrote this: unresolved *
   B primary 4
     3 L3 unwritten: unresolved *
-    4 Dup: ambiguous x/Dup.md y/Dup.md *
+    4 Dup: ambiguous *
     5 Card: non-instance *
     0 L1: resolved
     6 L4: resolved *
@@ -124,8 +124,8 @@ Elective local 1
 	if diff := cmp.Diff(want, outline(course.Groups, "")); diff != "" {
 		t.Errorf("the course (-want +got):\n%s", diff)
 	}
-	if course.Title != "The course" || course.Type != "study-path" {
-		t.Errorf("course = %q of type %q", course.Title, course.Type)
+	if course.Title != "The course" {
+		t.Errorf("course = %q", course.Title)
 	}
 	if course.Planned != 6 || course.Branched != 4 || course.Drafts != 1 {
 		t.Errorf("planned %d, on side branches %d, drafts %d, want 6, 4 and 1: L4 is the main line's one draft", course.Planned, course.Branched, course.Drafts)
@@ -145,8 +145,7 @@ Elective local 1
 	}
 }
 
-// TestARowIsNamedByAliasThenTitleThenLinkText holds the one rule courses and
-// maps share. A link to a heading or block keeps its text, so two rows to one
+// TestARowIsNamedByAliasThenTitleThenLinkText holds how a course names a row. A link to a heading or block keeps its text, so two rows to one
 // note name two places.
 func TestARowIsNamedByAliasThenTitleThenLinkText(t *testing.T) {
 	t.Parallel()
@@ -175,12 +174,7 @@ func TestARowIsNamedByAliasThenTitleThenLinkText(t *testing.T) {
 	if diff := cmp.Diff(want, names); diff != "" {
 		t.Errorf("course rows (-want +got):\n%s", diff)
 	}
-	branch := parseMap(&vault.Note{RelPath: "Maps/M.md", Body: body}, resolver("Writing/titled.md", "Writing/untitled.md"), facts, testContract(t).ArtifactPolicy()).Branches[0]
-	names = relPaths(branch.Entries, func(e MapEntry) string { return e.Name })
-	if diff := cmp.Diff(want, names); diff != "" {
-		t.Errorf("map rows (-want +got):\n%s", diff)
-	}
-	if course.Groups[0].Items[0].Entry.Language != "ja" || branch.Entries[0].Language != "ja" {
+	if course.Groups[0].Items[0].Entry.Language != "ja" {
 		t.Error("a row lost the language its note declares")
 	}
 }
@@ -260,14 +254,14 @@ func TestPathPlace(t *testing.T) {
 		"G2": {Part: "One", Asides: []NoteRef{lesson("S1"), lesson("T1")}},
 		"G3": {Part: "One", Asides: []NoteRef{lesson("V1")}},
 		"G4": {Part: "Two"},
-		"S1": {Part: "One", OnBranch: true, Back: lesson("G2")},
-		"S2": {Part: "One", OnBranch: true},
-		"S3": {Part: "One", OnBranch: true, Onward: lesson("G3")},
-		"T1": {Part: "One", OnBranch: true, Back: lesson("G2"), Onward: lesson("G3")},
-		"U1": {Part: "One", OnBranch: true, Onward: lesson("G3")},
-		"V1": {Part: "One", OnBranch: true, Back: lesson("G3"), Onward: lesson("G5")},
-		"W1": {Part: "Two", OnBranch: true, ToContents: true},
-		"X1": {Part: "Two", OnBranch: true, ToContents: true},
+		"S1": {Part: "One", Back: lesson("G2")},
+		"S2": {Part: "One"},
+		"S3": {Part: "One", Onward: lesson("G3")},
+		"T1": {Part: "One", Back: lesson("G2"), Onward: lesson("G3")},
+		"U1": {Part: "One", Onward: lesson("G3")},
+		"V1": {Part: "One", Back: lesson("G3"), Onward: lesson("G5")},
+		"W1": {Part: "Two", ToContents: true},
+		"X1": {Part: "Two", ToContents: true},
 	} {
 		got, found := m.PathPlace("Writing/"+name+".md", "Maps/C.md")
 		if diff := cmp.Diff(want, got); !found || diff != "" {

@@ -202,5 +202,5 @@ func library(t *testing.T) *nav.Model {
 }
 
 func shellOf(model *nav.Model) nav.Shell {
-	return nav.Shell{Nav: model, Vault: nav.Vault{Name: "example-vault", Notes: 12}, Marks: 2}
+	return nav.Shell{Nav: model, VaultName: "example-vault", Marks: 2}
 }

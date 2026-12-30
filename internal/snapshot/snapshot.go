@@ -85,45 +85,32 @@ type RootNotice struct {
 // retains the previous generation. It is assembled at read time from a
 // generation's fixed buildFacts and its owning Store's live liveAttempt.
 type Freshness struct {
-	// BuiltAt is when the generation being reported finished building.
-	BuiltAt time.Time
-	// Complete reports whether that generation read every source it wanted; a
-	// retained stale view keeps it true, and Blocked says what holds the next.
-	Complete bool
 	// Blocked lists the sources that generation never read and the ones the
 	// latest attempt could not, each with its error. Empty means whole.
 	Blocked []BlockedSource
-	// FailedRetries counts the incomplete rebuild attempts in a row behind it.
-	FailedRetries int
 	// LastComplete is when the most recent generation that read every source it
 	// wanted was built, as known when the reported generation was published;
-	// zero means no whole read since startup. It is separate from BuiltAt
-	// because "this page is seconds old" and "the folder was last seen whole an
-	// hour ago" are two facts a reader needs.
+	// zero means no whole read since startup.
 	LastComplete time.Time
 	// Root is a standing directory identity problem, independent of file reads.
 	Root *RootNotice
 }
 
-// buildFacts is one generation's own fixed account of itself: when it finished
-// building, whether it read every source it wanted, the sources it never got,
-// and when a whole read last happened. It is set once and never changes.
+// buildFacts is one generation's own fixed account of itself: the sources it
+// wanted and never got, and when a whole read last happened. It is set once and
+// never changes.
 type buildFacts struct {
-	builtAt      time.Time
-	complete     bool
 	blocked      []BlockedSource
 	lastComplete time.Time
 }
 
 // liveAttempt is a Store's continuously updated account of its latest rebuild
-// attempt: the sources it currently cannot have, and how many attempts in a row
-// came back incomplete. Every Generation published while one is current shares a
+// attempt: the sources it currently cannot have. Every Generation published while one is current shares a
 // pointer to it, so a page serving a retained generation can say so. A value is
 // never changed once stored; the loop that writes it stores a replacement.
 type liveAttempt struct {
-	blocked       []BlockedSource
-	failedRetries int
-	root          *RootNotice
+	blocked []BlockedSource
+	root    *RootNotice
 }
 
 // BlockedSource is one vault path a build wanted, with why it could not have it.
@@ -204,10 +191,6 @@ type Generation struct {
 	// source bound. The scan still lists them as files; Skipped() is the
 	// face that says they were not indexed.
 	sizeSkipped []Skipped
-
-	// noteCount is counted while the folder is read because every page states
-	// it, and the answer must not cost a copy of the file list.
-	noteCount int
 }
 
 // Capture returns a request-local Generation bound to one point-in-time artifact
@@ -250,19 +233,16 @@ func (g *Generation) BasedOnBy(relPath string) []nav.NoteRef {
 
 // Freshness reports how the generation this view holds relates to the folder on
 // disk right now. The build facts are this generation's own, so a response is
-// never told a newer generation's build time beside content it is not showing.
+// never told a newer generation's facts beside content it is not showing.
 // The blocked list unions what this generation never read with what the running
 // attempt cannot read, naming more trouble than the reader suffers but never
 // less. The returned value is the caller's own copy.
 func (g *Generation) Freshness() Freshness {
 	out := Freshness{
-		BuiltAt:      g.built.builtAt,
-		Complete:     g.built.complete,
 		Blocked:      slices.Clone(g.built.blocked),
 		LastComplete: g.built.lastComplete,
 	}
 	attempt := g.freshness.Load()
-	out.FailedRetries = attempt.failedRetries
 	if attempt.root != nil {
 		root := *attempt.root
 		out.Root = &root
@@ -333,14 +313,6 @@ func (g *Generation) NavigationRoles() schema.NavigationRoles {
 // order. The returned slice and entries are independent of the Generation.
 func (g *Generation) Files() []vault.Entry {
 	return g.scan.Files()
-}
-
-// NoteCount reports how many markdown files this generation's reading saw, at
-// every depth and outside any declared knowledge layer. A basename the contract
-// told the scan to pass over is not counted; a note the reading could not open,
-// or refused for size, is.
-func (g *Generation) NoteCount() int {
-	return g.noteCount
 }
 
 // Skipped is one path this generation saw and did not index. A scan skip
@@ -515,9 +487,7 @@ func (g *Generation) Transclusion(canonicalPath string) (string, bool) {
 type Store struct {
 	ptr atomic.Pointer[Generation]
 
-	// fresh is the live account of the latest build attempt: the sources it
-	// could not have and how many attempts in a row came back incomplete. It
-	// carries no build facts — those belong to a generation. The reconciliation
+	// fresh is the live account of the latest build attempt. It carries no build facts — those belong to a generation. The reconciliation
 	// loop is its only writer.
 	fresh atomic.Pointer[liveAttempt]
 
@@ -634,8 +604,8 @@ func (s *Store) buildFirst(ctx context.Context, progress *Progress) error {
 	builtAt := s.now()
 	s.lastRebuild = builtAt
 	s.retry = len(blocked) != 0
-	facts := buildFacts{builtAt: builtAt, complete: len(blocked) == 0, blocked: blocked}
-	if facts.complete {
+	facts := buildFacts{blocked: blocked}
+	if len(blocked) == 0 {
 		facts.lastComplete = builtAt
 		s.lastComplete = builtAt
 	} else {
@@ -757,7 +727,7 @@ func (s *Store) rescan(ctx context.Context) {
 	// Cleared before the swap, so a reader of the new generation sees no stale trouble.
 	s.fresh.Store(&liveAttempt{root: s.fresh.Load().root})
 	builtAt := s.now()
-	s.publish(candidate, scan, &buildFacts{builtAt: builtAt, complete: true, lastComplete: builtAt}, "vault snapshot rebuilt")
+	s.publish(candidate, scan, &buildFacts{lastComplete: builtAt}, "vault snapshot rebuilt")
 	s.retry = false
 	s.consecutiveIncomplete = 0
 	s.incompleteSincePublish = 0
@@ -830,15 +800,14 @@ func (s *Store) publishOnceDegraded(candidate *Generation, scan vault.Scan, bloc
 	if s.incompleteSincePublish < degradeAfter {
 		return
 	}
-	facts := buildFacts{builtAt: s.now(), blocked: blocked, lastComplete: s.lastComplete}
+	facts := buildFacts{blocked: blocked, lastComplete: s.lastComplete}
 	s.publish(candidate, scan, &facts, "vault snapshot published without its unreadable sources")
 }
 
 // noteIncomplete records one incomplete rebuild attempt and schedules the next
 // expensive retry. A failure over a file domain that changed since the last
 // attempt restarts the schedule: the world moved, so this is a new failure. The
-// blocked sources and the running count go to the live record, which is how a
-// page serving the retained generation can say the folder has moved on.
+// blocked sources go to the live record, which is how a page serving the retained generation can say the folder has moved on.
 func (s *Store) noteIncomplete(scan vault.Scan, blocked []BlockedSource) {
 	if !s.incompleteScan.SameFiles(scan) {
 		s.consecutiveIncomplete = 0
@@ -848,7 +817,7 @@ func (s *Store) noteIncomplete(scan vault.Scan, blocked []BlockedSource) {
 	s.incompleteScan = scan
 	s.nextRetry = s.now().Add(retryDelay(s.consecutiveIncomplete))
 	s.retry = true
-	s.fresh.Store(&liveAttempt{blocked: blocked, failedRetries: s.consecutiveIncomplete, root: s.fresh.Load().root})
+	s.fresh.Store(&liveAttempt{blocked: blocked, root: s.fresh.Load().root})
 	s.log.Warn("vault snapshot incomplete; retaining previous generation",
 		"scan_problems", len(scan.Problems()),
 		"scan_skipped", len(scan.Skipped()),
@@ -894,7 +863,6 @@ func (s *Store) buildGeneration(
 	}
 	entries = b.omitDeclaredBasenames(entries, s.contract)
 	progress.begin(len(entries))
-	noteCount := markdownCount(entries)
 	// One contract judges every note of this build, so it is resolved once here
 	// rather than once per note. It is only built here: the verdict itself is
 	// drawn inside derive, under the guard that contains a note's parse panic.
@@ -989,22 +957,10 @@ func (s *Store) buildGeneration(
 		skippedNotes:   b.skippedNotes,
 		figures:        b.figures,
 		sizeSkipped:    b.sizeSkipped,
-		noteCount:      noteCount,
 	}
 	gen.markdown = render.New(graphIndex, gen, gen, gen).WithFigures(gen)
 	s.troubles = b.troubles
 	return gen, b.blocked, nil
-}
-
-// markdownCount is how many of these entries are notes.
-func markdownCount(entries []vault.Entry) int {
-	total := 0
-	for _, entry := range entries {
-		if vault.IsMarkdown(entry.Path()) {
-			total++
-		}
-	}
-	return total
 }
 
 // build is the set of collections one reading of the folder fills, owned
@@ -1373,8 +1329,8 @@ func (s *Store) logBuild(message string, gen *Generation, scan vault.Scan) {
 		"scan_problems", len(scan.Problems()),
 		"scan_skipped", len(scan.Skipped()),
 		"indexed", gen.search.Len(),
-		"paths", gen.navigation.PathCount(),
-		"maps", gen.navigation.MapCount(),
+		"paths", len(gen.navigation.Paths()),
+		"maps", len(gen.navigation.Maps()),
 		"journal", len(gen.navigation.Journal()),
 		"reports", len(gen.navigation.Reports()),
 		"slot_lessons", gen.slots.Len(),

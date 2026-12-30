@@ -25,57 +25,27 @@ func (m *Model) Placements(relPath string) []Placement {
 	if m == nil {
 		return nil
 	}
-	placements := slices.Clone(m.placementIndex[relPath])
-	for i := range placements {
-		placements[i].Headings = slices.Clone(placements[i].Headings)
-	}
-	return placements
+	return m.placementIndex[relPath]
 }
 
-// IsPath reports whether relPath names one of the study paths. Asking by name
-// costs no copy of the tree.
+// IsPath reports whether relPath names one of the study paths.
 func (m *Model) IsPath(relPath string) bool {
 	return m.indexOfPath(relPath) >= 0
 }
 
 // IsMap reports whether relPath names one of the general maps.
 func (m *Model) IsMap(relPath string) bool {
-	if m == nil {
-		return false
-	}
-	return m.indexOfMap(relPath) >= 0
-}
-
-// Map returns the general map at relPath, or nil when no map in this
-// generation answers to that name.
-func (m *Model) Map(relPath string) *Map {
-	at := m.indexOfMap(relPath)
-	if at < 0 {
-		return nil
-	}
-	cloned := m.maps[at]
-	cloned.Branches = cloneBranches(m.maps[at].Branches)
-	return &cloned
-}
-
-// indexOfMap is where relPath sits among the general maps, or -1.
-func (m *Model) indexOfMap(relPath string) int {
-	if m == nil {
-		return -1
-	}
-	return slices.IndexFunc(m.maps, func(x Map) bool { return x.RelPath == relPath })
+	return m != nil && slices.ContainsFunc(m.maps, func(x Map) bool { return x.RelPath == relPath })
 }
 
 // Path returns the study path at relPath, or nil when no course in this
-// generation answers to that name. What comes back is the caller's own, one
-// course copied rather than all of them.
+// generation answers to that name.
 func (m *Model) Path(relPath string) *Course {
 	at := m.indexOfPath(relPath)
 	if at < 0 {
 		return nil
 	}
-	cloned := m.paths[at].clone()
-	return &cloned
+	return &m.paths[at]
 }
 
 // indexOfPath is where relPath sits among the study paths, or -1.
@@ -97,7 +67,7 @@ func (m *Model) Siblings(relPath string) (dir string, notes []NoteRef) {
 	if m == nil {
 		return dir, nil
 	}
-	return dir, slices.Clone(m.dirNotes[dir])
+	return dir, m.dirNotes[dir]
 }
 
 // buildDirNotes groups every listed file by its directory, keeping the captured
@@ -111,33 +81,24 @@ func buildDirNotes(paths []string, langs, titles map[string]string) map[string][
 	return byDir
 }
 
-// buildPlacementIndex inverts the map trees into a note-path -> placements map.
-// Only resolved entries with a path enter it: a warning row places nothing.
-func buildPlacementIndex(index map[string][]Placement, maps []Map) map[string][]Placement {
+// buildPlacementIndex records in index where each note stands in the maps.
+func buildPlacementIndex(index map[string][]Placement, maps []Map) {
 	for i := range maps {
 		relPath := maps[i].RelPath
-		var walk func(branches []Branch, chain []string)
-		walk = func(branches []Branch, chain []string) {
-			for i := range branches {
-				branch := &branches[i]
+		var walk func(branches []*Branch, chain []string)
+		walk = func(branches []*Branch, chain []string) {
+			for _, branch := range branches {
 				// Concat returns a fresh slice, so sibling branches never
 				// overwrite each other's heading chain.
 				here := slices.Concat(chain, []string{branch.Heading})
-				for _, entry := range branch.Entries {
-					if entry.Kind != EntryResolved || entry.RelPath == "" {
-						continue
-					}
-					index[entry.RelPath] = append(index[entry.RelPath], Placement{
-						MapRelPath: relPath,
-						Headings:   slices.Clone(here),
-					})
+				for _, note := range branch.Notes {
+					index[note] = append(index[note], Placement{MapRelPath: relPath, Headings: here})
 				}
 				walk(branch.Subbranches, here)
 			}
 		}
 		walk(maps[i].Branches, nil)
 	}
-	return index
 }
 
 // Directory returns what a folder holds directly: every file the desk can
@@ -151,10 +112,10 @@ func (m *Model) Directory(dir string) (notes []NoteRef, subfolders []Folder, ok 
 	}
 	notes, listed := m.dirNotes[dir]
 	if node, found := findFolder(m.folders, dir); found {
-		subfolders = cloneFolders(node.Subfolders)
+		subfolders = slices.Clone(node.Subfolders)
 		slices.SortFunc(subfolders, func(a, b Folder) int { return vault.ComparePaths(a.Name, b.Name) })
 	}
-	return slices.Clone(notes), subfolders, listed || len(subfolders) > 0
+	return notes, subfolders, listed || len(subfolders) > 0
 }
 
 // findFolder walks one path of the tree a segment at a time. A directory that

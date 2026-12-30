@@ -272,7 +272,7 @@ func (h *Handler) folder(w http.ResponseWriter, r *http.Request) {
 	lang := origin.Language(r)
 	notes, cover := h.folderCover(snap, dir, notes, lang)
 	view := pages.NewFolderLevel(&pages.FolderInput{
-		Dir: dir, Name: name, VaultName: pageShell.Vault.Name,
+		Dir: dir, Name: name, VaultName: pageShell.VaultName,
 		Notes: notes, Subfolders: subfolders,
 		Model: pageShell.Nav, Query: pages.ParseListQuery(r.URL.Query()), Now: time.Now(),
 		Lang: lang, ArticleLang: articleLanguageLookup(snap),

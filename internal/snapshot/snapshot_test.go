@@ -226,7 +226,7 @@ func TestAGenerationHoldsTheFolder(t *testing.T) {
 	if diff := cmp.Diff(wantReads, h.reads); diff != "" || h.scans != 1 {
 		t.Errorf("reads of one build, after %d scans (-want +got):\n%s", h.scans, diff)
 	}
-	if !gen.Freshness().Complete || h.retry {
+	if len(gen.Freshness().Blocked) != 0 || h.retry {
 		t.Error("a file nobody could use held the folder back")
 	}
 	// The knowledge layer ranks above what is outside it.
@@ -255,10 +255,6 @@ func TestAGenerationHoldsTheFolder(t *testing.T) {
 	}
 	if got := len(h.logged("slot sidecar skipped")); gen.Slots().Len() != 1 || got != 1 {
 		t.Errorf("%d practice sidecars, %d said to be too large, want 1 and 1", gen.Slots().Len(), got)
-	}
-	// Three notes and the one over the bound; the skipped name is no note.
-	if got := gen.NoteCount(); got != 3 {
-		t.Errorf("NoteCount = %d, want 3", got)
 	}
 
 	for _, tt := range []struct {
@@ -335,7 +331,7 @@ func TestAFileThatCannotBeRead(t *testing.T) {
 	const carried, never = "Concepts/Carried.md", "Concepts/Never.md"
 	h := open(t, map[string]string{carried: concept + "words first read\n", "fig.html": "<p></p>"}, shared(t))
 	whole := h.Current()
-	built := whole.Freshness().BuiltAt
+	built := whole.Freshness().LastComplete
 
 	h.fail = map[string]bool{carried: true, never: true, "fig.html": true}
 	h.write(t, carried, concept+"words written later\n")
@@ -348,15 +344,15 @@ func TestAFileThatCannotBeRead(t *testing.T) {
 			t.Fatalf("attempt %d published half a folder", attempt)
 		}
 		// The page served meanwhile says what is wrong without disowning its
-		// own build. The count is of attempts on one state of the folder.
-		want := Freshness{BuiltAt: built, Complete: true, LastComplete: built, Blocked: blocked, FailedRetries: 1}
+		// own build.
+		want := Freshness{LastComplete: built, Blocked: blocked}
 		if diff := cmp.Diff(want, whole.Freshness()); diff != "" {
 			t.Errorf("held freshness (-want +got):\n%s", diff)
 		}
 	}
 	h.write(t, "Concepts/Added 3.md", concept)
 	degraded := h.after(t, scanInterval)
-	want := Freshness{BuiltAt: h.clock, LastComplete: built, Blocked: blocked, FailedRetries: 1}
+	want := Freshness{LastComplete: built, Blocked: blocked}
 	if diff := cmp.Diff(want, degraded.Freshness()); diff != "" {
 		t.Fatalf("degraded freshness (-want +got):\n%s", diff)
 	}
@@ -384,11 +380,11 @@ func TestAFileThatCannotBeRead(t *testing.T) {
 	if note, _ := recovered.Note(carried); note.Stale || !strings.Contains(note.Body, "written later") {
 		t.Errorf("recovered note = %+v, want the text as it is now", note)
 	}
-	if fresh := recovered.Freshness(); !fresh.Complete || len(fresh.Blocked) != 0 || fresh.FailedRetries != 0 {
+	if fresh := recovered.Freshness(); len(fresh.Blocked) != 0 || !fresh.LastComplete.After(built) {
 		t.Errorf("recovered freshness = %+v", fresh)
 	}
 	// A page still showing the degraded folder keeps saying so.
-	if fresh := degraded.Freshness(); fresh.Complete || len(fresh.Blocked) != 2 {
+	if fresh := degraded.Freshness(); len(fresh.Blocked) != 2 {
 		t.Errorf("the degraded generation now calls itself whole: %+v", fresh)
 	}
 }
@@ -441,11 +437,11 @@ func TestStartingWithAFileThatCannotBeRead(t *testing.T) {
 	h := newHarness(t, root, nil)
 	h.fail["A.md"] = true
 	first := h.start(t).Current()
-	if _, ok := first.Note("B.md"); !ok || first.Freshness().Complete {
+	if _, ok := first.Note("B.md"); !ok || len(first.Freshness().Blocked) == 0 {
 		t.Errorf("first generation: B found %t, %+v", ok, first.Freshness())
 	}
 	h.fail = nil
-	if _, ok := h.after(t, scanInterval).Note("A.md"); !ok || !h.Current().Freshness().Complete {
+	if _, ok := h.after(t, scanInterval).Note("A.md"); !ok || len(h.Current().Freshness().Blocked) != 0 {
 		t.Error("the file that can be read again was not")
 	}
 }
@@ -469,13 +465,13 @@ func TestAPanicCostsOneNote(t *testing.T) {
 	served := func(gen *Generation) {
 		t.Helper()
 		want := []BlockedSource{{Path: bad, Reason: reason, ParsePanic: true}}
-		if diff := cmp.Diff(want, gen.Freshness().Blocked); diff != "" || gen.built.complete {
+		if diff := cmp.Diff(want, gen.Freshness().Blocked); diff != "" {
 			t.Errorf("blocked (-want +got):\n%s", diff)
 		}
 		if len(search(t, gen, "good")) != 1 || len(gen.CitedBy("Other.md")) != 1 || !gen.TrackedForwardReference("Owed") {
 			t.Error("the panic cost more than its own note")
 		}
-		if _, ok := gen.Entry(bad); !ok || gen.Graph().Resolve("Bad").Kind != graph.KindUnique || gen.NoteCount() != 3 {
+		if _, ok := gen.Entry(bad); !ok || gen.Graph().Resolve("Bad").Kind != graph.KindUnique {
 			t.Error("the note is taken for one that is not there")
 		}
 	}
@@ -498,7 +494,7 @@ func TestAPanicCostsOneNote(t *testing.T) {
 		t.Error("other bytes that panic were not reported")
 	}
 	h.write(t, bad, "fine words again\n")
-	if gen := h.after(t, maxRetryDelay); !gen.Freshness().Complete {
+	if gen := h.after(t, maxRetryDelay); len(gen.Freshness().Blocked) != 0 {
 		t.Errorf("the note parses again and freshness = %+v", gen.Freshness())
 	}
 
@@ -535,7 +531,7 @@ func TestAContractThatChangesClosesWhatItGranted(t *testing.T) {
 	}
 	granted := func(gen *Generation) bool {
 		t.Helper()
-		courses, artifacts := gen.Navigation().PathCount() == 1, gen.ArtifactPolicy().Available()
+		courses, artifacts := len(gen.Navigation().Paths()) == 1, gen.ArtifactPolicy().Available()
 		if artifacts != courses || artifacts == gen.Navigation().DeclaredClosure().Closed() {
 			t.Errorf("courses listed %t, artifact policy open %t: the two disagree", courses, artifacts)
 		}
@@ -602,9 +598,9 @@ func TestAFolderWithoutAContractThatCanBeRead(t *testing.T) {
 		h := newHarness(t, root, nil)
 		h.capabilities = h.contract.Capabilities(governance)
 		m := h.start(t).Current().Navigation()
-		if m.PathCount() != courses || m.MapCount() != courses || m.DeclaredClosure().Closed() == (courses == 1) || len(m.KnowledgeNotes()) != 2 {
+		if len(m.Paths()) != courses || len(m.Maps()) != courses || m.DeclaredClosure().Closed() == (courses == 1) || len(m.KnowledgeNotes()) != 2 {
 			t.Errorf("%+v: %d courses, %d maps, closed %t, %d notes, want %d courses and maps and both notes",
-				governance, m.PathCount(), m.MapCount(), m.DeclaredClosure().Closed(), len(m.KnowledgeNotes()), courses)
+				governance, len(m.Paths()), len(m.Maps()), m.DeclaredClosure().Closed(), len(m.KnowledgeNotes()), courses)
 		}
 	}
 }
@@ -629,7 +625,7 @@ func TestANameThatCannotBeUsedHoldsNothingBack(t *testing.T) {
 	if diff := cmp.Diff(want, gen.Skipped()); diff != "" {
 		t.Errorf("Skipped (-want +got):\n%s", diff)
 	}
-	if _, ok := gen.Note("Notes/Fresh.md"); !ok || h.retry || !gen.Freshness().Complete {
+	if _, ok := gen.Note("Notes/Fresh.md"); !ok || h.retry || len(gen.Freshness().Blocked) != 0 {
 		t.Error("the name held the rest of the folder back")
 	}
 }

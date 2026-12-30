@@ -50,12 +50,12 @@ func TestACourseIsDrawnAsTheListItsAuthorWrote(t *testing.T) {
 	slicesRow.Finished, arrays.Draft, arrays.Kept, gc.Here = true, true, true, true
 	gc.Branches = []PathBranchView{{Heading: "Optional", Depth: 1, Local: true, Items: []PathItemView{{Entry: &tuning}}}}
 	want := PathView{
-		Title: "Go path", RelPath: coursePath, GuideHref: "/notes/Maps/Go%20path.md", ListenHref: "/listen/Maps/Go%20path.md", OpeningLanguage: "en",
+		Title: "Go path", GuideHref: "/notes/Maps/Go%20path.md", ListenHref: "/listen/Maps/Go%20path.md", OpeningLanguage: "en",
 		Entries: 5, Branched: 1, Drafts: 1,
 		Action: CourseAction{Href: "/notes/Writing/Arrays.md?at=4", Continuing: true, Lesson: "Arrays"},
 		Branches: []PathBranchView{
-			{Anchor: "part-1", Ordinal: "I", Num: 1, Heading: "Data", Items: []PathItemView{{Branch: &PathBranchView{Heading: "Text", Depth: 1, Items: []PathItemView{{Entry: &slicesRow}, {Entry: &arrays}}}}}},
-			{Anchor: "part-2", Ordinal: "II", Num: 2, Heading: "Memory", Items: []PathItemView{{Entry: &gc}, {Entry: &PathEntryView{Name: "Template", Kind: nav.EntryNonInstance, Number: 4, GlossLanguage: "en"}}, {Entry: &PathEntryView{Name: "Unwritten", Kind: nav.EntryUnresolved, Number: 5, GlossLanguage: "en"}}}},
+			{Anchor: "part-1", Num: 1, Heading: "Data", Items: []PathItemView{{Branch: &PathBranchView{Heading: "Text", Depth: 1, Items: []PathItemView{{Entry: &slicesRow}, {Entry: &arrays}}}}}},
+			{Anchor: "part-2", Num: 2, Heading: "Memory", Items: []PathItemView{{Entry: &gc}, {Entry: &PathEntryView{Name: "Template", Kind: nav.EntryNonInstance, Number: 4, GlossLanguage: "en"}}, {Entry: &PathEntryView{Name: "Unwritten", Kind: nav.EntryUnresolved, Number: 5, GlossLanguage: "en"}}}},
 		},
 		Appendix: []PathBranchView{{Heading: "Daily", Items: []PathItemView{{Entry: &routine}}}},
 	}
@@ -78,7 +78,7 @@ func TestACourseIsDrawnAsTheListItsAuthorWrote(t *testing.T) {
 		`<ol class="y-lessons" aria-label="Main line">`, `<li value="1"><a class="y-lesson" href="/notes/Writing/Slices.md"`, `lang="ja">My slices<`, `lang="en">(first of all)<`,
 		`<li value="2">`, `id="part-2"`, `<li value="3"><a class="y-lesson y-lesson--here" href="/notes/Writing/GC.md" aria-current="location">`,
 		`<ol class="y-lessons" aria-label="`+wording.BranchPrefix.In(wording.En)+`Optional">`, `<li value="1"><a class="y-lesson" href="/notes/Writing/Tuning.md"`, `</ol></div></li>`,
-		`<li value="4"><span class="y-lesson y-lesson--broken" data-resolution="non-instance"`, `<li value="5"><span class="y-lesson y-lesson--broken" data-resolution="unresolved"`,
+		`<li value="4"><span class="y-lesson y-lesson--broken" title="`+wording.EntryNonInstanceTitle.In(wording.En), `<li value="5"><span class="y-lesson y-lesson--broken" title="`+wording.EntryUnresolvedTitle.In(wording.En),
 		`Daily`, `<a class="y-ref" href="/notes/Writing/Routine.md"`, `href="/notes/Maps/Go%20path.md"`)
 }
 

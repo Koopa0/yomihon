@@ -52,8 +52,8 @@ const MarksAddress = "/marks"
 type Sidebar struct {
 	Mode  SidebarMode
 	Model *nav.Model
-	// Vault is the folder this sidebar is of, which its foot states.
-	Vault nav.Vault
+	// VaultName is the folder this sidebar is of, which its foot states.
+	VaultName string
 	// DrawerOnly is a page with no column of its own: the sidebar is a drawer
 	// at every width, opened by the header's button, and never stands beside
 	// the page.
@@ -100,7 +100,7 @@ type Sidebar struct {
 // rather than one note: the desk, the lists, a search. selected is the row it
 // stands on, and inFolder the top-level folder it is in, either of them empty.
 func NewLibrarySidebar(shell nav.Shell, selected LibraryItem, inFolder string) Sidebar {
-	return Sidebar{Mode: SidebarLibrary, Model: shell.Nav, Vault: shell.Vault, selected: selected, inFolder: inFolder, marks: shell.Marks}
+	return Sidebar{Mode: SidebarLibrary, Model: shell.Nav, VaultName: shell.VaultName, selected: selected, inFolder: inFolder, marks: shell.Marks}
 }
 
 // NewDrawerSidebar is the sidebar of a page that has no column: the library,
@@ -115,14 +115,14 @@ func NewDrawerSidebar(shell nav.Shell, selected LibraryItem) Sidebar {
 // NewIndexSidebar is the sidebar of the page listing the indexes: the indexes
 // themselves, none of them being read.
 func NewIndexSidebar(shell nav.Shell) Sidebar {
-	return Sidebar{Mode: SidebarIndex, Model: shell.Nav, Vault: shell.Vault}
+	return Sidebar{Mode: SidebarIndex, Model: shell.Nav, VaultName: shell.VaultName}
 }
 
 // NewFolderSidebar is the sidebar of a page about one file that no course or
 // index teaches: the folder it is in and the files beside it.
 func NewFolderSidebar(shell nav.Shell, currentPath string) Sidebar {
 	currentPath = vault.NormalizeNFC(currentPath)
-	s := Sidebar{Mode: SidebarFolder, Model: shell.Nav, Vault: shell.Vault, CurrentPath: currentPath}
+	s := Sidebar{Mode: SidebarFolder, Model: shell.Nav, VaultName: shell.VaultName, CurrentPath: currentPath}
 	if s.Model != nil && currentPath != "" {
 		s.hereDir, s.here = s.Model.Siblings(currentPath)
 	}
@@ -136,7 +136,7 @@ func NewFolderSidebar(shell nav.Shell, currentPath string) Sidebar {
 func NewNoteSidebar(shell nav.Shell, currentPath, noteDomain string) Sidebar {
 	model := shell.Nav
 	currentPath = vault.NormalizeNFC(currentPath)
-	s := Sidebar{Mode: SidebarFolder, Model: model, Vault: shell.Vault, CurrentPath: currentPath}
+	s := Sidebar{Mode: SidebarFolder, Model: model, VaultName: shell.VaultName, CurrentPath: currentPath}
 	if model == nil || currentPath == "" {
 		return s
 	}
@@ -252,9 +252,9 @@ func (s *Sidebar) libraryLinks(lang wording.Lang) []sidebarLink {
 		href  string
 		count int
 	}{
-		{LibraryCourses, wording.Courses, indexHref(courseMode), s.Model.PathCount()},
-		{LibraryIndexes, wording.Maps, indexHref(mapMode), s.Model.MapCount()},
-		{LibraryJournal, wording.Journal, indexHref(journalMode), s.Model.JournalCount()},
+		{LibraryCourses, wording.Courses, indexHref(courseMode), len(s.Model.Paths())},
+		{LibraryIndexes, wording.Maps, indexHref(mapMode), len(s.Model.Maps())},
+		{LibraryJournal, wording.Journal, indexHref(journalMode), len(s.Model.Journal())},
 		{LibraryReports, wording.Reports, indexHref(reportMode), len(s.Model.Reports())},
 		{LibraryMarks, wording.MarksTitle, MarksAddress, s.marks},
 	} {
@@ -312,15 +312,10 @@ func (s *Sidebar) indexLinks() []sidebarLink {
 }
 
 // indexNotes is how many notes an index's branches name that it could reach.
-func indexNotes(branches []nav.Branch) int {
+func indexNotes(branches []*nav.Branch) int {
 	total := 0
-	for i := range branches {
-		for _, entry := range branches[i].Entries {
-			if entry.Kind == nav.EntryResolved {
-				total++
-			}
-		}
-		total += indexNotes(branches[i].Subbranches)
+	for _, b := range branches {
+		total += len(b.Notes) + indexNotes(b.Subbranches)
 	}
 	return total
 }

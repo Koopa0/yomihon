@@ -72,7 +72,6 @@ type Health struct {
 type HealthEmptyBranch struct {
 	Map     nav.NoteRef
 	Heading string
-	Level   int
 }
 
 // HealthNoteFindings is one note the schema had something to say about: how
@@ -256,11 +255,10 @@ type mapCoverage struct {
 func emptyBranchRows(maps []nav.Map) []HealthEmptyBranch {
 	var rows []HealthEmptyBranch
 	for i := range maps {
-		for _, branch := range maps[i].Empty {
+		for _, heading := range maps[i].Empty {
 			rows = append(rows, HealthEmptyBranch{
 				Map:     nav.NoteRef{Name: maps[i].Title, RelPath: maps[i].RelPath},
-				Heading: branch.Heading,
-				Level:   branch.Level,
+				Heading: heading,
 			})
 		}
 	}

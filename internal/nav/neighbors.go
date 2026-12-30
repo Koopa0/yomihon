@@ -67,8 +67,6 @@ type Place struct {
 	// Part is the name of the part the note sits in, empty where it sits in
 	// none. A side branch's lessons sit in the part of the lesson it hangs from.
 	Part string
-	// OnBranch is whether the note is a lesson of a side branch.
-	OnBranch bool
 	// Back is the main-line lesson the branch hangs from, offered on the
 	// branch's first lesson. It is zero everywhere else, and where that lesson
 	// cannot be opened.
@@ -110,7 +108,6 @@ func (m *Model) PathPlace(relPath, pathRel string) (place Place, found bool) {
 		place.Part = info.parts[index]
 	}
 	if info.branch != nil {
-		place.OnBranch = true
 		if index == 0 {
 			place.Back = info.branch.anchor
 		}

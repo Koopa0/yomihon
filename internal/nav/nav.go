@@ -38,7 +38,8 @@ func (c Closure) Claim() schema.Claim { return c.claim }
 func Close(claim schema.Claim) Closure { return Closure{claim: claim} }
 
 // Model is the complete navigation projection, built once and read-only
-// afterward.
+// afterward. Every request reads it at once, so a caller changes nothing in what
+// its methods return.
 type Model struct {
 	coreFaults []CoreFault
 	// navigation records whether contract-derived paths and maps were withheld,
@@ -70,9 +71,6 @@ type Model struct {
 	// because a month of it is a page of its own; a width with room for only a
 	// few takes them where it draws them.
 	journalEntries []JournalEntry
-	// journalDir is the contract's journal capability, so InJournal asks the
-	// same declaration buildJournal did.
-	journalDir schema.JournalDir
 	// reports enumerates the .md reports directly in System/reports/, newest
 	// first. A report lends its first line of prose and nothing more.
 	reports []Report
@@ -81,9 +79,6 @@ type Model struct {
 	// reading and is built in every contract state: a folder whose contract
 	// broke must not show less than one that never had a contract at all.
 	knowledgeNotes []NoteSummary
-	// knowledgeScoped records that the contract declared a knowledge layer, so
-	// knowledgeNotes lists less than the whole folder.
-	knowledgeScoped bool
 
 	// placementIndex maps a note's rel-path to every map placement that lists
 	// it. Read it through Placements.
@@ -134,19 +129,17 @@ func (m *Model) DeclaredClosure() Closure {
 	return m.artifact
 }
 
-// Folders returns the top-level lifecycle folders in vault order. The complete
-// returned tree is independent of the model.
+// Folders returns the top-level lifecycle folders in vault order.
 func (m *Model) Folders() []Folder {
 	if m == nil {
 		return nil
 	}
-	return cloneFolders(m.folders)
+	return m.folders
 }
 
 // ShelfFolders returns the knowledge layer's top-level folders in vault order.
 // Without a declared scope it returns every folder. Each selected folder keeps
-// all its descendants, and the returned tree is independent of the model.
-// A nil model returns nil.
+// all its descendants.
 func (m *Model) ShelfFolders() []Folder {
 	if m == nil {
 		return nil
@@ -157,7 +150,7 @@ func (m *Model) ShelfFolders() []Folder {
 			folders = append(folders, folder)
 		}
 	}
-	return cloneFolders(folders)
+	return folders
 }
 
 // RootNotes returns the files that live at the vault root itself.
@@ -165,37 +158,15 @@ func (m *Model) RootNotes() []NoteRef {
 	if m == nil {
 		return nil
 	}
-	return slices.Clone(m.rootNotes)
+	return m.rootNotes
 }
 
-// PathCount reports how many study paths the model holds, so asking whether
-// there is a course to show costs a length rather than a copy of every tree.
-func (m *Model) PathCount() int {
-	if m == nil {
-		return 0
-	}
-	return len(m.paths)
-}
-
-// MapCount reports how many general maps the model holds.
-func (m *Model) MapCount() int {
-	if m == nil {
-		return 0
-	}
-	return len(m.maps)
-}
-
-// Paths returns the study paths in vault path order. Everything the caller
-// receives is its own: the model is read by every request at once.
+// Paths returns the study paths in vault path order.
 func (m *Model) Paths() []Course {
 	if m == nil {
 		return nil
 	}
-	out := make([]Course, 0, len(m.paths))
-	for i := range m.paths {
-		out = append(out, m.paths[i].clone())
-	}
-	return out
+	return m.paths
 }
 
 // Maps returns every non-path map tree, ordered by domain and title.
@@ -203,7 +174,7 @@ func (m *Model) Maps() []Map {
 	if m == nil {
 		return nil
 	}
-	return cloneMaps(m.maps)
+	return m.maps
 }
 
 // Journal returns every captured journal entry, newest first.
@@ -211,17 +182,7 @@ func (m *Model) Journal() []JournalEntry {
 	if m == nil {
 		return nil
 	}
-	return slices.Clone(m.journalEntries)
-}
-
-// JournalCount reports how many journal entries the model holds, so asking
-// whether there is a journal to offer costs a length rather than a copy of
-// every entry.
-func (m *Model) JournalCount() int {
-	if m == nil {
-		return 0
-	}
-	return len(m.journalEntries)
+	return m.journalEntries
 }
 
 // Reports returns the files captured below System/reports/, newest first.
@@ -229,7 +190,7 @@ func (m *Model) Reports() []Report {
 	if m == nil {
 		return nil
 	}
-	return slices.Clone(m.reports)
+	return m.reports
 }
 
 // KnowledgeNotes returns typed Markdown notes in vault path order.
@@ -237,22 +198,14 @@ func (m *Model) KnowledgeNotes() []NoteSummary {
 	if m == nil {
 		return nil
 	}
-	return slices.Clone(m.knowledgeNotes)
-}
-
-// KnowledgeScoped reports whether KnowledgeNotes lists less than the whole
-// folder. Where nothing was declared, nothing is out of scope and this is
-// false.
-func (m *Model) KnowledgeScoped() bool {
-	return m != nil && m.knowledgeScoped
+	return m.knowledgeNotes
 }
 
 // WithoutInstanceProjections returns a request-local view that keeps ordinary
 // browsing surfaces but closes every artifact-policy-dependent projection; the
 // closure travels with it so a later reader can tell withheld from empty. The
-// recent-notes summary stays, being plain reading, but loses its
-// knowledge-layer citation — that layer is the contract's own claim. The
-// folder shelf returns to the full tree for the same reason.
+// recent-notes summary stays, being plain reading. The folder shelf returns to
+// the full tree, since the knowledge layer is the contract's own claim.
 func (m *Model) WithoutInstanceProjections(closure Closure) *Model {
 	if m == nil {
 		return &Model{artifact: closure}
@@ -262,7 +215,6 @@ func (m *Model) WithoutInstanceProjections(closure Closure) *Model {
 	degraded.paths = nil
 	degraded.maps = nil
 	degraded.knowledgeScope = schema.KnowledgeScope{}
-	degraded.knowledgeScoped = false
 	degraded.placementIndex = nil
 	return &degraded
 }
@@ -273,18 +225,15 @@ func (m *Model) WithoutInstanceProjections(closure Closure) *Model {
 type NoteSummary struct {
 	Title   string
 	RelPath string
-	Type    string
 	// Draft is whether the note declares itself unfinished.
 	Draft    bool
 	Modified time.Time
 }
 
-// JournalEntry is one journal markdown file, carrying the scanner's captured
-// time rather than one read while rendering.
+// JournalEntry is one journal markdown file.
 type JournalEntry struct {
-	Title    string
-	RelPath  string
-	Modified time.Time
+	Title   string
+	RelPath string
 	// Date is the day this entry is for, as an ISO 8601 calendar date, and is
 	// empty where neither the field the contract dates a note by nor the
 	// filename carried one. A journal is read by date, so this is what the
@@ -299,15 +248,6 @@ type Folder struct {
 	RelPath    string
 	Notes      []NoteRef
 	Subfolders []Folder
-}
-
-func cloneFolders(source []Folder) []Folder {
-	cloned := slices.Clone(source)
-	for i := range cloned {
-		cloned[i].Notes = slices.Clone(source[i].Notes)
-		cloned[i].Subfolders = cloneFolders(source[i].Subfolders)
-	}
-	return cloned
 }
 
 // NoteRef is one browsable file: a display name and the vault-relative path
@@ -366,8 +306,8 @@ func lifecycleRank(name string) int {
 }
 
 // New constructs a navigation model from one captured vault projection: entries
-// supply the canonical paths and observed times, and notes the parsed Markdown
-// keyed by canonical path. Every scanned path is on
+// supply the canonical paths and observed times, and notes the
+// parsed Markdown keyed by canonical path. Every scanned path is on
 // the shelf; notes and other files are told apart when the page is built, and
 // only notes are counted. New neither enumerates nor reopens the vault.
 func New(
@@ -385,24 +325,10 @@ func New(
 		panic("nav: New requires a non-nil *graph.Index")
 	}
 
-	observed := slices.Clone(entries)
-	slices.SortFunc(observed, func(a, b vault.Entry) int {
-		return vault.ComparePaths(a.Path(), b.Path())
-	})
-	files := make([]capturedFile, 0, len(observed))
-	for _, entry := range observed {
-		path := entry.Path()
-		note := notes[path]
-		if note != nil {
-			cloned := *note
-			cloned.RelPath = path
-			note = &cloned
-		}
-		files = append(files, capturedFile{
-			path:     path,
-			modified: entry.ModTime(),
-			note:     note,
-		})
+	inOrder := slices.SortedFunc(slices.Values(entries), func(a, b vault.Entry) int { return vault.ComparePaths(a.Path(), b.Path()) })
+	files := make([]capturedFile, 0, len(entries))
+	for _, entry := range inOrder {
+		files = append(files, capturedFile{path: entry.Path(), modified: entry.ModTime(), note: notes[entry.Path()]})
 	}
 	return newModel(files, resolver, roles, scope, policy, journal, articleLang, dated, coreWalkers{path: buildPath, mapping: parseMap})
 }
@@ -433,7 +359,6 @@ func newModel(
 	m := &Model{
 		reports:        buildReports(files, dated),
 		journalEntries: buildJournal(files, journal, dated),
-		journalDir:     journal,
 		knowledgeScope: scope,
 	}
 	langs := noteLanguages(files, articleLang)
@@ -461,7 +386,6 @@ func newModel(
 		facts[p] = known
 	}
 	m.knowledgeNotes = knowledgeNotes
-	m.knowledgeScoped = scope.Available()
 	if m.artifact.Closed() || m.navigation.Closed() {
 		return m
 	}
@@ -482,7 +406,7 @@ func newModel(
 			continue
 		}
 		var mapping Map
-		if fault := guardCoreWalk(ref, func() { mapping = walkers.mapping(n, resolver, facts, policy) }); fault != nil {
+		if fault := guardCoreWalk(ref, func() { mapping = walkers.mapping(n, resolver, policy) }); fault != nil {
 			m.coreFaults = append(m.coreFaults, *fault)
 			continue
 		}
@@ -508,17 +432,13 @@ func newModel(
 }
 
 // noteFacts is what a row that resolves to a note reads off it: whether it is
-// a draft, the declared article language, the declared title a course names the
-// lesson by, and the type it declares. Each is empty when the note declares
-// none. They travel as one value so a builder cannot be handed one of them in
+// a draft, the declared article language, and the declared title a course names
+// the lesson by. Each is empty when the note declares none. They travel as one value so a builder cannot be handed one of them in
 // place of another.
 type noteFacts struct {
 	draft    bool
 	language string
 	title    string
-	// noteType is the type the note declares, which is how a course tells a
-	// row that is a lesson from one that is some other note.
-	noteType string
 }
 
 // collectNavigationNotes projects already parsed notes into entry badges and
@@ -543,7 +463,7 @@ func collectNavigationNotes(
 		// The title the author wrote only: the title falls back to the file
 		// stem, which would name a course row by its file again.
 		title, _ := graph.WrittenTitle(n)
-		facts[p] = noteFacts{draft: schema.Draft(n.Frontmatter), title: title, noteType: n.Type()}
+		facts[p] = noteFacts{draft: schema.Draft(n.Frontmatter), title: title}
 		// Membership is the vault's own declaration, not whether a note happens
 		// to carry a type: a note without frontmatter is still one its author
 		// wrote and still the newest thing they changed.
@@ -551,7 +471,6 @@ func collectNavigationNotes(
 			knowledgeNotes = append(knowledgeNotes, NoteSummary{
 				Title:    graph.TitleOf(n),
 				RelPath:  p,
-				Type:     n.Type(),
 				Draft:    schema.Draft(n.Frontmatter),
 				Modified: file.modified,
 			})
@@ -565,18 +484,8 @@ func collectNavigationNotes(
 
 // The report projection selects by location alone, and the sidebar drawer asks
 // the same question, so the prefix is named once and reached through a
-// predicate rather than copied. The journal directory is a contract
-// declaration; InJournal asks the model that captured it.
+// predicate rather than copied.
 const reportsPrefix = "System/reports/"
-
-// InJournal reports whether relPath lives in the journal this model was built
-// from. An undeclared journal contains nothing.
-func (m *Model) InJournal(relPath string) bool {
-	if m == nil {
-		return false
-	}
-	return m.journalDir.Contains(relPath)
-}
 
 // InReports reports whether relPath is one of the reports: a Markdown file
 // written directly in System/reports/. The shelf, the sidebar and the reading
@@ -608,10 +517,9 @@ func buildJournal(files []capturedFile, journal schema.JournalDir, dated schema.
 			title = graph.TitleOf(file.note)
 		}
 		entries = append(entries, JournalEntry{
-			Title:    title,
-			RelPath:  p,
-			Modified: file.modified,
-			Date:     noteDay(file, dated),
+			Title:   title,
+			RelPath: p,
+			Date:    noteDay(file, dated),
 		})
 	}
 	slices.SortStableFunc(entries, byJournalRecency)

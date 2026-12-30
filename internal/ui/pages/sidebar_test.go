@@ -31,7 +31,7 @@ func TestTheSidebarShowsWhereTheNoteStands(t *testing.T) {
 		"Writing/lessons/go/L02.md": {SidebarCourse, []string{
 			`data-book-path="Maps/Go path.md"`, `href="/courses/Maps/Go%20path.md?from=Writing%2Flessons%2Fgo%2FL02.md"`, `<details open data-book-branch=`,
 			`class="ui-navitem is-active" href="/notes/Writing/lessons/go/L02.md" aria-current="page"`,
-			`data-resolution="non-instance"`, `data-resolution="unresolved"`, `data-resolution="ambiguous"`,
+			wording.EntryNonInstanceTitle.In(wording.En), wording.EntryUnresolvedTitle.In(wording.En), wording.EntryAmbiguousTitle.In(wording.En),
 		}, []string{"y-steps"}},
 		"Maps/Reading map.md":                {SidebarIndex, []string{`href="/notes/Maps/Reading%20map.md" aria-current="page"`, `<span class="ui-navitem__count">1</span>`}, []string{"y-railbook"}},
 		"Concepts/go/C01.md":                 {SidebarFolder, []string{`href="/folders/Concepts/go"`, `href="/notes/Concepts/go/C01.md" aria-current="page"`, `href="/notes/Concepts/go/C02.md"`}, []string{"/notes/Reading%20list.md"}},
