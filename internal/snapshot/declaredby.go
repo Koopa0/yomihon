@@ -33,9 +33,6 @@ type DeclaringNote struct {
 func (g *Generation) DeclaredBy(relPath string) []DeclaringNote {
 	var out []DeclaringNote
 	for _, ref := range g.BasedOnBy(relPath) {
-		if ref.RelPath == relPath {
-			continue
-		}
 		places := declaredPlaces(g.parsed[ref.RelPath], g.graph, relPath)
 		if len(places) > 0 {
 			out = append(out, DeclaringNote{Note: ref, Locations: places})

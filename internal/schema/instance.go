@@ -17,7 +17,7 @@ type ArtifactPolicy struct {
 
 type artifactPolicyState struct {
 	nonInstanceDirs []string
-	source          policySource
+	source          *policySource
 	claim           Claim
 	frozen          bool
 	stale           atomic.Bool
@@ -112,7 +112,7 @@ func noRulesArtifactPolicy() ArtifactPolicy {
 	return ArtifactPolicy{state: &artifactPolicyState{claim: heldClaim(), frozen: true}}
 }
 
-func deriveArtifactPolicy(templates []string, source policySource) ArtifactPolicy {
+func deriveArtifactPolicy(templates []string, source *policySource) ArtifactPolicy {
 	dirs := make([]string, 0, len(templates))
 	claim := heldClaim()
 	for _, original := range templates {

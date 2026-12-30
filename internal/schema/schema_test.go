@@ -125,7 +125,7 @@ func TestAPrivacySectionThatCannotBeHonouredWithholdsEverything(t *testing.T) {
 	} {
 		contract := decode(t, tt.text)
 		policy := contract.PrivacyPolicy()
-		if policy.Available() || policy.Trustworthy() || policy.EgressAllowed("Notes/a.md") || policy.WithheldDirs() != nil {
+		if policy.Available() || policy.Claim().Trustworthy() || policy.EgressAllowed("Notes/a.md") || policy.WithheldDirs() != nil {
 			t.Errorf("%s: the policy is open", tt.name)
 		}
 		if policy.Undeclared() != tt.undeclared || !strings.Contains(policy.Diagnostic(), tt.named) {
@@ -284,7 +284,7 @@ func TestANilContractIsAFolderWithNoRulesOrAnUnreadableOne(t *testing.T) {
 	t.Parallel()
 	var none *Contract
 	if none.EnumValues(FieldType) != nil || none.RequiredFields("lesson") != nil || none.FieldStanding("lesson", "slug") != FieldUnknown ||
-		none.DeclaresType("lesson") || none.RequiresFrontmatter() || none.SkipsBasename("README.md") ||
+		none.RequiresFrontmatter() || none.SkipsBasename("README.md") ||
 		none.ScanBoundary().OutsideScan("a/b.md") || none.Domains().Of("a/b/c.md") != "" || none.PrivacyPolicy().EgressAllowed("a.md") {
 		t.Error("a nil contract declares something")
 	}

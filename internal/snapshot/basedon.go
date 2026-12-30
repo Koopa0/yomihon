@@ -1,13 +1,13 @@
 package snapshot
 
 import (
-	"cmp"
 	"slices"
 	"strings"
 
 	"github.com/koopa0/yomihon/internal/graph"
 	"github.com/koopa0/yomihon/internal/nav"
 	"github.com/koopa0/yomihon/internal/render"
+	"github.com/koopa0/yomihon/internal/schema"
 	"github.com/koopa0/yomihon/internal/vault"
 	"github.com/koopa0/yomihon/internal/wording"
 )
@@ -88,46 +88,22 @@ func placeNamed(link graph.Wikilink) string {
 	return graph.SectionID(link.Heading)
 }
 
-// basedOnBy answers the other direction of a based_on declaration for one
-// generation: which notes named this one as the source they came from. The
-// forward answer is read per request from the note's own frontmatter, and a
-// reverse answer cannot be, so it is inverted once when the generation is
-// built.
-type basedOnBy struct {
-	bySource map[string][]nav.NoteRef
-}
-
-// newBasedOnBy inverts every based_on declaration this generation captured,
-// reading them through the same projection the forward answer uses, so the two
-// directions can never disagree about which note a value named. Only a value
-// that placed exactly one note is inverted: one left as the author's own text
-// names nothing to hang a reverse answer on, and a note naming itself is not a
-// pair.
-func newBasedOnBy(notes []*vault.Note, idx *graph.Index, titles titleFunc) *basedOnBy {
-	b := &basedOnBy{bySource: make(map[string][]nav.NoteRef)}
+// declaringNotes inverts every based_on declaration: the notes naming each path
+// as their source, by the name each shows. It reads them through the projection
+// the forward answer uses, so the two directions cannot disagree about which
+// note a value named. A value that placed no one note is left out, and so is a
+// note naming itself.
+func declaringNotes(notes []*vault.Note, idx *graph.Index, titles titleFunc) map[string][]nav.NoteRef {
+	bySource := make(map[string][]nav.NoteRef)
 	for _, n := range notes {
 		for _, ref := range projectBasedOn(n, idx, titles) {
-			if ref.RelPath == "" || ref.RelPath == n.RelPath {
-				continue
+			if ref.RelPath != "" && ref.RelPath != n.RelPath {
+				bySource[ref.RelPath] = append(bySource[ref.RelPath], nav.NoteRef{Name: titles(n.RelPath), RelPath: n.RelPath})
 			}
-			b.bySource[ref.RelPath] = append(b.bySource[ref.RelPath], nav.NoteRef{
-				Name:    titles(n.RelPath),
-				RelPath: n.RelPath,
-			})
 		}
 	}
-	for source := range b.bySource {
-		slices.SortFunc(b.bySource[source], func(a, c nav.NoteRef) int {
-			return cmp.Or(vault.ComparePaths(a.Name, c.Name), vault.ComparePaths(a.RelPath, c.RelPath))
-		})
-	}
-	return b
-}
-
-// of returns the notes declaring relPath as their source, sorted by the name
-// each shows, and nil when none does. The caller receives its own copy.
-func (b *basedOnBy) of(relPath string) []nav.NoteRef {
-	return slices.Clone(b.bySource[relPath])
+	sortByName(bySource)
+	return bySource
 }
 
 // projectBasedOn lists one note's based_on values as a reader can walk them.
@@ -165,15 +141,9 @@ func (g *Generation) Prerequisites(relPath string) []nav.NoteRef {
 	if n == nil {
 		return nil
 	}
-	values := n.Strings("prerequisites")
-	if values == nil {
-		if s, ok := n.Text("prerequisites"); ok {
-			values = []string{s}
-		}
-	}
 	var out []nav.NoteRef
 	seen := make(map[string]bool)
-	for _, value := range values {
+	for _, value := range n.ListOrText(schema.FieldPrerequisites) {
 		ref, ok := declaredSource(g.graph, titlesIn(g.notes), value)
 		if !ok || (ref.RelPath != "" && ref.RelPath == relPath) {
 			continue
@@ -219,7 +189,7 @@ func basedOnValues(n *vault.Note) []string {
 	if n == nil {
 		return nil
 	}
-	return n.ListOrText("based_on")
+	return n.ListOrText(schema.FieldBasedOn)
 }
 
 func declaredSource(idx *graph.Index, titles titleFunc, value string) (nav.NoteRef, bool) {

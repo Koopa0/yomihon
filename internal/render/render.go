@@ -606,18 +606,6 @@ func neutralizeRendererMarks(body string) string {
 	}, body)
 }
 
-// PageSource is body as the page's parser is handed it: its Obsidian and HTML
-// comments off, and what belongs to the renderer taken out, by the same two
-// steps a page takes. Each step can join text that was apart in body, so a link
-// can be one in this text and not in body; a reader that has to find every link
-// the page will draw reads this as well as body. The page's removal of the
-// heading its title came from is not among the steps, since it only takes text
-// away and leaves a blank line where it did.
-func PageSource(body string) string {
-	stripped, _ := stripBody(body)
-	return neutralizeRendererMarks(stripped.text)
-}
-
 // DropsTitleHeading reports whether the page removes body's title heading
 // because the page's title already says it. A reader of the page then
 // meets those words only as the title, never as a heading of the body.

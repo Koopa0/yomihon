@@ -11,7 +11,6 @@ import (
 
 	"github.com/koopa0/yomihon/internal/report"
 	"github.com/koopa0/yomihon/internal/schema"
-	"github.com/koopa0/yomihon/internal/shell"
 	"github.com/koopa0/yomihon/internal/snapshot"
 	"github.com/koopa0/yomihon/internal/vault"
 )
@@ -36,14 +35,14 @@ func TestTheShelfListsTheWrittenReportsAndNothingElse(t *testing.T) {
 			t.Error(closeErr)
 		}
 	})
-	store, err := snapshot.New(t.Context(), source, slog.New(slog.DiscardHandler), nil, schema.Ungoverned())
+	store, err := snapshot.New(t.Context(), source, slog.New(slog.DiscardHandler), nil, schema.Ungoverned(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
 	report.New(func() report.Request {
 		snap := store.Current()
-		return report.Request{Generation: snap, Shell: shell.Project("vault", schema.CaptureAuthority(nil, schema.Ungoverned()), snap)}
+		return report.Request{Generation: snap, Shell: snap.Shell("vault", schema.CaptureAuthority(nil, schema.Ungoverned()))}
 	}, slog.New(slog.DiscardHandler)).Register(mux)
 	got := httptest.NewRecorder()
 	mux.ServeHTTP(got, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/reports", http.NoBody))

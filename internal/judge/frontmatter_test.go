@@ -8,6 +8,7 @@ import (
 	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/koopa0/yomihon/internal/schema"
+	"github.com/koopa0/yomihon/internal/schema/schematest"
 	"github.com/koopa0/yomihon/internal/vault"
 )
 
@@ -18,11 +19,7 @@ func loaded(t *testing.T, edits ...string) *schema.Contract {
 	t.Helper()
 	root := t.TempDir()
 	write(t, root, schema.ContractRelPath, contractText(t, nil, append([]string{everyFolder, "checked = []"}, edits...)...))
-	contract, err := schema.Load(root)
-	if err != nil {
-		t.Fatalf("schema.Load: %v", err)
-	}
-	return contract
+	return schematest.Load(t, root)
 }
 
 // TestFrontmatter holds a note's frontmatter to the rules file. Rows under one

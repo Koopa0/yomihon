@@ -7,7 +7,6 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/koopa0/yomihon/internal/egress"
 	"github.com/koopa0/yomihon/internal/graph"
 	"github.com/koopa0/yomihon/internal/render"
 	"github.com/koopa0/yomihon/internal/wording"
@@ -27,7 +26,7 @@ func TestTheCheckAndThePageReadOneSetOfLinks(t *testing.T) {
 		"- [ ] [[In a task]]\n\nhttps://example.com beside [[An autolink]].\n\n```\n[[fenced]]\n```\n\ntext\n\n    [[indented]]\n\n- item\n\n      [[deeper]]\n\n1. item\n\n       [[numbered]]\n\n" +
 		"<div>\n[[In a block]]\n</div>\n\n`[[code]]` %%[[comment]]%%\n"
 	want := []string{"In a callout", "In a table", "Struck", "In a task", "An autolink", "In a footnote", "In a block"}
-	if diff := cmp.Diff(want, egress.Targets(LinkTargets(body)), sorted); diff != "" {
+	if diff := cmp.Diff(want, LinkTargets(body), sorted); diff != "" {
 		t.Errorf("check (-want +got):\n%s", diff)
 	}
 	var drawn []string

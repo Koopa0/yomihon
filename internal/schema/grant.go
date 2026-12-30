@@ -1,7 +1,5 @@
 package schema
 
-import "strconv"
-
 // grant records how far one declaration got. Absence has two meanings and only
 // one is news: a folder that never carried a contract asserted nothing, while
 // one whose contract omits or mangles a declaration asserted what it cannot
@@ -48,25 +46,6 @@ const (
 	// and for check; a page speaking to a reader says it from the dictionary.
 	ReasonContractChanged
 )
-
-// String names a rejection reason for a diagnostic or a log line, and a value
-// outside the constants by its number. These words are for an operator
-// reading a machine's output; a reader's own sentence comes from the
-// dictionary at the surface.
-func (r Reason) String() string {
-	switch r {
-	case ReasonUnstated:
-		return "unstated"
-	case ReasonContractUnreadable:
-		return "contract-unreadable"
-	case ReasonContractOutOfReach:
-		return "contract-out-of-reach"
-	case ReasonContractChanged:
-		return "contract-changed"
-	default:
-		return "Reason(" + strconv.Itoa(int(r)) + ")"
-	}
-}
 
 // Claim is one declaration's outcome: how far it got, why it failed where a
 // caller can act on the answer, and the operator-facing sentence when the
@@ -210,7 +189,6 @@ type Capabilities struct {
 	Journal    JournalDir
 	Language   ArticleLanguage
 	Dated      AuthoredDate
-	Domains    Domains
 }
 
 // Capabilities resolves this contract's declarations against what the folder
@@ -219,9 +197,8 @@ type Capabilities struct {
 // authority and could not be read closes every projection, its sets unknown.
 //
 // Each withheld capability carries the vault-level sentence rather than
-// silence. Language, Dated and Domains are the exceptions: none has an
-// Available or Diagnostic for a claim to feed, so each returns the same "not
-// declared" zero value. Journal is optional: an unclaimed directory is an
+// silence. Language and Dated are the exceptions: neither has a claim to
+// carry, so each returns the "not declared" zero value. Journal is optional: an unclaimed directory is an
 // empty shelf.
 func (c *Contract) Capabilities(g Governance) Capabilities {
 	if !g.Trustworthy() {
@@ -239,6 +216,5 @@ func (c *Contract) Capabilities(g Governance) Capabilities {
 		Journal:    c.JournalDir(),
 		Language:   c.ArticleLanguage(),
 		Dated:      c.AuthoredDate(),
-		Domains:    c.Domains(),
 	}
 }

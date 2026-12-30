@@ -10,13 +10,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/BurntSushi/toml"
 
@@ -78,45 +77,30 @@ func DefaultPlannedInlineMarks() []string {
 
 // Contract is the validated, immutable vault authority, loaded with
 // [LoadReader]. A nil *Contract answers as an ungoverned vault: every method is
-// safe to call and returns what a folder that declared nothing declares — no
+// safe to call and returns what a folder that declared nothing declares: no
 // vocabulary, no capability.
 type Contract struct {
-	types      []typeDefinition
+	declared   Definition
 	typeByName map[string]int
-	enums      []enumDefinition
-	common     []string
-	required   []string
-	rules      Rules
-	folders    Folders
+	// slugPatterns are the types' slug patterns compiled, by type name.
+	slugPatterns map[string]*regexp.Regexp
+	// provenanceFields are the fields the concept rule names, which that type
+	// may carry beside the fields it lists.
+	provenanceFields []string
+	// requiresFrontmatter is whether frontmatter_optional was written as false,
+	// which one left out is not.
+	requiresFrontmatter bool
 
 	navigationRoles NavigationRoles
 	knowledgeScope  KnowledgeScope
 	artifactPolicy  ArtifactPolicy
 	privacyPolicy   PrivacyPolicy
 	journalDir      JournalDir
-	written         writtenKeys
-
-	// provenanceFields are the fields the concept rule names, which that type
-	// may carry beside the fields it lists.
-	provenanceFields []string
 }
 
-type typeDefinition struct {
-	name        string
-	role        Role
-	required    []string
-	fields      []string
-	slugPattern *regexp.Regexp
-	slugText    string
-}
-
-type enumDefinition struct {
-	field  string
-	values []string
-}
-
-// Definition is a detached copy of the contract's declarative vocabulary.
-// Mutating it never changes the loaded [Contract].
+// Definition is the vocabulary a contract declares, each word in its one
+// spelling. The types are in the order they were written and the enums in the
+// order of their fields.
 type Definition struct {
 	Types   []TypeDefinition
 	Enums   []EnumDefinition
@@ -127,11 +111,11 @@ type Definition struct {
 
 // TypeDefinition is one note type as the contract declares it.
 type TypeDefinition struct {
-	Name        string
-	Role        Role
-	Required    []string
-	Fields      []string
-	SlugPattern string
+	Name        string   `toml:"-"`
+	Role        Role     `toml:"role"`
+	Required    []string `toml:"required"`
+	Fields      []string `toml:"fields"`
+	SlugPattern string   `toml:"slug_pattern"`
 }
 
 // EnumDefinition is the vocabulary a contract gives one frontmatter field, or
@@ -144,40 +128,21 @@ type EnumDefinition struct {
 // FieldDefinition holds the fields every type may carry and the ones every
 // note must carry.
 type FieldDefinition struct {
-	Common   []string
-	Required []string
+	Common   []string `toml:"common"`
+	Required []string `toml:"required"`
 }
 
 // Rules holds the structural rules a contract still states beside its types.
 type Rules struct {
-	ConceptRequiresProvenance []string
-	PlannedGapMarks           []string
-	PlannedInlineMarks        []string
+	ConceptRequiresProvenance []string `toml:"concept_requires_provenance"`
+	PlannedGapMarks           []string `toml:"planned_gap_marks"`
+	PlannedInlineMarks        []string `toml:"planned_inline_marks"`
 }
 
 // Folders are the directories and file names the contract names by what they
 // are for. Which of them the contract wrote is not recoverable from here: a
 // field left out and a field written empty read the same.
 type Folders struct {
-	Checked             []string
-	Ignored             []string
-	Templates           []string
-	Journal             string
-	DomainFrom          []string
-	SkippedFiles        []string
-	FrontmatterOptional bool
-}
-
-type contractFile struct {
-	Folders folderSection       `toml:"folders"`
-	Enums   map[string][]string `toml:"enums"`
-	Fields  fieldSection        `toml:"fields"`
-	Types   map[string]typeFile `toml:"types"`
-	Rules   ruleSection         `toml:"rules"`
-	Privacy toml.Primitive      `toml:"privacy"`
-}
-
-type folderSection struct {
 	Checked             []string `toml:"checked"`
 	Ignored             []string `toml:"ignored"`
 	Templates           []string `toml:"templates"`
@@ -187,45 +152,17 @@ type folderSection struct {
 	FrontmatterOptional bool     `toml:"frontmatter_optional"`
 }
 
-type fieldSection struct {
-	Common   []string `toml:"common"`
-	Required []string `toml:"required"`
+type contractFile struct {
+	Folders Folders                   `toml:"folders"`
+	Enums   map[string][]string       `toml:"enums"`
+	Fields  FieldDefinition           `toml:"fields"`
+	Types   map[string]TypeDefinition `toml:"types"`
+	Rules   Rules                     `toml:"rules"`
+	Privacy toml.Primitive            `toml:"privacy"`
 }
 
-type typeFile struct {
-	Role        string   `toml:"role"`
-	Required    []string `toml:"required"`
-	Fields      []string `toml:"fields"`
-	SlugPattern string   `toml:"slug_pattern"`
-}
-
-type ruleSection struct {
-	ConceptRequiresProvenance []string `toml:"concept_requires_provenance"`
-	PlannedGapMarks           []string `toml:"planned_gap_marks"`
-	PlannedInlineMarks        []string `toml:"planned_inline_marks"`
-}
-
-// writtenKeys records which optional keys the contract wrote down. Each holds
-// a value that is also its Go zero value, so absence has to be recorded
-// separately from a key written as false or as an empty list.
-type writtenKeys struct {
-	frontmatterOptional bool
-	plannedGapMarks     bool
-	plannedInlineMarks  bool
-}
-
-type privacyPrimitives struct {
-	NeverEgressDirs toml.Primitive `toml:"never_egress_dirs"`
-}
-
-type contractUnknownKeys struct {
-	core    []string
-	privacy []string
-}
-
-// ContractAbsent reports whether err from Load, LoadFile, or LoadReader means
-// the folder carries no contract at all, as distinct from one that exists and
-// could not be read. A folder that declared nothing is not one in trouble.
+// ContractAbsent reports whether err from LoadReader means the folder carries no
+// contract at all, as distinct from one that exists and could not be read.
 // LoadReader says so only when its own lookup finds nothing at the path: a file
 // found and gone by the time it is read, as a save by rename leaves for an
 // instant, is refused by the reader as a changed entry and is never absent,
@@ -234,39 +171,9 @@ func ContractAbsent(err error) bool {
 	return errors.Is(err, fs.ErrNotExist)
 }
 
-// Load reads the contract of the vault rooted at root. It serves a caller that
-// holds only a path, which today is only a test: the binary loads through
-// LoadReader, so a capability binds to the exact file it came from.
-func Load(root string) (*Contract, error) {
-	return LoadFile(filepath.Join(root, filepath.FromSlash(ContractRelPath)))
-}
-
-// LoadFile reads the contract at path, for the same callers as Load. Its
-// capabilities re-read the file by that path rather than through a pinned
-// reader.
-func LoadFile(path string) (*Contract, error) {
-	sourcePath, err := filepath.Abs(path)
-	if err != nil {
-		return nil, fmt.Errorf("resolve rules file %s: %w", path, err)
-	}
-	data, err := os.ReadFile(sourcePath) // #nosec G304 -- path is the operator-selected vault contract
-	if err != nil {
-		return nil, fmt.Errorf("read rules file %s: %w", path, err)
-	}
-	source := policySource{path: filepath.Clean(sourcePath), digest: sha256.Sum256(data)}
-	s, err := decodeContract(data, source)
-	if err != nil {
-		return nil, fmt.Errorf("decode rules file %s: %w", path, err)
-	}
-	return s, nil
-}
-
 // LoadReader reads the contract through the same pinned vault capability that
 // an agent-facing action uses for note collection and source revalidation.
 func LoadReader(ctx context.Context, reader *vault.Reader) (*Contract, error) {
-	if reader == nil {
-		return nil, errors.New("read rules file: vault reader is nil")
-	}
 	entry, err := reader.Lookup(ContractRelPath)
 	if err != nil {
 		return nil, fmt.Errorf("resolve rules file: %w", err)
@@ -276,11 +183,10 @@ func LoadReader(ctx context.Context, reader *vault.Reader) (*Contract, error) {
 
 // LoadForAgents reads the rules file for a command whose output goes to a
 // program, and returns the privacy policy that command is bound by. A folder
-// whose lookup found no rules file gets PrivacyWithoutRules: it declared
-// nothing, so nothing is withheld. Every other failure — a file that is there
-// and cannot be read, one that vanished after it was found — returns an error
-// and no policy, because that folder may withhold ground this process never
-// learned.
+// known to carry no rules file gets a policy that withholds nothing, and a nil
+// contract. Every other failure, a file that is there and cannot be read or one
+// that vanished after it was found, returns an error and no policy, because that
+// folder may withhold ground this process never learned.
 func LoadForAgents(ctx context.Context, reader *vault.Reader) (*Contract, PrivacyPolicy, error) {
 	contract, err := LoadReader(ctx, reader)
 	switch {
@@ -291,11 +197,20 @@ func LoadForAgents(ctx context.Context, reader *vault.Reader) (*Contract, Privac
 		if nearby := rulesFileNearby(ctx, reader); nearby != nil {
 			return nil, PrivacyPolicy{}, nearby
 		}
-		return nil, PrivacyWithoutRules(reader), nil
+		return nil, privacyWithoutRules(), nil
 	default:
 		return nil, PrivacyPolicy{}, err
 	}
 }
+
+// maxContractBytes bounds the rules file the decoder is handed, whose cost grows
+// with the square of its size when it nests or dots its keys as deep as it can.
+// At this bound the worst such file takes about two seconds and a gigabyte, and
+// one written for a vault is a few kilobytes: the starter in examples/vault,
+// comments and all, is under a third of it.
+const maxContractBytes = 16 << 10
+
+var errContractTooLarge = fmt.Errorf("rules file is larger than %d bytes", maxContractBytes)
 
 // The refusals of a contract whose keys cannot be read one way: a key nothing
 // reads, and two spellings of one key the decoder would bind to one field.
@@ -362,10 +277,10 @@ func loadEntry(ctx context.Context, reader *vault.Reader, entry vault.Entry) (*C
 	if err != nil {
 		return nil, fmt.Errorf("read rules file: %w", err)
 	}
-	source := policySource{
-		path:   filepath.Join(reader.Name(), filepath.FromSlash(ContractRelPath)),
+	source := &policySource{
+		reader: reader,
+		entry:  entry,
 		digest: sha256.Sum256(data),
-		pinned: &pinnedPolicySource{reader: reader, entry: entry},
 	}
 	contract, err := decodeContract(data, source)
 	if err != nil {
@@ -374,68 +289,57 @@ func loadEntry(ctx context.Context, reader *vault.Reader, entry vault.Entry) (*C
 	return contract, nil
 }
 
-func decodeContract(data []byte, source policySource) (*Contract, error) {
-	if err := checkContractDepth(data); err != nil {
-		return nil, err
-	}
-	if err := validateDistinctKeys(data); err != nil {
-		return nil, err
+func decodeContract(data []byte, source *policySource) (*Contract, error) {
+	if len(data) > maxContractBytes {
+		return nil, errContractTooLarge
 	}
 	var decoded contractFile
 	tomlMeta, err := toml.Decode(string(data), &decoded)
 	if err != nil {
 		return nil, err
 	}
-	privacy, privacyTypeErrorKey := decodePrivacySection(&tomlMeta, decoded.Privacy)
-	unknown := classifyUnknownKeys(tomlMeta.Undecoded())
-	if len(unknown.core) > 0 {
-		slices.Sort(unknown.core)
-		return nil, fmt.Errorf("%w: %s", errUnknownKeys, formatContractKeys(unknown.core))
+	if err := validateDistinctKeys(tomlMeta.Keys()); err != nil {
+		return nil, err
+	}
+	// The privacy section is read first, so that what is left undecoded in it is
+	// what it does not know.
+	privacy := decodePrivacy(&tomlMeta, decoded.Privacy, source)
+	if unknown := unknownKeys(&tomlMeta, false); len(unknown) > 0 {
+		return nil, fmt.Errorf("%w: %s", errUnknownKeys, formatContractKeys(unknown))
 	}
 
 	contract := &Contract{
-		common: decoded.Fields.Common,
-		written: writtenKeys{
-			frontmatterOptional: tomlMeta.IsDefined("folders", "frontmatter_optional"),
-			plannedGapMarks:     tomlMeta.IsDefined("rules", "planned_gap_marks"),
-			plannedInlineMarks:  tomlMeta.IsDefined("rules", "planned_inline_marks"),
-		},
-		required: decoded.Fields.Required,
-		rules: Rules{
-			ConceptRequiresProvenance: decoded.Rules.ConceptRequiresProvenance,
-			PlannedGapMarks:           decoded.Rules.PlannedGapMarks,
-			PlannedInlineMarks:        decoded.Rules.PlannedInlineMarks,
-		},
-		folders: Folders(decoded.Folders),
+		declared:            Definition{Fields: decoded.Fields, Rules: decoded.Rules, Folders: decoded.Folders},
+		requiresFrontmatter: tomlMeta.IsDefined("folders", "frontmatter_optional") && !decoded.Folders.FrontmatterOptional,
+		privacyPolicy:       privacy,
 	}
-	applyPlannedMarkDefaults(&contract.rules, contract.written)
+	declared := &contract.declared
+	if !tomlMeta.IsDefined("rules", "planned_gap_marks") {
+		declared.Rules.PlannedGapMarks = DefaultPlannedGapMarks()
+	}
+	if !tomlMeta.IsDefined("rules", "planned_inline_marks") {
+		declared.Rules.PlannedInlineMarks = DefaultPlannedInlineMarks()
+	}
 	foldWords(decoded.Enums[FieldType])
-	if duplicate, found := firstRepeated(decoded.Enums[FieldType]); found {
-		return nil, fmt.Errorf("enums.type: duplicate value %q", duplicate)
+	if err := validateUniqueStrings("enums.type", decoded.Enums[FieldType]); err != nil {
+		return nil, err
 	}
 	if err := contract.declareTypes(decoded.Types, decoded.Enums[FieldType], tomlMeta.Keys()); err != nil {
 		return nil, err
 	}
 	contract.declareEnums(decoded.Enums)
-	foldDeclaredWords(contract)
+	foldDeclaredWords(declared)
 	if err := validateContractSemantics(contract); err != nil {
 		return nil, err
 	}
 	if _, hasConcept := contract.typeByName[conceptType]; hasConcept {
-		contract.provenanceFields = contract.rules.ConceptRequiresProvenance
+		contract.provenanceFields = declared.Rules.ConceptRequiresProvenance
 	}
 
-	contract.navigationRoles = deriveNavigationRoles(contract.types)
-	contract.knowledgeScope = deriveKnowledgeScope(contract.folders.Checked)
-	contract.journalDir = deriveJournalDir(contract.folders.Journal, tomlMeta.IsDefined("folders", "journal"))
-	contract.artifactPolicy = deriveArtifactPolicy(contract.folders.Templates, source)
-	contract.privacyPolicy = resolvePrivacyPolicy(
-		privacy,
-		privacyTypeErrorKey,
-		unknown.privacy,
-		source,
-		&tomlMeta,
-	)
+	contract.navigationRoles = deriveNavigationRoles(declared.Types)
+	contract.knowledgeScope = deriveKnowledgeScope(declared.Folders.Checked)
+	contract.journalDir = deriveJournalDir(declared.Folders.Journal, tomlMeta.IsDefined("folders", "journal"))
+	contract.artifactPolicy = deriveArtifactPolicy(declared.Folders.Templates, source)
 	return contract, nil
 }
 
@@ -444,10 +348,13 @@ func decodeContract(data []byte, source policySource) (*Contract, error) {
 // table or by a place in enums.type, so a plain type with nothing to say needs
 // no table of its own, and the two places name one type however each composes
 // the word. Two tables composing one word are refused.
-func (c *Contract) declareTypes(tables map[string]typeFile, enumTypes []string, keys []toml.Key) error {
-	byName := make(map[string]typeFile, len(tables))
+func (c *Contract) declareTypes(tables map[string]TypeDefinition, enumTypes []string, keys []toml.Key) error {
+	byName := make(map[string]TypeDefinition, len(tables))
 	for raw, table := range tables {
 		name := NormalizeWord(raw)
+		if name == "" {
+			return errors.New("types: empty type name")
+		}
 		if _, duplicate := byName[name]; duplicate {
 			return fmt.Errorf("types: duplicate type %q", name)
 		}
@@ -462,18 +369,13 @@ func (c *Contract) declareTypes(tables map[string]typeFile, enumTypes []string, 
 			names = append(names, name)
 		}
 	}
-	c.types = make([]typeDefinition, 0, len(names))
 	c.typeByName = make(map[string]int, len(names))
-	for _, name := range names {
-		table := byName[name]
-		c.typeByName[name] = len(c.types)
-		c.types = append(c.types, typeDefinition{
-			name:     name,
-			role:     Role(table.Role),
-			required: slices.Clone(table.Required),
-			fields:   slices.Clone(table.Fields),
-			slugText: table.SlugPattern,
-		})
+	c.slugPatterns = make(map[string]*regexp.Regexp)
+	for i, name := range names {
+		def := byName[name]
+		def.Name = name
+		c.typeByName[name] = i
+		c.declared.Types = append(c.declared.Types, def)
 	}
 	return nil
 }
@@ -482,16 +384,10 @@ func (c *Contract) declareTypes(tables map[string]typeFile, enumTypes []string, 
 // note's values are checked in does not depend on map iteration, leaving out
 // the type list, which the types themselves carry.
 func (c *Contract) declareEnums(enums map[string][]string) {
-	fields := make([]string, 0, len(enums))
-	for field := range enums {
+	for _, field := range slices.Sorted(maps.Keys(enums)) {
 		if field != FieldType {
-			fields = append(fields, field)
+			c.declared.Enums = append(c.declared.Enums, EnumDefinition{Field: field, Values: enums[field]})
 		}
-	}
-	slices.Sort(fields)
-	c.enums = make([]enumDefinition, 0, len(fields))
-	for _, field := range fields {
-		c.enums = append(c.enums, enumDefinition{field: field, values: slices.Clone(enums[field])})
 	}
 }
 
@@ -504,12 +400,12 @@ func (c *Contract) declareEnums(enums map[string][]string) {
 // This runs before the contract is validated, so a contract declaring one word
 // twice is refused as the duplicate it is. Case is left alone: two words
 // differing only in case are two declarations the contract meant.
-func foldDeclaredWords(contract *Contract) {
-	for i := range contract.enums {
-		foldWords(contract.enums[i].values)
+func foldDeclaredWords(declared *Definition) {
+	for _, enum := range declared.Enums {
+		foldWords(enum.Values)
 	}
-	foldWords(contract.folders.Checked)
-	foldWords(contract.folders.DomainFrom)
+	foldWords(declared.Folders.Checked)
+	foldWords(declared.Folders.DomainFrom)
 }
 
 func foldWords(words []string) {
@@ -518,157 +414,84 @@ func foldWords(words []string) {
 	}
 }
 
-func decodePrivacySection(
-	metadata *toml.MetaData,
-	primitive toml.Primitive,
-) (section *privacySection, typeErrorKey string) {
+// decodePrivacy reads the privacy section on its own, so that a fault in it
+// closes the policy it states and leaves the rest of the file in force.
+func decodePrivacy(metadata *toml.MetaData, section toml.Primitive, source *policySource) PrivacyPolicy {
 	if !metadata.IsDefined("privacy") {
-		return nil, ""
+		return PrivacyPolicy{state: &privacyPolicyState{claim: Rejected(undeclaredPrivacyDiagnostic), undeclared: true}}
 	}
-	var fields privacyPrimitives
-	if err := metadata.PrimitiveDecode(primitive, &fields); err != nil {
-		return nil, "privacy"
+	var declared struct {
+		NeverEgressDirs []string `toml:"never_egress_dirs"`
 	}
-	section = &privacySection{}
-	if metadata.IsDefined("privacy", "never_egress_dirs") {
-		if err := metadata.PrimitiveDecode(fields.NeverEgressDirs, &section.NeverEgressDirs); err != nil {
-			return nil, "privacy.never_egress_dirs"
+	if err := metadata.PrimitiveDecode(section, &declared); err != nil {
+		key := "privacy"
+		if metadata.IsDefined("privacy", "never_egress_dirs") {
+			key = "privacy.never_egress_dirs"
 		}
+		return invalidPrivacyPolicy("key %q has incompatible TOML type", key)
 	}
-	return section, ""
+	if unknown := unknownKeys(metadata, true); len(unknown) > 0 {
+		return invalidPrivacyPolicy("unknown keys %s", formatContractKeys(unknown))
+	}
+	if !metadata.IsDefined("privacy", "never_egress_dirs") {
+		return invalidPrivacyPolicy("missing required key %q", "never_egress_dirs")
+	}
+	dirs := make([]string, 0, len(declared.NeverEgressDirs))
+	for _, original := range declared.NeverEgressDirs {
+		normalized, ok := normalizeDeclaredDir(original)
+		if !ok {
+			return invalidPrivacyPolicy("never_egress_dirs contains %q", original)
+		}
+		dirs = append(dirs, normalized)
+	}
+	return PrivacyPolicy{state: &privacyPolicyState{neverEgressDirs: dirs, source: source, claim: heldClaim()}}
 }
 
-func classifyUnknownKeys(keys []toml.Key) contractUnknownKeys {
-	var unknown contractUnknownKeys
-	for _, key := range keys {
-		if key[0] == "privacy" {
-			unknown.privacy = append(unknown.privacy, key.String())
-			continue
+// unknownKeys are the keys nothing has read, sorted: those of the privacy
+// section, which close that policy alone, or all the others, which refuse the
+// file.
+func unknownKeys(metadata *toml.MetaData, privacy bool) []string {
+	var unknown []string
+	for _, key := range metadata.Undecoded() {
+		if (key[0] == "privacy") == privacy {
+			unknown = append(unknown, key.String())
 		}
-		unknown.core = append(unknown.core, key.String())
 	}
+	slices.Sort(unknown)
 	return unknown
 }
 
-func resolvePrivacyPolicy(
-	section *privacySection,
-	typeErrorKey string,
-	unknownKeys []string,
-	source policySource,
-	metadata *toml.MetaData,
-) PrivacyPolicy {
-	if typeErrorKey != "" {
-		return PrivacyPolicy{state: &privacyPolicyState{
-			claim: Rejected(fmt.Sprintf("invalid privacy policy: key %q has incompatible TOML type", typeErrorKey)),
-		}}
-	}
-	if len(unknownKeys) > 0 {
-		slices.Sort(unknownKeys)
-		return PrivacyPolicy{state: &privacyPolicyState{
-			claim: Rejected("invalid privacy policy: unknown keys " + formatContractKeys(unknownKeys)),
-		}}
-	}
-	return derivePrivacyPolicy(
-		section,
-		metadata.IsDefined("privacy", "never_egress_dirs"),
-		source,
-	)
+// spelling is one key as a rules file writes it, with the keys below it, each
+// under its folded name.
+type spelling struct {
+	name  string
+	below map[string]*spelling
 }
 
-// validateDistinctKeys refuses a contract that spells one key two ways.
-//
-// A table's key reaches a Go field by its exact name and, failing that, by one
-// differing only in case; the table is walked in map order, so two spellings
-// that fold together have no fixed winner and whichever loses is dropped
-// without a word. Sibling names follow strings.EqualFold identity, the
-// comparison the decoder makes. Keys read into a map keep both spellings and
-// are refused anyway: the vault's vocabulary has one place to be written down.
-func validateDistinctKeys(data []byte) error {
-	var tables map[string]any
-	if _, err := toml.Decode(string(data), &tables); err != nil {
-		return err
-	}
-	pairs := foldedKeyPairs("", tables)
-	if len(pairs) == 0 {
-		return nil
-	}
-	return fmt.Errorf("%w: %s", errFoldedKeys, strings.Join(pairs, "; "))
-}
-
-// foldedKeyPairs names every pair of sibling keys that fold together, in each
-// table reachable from table.
-func foldedKeyPairs(prefix string, table map[string]any) []string {
-	names := make([]string, 0, len(table))
-	for name := range table {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-
-	pairs := siblingsThatFold(prefix, names)
-	for _, name := range names {
-		pairs = append(pairs, foldedKeyPairsUnder(prefix+name+".", table[name])...)
-	}
-	return pairs
-}
-
-// siblingsThatFold names the pairs, among one table's own sorted keys, that
-// the decoder resolves to the same field.
-func siblingsThatFold(prefix string, names []string) []string {
-	groups := make(map[string][]string, len(names))
-	folded := make([]string, len(names))
-	for i, name := range names {
-		key := simpleFoldKey(name)
-		folded[i] = key
-		groups[key] = append(groups[key], name)
-	}
-
-	var pairs []string
-	for i, name := range names {
-		// Keep the original name order even when different fold groups
-		// interleave; each name reports only its remaining group members.
-		others := groups[folded[i]][1:]
-		groups[folded[i]] = others
-		for _, other := range others {
-			pairs = append(pairs, fmt.Sprintf("%s and %s",
-				strconv.Quote(prefix+name), strconv.Quote(prefix+other)))
-		}
-	}
-	return pairs
-}
-
-// simpleFoldKey chooses one rune from each Unicode simple-fold orbit. It
-// preserves strings.EqualFold identity: full folding would conflate ß and ss.
-func simpleFoldKey(name string) string {
-	return strings.Map(func(r rune) rune {
-		least := r
-		for folded := unicode.SimpleFold(r); folded != r; folded = unicode.SimpleFold(folded) {
-			least = min(least, folded)
-		}
-		return least
-	}, name)
-}
-
-// foldedKeyPairsUnder walks the tables a value holds. Rows of a list are walked
-// one at a time: each binds on its own, so two rows spelling one field
-// differently is not an ambiguity.
-func foldedKeyPairsUnder(prefix string, value any) []string {
-	switch value := value.(type) {
-	case map[string]any:
-		return foldedKeyPairs(prefix, value)
-	case []map[string]any:
-		var pairs []string
-		for _, row := range value {
-			pairs = append(pairs, foldedKeyPairs(prefix, row)...)
-		}
-		return pairs
-	case []any:
-		var pairs []string
-		for _, element := range value {
-			if row, ok := element.(map[string]any); ok {
-				pairs = append(pairs, foldedKeyPairs(prefix, row)...)
+// validateDistinctKeys refuses a contract that spells one key two ways. The
+// decoder binds a key to a field by its exact name and else by one differing
+// only in case, in map order, so of two spellings one is dropped without a word
+// and not always the same one.
+func validateDistinctKeys(keys []toml.Key) error {
+	root := &spelling{below: map[string]*spelling{}}
+	for _, key := range keys {
+		at := root
+		for i, name := range key {
+			// The decoder folds the long s to s and the Kelvin sign to k, which
+			// lowering alone does not.
+			folded := strings.ToLower(strings.ToUpper(name))
+			next, seen := at.below[folded]
+			if !seen {
+				next = &spelling{name: name, below: map[string]*spelling{}}
+				at.below[folded] = next
 			}
+			if next.name != name {
+				return fmt.Errorf("%w: %s", errFoldedKeys, formatContractKeys([]string{
+					append(slices.Clone(key[:i]), next.name).String(), key[:i+1].String(),
+				}))
+			}
+			at = next
 		}
-		return pairs
 	}
 	return nil
 }
@@ -682,9 +505,6 @@ func formatContractKeys(keys []string) string {
 }
 
 func validateContractSemantics(contract *Contract) error {
-	if err := validateTypes(contract); err != nil {
-		return err
-	}
 	if err := validateEnums(contract); err != nil {
 		return err
 	}
@@ -694,23 +514,16 @@ func validateContractSemantics(contract *Contract) error {
 	if err := validateRules(contract); err != nil {
 		return err
 	}
-	return validateFolders(&contract.folders)
-}
-
-func validateTypes(contract *Contract) error {
-	if _, empty := contract.typeByName[""]; empty {
-		return errors.New("types: empty type name")
-	}
-	return nil
+	return validateFolders(&contract.declared.Folders)
 }
 
 func validateEnums(contract *Contract) error {
-	for _, enum := range contract.enums {
-		name := "enums." + enum.field
-		if enum.field != FieldDomain && !slices.Contains(Fields(), enum.field) {
-			return fmt.Errorf("%s: %q is not a field yomihon defines or derives", name, enum.field)
+	for _, enum := range contract.declared.Enums {
+		name := "enums." + enum.Field
+		if enum.Field != FieldDomain && !slices.Contains(Fields(), enum.Field) {
+			return fmt.Errorf("%s: %q is not a field yomihon defines or derives", name, enum.Field)
 		}
-		if err := validateUniqueStrings(name, enum.values); err != nil {
+		if err := validateUniqueStrings(name, enum.Values); err != nil {
 			return err
 		}
 	}
@@ -731,29 +544,8 @@ func validateUniqueStrings(name string, values []string) error {
 	return nil
 }
 
-// firstRepeated returns the first non-empty value a list writes twice.
-func firstRepeated(values []string) (string, bool) {
-	seen := make(map[string]struct{}, len(values))
-	for _, value := range values {
-		if _, duplicate := seen[value]; duplicate && value != "" {
-			return value, true
-		}
-		seen[value] = struct{}{}
-	}
-	return "", false
-}
-
-func applyPlannedMarkDefaults(rules *Rules, written writtenKeys) {
-	if !written.plannedGapMarks {
-		rules.PlannedGapMarks = slices.Clone(defaultPlannedGapMarks)
-	}
-	if !written.plannedInlineMarks {
-		rules.PlannedInlineMarks = slices.Clone(defaultPlannedInlineMarks)
-	}
-}
-
 func validateRules(contract *Contract) error {
-	rules := &contract.rules
+	rules := &contract.declared.Rules
 	if err := validateUniqueStrings("rules.planned_gap_marks", rules.PlannedGapMarks); err != nil {
 		return err
 	}
@@ -865,47 +657,13 @@ func validName(value string) bool {
 		!strings.ContainsAny(value, `/\`)
 }
 
-// Definition returns a detached copy of the contract's declarative
-// vocabulary. Knowledge-layer membership is [KnowledgeScope], skipped files
-// are [Contract.SkipBasenames], and ignored directories are
-// [Contract.ScanBoundary]; the folders carry what was written. A vault no
-// contract governs declares an empty vocabulary.
+// Definition is the vocabulary the contract declares, empty for a vault no
+// contract governs. Its slices are the contract's own and are only read.
 func (c *Contract) Definition() Definition {
 	if c == nil {
 		return Definition{}
 	}
-	out := Definition{
-		Types:  make([]TypeDefinition, len(c.types)),
-		Enums:  make([]EnumDefinition, len(c.enums)),
-		Fields: FieldDefinition{Common: slices.Clone(c.common), Required: slices.Clone(c.required)},
-		Rules: Rules{
-			ConceptRequiresProvenance: slices.Clone(c.rules.ConceptRequiresProvenance),
-			PlannedGapMarks:           slices.Clone(c.rules.PlannedGapMarks),
-			PlannedInlineMarks:        slices.Clone(c.rules.PlannedInlineMarks),
-		},
-		Folders: Folders{
-			Checked:             slices.Clone(c.folders.Checked),
-			Ignored:             slices.Clone(c.folders.Ignored),
-			Templates:           slices.Clone(c.folders.Templates),
-			Journal:             c.folders.Journal,
-			DomainFrom:          slices.Clone(c.folders.DomainFrom),
-			SkippedFiles:        slices.Clone(c.folders.SkippedFiles),
-			FrontmatterOptional: c.folders.FrontmatterOptional,
-		},
-	}
-	for i, def := range c.types {
-		out.Types[i] = TypeDefinition{
-			Name:        def.name,
-			Role:        def.role,
-			Required:    slices.Clone(def.required),
-			Fields:      slices.Clone(def.fields),
-			SlugPattern: def.slugText,
-		}
-	}
-	for i, enum := range c.enums {
-		out.Enums[i] = EnumDefinition{Field: enum.field, Values: slices.Clone(enum.values)}
-	}
-	return out
+	return c.declared
 }
 
 // PlannedMarks returns detached copies of the heading and inline marks this
@@ -917,8 +675,8 @@ func (c *Contract) PlannedMarks() (heading, inline []string) {
 	if c == nil {
 		return nil, nil
 	}
-	return slices.Clone(c.rules.PlannedGapMarks),
-		slices.Clone(c.rules.PlannedInlineMarks)
+	return slices.Clone(c.declared.Rules.PlannedGapMarks),
+		slices.Clone(c.declared.Rules.PlannedInlineMarks)
 }
 
 // ConceptType returns the note type a vault files as its distilled ideas, and
@@ -940,9 +698,9 @@ func (c *Contract) LessonType() (name string, declared bool) {
 	if c == nil {
 		return lessonType, false
 	}
-	for _, def := range c.types {
-		if def.role == RoleLesson {
-			return def.name, true
+	for _, def := range c.declared.Types {
+		if def.Role == RoleLesson {
+			return def.Name, true
 		}
 	}
 	return lessonType, false
@@ -956,17 +714,7 @@ func (c *Contract) RequiresFrontmatter() bool {
 	if c == nil {
 		return false
 	}
-	return c.written.frontmatterOptional && !c.folders.FrontmatterOptional
-}
-
-// DeclaresType reports whether noteType is listed in the contract's own type
-// vocabulary, so a face can decline a rule about a type this vault never named.
-func (c *Contract) DeclaresType(noteType string) bool {
-	if c == nil {
-		return false
-	}
-	_, ok := c.typeByName[NormalizeWord(noteType)]
-	return ok
+	return c.requiresFrontmatter
 }
 
 // NavigationRoles returns the contract-derived navigation role capability. A
@@ -990,15 +738,6 @@ func (c *Contract) KnowledgeScope() KnowledgeScope {
 	return c.knowledgeScope
 }
 
-// SkipBasenames returns the note filenames this vault's scan skips, cloned so
-// a caller cannot change the loaded contract. An ungoverned vault skips none.
-func (c *Contract) SkipBasenames() []string {
-	if c == nil {
-		return nil
-	}
-	return slices.Clone(c.folders.SkippedFiles)
-}
-
 // SkipsBasename reports whether relPath's final segment is one of the
 // filenames this vault's scan skips. The path is vault-relative and
 // slash-form. An ungoverned vault skips none.
@@ -1010,7 +749,7 @@ func (c *Contract) SkipsBasename(relPath string) bool {
 	if _, after, found := strings.CutLast(relPath, "/"); found {
 		base = after
 	}
-	return slices.Contains(c.folders.SkippedFiles, base)
+	return slices.Contains(c.declared.Folders.SkippedFiles, base)
 }
 
 // ScanBoundary returns the directories this vault's scan keeps out, as the
@@ -1020,7 +759,7 @@ func (c *Contract) ScanBoundary() vault.Boundary {
 	if c == nil {
 		return vault.Boundary{}
 	}
-	return vault.NewBoundary(c.folders.Ignored)
+	return vault.NewBoundary(c.declared.Folders.Ignored)
 }
 
 // ArtifactPolicy returns the contract-derived artifact policy capability. A nil

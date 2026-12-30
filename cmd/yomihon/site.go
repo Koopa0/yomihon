@@ -23,7 +23,6 @@ import (
 	"github.com/koopa0/yomihon/internal/report"
 	"github.com/koopa0/yomihon/internal/schema"
 	"github.com/koopa0/yomihon/internal/search"
-	"github.com/koopa0/yomihon/internal/shell"
 	"github.com/koopa0/yomihon/internal/snapshot"
 	"github.com/koopa0/yomihon/internal/ui/layouts"
 	"github.com/koopa0/yomihon/internal/vault"
@@ -121,7 +120,7 @@ func composeReadingSite(ctx context.Context, source *vault.Reader, configDir con
 	}
 
 	authority := func() schema.Authority { return schema.CaptureAuthority(contract, governance) }
-	store, err := snapshot.New(ctx, source, log, contract, governance, snapshot.WithProgress(progress))
+	store, err := snapshot.New(ctx, source, log, contract, governance, progress)
 	if err != nil {
 		return nil, err
 	}
@@ -131,7 +130,7 @@ func composeReadingSite(ctx context.Context, source *vault.Reader, configDir con
 	// things about a vault that never existed at once.
 	// The opened object and its startup name stay fixed even when the selecting
 	// path changes. The scanner reports that divergence separately.
-	vaultName := shell.VaultName(source.Name())
+	vaultName := vault.FolderName(source.Name())
 	// The marks a reader leaves are kept for the root the vault capability was
 	// actually taken on, which is the resolved absolute path rather than the
 	// one typed on the line: two spellings of one folder are one vault and
@@ -186,7 +185,7 @@ func composeReadingSite(ctx context.Context, source *vault.Reader, configDir con
 	// which only the marks can say, so the shell it draws from is
 	// projected here with that count.
 	libraryShell := func(captured schema.Authority, snap *snapshot.Generation) nav.Shell {
-		projected := shell.Project(vaultName, captured, snap)
+		projected := snap.Shell(vaultName, captured)
 		projected.Marks = note.MarkCount(snap, allMarks)
 		return projected
 	}

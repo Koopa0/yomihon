@@ -136,7 +136,7 @@ import (
 )
 func withheld(p schema.PrivacyPolicy) bool { return p.EgressAllowed("x") } //! schema.PrivacyPolicy.EgressAllowed, which asks what is withheld
 func dirs(p schema.PrivacyPolicy) []string { return p.WithheldDirs() } //! schema.PrivacyPolicy.WithheldDirs, which asks what is withheld
-func open(ctx context.Context, r *vault.Reader, links egress.LinkTargets) {
+func open(ctx context.Context, r *vault.Reader, links func(string) []string) {
 	_, _ = egress.Open(ctx, r, links) //! egress.Open, which is called only with judge.LinkTargets
 }
 func handedOn(w io.Writer, p egress.Payload) {

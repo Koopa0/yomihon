@@ -3,9 +3,9 @@
 //
 // Every agent-facing command (check, coverage, exists, marks) opens a Gate
 // before it reads a note, asks it before it says a path or a title, and seals
-// what it assembled through it. What the rules file's [privacy] section withholds reaches none of them, and
-// that is a property of this package rather than of each command remembering
-// it: a payload can only be written once the gate has looked at the rules file
+// what it assembled through it. What the rules file's [privacy] section
+// withholds reaches none of them, and that is a property of this package rather
+// than of each command remembering it: a payload can only be written once the gate has looked at the rules file
 // again, and the archlock walk holds every caller to the same extractor and the
 // same writer.
 package egress
@@ -75,52 +75,36 @@ func rulesNearby(root, folder string) error {
 // any other.
 const NoRulesFile = "No rules file in this folder: nothing is withheld."
 
-// Link is one link a piece of text writes: the name or path it addresses, and
-// the bytes it occupies, an embed's "!" and the display text included. Start and
-// End are byte offsets into the text it was read from.
-type Link struct {
-	Target     string
-	Start, End int
-}
-
-// Targets is the name or path each of links addresses, in order.
-func Targets(links []Link) []string {
-	targets := make([]string, len(links))
-	for i, link := range links {
-		targets[i] = link.Target
-	}
-	return targets
-}
-
-// LinkTargets reads the links a piece of text writes, in every syntax a page
-// renders as a link, with where each sits. It is a named type, and not a bare
-// function at the call site, so that what Open is handed says what it has to
-// be: an extractor that reads fewer links than the page does lets a withheld
-// name through. The archlock walk holds every production caller to the judge's.
-type LinkTargets func(text string) []Link
-
 // Gate is the privacy authority one agent-facing output is made under: the
 // rules file as it stood when the command began, and the means to ask it again.
 type Gate struct {
-	// root is the folder the command was asked about.
-	root    string
 	rules   *schema.Contract
 	privacy schema.PrivacyPolicy
-	links   LinkTargets
+	links   func(text string) []string
 	// withheld is the declared directories, read once so that matching a title
 	// does not copy the list for each one.
 	withheld []string
+	// again reads the rules file anew, for a folder that had none to compare.
+	again func() (*schema.Contract, schema.PrivacyPolicy, error)
 }
 
-// Open reads the rules file for reader and looks at it for the first time. A
-// folder with no rules file gets a gate that withholds nothing, once it has been
-// looked at above and inside; every other way a rules file can be missing or
-// unusable is a refusal, because that folder may withhold ground this process
-// never learned. links is what Spells reads links out of text with.
-func Open(ctx context.Context, reader *vault.Reader, links LinkTargets) (*Gate, error) {
-	if links == nil {
-		panic("egress: Open needs the link extractor")
+// Open reads the rules file for reader. links reads the names a text's wikilinks
+// address, as the check reads them; it is handed in because the check itself
+// opens a gate, and the archlock walk holds every caller to judge.LinkTargets.
+func Open(ctx context.Context, reader *vault.Reader, links func(text string) []string) (*Gate, error) {
+	load := func() (*schema.Contract, schema.PrivacyPolicy, error) { return load(ctx, reader) }
+	rules, privacy, err := load()
+	if err != nil {
+		return nil, err
 	}
+	return &Gate{rules: rules, privacy: privacy, links: links, withheld: privacy.WithheldDirs(), again: load}, nil
+}
+
+// load reads the rules file for reader. A folder with none gets a policy that
+// withholds nothing, once it has been looked at above and inside; every other
+// way a rules file can be missing or unusable is a refusal, because that folder
+// may withhold ground this process never learned.
+func load(ctx context.Context, reader *vault.Reader) (*schema.Contract, schema.PrivacyPolicy, error) {
 	rules, privacy, err := schema.LoadForAgents(ctx, reader)
 	near, found := errors.AsType[*schema.RulesFileNearbyError](err)
 	switch {
@@ -128,13 +112,11 @@ func Open(ctx context.Context, reader *vault.Reader, links LinkTargets) (*Gate, 
 		// A stopped command is not a fault in the rules file, and a reader who
 		// interrupted it is owed their own words rather than the privacy
 		// refusal.
-		return nil, err
 	case found:
-		return nil, rulesNearby(reader.Name(), near.Folder)
+		err = rulesNearby(reader.Name(), near.Folder)
 	case errors.Is(err, schema.ErrRulesFileUnknown):
 		// What it names is known to be withheld by nothing, which
 		// schema.ErrRulesFileUnknown says why.
-		return nil, err
 	case err != nil:
 		// The decoder's own words are deliberately dropped. A parse failure
 		// names keys from the rules file, and this face exists to hand its
@@ -142,13 +124,16 @@ func Open(ctx context.Context, reader *vault.Reader, links LinkTargets) (*Gate, 
 		// content out under exactly the policy that is missing. The operator
 		// reads the cause where reading is the point: the server states it on
 		// the page and logs it at startup.
-		return nil, ErrUnavailable
+		err = ErrUnavailable
+	case privacy.Undeclared():
+		err = ErrUndeclared
+	case !privacy.Available():
+		err = ErrUnavailable
 	}
-	gate := &Gate{root: reader.Name(), rules: rules, privacy: privacy, links: links, withheld: privacy.WithheldDirs()}
-	if err := gate.Check(); err != nil {
-		return nil, err
+	if err != nil {
+		return nil, schema.PrivacyPolicy{}, err
 	}
-	return gate, nil
+	return rules, privacy, nil
 }
 
 // Allowed reports whether the rules file of the folder reader reads lets rel be
@@ -161,18 +146,11 @@ func Allowed(ctx context.Context, reader *vault.Reader, rel string) bool {
 }
 
 // Allowing is Allowed for a caller with several notes to ask about, all under the
-// rules file as it stands now. The look is made through a Reader of its own: in a
-// folder with no rules file it watches every folder it enters, and a watch left
-// on the Reader a server reads with would be paid for by every scan after it.
+// rules file as it stands now.
 func Allowing(ctx context.Context, reader *vault.Reader) func(rel string) bool {
-	refuse := func(string) bool { return false }
-	own, err := vault.Open(reader.Name())
+	_, privacy, err := load(ctx, reader)
 	if err != nil {
-		return refuse
-	}
-	_, privacy, err := schema.LoadForAgents(ctx, own)
-	if errors.Join(err, own.Close()) != nil {
-		return refuse
+		return func(string) bool { return false }
 	}
 	return privacy.EgressAllowed
 }
@@ -206,18 +184,19 @@ func (g *Gate) WithoutRules() bool {
 }
 
 // Check looks at the rules file again and refuses if it is no longer the one
-// this gate was opened on. It is what Seal asks after an output exists, and
+// this gate was opened on, or if a folder that had none has one now, or is found
+// inside a vault or above one. It is what Seal asks after an output exists, and
 // what a run that fails asks before it says what failed.
 func (g *Gate) Check() error {
-	privacy := g.privacy.ValidateSource()
-	switch {
-	case privacy.RulesFileNearby() != "":
-		return rulesNearby(g.root, privacy.RulesFileNearby())
-	case privacy.Available():
-		return nil
-	case privacy.Undeclared():
-		return ErrUndeclared
-	default:
+	if g.WithoutRules() {
+		rules, _, err := g.again()
+		if err == nil && rules != nil {
+			err = ErrUnavailable
+		}
+		return err
+	}
+	if !g.privacy.ValidateSource().Available() {
 		return ErrUnavailable
 	}
+	return nil
 }

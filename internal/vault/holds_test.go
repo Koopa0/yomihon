@@ -1,7 +1,6 @@
 package vault
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 )
@@ -116,42 +115,5 @@ func TestHoldsBelowOfAFolderThatCannotBeListed(t *testing.T) {
 				t.Errorf("HoldsBelow = %q, nil, want an error", got)
 			}
 		})
-	}
-}
-
-// The first look puts a watch on every later scan: a vault that comes to be in
-// the folder while it is open is found when a scan enters it, and stays found.
-func TestAWatchFindsWhatALaterScanEnters(t *testing.T) {
-	t.Parallel()
-	root, reader := vaultOf(t, "a.md")
-	watched := func(when, want string) {
-		t.Helper()
-		if got, err := reader.Watched(); err != nil || got != want {
-			t.Errorf("%s Watched = %q, %v, want %q", when, got, err, want)
-		}
-	}
-	if held, err := reader.HoldsBelow(t.Context(), rulesPath); err != nil || held != "" {
-		t.Fatalf("HoldsBelow = %q, %v, want none", held, err)
-	}
-	write(t, root, "Later/"+rulesPath, "")
-	later := realPath(t, root, "Later")
-	watched("before a scan", "")
-	available(t, reader)
-	watched("after it", later)
-	if err := os.RemoveAll(later); err != nil {
-		t.Fatal(err)
-	}
-	available(t, reader)
-	watched("once it is gone", later)
-}
-
-func TestAWatchFailsWhereALaterScanCannotLook(t *testing.T) {
-	t.Parallel()
-	root, reader := vaultOf(t, "Later/a.md")
-	reader.WatchFor(rulesPath)
-	forbid(t, filepath.Join(root, "Later"), 0)
-	available(t, reader)
-	if held, err := reader.Watched(); err == nil {
-		t.Errorf("Watched = %q, nil, want an error", held)
 	}
 }

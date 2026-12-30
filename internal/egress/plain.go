@@ -16,8 +16,7 @@ import (
 func plainTargets(text string) []string {
 	targets := inlineTargets(wikilinkTargets(nil, text), text)
 	for _, match := range referenceDefinition.FindAllStringSubmatch(text, -1) {
-		destination, _ := linkDestination(match[1])
-		targets = append(targets, destinationTargets(destination)...)
+		targets = append(targets, destinationTargets(linkDestination(match[1]))...)
 	}
 	for _, match := range autolink.FindAllStringSubmatch(text, -1) {
 		targets = append(targets, destinationTargets(match[1])...)
@@ -57,17 +56,14 @@ func wikilinkTargets(targets []string, text string) []string {
 	}
 }
 
-// inlineTargets reads each ](…). What a link's destination and title take is not
-// read again for brackets of its own.
+// inlineTargets reads each ](…).
 func inlineTargets(targets []string, text string) []string {
 	for i := 0; i < len(text); i++ {
 		switch {
 		case text[i] == '\\':
 			i++
 		case strings.HasPrefix(text[i:], "]("):
-			destination, end := inlineLink(text, i+len("]("))
-			targets = append(targets, destinationTargets(destination)...)
-			i = end - 1
+			targets = append(targets, destinationTargets(linkDestination(text[i+len("]("):]))...)
 		}
 	}
 	return targets
@@ -97,41 +93,6 @@ func destinationTargets(destination string) []string {
 	return targets
 }
 
-// inlineLink is the destination of the inline link whose "(" has just been read,
-// at from, and where the link ends: past the ")" that closes it when it has one
-// on its line, after an optional title, else at the end of the destination.
-func inlineLink(text string, from int) (destination string, end int) {
-	destination, used := linkDestination(text[from:])
-	end = from + used
-	i := skipBlanks(text, end)
-	if i < len(text) {
-		var closer byte
-		switch text[i] {
-		case '"', '\'':
-			closer = text[i]
-		case '(':
-			closer = ')'
-		}
-		if closer != 0 {
-			window := text[i+1 : lineEnd(text, i+1)]
-			if at := strings.IndexByte(window, closer); at >= 0 {
-				i = skipBlanks(text, i+1+at+1)
-			}
-		}
-	}
-	if i < len(text) && text[i] == ')' {
-		return destination, i + 1
-	}
-	return destination, end
-}
-
-func skipBlanks(text string, from int) int {
-	for from < len(text) && (text[from] == ' ' || text[from] == '\t') {
-		from++
-	}
-	return from
-}
-
 // lineEnd is the offset of the end of the line that from is on.
 func lineEnd(text string, from int) int {
 	if at := strings.IndexByte(text[from:], '\n'); at >= 0 {
@@ -141,51 +102,33 @@ func lineEnd(text string, from int) int {
 }
 
 // linkDestination is the link destination that starts text, by CommonMark's
-// rule: after any leading space, a destination opened by < runs to the >
-// that closes it, spaces included; any other runs to the first space or
-// control character, or to a ) that closes no ( it opened. A backslash escapes
-// the character after it. used is how much of text the destination and the
-// space before it take.
-func linkDestination(text string) (destination string, used int) {
-	trimmed := strings.TrimLeft(text, " \t\n")
-	lead := len(text) - len(trimmed)
+// rule: after any leading space, a destination opened by < runs to the > that
+// closes it, spaces included; any other runs to the first space or control
+// character, or to a ) that closes no ( it opened. A backslash escapes the
+// character after it.
+func linkDestination(text string) string {
+	text = strings.TrimLeft(text, " \t\n")
+	text, angled := strings.CutPrefix(text, "<")
 	var b strings.Builder
-	if rest, angled := strings.CutPrefix(trimmed, "<"); angled {
-		for i := 0; i < len(rest); i++ {
-			switch c := rest[i]; {
-			case c == '\\' && i+1 < len(rest):
-				i++
-				b.WriteByte(rest[i])
-			case c == '>':
-				return b.String(), lead + 1 + i + 1
-			case c == '\n':
-				return b.String(), lead + 1 + i
-			default:
-				b.WriteByte(c)
-			}
-		}
-		return b.String(), len(text)
-	}
 	depth := 0
-	for i := 0; i < len(trimmed); i++ {
-		switch c := trimmed[i]; {
-		case c == '\\' && i+1 < len(trimmed):
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		switch {
+		case c == '\\' && i+1 < len(text):
 			i++
-			b.WriteByte(trimmed[i])
-		case c <= ' ' || c == 0x7f:
-			return b.String(), lead + i
+			c = text[i]
+		case angled:
+			if c == '>' || c == '\n' {
+				return b.String()
+			}
+		case c <= ' ' || c == 0x7f || c == ')' && depth == 0:
+			return b.String()
 		case c == '(':
 			depth++
-			b.WriteByte(c)
 		case c == ')':
-			if depth == 0 {
-				return b.String(), lead + i
-			}
 			depth--
-			b.WriteByte(c)
-		default:
-			b.WriteByte(c)
 		}
+		b.WriteByte(c)
 	}
-	return b.String(), len(text)
+	return b.String()
 }

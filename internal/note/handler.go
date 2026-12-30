@@ -39,7 +39,6 @@ import (
 	"github.com/koopa0/yomihon/internal/origin"
 	"github.com/koopa0/yomihon/internal/render"
 	"github.com/koopa0/yomihon/internal/schema"
-	"github.com/koopa0/yomihon/internal/shell"
 	"github.com/koopa0/yomihon/internal/snapshot"
 	"github.com/koopa0/yomihon/internal/ui/layouts"
 	"github.com/koopa0/yomihon/internal/ui/pages"
@@ -254,7 +253,7 @@ func (h *Handler) showMissing(
 // navigation and how many marks the reader has, which the library states
 // beside its row for them.
 func (h *Handler) projectShell(authority schema.Authority, snap *snapshot.Generation) nav.Shell {
-	projected := shell.Project(h.sources.VaultName, authority, snap)
+	projected := snap.Shell(h.sources.VaultName, authority)
 	projected.Marks = MarkCount(snap, h.sources.Marks)
 	return projected
 }
@@ -729,7 +728,7 @@ func (h *Handler) governance(
 	authority schema.Authority,
 ) governanceState {
 	return governanceState{
-		shell:     shell.Project(h.sources.VaultName, authority, snap),
+		shell:     snap.Shell(h.sources.VaultName, authority),
 		placement: classifyGovernance(authority, snap.ArtifactPolicy(), n.RelPath),
 	}
 }

@@ -148,14 +148,14 @@ func TestAScanThatIsCancelledOrClosedAnswersNothing(t *testing.T) {
 	_, reader := vaultOf(t, "a.md")
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if scan, err := reader.ScanAvailable(ctx); !errors.Is(err, context.Canceled) || len(scan.Files()) != 0 {
-		t.Errorf("cancelled, ScanAvailable = %v, %v", paths(scan), err)
+	if scan, err := reader.ScanAvailable(ctx); !errors.Is(err, context.Canceled) || scan.state != nil {
+		t.Errorf("cancelled, ScanAvailable error = %v, or it answers a scan", err)
 	}
 	if err := reader.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if scan, err := reader.ScanAvailable(t.Context()); !errors.Is(err, os.ErrClosed) || len(scan.Files()) != 0 {
-		t.Errorf("closed, ScanAvailable = %v, %v", paths(scan), err)
+	if scan, err := reader.ScanAvailable(t.Context()); !errors.Is(err, os.ErrClosed) || scan.state != nil {
+		t.Errorf("closed, ScanAvailable error = %v, or it answers a scan", err)
 	}
 }
 
@@ -171,10 +171,6 @@ func TestSameFilesSeesEveryChangeOfTheVault(t *testing.T) {
 		"another file": func(root, note string) error {
 			replacement := filepath.Join(root, "new")
 			return errors.Join(os.WriteFile(replacement, []byte("one"), 0o600), os.Rename(replacement, note))
-		},
-		"another folder": func(root, note string) error {
-			folder, old := filepath.Dir(note), filepath.Join(root, ".old")
-			return errors.Join(os.Rename(folder, old), os.Mkdir(folder, 0o750), os.Rename(filepath.Join(old, "one.md"), note))
 		},
 		"one more":    func(root, _ string) error { return os.WriteFile(filepath.Join(root, "two.md"), nil, 0o600) },
 		"one skipped": func(root, _ string) error { return os.Symlink("Notes", filepath.Join(root, "link")) },

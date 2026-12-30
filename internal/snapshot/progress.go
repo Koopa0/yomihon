@@ -67,15 +67,3 @@ func (p *Progress) reached(done int, file string) {
 		p.folder.Store(&folder)
 	}
 }
-
-// Option adjusts how New builds the first generation.
-type Option func(*options)
-
-type options struct {
-	progress *Progress
-}
-
-// WithProgress has New report the first build into p.
-func WithProgress(p *Progress) Option {
-	return func(o *options) { o.progress = p }
-}

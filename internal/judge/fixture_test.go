@@ -21,7 +21,7 @@ const everyFolder = `checked = ["Concepts", "Sources", "Maps", "Writing", "Synth
 // pair of edits replacing one text by another.
 func contractText(tb testing.TB, withheld []string, edits ...string) string {
 	tb.Helper()
-	data, err := os.ReadFile(filepath.Join("..", "schema", "testdata", "contract.toml"))
+	data, err := os.ReadFile(filepath.Join("..", "schema", "testdata", "vault", filepath.FromSlash(schema.ContractRelPath)))
 	if err != nil {
 		tb.Fatalf("read contract: %v", err)
 	}

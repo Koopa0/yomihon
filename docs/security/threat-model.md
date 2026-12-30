@@ -65,7 +65,9 @@ the server's log and `yomihon marks` say why. The home directory is read a
 second way, `os.UserHomeDir`, in the one file of `internal/vault` that spells a
 path under it as `~/…` for a person; the same test refuses it anywhere else,
 and the read changes how a path is written and nothing the program does.
-Search queries are capped at 4,096 bytes and reject control characters. Go dependencies are pinned by
+Search queries are capped at 4,096 bytes and reject control characters. A rules file over 16 KiB is
+refused before it is decoded; within that bound the worst one costs about two seconds and a gigabyte
+of memory when it is read. Go dependencies are pinned by
 `go.mod`/`go.sum` and checked by `govulncheck`; the tests above read this module's code and not theirs.
 Redistributed assets carry their LICENSE files inside `assets/` (fonts/LICENSE.txt, js/mermaid/LICENSE).
 
@@ -78,6 +80,11 @@ declaration therefore governs what yomihon says to a program, not what a
 process on this machine can read; loopback cannot tell a person's browser from
 an agent's `curl`, and a local agent reads the files directly anyway: the machine files of marks hold every mark's words, a deleted mark's included, and the ledger beside them every change this computer made. Binding
 the reading room too would be a separate decision (2026-09-04, #149).
+A command looks at the rules file before it reads a note and once more when its
+output is assembled, and in a folder with none it also looks, both times, for one
+in the folders above and in every folder a scan enters. An output is given only
+where the two looks agree. A rules file that came and was gone again between them
+is not seen.
 
 ## Figures
 

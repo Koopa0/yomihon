@@ -39,7 +39,6 @@ type wikiLink struct {
 	block           string
 	embed           bool
 	offset          int
-	start, end      int
 	line            int
 	underGapHeading bool
 }
@@ -133,15 +132,6 @@ func inspectBody(body string, headingMarks []string) bodyStructure {
 	}
 }
 
-// rawLink is one [[...]] pair from the raw scan: the byte offset of the opening
-// bracket, the inner text between the brackets, and the whole token's bytes, an
-// embed's "!" included.
-type rawLink struct {
-	offset     int
-	inner      string
-	start, end int
-}
-
 // extractWikilinks returns every [[target]] in body, skipping those inside code
 // or comment zones, those the author escaped to show rather than to follow, and
 // dropping bare same-file anchors, each with its 1-based file line and
@@ -158,26 +148,25 @@ func extractWikilinksWith(body string, bodyStartLine int, headingMarks []string)
 func extractWikilinksFrom(body string, bodyStartLine int, facts *bodyStructure) []wikiLink {
 	headings, skip := facts.headings, facts.skip
 	var links []wikiLink
-	for _, raw := range rawWikilinks(body) {
-		if graph.In(skip, raw.offset) || graph.EscapedWikilinkAt(body, raw.offset) {
+	for _, token := range graph.WikilinkTokens(body) {
+		offset := token.Open()
+		if graph.In(skip, offset) || graph.EscapedWikilinkAt(body, offset) {
 			continue
 		}
-		target, ok := stripTarget(raw.inner)
+		target, ok := stripTarget(token.Inner)
 		if !ok {
 			continue // a bare anchor like [[#heading]]
 		}
-		parsed, _ := graph.ParseWikilink(raw.inner)
+		parsed, _ := graph.ParseWikilink(token.Inner)
 		links = append(links, wikiLink{
 			target:          target,
-			address:         writtenAddress(raw.inner),
+			address:         writtenAddress(token.Inner),
 			heading:         parsed.Heading,
 			block:           parsed.Block,
-			embed:           raw.offset > 0 && body[raw.offset-1] == '!',
-			offset:          raw.offset,
-			start:           raw.start,
-			end:             raw.end,
-			line:            bodyStartLine + strings.Count(body[:raw.offset], "\n"),
-			underGapHeading: inGapSection(headings, raw.offset),
+			embed:           token.Embed,
+			offset:          offset,
+			line:            bodyStartLine + strings.Count(body[:offset], "\n"),
+			underGapHeading: inGapSection(headings, offset),
 		})
 	}
 	return links
@@ -373,11 +362,11 @@ func inlinePlannedTargets(line string, names, inlineMarks []string) []string {
 // appendLinkTargets appends the target of every wikilink in s the author did
 // not escape to show rather than to follow.
 func appendLinkTargets(names []string, s string) []string {
-	for _, r := range rawWikilinks(s) {
-		if graph.EscapedWikilinkAt(s, r.offset) {
+	for _, token := range graph.WikilinkTokens(s) {
+		if graph.EscapedWikilinkAt(s, token.Open()) {
 			continue
 		}
-		if target, ok := stripTarget(r.inner); ok {
+		if target, ok := stripTarget(token.Inner); ok {
 			names = append(names, target)
 		}
 	}
@@ -471,18 +460,6 @@ func walkNodes(doc ast.Node, visit func(ast.Node)) {
 		}
 		return ast.WalkContinue, nil
 	})
-}
-
-// rawWikilinks lists the wikilinks of body with the byte offset of each
-// opening bracket and its inner text, by the scan the reading page uses, so the
-// two cannot disagree about what is a link.
-func rawWikilinks(body string) []rawLink {
-	tokens := graph.WikilinkTokens(body)
-	out := make([]rawLink, len(tokens))
-	for i, token := range tokens {
-		out[i] = rawLink{offset: token.Open(), inner: token.Inner, start: token.Start, end: token.End}
-	}
-	return out
 }
 
 // writtenAddress is the author's whole addressing text: everything before a

@@ -82,7 +82,7 @@ func library(t *testing.T, notes map[string]string) RequestSnapshot {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store, err := snapshot.New(t.Context(), reader, slog.New(slog.DiscardHandler), contract, contract.Governance())
+	store, err := snapshot.New(t.Context(), reader, slog.New(slog.DiscardHandler), contract, contract.Governance(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

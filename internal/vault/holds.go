@@ -2,12 +2,11 @@ package vault
 
 import (
 	"context"
-	"errors"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
-	"sync"
 )
 
 // A folder is only known to have no rules file when the places a rules file
@@ -28,9 +27,6 @@ import (
 // parent that cannot be listed answers with an error, never with "no": silence
 // about a place that could hold the rules is not a verdict.
 func (r *Reader) AncestorHolds(rel string) (string, error) {
-	if r == nil {
-		return "", errors.New("no vault root")
-	}
 	parts := strings.Split(rel, "/")
 	seen := map[string]bool{}
 	for _, start := range []string{r.name, r.selectedPath} {
@@ -53,81 +49,23 @@ func (r *Reader) AncestorHolds(rel string) (string, error) {
 
 // HoldsBelow is the first directory a scan of the root enters, the root itself
 // first of all, that holds rel with each part spelled at any letter case, or ""
-// when none does. A directory the scan
-// does not enter at all (dot-named, ignored, or kept out by the boundary) is not
-// looked in: none of its notes is read, so none can reach an output. A directory
-// that is entered and cannot be listed answers with an error.
-//
-// It also leaves the reader watching for rel, so this is the first look and not
-// the only one: see WatchFor.
+// when none does. A directory the scan does not enter at all (dot-named,
+// ignored, or kept out by the boundary) is not looked in: none of its notes is
+// read, so none can reach an output. A directory that is entered and cannot be
+// listed answers with an error, and the look ends there: past a folder that may
+// hold a rules file, the names a fault carries may be ones those rules withhold.
 func (r *Reader) HoldsBelow(ctx context.Context, rel string) (string, error) {
-	r.WatchFor(rel)
-	_, scanErr := r.scan(ctx, scanAvailable)
-	// What the walk had already found answers before what stopped it: past a
-	// rules file, or a folder that may hold one, the names a fault carries may
-	// be ones those rules withhold.
-	if held, err := r.Watched(); held != "" || err != nil {
-		return held, err
-	}
-	return "", scanErr
-}
-
-// WatchFor makes every walk of this Reader from now on note whether a folder it
-// enters holds rel, in the one listing of that folder the walk reads anyway. A
-// look made once and finished before the notes are read leaves a window in which
-// a vault moved in is read as ordinary ground; a look made by the walk the notes
-// are read from has none, because the folder it asked is the folder it read.
-// Watched reports what the walks have found.
-func (r *Reader) WatchFor(rel string) {
-	r.watch.Store(&rulesWatch{parts: strings.Split(rel, "/")})
-}
-
-// Watched is the first folder any walk since WatchFor entered that holds the
-// watched path, or an error when one could not be listed. Both answers stay once
-// given. A Reader that was never asked to watch answers "".
-func (r *Reader) Watched() (string, error) {
-	if r == nil {
-		return "", errors.New("no vault root")
-	}
-	watch := r.watch.Load()
-	if watch == nil {
-		return "", nil
-	}
-	found, err := watch.result()
-	if found == "" {
-		return "", err
-	}
-	return filepath.Join(r.name, filepath.FromSlash(found)), nil
-}
-
-// rulesWatch is what a Reader's walks have found of the one path they were asked
-// to watch for.
-type rulesWatch struct {
-	parts []string
-	mu    sync.Mutex
-	// found is the folder that holds it, from the root.
-	found string
-	err   error
-}
-
-// lookIn asks one entered directory, by its raw listing, for the path.
-func (w *rulesWatch) lookIn(fsys fs.FS, dir string) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.found != "" || w.err != nil {
-		return
-	}
-	held, err := holdsFolded(fsys, dir, w.parts)
-	w.err = err
-	if held {
-		w.found = dir
-	}
-}
-
-func (w *rulesWatch) result() (found string, err error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.found, w.err
+	parts := strings.Split(rel, "/")
+	found := ""
+	_, err := r.scan(ctx, false, func(dir string) error {
+		held, err := holdsFolded(r.root.FS(), dir, parts)
+		if held {
+			found = filepath.Join(r.name, filepath.FromSlash(dir))
+			return fs.SkipAll
+		}
+		return err
+	})
+	return found, err
 }
 
 // holdsFolded reports whether dir, in fsys, holds parts as a path with any part
@@ -149,16 +87,9 @@ func holdsFolded(fsys fs.FS, dir string, parts []string) (bool, error) {
 		if len(parts) == 1 || !entry.IsDir() {
 			return true, nil
 		}
-		if held, holdErr := holdsFolded(fsys, joinSlash(dir, entry.Name()), parts[1:]); holdErr != nil || held {
+		if held, holdErr := holdsFolded(fsys, path.Join(dir, entry.Name()), parts[1:]); holdErr != nil || held {
 			return held, holdErr
 		}
 	}
 	return false, nil
-}
-
-func joinSlash(dir, name string) string {
-	if dir == "." {
-		return name
-	}
-	return dir + "/" + name
 }

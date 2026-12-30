@@ -17,7 +17,7 @@ import (
 	"github.com/koopa0/yomihon/internal/note"
 	"github.com/koopa0/yomihon/internal/origin"
 	"github.com/koopa0/yomihon/internal/schema"
-	"github.com/koopa0/yomihon/internal/shell"
+	"github.com/koopa0/yomihon/internal/schema/schematest"
 	"github.com/koopa0/yomihon/internal/snapshot"
 	"github.com/koopa0/yomihon/internal/vault"
 	"github.com/koopa0/yomihon/internal/wording"
@@ -44,11 +44,11 @@ func write(tb testing.TB, root, rel, content string) {
 	}
 }
 
-// contractPath writes the shared rules file, with each odd argument replaced
-// by the one after it, and returns where it is.
-func contractPath(t *testing.T, replace ...string) string {
+// rulesFolder writes the shared rules file, with each odd argument replaced by
+// the one after it, into a folder of its own.
+func rulesFolder(t *testing.T, replace ...string) string {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("..", "schema", "testdata", "contract.toml"))
+	data, err := os.ReadFile(filepath.Join("..", "schema", "testdata", "vault", filepath.FromSlash(schema.ContractRelPath)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,8 +60,14 @@ func contractPath(t *testing.T, replace ...string) string {
 		text = strings.Replace(text, pair[0], pair[1], 1)
 	}
 	dir := t.TempDir()
-	write(t, dir, "vault-schema.toml", text)
-	return filepath.Join(dir, "vault-schema.toml")
+	write(t, dir, schema.ContractRelPath, text)
+	return dir
+}
+
+// rulesText is what the rules file of a folder says.
+func rulesText(t *testing.T, folder string) string {
+	t.Helper()
+	return readFile(t, filepath.Join(folder, filepath.FromSlash(schema.ContractRelPath)))
 }
 
 func readFile(t *testing.T, name string) string {
@@ -73,19 +79,10 @@ func readFile(t *testing.T, name string) string {
 	return string(data)
 }
 
-func loadContract(t *testing.T, path string) *schema.Contract {
-	t.Helper()
-	contract, err := schema.LoadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return contract
-}
-
-// rules is the shared rules file loaded, with the replacements contractPath takes.
+// rules is the shared rules file loaded, with the replacements rulesFolder takes.
 func rules(t *testing.T, replace ...string) *schema.Contract {
 	t.Helper()
-	return loadContract(t, contractPath(t, replace...))
+	return schematest.Load(t, rulesFolder(t, replace...))
 }
 
 // noMark is a reader who kept no place.
@@ -116,7 +113,7 @@ func scan(tb testing.TB, source *vault.Reader, contract *schema.Contract) *snaps
 
 func scanGoverned(tb testing.TB, source *vault.Reader, contract *schema.Contract, governance schema.Governance) *snapshot.Store {
 	tb.Helper()
-	store, err := snapshot.New(tb.Context(), source, slog.New(slog.DiscardHandler), contract, governance)
+	store, err := snapshot.New(tb.Context(), source, slog.New(slog.DiscardHandler), contract, governance, nil)
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -129,7 +126,7 @@ func sources(t *testing.T, root string, contract *schema.Contract) *note.Sources
 	t.Helper()
 	source := openVault(t, root)
 	return &note.Sources{
-		Source: source, Contract: contract, VaultName: shell.VaultName(source.Name()),
+		Source: source, Contract: contract, VaultName: vault.FolderName(source.Name()),
 		Authority: func() schema.Authority {
 			if contract == nil {
 				return schema.CaptureAuthority(nil, schema.Ungoverned())

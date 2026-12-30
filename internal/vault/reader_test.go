@@ -89,19 +89,24 @@ var changes = map[string]func(t *testing.T, root, note string){
 		rename(t, filepath.Dir(note), filepath.Join(root, "old"))
 		write(t, root, "Notes/one.md", "private")
 	},
+	"a link to where the note went": func(t *testing.T, root, note string) {
+		t.Helper()
+		if err := os.Mkdir(filepath.Join(root, "Private"), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		rename(t, note, filepath.Join(root, "Private", "one.md"))
+		link(t, filepath.Join("..", "Private", "one.md"), note)
+	},
+	"a folder linked to where the notes went": func(t *testing.T, root, note string) {
+		t.Helper()
+		rename(t, filepath.Dir(note), filepath.Join(root, "Private"))
+		link(t, "Private", filepath.Dir(note))
+	},
 	"a folder linked to another place": func(t *testing.T, root, note string) {
 		t.Helper()
 		write(t, filepath.Dir(root), "elsewhere/one.md", "private")
 		rename(t, filepath.Dir(note), filepath.Join(root, "old"))
 		link(t, filepath.Join(filepath.Dir(root), "elsewhere"), filepath.Dir(note))
-	},
-	"a folder with the same file in it": func(t *testing.T, root, note string) {
-		t.Helper()
-		if err := errors.Join(os.Mkdir(filepath.Join(root, "decoy"), 0o750), os.Link(note, filepath.Join(root, "decoy", "one.md"))); err != nil {
-			t.Fatal(err)
-		}
-		rename(t, filepath.Dir(note), filepath.Join(root, "old"))
-		rename(t, filepath.Join(root, "decoy"), filepath.Dir(note))
 	},
 }
 
@@ -122,40 +127,6 @@ func TestAnEntryThatChangedSinceItWasObservedIsNotRead(t *testing.T) {
 				t.Errorf("OpenFile = %v, %v, want nothing and ErrSourceChanged", file, err)
 			}
 		})
-	}
-}
-
-// TestAnEntryThatChangesWhileItIsReadIsNotRead makes the same changes between
-// the steps of a read. A folder replaced once the file in it is open leaves
-// the file that was asked for, and is no change of it.
-func TestAnEntryThatChangesWhileItIsReadIsNotRead(t *testing.T) {
-	t.Parallel()
-	for stage, called := range map[readStage]string{
-		readAfterParentCheck: "once the folder was looked at", readAfterLeafCheck: "once the file was looked at",
-		readAfterLeafOpen: "once it was opened", readAfterLeafRead: "once it was read",
-	} {
-		for name, change := range changes {
-			if stage != readAfterParentCheck && strings.Contains(name, "folder") {
-				continue
-			}
-			t.Run(name+" "+called, func(t *testing.T) {
-				t.Parallel()
-				root, reader := vaultOf(t, "Notes/one.md")
-				ran := false
-				got, err := reader.readFile(t.Context(), lookup(t, reader, "Notes/one.md"), func(at readStage, _ string) error {
-					if at == stage {
-						ran = true
-						change(t, root, filepath.Join(root, "Notes", "one.md"))
-					} else if ran && at == readAfterLeafOpen {
-						t.Error("a file was opened in the place of the one that was looked at")
-					}
-					return nil
-				})
-				if !ran || err == nil || len(got) != 0 {
-					t.Errorf("readFile = %q, %v, want nothing and an error (the change ran: %t)", got, err, ran)
-				}
-			})
-		}
 	}
 }
 

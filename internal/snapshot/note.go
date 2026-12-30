@@ -58,9 +58,6 @@ type Reading struct {
 }
 
 func newReading(parsed *vault.Note, data []byte, languages schema.ArticleLanguage) Reading {
-	if parsed == nil {
-		return Reading{}
-	}
 	language, err := languages.Resolve(parsed.Frontmatter)
 	diagnostic := ""
 	if err != nil {

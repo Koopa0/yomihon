@@ -16,7 +16,7 @@ func (c *Contract) Domains() Domains {
 	if c == nil {
 		return Domains{}
 	}
-	return Domains{roots: slices.Clone(c.folders.DomainFrom)}
+	return Domains{roots: slices.Clone(c.declared.Folders.DomainFrom)}
 }
 
 // Of returns the domain of the note at relPath, empty when the path sits

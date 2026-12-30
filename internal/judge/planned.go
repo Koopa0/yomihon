@@ -3,7 +3,6 @@ package judge
 import (
 	"maps"
 
-	"github.com/koopa0/yomihon/internal/egress"
 	"github.com/koopa0/yomihon/internal/graph"
 	"github.com/koopa0/yomihon/internal/schema"
 )
@@ -136,17 +135,16 @@ func Standing(c Citation, idx *graph.Index, planned Planned, titled bool) LinkSt
 	}
 }
 
-// LinkTargets returns the wikilinks body cites, in document order, each with
-// the bytes it occupies, leaving out the ones a reader never wrote: a link
-// inside a code fence or span is quoted syntax, one inside an Obsidian comment
-// is content the author took back, and a bare anchor names no note. It is
-// what an egress gate reads links with; Cited is the same reading for the
-// pages.
-func LinkTargets(body string) []egress.Link {
+// LinkTargets returns the names the wikilinks of body address, in document
+// order, leaving out the ones a reader never wrote: a link inside a code fence
+// or span is quoted syntax, one inside an Obsidian comment is content the
+// author took back, and a bare anchor names no note. It is what an egress gate
+// reads links with; Cited is the same reading for the pages.
+func LinkTargets(body string) []string {
 	links := extractWikilinks(body, 1)
-	cited := make([]egress.Link, 0, len(links))
-	for _, link := range links {
-		cited = append(cited, egress.Link{Target: link.target, Start: link.start, End: link.end})
+	targets := make([]string, len(links))
+	for i, link := range links {
+		targets[i] = link.target
 	}
-	return cited
+	return targets
 }

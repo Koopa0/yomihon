@@ -13,6 +13,7 @@ import (
 
 	"github.com/koopa0/yomihon/internal/graph"
 	"github.com/koopa0/yomihon/internal/schema"
+	"github.com/koopa0/yomihon/internal/schema/schematest"
 	"github.com/koopa0/yomihon/internal/vault"
 )
 
@@ -51,32 +52,28 @@ func (f folder) model(t *testing.T) *Model {
 
 func testContract(tb testing.TB) *schema.Contract {
 	tb.Helper()
-	contract, err := schema.LoadFile(filepath.Join("..", "schema", "testdata", "contract.toml"))
-	if err != nil {
-		tb.Fatalf("schema.LoadFile: %v", err)
-	}
-	return contract
+	return schematest.Load(tb, "../schema/testdata/vault")
 }
 
 // editedContract is the test contract with one piece of its text replaced.
 func editedContract(t *testing.T, from, to string) *schema.Contract {
 	t.Helper()
-	text, err := os.ReadFile(filepath.Join("..", "schema", "testdata", "contract.toml"))
+	text, err := os.ReadFile(filepath.Join("..", "schema", "testdata", "vault", filepath.FromSlash(schema.ContractRelPath)))
 	if err != nil {
 		t.Fatalf("read contract: %v", err)
 	}
 	if !strings.Contains(string(text), from) {
 		t.Fatalf("the test contract does not hold %q", from)
 	}
-	path := filepath.Join(t.TempDir(), "contract.toml")
+	root := t.TempDir()
+	path := filepath.Join(root, filepath.FromSlash(schema.ContractRelPath))
+	if err = os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		t.Fatal(err)
+	}
 	if err = os.WriteFile(path, []byte(strings.Replace(string(text), from, to, 1)), 0o600); err != nil { // #nosec G703 -- a file in this test's own temporary folder
 		t.Fatalf("write contract: %v", err)
 	}
-	contract, err := schema.LoadFile(path)
-	if err != nil {
-		t.Fatalf("schema.LoadFile: %v", err)
-	}
-	return contract
+	return schematest.Load(t, root)
 }
 
 func relPaths[T any](rows []T, path func(T) string) []string {

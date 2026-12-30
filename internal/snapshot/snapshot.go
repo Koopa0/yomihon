@@ -56,7 +56,7 @@ const (
 	logRootChanged       = "vault root identity changed; restart required"
 	logRootUnconfirmed   = "vault root identity unconfirmed; restore access or restart"
 	logSourceUnavailable = "vault source unavailable in snapshot generation"
-	logPanicRepeated     = "vault note parse still panics on bytes already reported; treating the note as unreadable"
+	logParsePanicked     = "vault note parse panicked; treating the note as unreadable"
 )
 
 // Source is the rooted vault a Store reads: the scan and the file reads a
@@ -138,14 +138,16 @@ type BlockedSource struct {
 // revocation capability: callers capture it once per request, so contract drift
 // closes later requests without changing a response already being rendered.
 type Generation struct {
-	graph          *graph.Index
-	navigation     *nav.Model
-	search         *lexical.Index
-	slots          drill.SlotIndex
-	concepts       drill.ConceptIndex
-	planned        judge.Planned
-	backlinks      *Backlinks
-	basedOnBy      *basedOnBy
+	graph      *graph.Index
+	navigation *nav.Model
+	search     *lexical.Index
+	slots      drill.SlotIndex
+	concepts   drill.ConceptIndex
+	planned    judge.Planned
+	// citedBy and basedOnBy are the notes that cite a note in their bodies and
+	// that declare it in based_on, by its path.
+	citedBy        map[string][]nav.NoteRef
+	basedOnBy      map[string][]nav.NoteRef
 	health         Health
 	artifactPolicy schema.ArtifactPolicy
 	privacyPolicy  schema.PrivacyPolicy
@@ -161,8 +163,6 @@ type Generation struct {
 	// schemaFindings is what the schema said about each note when this generation
 	// read it, reached once so a page and the check command answer for one read.
 	schemaFindings map[string][]judge.Finding
-	// domainRoots is the detached declaration used by this generation's findings.
-	domainRoots []string
 
 	// titledBy maps each title an author wrote to every note writing it, for
 	// the question the resolver is built not to answer.
@@ -204,11 +204,8 @@ type Generation struct {
 	// face that says they were not indexed.
 	sizeSkipped []Skipped
 
-	// noteCount is how many markdown files this reading saw, at every depth and
-	// whatever became of each one: a note whose bytes could not be read is
-	// still a note in the folder. It is counted while the folder is read
-	// because the surfaces that state how large the folder is are asking on
-	// every page, and the answer must not cost a copy of the file list.
+	// noteCount is counted while the folder is read because every page states
+	// it, and the answer must not cost a copy of the file list.
 	noteCount int
 }
 
@@ -231,7 +228,7 @@ func (g *Generation) Graph() *graph.Index {
 // The answer is body wikilinks only; a based_on declaration is a different
 // claim, read through BasedOn.
 func (g *Generation) CitedBy(relPath string) []nav.NoteRef {
-	return g.backlinks.To(relPath)
+	return slices.Clone(g.citedBy[relPath])
 }
 
 // BasedOn returns the sources relPath declared in based_on, in declaration
@@ -247,7 +244,7 @@ func (g *Generation) BasedOn(relPath string) []nav.NoteRef {
 // a translation names the original, and the original has no way to name the
 // translation — so both answers come from one projection of one generation.
 func (g *Generation) BasedOnBy(relPath string) []nav.NoteRef {
-	return g.basedOnBy.of(relPath)
+	return slices.Clone(g.basedOnBy[relPath])
 }
 
 // Freshness reports how the generation this view holds relates to the folder on
@@ -263,13 +260,7 @@ func (g *Generation) Freshness() Freshness {
 		Blocked:      slices.Clone(g.built.blocked),
 		LastComplete: g.built.lastComplete,
 	}
-	if g.freshness == nil {
-		return out
-	}
 	attempt := g.freshness.Load()
-	if attempt == nil {
-		return out
-	}
 	out.FailedRetries = attempt.failedRetries
 	if attempt.root != nil {
 		root := *attempt.root
@@ -284,11 +275,7 @@ func (g *Generation) Freshness() Freshness {
 }
 
 // Health returns this generation's whole-folder view of what needs attention.
-func (g *Generation) Health() Health {
-	health := g.health
-	health.NavigationFaults = slices.Clone(health.NavigationFaults)
-	return health
-}
+func (g *Generation) Health() Health { return g.health }
 
 // TrackedForwardReference reports whether target is a name the vault is
 // deliberately writing toward: it resolves to no file, and some note declared it
@@ -348,11 +335,9 @@ func (g *Generation) Files() []vault.Entry {
 }
 
 // NoteCount reports how many markdown files this generation's reading saw, at
-// every depth and outside any declared knowledge layer: the question it answers
-// is how large the folder is, not how much of it a shelf lists. A basename the
-// contract told the scan to pass over is a file rather than a note and is not
-// counted; a note the reading could not open, or refused for size, is counted,
-// because it is still a note somebody wrote.
+// every depth and outside any declared knowledge layer. A basename the contract
+// told the scan to pass over is not counted; a note the reading could not open,
+// or refused for size, is.
 func (g *Generation) NoteCount() int {
 	return g.noteCount
 }
@@ -375,19 +360,12 @@ type Skipped struct {
 // row shows.
 const overSourceBound = "over the source bound"
 
-// Skipped returns the paths this generation saw and did not index: a
-// symbolic link the scan passed over, and a note this reading refused
-// because it is over the source bound. The scan's own list is the first
-// half; skipUnread fills the rest. They are carried beside the files
-// because a folder that organises by link — or that holds one note past
-// the bound — would otherwise lose it with nothing anywhere saying so.
+// Skipped returns the paths this generation saw and did not index: what the
+// scan passed over, such as a symbolic link, and the notes over the source
+// bound, which would otherwise be lost with nothing anywhere saying so.
 func (g *Generation) Skipped() []Skipped {
-	scan := g.scan.Skipped()
-	if len(scan) == 0 && len(g.sizeSkipped) == 0 {
-		return nil
-	}
-	out := make([]Skipped, 0, len(scan)+len(g.sizeSkipped))
-	for _, source := range scan {
+	var out []Skipped
+	for _, source := range g.scan.Skipped() {
 		spelled, kept := source.SameName()
 		out = append(out, Skipped{Path: source.Path(), Reason: source.Kind().String(), Kind: source.Kind(), Spelled: spelled, Kept: kept})
 	}
@@ -482,11 +460,11 @@ func (g *Generation) Figure(canonicalPath string) render.FigureState {
 	if entry, ok := g.scan.Entry(canonicalPath); ok {
 		state.Size = entry.Size()
 	}
-	if !read || !inspection.Scripted() || g.figureApprovals == nil {
+	if !read || !inspection.Scripted() {
 		return state
 	}
 	approved := g.figureApprovals.Load()
-	if approved == nil || *approved == nil {
+	if approved == nil {
 		return state
 	}
 	approval, err := (*approved)(canonicalPath, inspection.Sum)
@@ -528,20 +506,18 @@ type Store struct {
 	source       Source
 	log          *slog.Logger
 	now          func() time.Time
-	parsers      noteParsers
 	capabilities schema.Capabilities
+
+	// parse reads a note's bytes. It is a field so that a test can have one
+	// note panic: no parser does so on demand.
+	parse func(relPath string, data []byte) *vault.Note
 
 	// contract is the folder's own vocabulary, read once at startup — the same
 	// reading the capabilities above came from. No Generation holds it.
 	contract *schema.Contract
-	// reported is the identity of the bytes whose parse panic the loop has
-	// already logged in full, by path, so a panic that repeats on unchanged
-	// bytes is not logged in full again.
-	reported map[string][sha256.Size]byte
-
-	// reportedWarnings belongs to the reconciliation loop, like reported, but
-	// tracks observed diagnostic episodes rather than panicking source bytes.
-	reportedWarnings map[warningKey]struct{}
+	// troubles are what the last finished build found wrong with single files,
+	// each of them logged when it began and not again while it lasts.
+	troubles map[trouble]struct{}
 	// refusedScan is why the last scan was refused, as it was logged, and empty
 	// while scans complete. A refusal can last for hours and a scan is made every
 	// two seconds, so it is logged when it begins, when its cause changes and when
@@ -573,11 +549,6 @@ type Store struct {
 	// the slow cycle that catches metadata-invisible edits from elapsed time
 	// rather than a tick count.
 	lastRebuild time.Time
-
-	// running records that the reconciliation loop has been claimed. The
-	// fields above are that loop's alone and carry no synchronization, so a
-	// second Run is refused rather than left to advance them beside the first.
-	running atomic.Bool
 }
 
 // FigureApprovals reports where the owner's approval of the figure at relPath
@@ -595,28 +566,18 @@ func (s *Store) ApproveFiguresBy(approved FigureApprovals) {
 // empty declared set while ordinary reading continues. governance is what the
 // folder asserted about its own contract, which a nil contract cannot answer —
 // a folder with no contract and one whose contract could not be read both
-// arrive with none, and only the second is a fault.
+// arrive with none, and only the second is a fault. The build reports into
+// progress, which is nil when nobody is watching.
 func New(
 	ctx context.Context,
 	source Source,
 	log *slog.Logger,
 	contract *schema.Contract,
 	governance schema.Governance,
-	opts ...Option,
+	progress *Progress,
 ) (*Store, error) {
-	if source == nil {
-		panic("snapshot: New requires a non-nil Source")
-	}
-	if log == nil {
-		panic("snapshot: New requires a non-nil Logger")
-	}
-
-	var settings options
-	for _, opt := range opts {
-		opt(&settings)
-	}
 	store := newStore(source, log, contract, governance)
-	if err := store.buildFirst(ctx, settings.progress); err != nil {
+	if err := store.buildFirst(ctx, progress); err != nil {
 		return nil, fmt.Errorf("build initial vault snapshot: %w", err)
 	}
 	return store, nil
@@ -625,19 +586,12 @@ func New(
 // newStore is a Store over source that has built nothing yet.
 func newStore(source Source, log *slog.Logger, contract *schema.Contract, governance schema.Governance) *Store {
 	return &Store{
-		source: source,
-		log:    log,
-		now:    time.Now,
-		parsers: noteParsers{
-			note:     vault.Parse,
-			document: lexical.DocumentFromNote,
-			planned:  judge.NewPlanned,
-			links:    judge.Cited,
-		},
-		capabilities:     contract.Capabilities(governance),
-		contract:         contract,
-		reported:         make(map[string][sha256.Size]byte),
-		reportedWarnings: make(map[warningKey]struct{}),
+		source:       source,
+		log:          log,
+		now:          time.Now,
+		parse:        vault.Parse,
+		capabilities: contract.Capabilities(governance),
+		contract:     contract,
 	}
 }
 
@@ -686,14 +640,9 @@ func (s *Store) publish(gen *Generation, scan vault.Scan, facts *buildFacts, mes
 // Current returns the published generation. It is non-nil after New succeeds.
 func (s *Store) Current() *Generation { return s.ptr.Load() }
 
-// Run reconciles the vault until ctx is cancelled. Call it once per Store: it
-// advances the fields the reconciliation loop owns, which are unsynchronized
-// because there is one loop, and a second call is a programming error rather
-// than a runtime condition.
+// Run reconciles the vault until ctx is cancelled. Call it once per Store: the
+// fields the loop advances are its alone and carry no synchronization.
 func (s *Store) Run(ctx context.Context) {
-	if !s.running.CompareAndSwap(false, true) {
-		panic("snapshot: Store.Run called twice")
-	}
 	runScanner(ctx, func() { s.rescan(ctx) })
 }
 
@@ -916,11 +865,11 @@ func (s *Store) buildGeneration(
 	// projection; Capture rebinds request-time access to the current authority.
 	projectionPolicy := capabilities.Artifacts.Capture()
 	entries := scan.Files()
-	b := newBuild(len(entries), s.parsers)
-	b.reported = s.reported
-	b.warnings = newWarningAttempt(s.reportedWarnings)
+	b := newBuild(len(entries), s)
 	b.blocked = blockedFromProblems(scan.Problems())
-	carried := carriedFrom(previous)
+	if previous == nil {
+		previous = new(Generation)
+	}
 	entries = b.omitDeclaredBasenames(entries, s.contract)
 	progress.begin(len(entries))
 	noteCount := markdownCount(entries)
@@ -942,7 +891,7 @@ func (s *Store) buildGeneration(
 			b.resources = append(b.resources, relPath)
 		}
 		if !want.read {
-			b.skipUnread(entry, note, s.log)
+			b.skipUnread(entry, note)
 			continue
 		}
 		data, err := s.source.ReadFile(ctx, entry)
@@ -950,19 +899,19 @@ func (s *Store) buildGeneration(
 			if contextErr := ctx.Err(); contextErr != nil {
 				return nil, nil, contextErr
 			}
-			b.warnSourceUnavailable(entry, err, s.log)
-			b.unread(carried, relPath, note, want, err.Error(), false)
+			b.warn(logSourceUnavailable, relPath, "error", err)
+			b.unread(previous, relPath, note, want, err.Error(), false)
 			continue
 		}
 		if !note {
 			b.captureFile(relPath, data)
 			continue
 		}
-		if reason := b.readNote(entry, data, capabilities.Language, s.contract, lint, s.log); reason != "" {
+		if reason := b.readNote(relPath, data, capabilities.Language, s.contract, lint); reason != "" {
 			// The bytes opened and the parse panicked: the note is recorded the
 			// way one the read could not open is, so the rest of the folder is
 			// still read and served.
-			b.unread(carried, relPath, note, want, reason, true)
+			b.unread(previous, relPath, note, want, reason, true)
 		}
 	}
 
@@ -973,7 +922,10 @@ func (s *Store) buildGeneration(
 	searchIndex := lexical.NewIndex(indexDocuments(b.ordered, b.products, capabilities.Knowledge, capabilities.Language), projectionPolicy)
 
 	slots, slotProblems := drill.NewSlotIndex(b.sidecars)
-	b.warnSlotProblems(scan, slotProblems, s.log)
+	for _, problem := range slotProblems {
+		// One unusable sidecar costs one lesson its practice panel, not the rest.
+		b.warn("slot sidecar unusable in snapshot generation", problem.Source, "problem", problem.Message)
+	}
 	concepts, err := drill.NewConceptIndex(b.ordered)
 	if err != nil {
 		s.log.Warn("concept sheets unavailable in snapshot generation", "error", err)
@@ -983,18 +935,13 @@ func (s *Store) buildGeneration(
 	planned := b.plannedSet()
 	links := b.citations(&scan)
 	titles := titlesIn(b.readings)
-	backlinks := newBacklinks(b.ordered, links, graphIndex, titles)
-	sources := newBasedOnBy(b.ordered, graphIndex, titles)
-	// What the schema said is gathered here, with the rest of the whole-folder
-	// view, because every page's sidebar states how many findings stand
-	// against the folder and a walk over every note is not a thing to do on
-	// every page.
+	citedBy := citingNotes(b.ordered, links, graphIndex, titles)
 	conceptType, hasConceptType := s.contract.ConceptType()
 	coverage := mapCoverage{maps: navigation.Maps(), knowledge: capabilities.Knowledge}
 	if hasConceptType {
 		coverage.conceptType = schema.NormalizeWord(conceptType)
 	}
-	health := newHealth(b.ordered, links, graphIndex, planned, backlinks, capabilities.Artifacts, titledBy, capabilities.Navigation, &coverage)
+	health := newHealth(b.ordered, links, graphIndex, planned, citedBy, capabilities.Artifacts, titledBy, capabilities.Navigation, &coverage)
 	health.NavigationFaults = navigation.CoreFaults()
 	health.FrontmatterUnreadable, health.SchemaFaults = schemaFaultRows(b.ordered, b.findings, b.readings)
 	gen := &Generation{
@@ -1004,8 +951,8 @@ func (s *Store) buildGeneration(
 		slots:          slots,
 		concepts:       concepts,
 		planned:        planned,
-		backlinks:      backlinks,
-		basedOnBy:      sources,
+		citedBy:        citedBy,
+		basedOnBy:      declaringNotes(b.ordered, graphIndex, titles),
 		health:         health,
 		artifactPolicy: capabilities.Artifacts,
 		navRoles:       capabilities.Navigation,
@@ -1013,7 +960,6 @@ func (s *Store) buildGeneration(
 		scan:           scan,
 		notes:          b.readings,
 		schemaFindings: b.findings,
-		domainRoots:    s.contract.Domains().Roots(),
 		titledBy:       titledBy,
 		parsed:         b.parsed,
 		products:       b.products,
@@ -1024,16 +970,11 @@ func (s *Store) buildGeneration(
 		noteCount:      noteCount,
 	}
 	gen.markdown = render.New(graphIndex, gen, gen, gen).WithFigures(gen)
-	if ctx.Err() == nil {
-		b.warnings.complete()
-	}
+	s.troubles = b.troubles
 	return gen, b.blocked, nil
 }
 
-// markdownCount is how many of these entries are notes rather than the other
-// files a folder holds. It is counted here, while the folder is being read,
-// because every page's sidebar states how large the folder is and asking that
-// question later would mean a copy of the file list on every one of them.
+// markdownCount is how many of these entries are notes.
 func markdownCount(entries []vault.Entry) int {
 	total := 0
 	for _, entry := range entries {
@@ -1077,19 +1018,24 @@ type build struct {
 	// products is what each note in parsed yields from its body, by path: the
 	// folder-wide projections read these rather than parsing a body themselves.
 	products map[string]noteProducts
-	// reported is the Store's memory of the note parse panics already logged in
-	// full.
-	reported map[string][sha256.Size]byte
-	warnings *warningAttempt
-	// parsers are what this reading parses notes with.
-	parsers noteParsers
+	// troubles are what this reading found wrong with single files, and known
+	// the ones the last finished reading found and logged.
+	troubles, known map[trouble]struct{}
+
+	log   *slog.Logger
+	parse func(relPath string, data []byte) *vault.Note
 }
 
-// newBuild opens an empty reading sized for a folder of entries files, read
-// with parsers.
-func newBuild(entries int, parsers noteParsers) *build {
+// trouble is one thing wrong with one file, as the log says it.
+type trouble struct{ path, message, detail string }
+
+// newBuild opens an empty reading for s, sized for a folder of entries files.
+func newBuild(entries int, s *Store) *build {
 	return &build{
-		parsers:      parsers,
+		log:          s.log,
+		parse:        s.parse,
+		known:        s.troubles,
+		troubles:     make(map[trouble]struct{}),
 		parsed:       make(map[string]*vault.Note),
 		ordered:      make([]*vault.Note, 0, entries),
 		unreadable:   make([]*vault.Note, 0),
@@ -1103,23 +1049,18 @@ func newBuild(entries int, parsers noteParsers) *build {
 	}
 }
 
-func (b *build) warnSourceUnavailable(entry vault.Entry, err error, log *slog.Logger) {
-	if b.warnings.record(entry, warningRead, err.Error()) {
-		log.Warn(logSourceUnavailable, "path", entry.Path(), "error", err)
-	}
+// begins records t and reports whether it is new since the last finished build,
+// which is when the log says it.
+func (b *build) begins(t trouble) bool {
+	_, known := b.known[t]
+	b.troubles[t] = struct{}{}
+	return !known
 }
 
-func (b *build) warnSlotProblems(scan vault.Scan, problems []drill.Problem, log *slog.Logger) {
-	for _, problem := range problems {
-		// One unusable sidecar costs one lesson its practice panel, not the rest.
-		entry, ok := scan.Entry(problem.Source)
-		if !ok {
-			panic("snapshot: unknown sidecar source: " + problem.Source)
-		}
-		if b.warnings.record(entry, warningSidecar, problem.Message) {
-			log.Warn("slot sidecar unusable in snapshot generation",
-				"path", problem.Source, "problem", problem.Message)
-		}
+// warn logs what is wrong with the file at relPath, once while it lasts.
+func (b *build) warn(message, relPath, name string, value any) {
+	if b.begins(trouble{relPath, message, fmt.Sprint(value)}) {
+		b.log.Warn(message, "path", relPath, name, value)
 	}
 }
 
@@ -1145,41 +1086,25 @@ func (b *build) omitDeclaredBasenames(entries []vault.Entry, contract *schema.Co
 // nothing of the file is retained. The skip itself is stored so Skipped()
 // can name it on /health; a log line alone is not a face. A non-note that
 // was not wanted is simply absent.
-func (b *build) skipUnread(entry vault.Entry, note bool, log *slog.Logger) {
+func (b *build) skipUnread(entry vault.Entry, note bool) {
+	relPath, size := entry.Path(), entry.Size()
 	if !note {
-		if figure.Is(entry.Path()) && !withinSourceCap(entry) {
+		if figure.Is(relPath) && !withinSourceCap(entry) {
 			// A figure over the bound is never read: its size alone refuses it.
-			b.figures[entry.Path()] = figure.Inspection{Refusal: figure.TooLarge}
+			b.figures[relPath] = figure.Inspection{Refusal: figure.TooLarge}
 		}
-		const message = "slot sidecar skipped: larger than the source size bound"
-		if drill.IsSlotSidecar(entry.Path()) && b.warnings.record(entry, warningSize, message) {
-			log.Warn(message, "path", entry.Path(), "bytes", entry.Size())
+		if drill.IsSlotSidecar(relPath) {
+			b.warn("slot sidecar skipped: larger than the source size bound", relPath, "bytes", size)
 		}
 		return
 	}
-	relPath, size := entry.Path(), entry.Size()
-	if b.warnings.record(entry, warningSize, "vault note skipped: larger than the source size bound") {
-		log.Warn("vault note skipped: larger than the source size bound",
-			"path", relPath, "bytes", size)
-	}
+	b.warn("vault note skipped: larger than the source size bound", relPath, "bytes", size)
 	b.unreadable = append(b.unreadable, vault.Parse(relPath, nil))
 	b.sizeSkipped = append(b.sizeSkipped, Skipped{
 		Path:   relPath,
 		Reason: overSourceBound,
 		Size:   size,
 	})
-}
-
-// noteParsers are the calls a note's bytes go through on the way to everything
-// a generation holds about it: the note's own parse, the search entry its body
-// yields, the concept names it declares it owes, and the links it cites. A
-// Store holds its own, so a test can make one note panic at the stage it
-// names: a third-party parser does not panic on demand.
-type noteParsers struct {
-	note     func(relPath string, data []byte) *vault.Note
-	document func(*vault.Note) lexical.Document
-	planned  func(body string, contract *schema.Contract) judge.Planned
-	links    func(body string, contract *schema.Contract) (names []judge.Citation, paths []string)
 }
 
 // noteProducts is what the folder-wide projections read out of one note's body,
@@ -1220,7 +1145,7 @@ type notePanic struct {
 // nil dereference inside a parser is exactly what this guards.
 //
 // lint is the build's one frontmatter linter, resolved once for every note.
-func (p noteParsers) derive(
+func (b *build) derive(
 	relPath string,
 	data []byte,
 	languages schema.ArticleLanguage,
@@ -1232,15 +1157,15 @@ func (p noteParsers) derive(
 			read, fault = noteRead{}, &notePanic{value: fmt.Sprint(rec), stack: debug.Stack()}
 		}
 	}()
-	read.parsed = p.note(relPath, data)
+	read.parsed = b.parse(relPath, data)
 	read.parsed.Domain = contract.Domains().Of(relPath)
 	read.reading = newReading(read.parsed, data, languages)
 	read.findings = lint.Lint(relPath, data)
 	read.products = noteProducts{
-		document: p.document(read.parsed),
-		planned:  p.planned(read.parsed.Body, contract),
+		document: lexical.DocumentFromNote(read.parsed),
+		planned:  judge.NewPlanned(read.parsed.Body, contract),
 	}
-	read.products.links, read.products.paths = p.links(read.parsed.Body, contract)
+	read.products.links, read.products.paths = judge.Cited(read.parsed.Body, contract)
 	return read, nil
 }
 
@@ -1249,46 +1174,27 @@ func (p noteParsers) derive(
 // filed and the returned reason says what happened, so the caller can treat the
 // file like one it could not open. A note that was filed answers "".
 func (b *build) readNote(
-	entry vault.Entry,
+	relPath string,
 	data []byte,
 	languages schema.ArticleLanguage,
 	contract *schema.Contract,
 	lint judge.FrontmatterLinter,
-	log *slog.Logger,
 ) (panicked string) {
-	relPath := entry.Path()
-	read, fault := b.parsers.derive(relPath, data, languages, contract, lint)
+	read, fault := b.derive(relPath, data, languages, contract, lint)
 	if fault != nil {
-		b.reportPanic(entry, data, fault, log)
+		// The same bytes panic every time they are read, and an unreadable note is
+		// read again on a schedule, so the stack is logged once for them.
+		if b.begins(trouble{relPath, logParsePanicked, fmt.Sprintf("%s %x", fault.value, vault.ContentIdentity(data))}) {
+			b.log.Error(logParsePanicked, "path", relPath, "panic", fault.value, "stack", string(fault.stack))
+		}
 		return "panic while parsing this note: " + fault.value
 	}
-	// A note that parses is forgotten, so these bytes panicking again after it
-	// was fixed is reported in full again.
-	delete(b.reported, relPath)
 	b.parsed[relPath] = read.parsed
 	b.ordered = append(b.ordered, read.parsed)
 	b.readings[relPath] = read.reading
 	b.products[relPath] = read.products
 	b.recordVerdict(relPath, read.findings)
 	return ""
-}
-
-// reportPanic says that one note's parse panicked. The first time these bytes
-// are seen to do it the record is an ERROR naming the path, the value and the
-// stack. A panic is deterministic for its bytes and an unreadable note is read
-// again on a schedule, so the same bytes panicking again is one WARN line.
-func (b *build) reportPanic(entry vault.Entry, data []byte, fault *notePanic, log *slog.Logger) {
-	relPath := entry.Path()
-	identity := vault.ContentIdentity(data)
-	if seen, ok := b.reported[relPath]; ok && seen == identity {
-		if b.warnings.record(entry, warningPanic, fault.value) {
-			log.Warn(logPanicRepeated, "path", relPath, "panic", fault.value)
-		}
-		return
-	}
-	b.reported[relPath] = identity
-	log.Error("vault note parse panicked; treating the note as unreadable",
-		"path", relPath, "panic", fault.value, "stack", string(fault.stack))
 }
 
 // plannedSet is the corpus's one set of planned names: the harvest of every
@@ -1323,47 +1229,18 @@ func (b *build) recordVerdict(relPath string, findings []judge.Finding) {
 	}
 }
 
-// carriedGeneration is the reading of the folder a build falls back on, source
-// by source. Its maps belong to the published generation and are never written.
-type carriedGeneration struct {
-	parsed   map[string]*vault.Note
-	captured map[string]Reading
-	products map[string]noteProducts
-	sidecars map[string][]byte
-}
-
-// carriedFrom takes the fallback reading from the generation currently
-// published. A nil one yields empty maps, so a first failed read leaves nothing.
-func carriedFrom(previous *Generation) carriedGeneration {
-	if previous == nil {
-		return carriedGeneration{}
-	}
-	return carriedGeneration{
-		parsed:   previous.parsed,
-		captured: previous.notes,
-		products: previous.products,
-		sidecars: previous.sidecars,
-	}
-}
-
 // unread records a source this reading wanted and could not use, whether its
 // read failed or its parse panicked: it is named in the blocked list when the
 // reading surface depends on it, and given whatever the fallback held for it.
-func (b *build) unread(from carriedGeneration, relPath string, note bool, want bytesWanted, reason string, parsePanic bool) {
+func (b *build) unread(from *Generation, relPath string, note bool, want bytesWanted, reason string, parsePanic bool) {
 	if want.holdsBackGeneration {
 		b.blocked = append(b.blocked, BlockedSource{Path: relPath, Reason: reason, ParsePanic: parsePanic})
 	}
-	b.carry(from, relPath, note)
-}
-
-// carry gives this generation whatever the fallback held for a source this
-// reading could not open, by whether that source is a note or a practice file.
-func (b *build) carry(from carriedGeneration, relPath string, note bool) {
 	if note {
 		b.carryNote(from, relPath)
-		return
+	} else if lastKnown, ok := from.sidecars[relPath]; ok {
+		b.sidecars[relPath] = lastKnown
 	}
-	b.carryFile(from, relPath)
 }
 
 // carryNote gives the generation being built the copy of relPath the fallback
@@ -1373,9 +1250,9 @@ func (b *build) carry(from carriedGeneration, relPath string, note bool) {
 // renders the captured projection. Without such a copy the note is left out and
 // the resolver gets a stub, so a citation naming it still lands on it rather
 // than joining the citations to files that do not exist.
-func (b *build) carryNote(from carriedGeneration, relPath string) {
+func (b *build) carryNote(from *Generation, relPath string) {
 	lastKnown, lastKnownOK := from.parsed[relPath]
-	captured, capturedOK := from.captured[relPath]
+	captured, capturedOK := from.notes[relPath]
 	products, productsOK := from.products[relPath]
 	if !lastKnownOK || !capturedOK || !productsOK {
 		b.unreadable = append(b.unreadable, vault.Parse(relPath, nil))
@@ -1388,29 +1265,12 @@ func (b *build) carryNote(from carriedGeneration, relPath string) {
 	b.products[relPath] = products
 }
 
-// carryFile gives the generation being built the practice file the fallback read,
-// when it read one. Any other unreadable file is simply absent.
-func (b *build) carryFile(from carriedGeneration, relPath string) {
-	lastKnown, ok := from.sidecars[relPath]
-	if !ok {
-		return
-	}
-	b.captureFile(relPath, lastKnown)
-}
-
 // blockedFromProblems carries the scan's unobservable paths into the build's
 // blocked-source list, so an unopenable directory reports like an unread file.
 func blockedFromProblems(problems []vault.Diagnostic) []BlockedSource {
-	if len(problems) == 0 {
-		return nil
-	}
-	blocked := make([]BlockedSource, 0, len(problems))
+	var blocked []BlockedSource
 	for _, problem := range problems {
-		reason := ""
-		if err := problem.Err(); err != nil {
-			reason = err.Error()
-		}
-		blocked = append(blocked, BlockedSource{Path: problem.Path(), Reason: reason})
+		blocked = append(blocked, BlockedSource{Path: problem.Path(), Reason: problem.Err().Error()})
 	}
 	return blocked
 }

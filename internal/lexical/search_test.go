@@ -10,6 +10,7 @@ import (
 
 	"github.com/koopa0/yomihon/internal/render"
 	"github.com/koopa0/yomihon/internal/schema"
+	"github.com/koopa0/yomihon/internal/schema/schematest"
 	"github.com/koopa0/yomihon/internal/vault"
 )
 
@@ -146,11 +147,7 @@ func policyFrom(t *testing.T, readable bool) schema.ArtifactPolicy {
 	if !readable {
 		return (*schema.Contract)(nil).Capabilities(schema.Unreadable(errors.New("toml: line 42"))).Artifacts
 	}
-	contract, err := schema.LoadFile("../schema/testdata/contract.toml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return contract.ArtifactPolicy()
+	return schematest.Load(t, "../schema/testdata/vault").ArtifactPolicy()
 }
 
 func TestMetadataAnswersOnlyWhereTheRulesVouchForIt(t *testing.T) {

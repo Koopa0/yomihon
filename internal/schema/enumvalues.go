@@ -11,15 +11,15 @@ func (c *Contract) EnumValues(field string) []string {
 		return nil
 	}
 	if field == FieldType {
-		names := make([]string, len(c.types))
-		for i, def := range c.types {
-			names[i] = def.name
+		names := make([]string, len(c.declared.Types))
+		for i, def := range c.declared.Types {
+			names[i] = def.Name
 		}
 		return names
 	}
-	for _, enum := range c.enums {
-		if enum.field == field {
-			return slices.Clone(enum.values)
+	for _, enum := range c.declared.Enums {
+		if enum.Field == field {
+			return slices.Clone(enum.Values)
 		}
 	}
 	return nil

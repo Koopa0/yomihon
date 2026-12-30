@@ -61,10 +61,10 @@ var wikilink = regexp.MustCompile(`(?:\[\[|\{\{)([^\]|#}]+)[^\]}]*(?:\]\]|\}\})`
 
 // wikilinks stands for the judge's extractor, which cmd/yomihon's tests of
 // withheld ground run. It reads {{name}} too, which only an extractor would.
-func wikilinks(text string) []egress.Link {
-	var links []egress.Link
+func wikilinks(text string) []string {
+	var links []string
 	for _, match := range wikilink.FindAllStringSubmatch(text, -1) {
-		links = append(links, egress.Link{Target: match[1]})
+		links = append(links, match[1])
 	}
 	return links
 }
@@ -134,10 +134,14 @@ func TestRulesThatCannotBeUsedLetNothingOut(t *testing.T) {
 
 func TestSealRefusesOnceTheRulesFileIsNotTheOneItWasOpenedOn(t *testing.T) {
 	t.Parallel()
-	for _, tt := range []struct{ name, before, after string }{
-		{"rewritten", rules, "[privacy]\nnever_egress_dirs = []\n"},
-		{"removed", rules, ""},
-		{"appeared", "", rules},
+	for _, tt := range []struct {
+		name, before, at, after string
+		want                    error
+	}{
+		{"rewritten", rules, schema.ContractRelPath, "[privacy]\nnever_egress_dirs = []\n", egress.ErrUnavailable},
+		{"removed", rules, schema.ContractRelPath, "", egress.ErrUnavailable},
+		{"put there", "", schema.ContractRelPath, rules, egress.ErrUnavailable},
+		{"put in a folder inside", "", "Later/" + schema.ContractRelPath, rules, egress.ErrRulesFileNearby},
 	} {
 		gate, root := open(t, tt.before)
 		data := []byte("before")
@@ -147,15 +151,15 @@ func TestSealRefusesOnceTheRulesFileIsNotTheOneItWasOpenedOn(t *testing.T) {
 		}
 		copy(data, "CHANGED")
 		if tt.after == "" {
-			if err = os.Remove(filepath.Join(root, filepath.FromSlash(schema.ContractRelPath))); err != nil {
+			if err = os.Remove(filepath.Join(root, filepath.FromSlash(tt.at))); err != nil {
 				t.Fatal(err)
 			}
 		} else {
-			writeFile(t, root, schema.ContractRelPath, tt.after)
+			writeFile(t, root, tt.at, tt.after)
 		}
 		refused, err := gate.Seal([]byte("Private/Secret.md"))
-		if !errors.Is(err, egress.ErrUnavailable) {
-			t.Errorf("Seal() after the rules file was %s error = %v, want a refusal", tt.name, err)
+		if !errors.Is(err, tt.want) {
+			t.Errorf("Seal() after the rules file was %s error = %v, want %v", tt.name, err, tt.want)
 		}
 		var out bytes.Buffer
 		for _, payload := range []egress.Payload{sealed, refused} {

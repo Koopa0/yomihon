@@ -22,7 +22,7 @@ func (c *Contract) ArticleLanguage() ArticleLanguage {
 	if c == nil {
 		return ArticleLanguage{}
 	}
-	return ArticleLanguage{declared: slices.Contains(c.common, FieldLang)}
+	return ArticleLanguage{declared: slices.Contains(c.declared.Fields.Common, FieldLang)}
 }
 
 // Declared reports whether the contract gave the article-language field

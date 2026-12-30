@@ -20,7 +20,6 @@ import (
 	"github.com/koopa0/yomihon/internal/mark/confdir"
 	"github.com/koopa0/yomihon/internal/mark/vaults"
 	"github.com/koopa0/yomihon/internal/origin"
-	"github.com/koopa0/yomihon/internal/shell"
 	"github.com/koopa0/yomihon/internal/snapshot"
 	"github.com/koopa0/yomihon/internal/vault"
 )
@@ -133,7 +132,7 @@ func (h *host) mount(ctx context.Context, entry *vaults.Entry, listener net.List
 		}
 	}
 	m := &mount{entry: *entry, listener: listener, progress: new(snapshot.Progress), served: make(chan error, 1)}
-	m.front = newStartup(shell.VaultName(entry.Path), vault.Tilde(entry.Path), m.progress, scanGrace, h.log)
+	m.front = newStartup(vault.FolderName(entry.Path), vault.Tilde(entry.Path), m.progress, scanGrace, h.log)
 	m.front.whenAsked(func() { h.beginRead(ctx, m, eager) })
 	srv := newHTTPServer(h.touching(m, m.front))
 
@@ -461,7 +460,7 @@ func (h *host) serveAlone(ctx context.Context, stop func(), root string, listene
 	if err != nil {
 		return errors.Join(rootRefusal(root, err), listener.Close())
 	}
-	entry := vaults.Entry{ID: confdir.VaultID(resolved), Path: resolved, Name: shell.VaultName(resolved)}
+	entry := vaults.Entry{ID: confdir.VaultID(resolved), Path: resolved, Name: vault.FolderName(resolved)}
 	if tcp, ok := listener.Addr().(*net.TCPAddr); ok {
 		entry.Port = tcp.Port
 	}
@@ -765,7 +764,7 @@ func (h *host) printAddress(out io.Writer, listener net.Listener) {
 // so it does when the rules file cannot be honoured, since what it withholds is
 // then not known.
 func (site *readingSite) listName(ctx context.Context, title string) string {
-	folder := shell.VaultName(site.source.Name())
+	folder := vault.FolderName(site.source.Name())
 	if title == "" || !egress.Allowed(ctx, site.source, snapshot.ReadmeRelPath) {
 		return folder
 	}

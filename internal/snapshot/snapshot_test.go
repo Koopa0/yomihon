@@ -16,10 +16,10 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/koopa0/yomihon/internal/graph"
-	"github.com/koopa0/yomihon/internal/judge"
 	"github.com/koopa0/yomihon/internal/lexical"
 	"github.com/koopa0/yomihon/internal/render"
 	"github.com/koopa0/yomihon/internal/schema"
+	"github.com/koopa0/yomihon/internal/schema/schematest"
 	"github.com/koopa0/yomihon/internal/vault"
 	"github.com/koopa0/yomihon/internal/wording"
 )
@@ -44,7 +44,7 @@ func writeNotes(tb testing.TB, root string, files map[string]string) {
 // replacing one text by another, and loads it from there.
 func testContract(tb testing.TB, root string, edits ...string) *schema.Contract {
 	tb.Helper()
-	data, err := os.ReadFile(filepath.Join("..", "schema", "testdata", "contract.toml"))
+	data, err := os.ReadFile(filepath.Join("..", "schema", "testdata", "vault", filepath.FromSlash(schema.ContractRelPath)))
 	if err != nil {
 		tb.Fatalf("read contract: %v", err)
 	}
@@ -56,11 +56,7 @@ func testContract(tb testing.TB, root string, edits ...string) *schema.Contract 
 		text = strings.Replace(text, pair[0], pair[1], 1)
 	}
 	writeNotes(tb, root, map[string]string{schema.ContractRelPath: text})
-	contract, err := schema.Load(root)
-	if err != nil {
-		tb.Fatalf("schema.Load: %v", err)
-	}
-	return contract
+	return schematest.Load(tb, root)
 }
 
 // withholding is a contract edit that keeps dirs from every program.
@@ -454,45 +450,23 @@ func TestStartingWithAFileThatCannotBeRead(t *testing.T) {
 	}
 }
 
-// panicking replaces one of the parsers a note's bytes go through with one that
-// panics on a note holding the word poison.
-var panicking = map[string]func(*noteParsers){
-	"note": func(p *noteParsers) {
-		genuine := p.note
-		p.note = func(rel string, data []byte) *vault.Note { poison(string(data)); return genuine(rel, data) }
-	},
-	"search entry": func(p *noteParsers) {
-		genuine := p.document
-		p.document = func(n *vault.Note) lexical.Document { poison(n.Body); return genuine(n) }
-	},
-	"planned names": func(p *noteParsers) {
-		genuine := p.planned
-		p.planned = func(body string, c *schema.Contract) judge.Planned { poison(body); return genuine(body, c) }
-	},
-	"links": func(p *noteParsers) {
-		genuine := p.links
-		p.links = func(body string, c *schema.Contract) ([]judge.Citation, []string) {
-			poison(body)
-			return genuine(body, c)
-		}
-	},
-}
-
-func poison(text string) {
-	if strings.Contains(text, "poison") {
+// poison parses a note unless it holds the word poison, which it panics on.
+func poison(relPath string, data []byte) *vault.Note {
+	if strings.Contains(string(data), "poison") {
 		panic("parser broke")
 	}
+	return vault.Parse(relPath, data)
 }
 
-// TestAPanicCostsOneNote holds every parser to that: at the start and in a
-// later build the folder is served, the note is named with its reason, and the
+// TestAPanicCostsOneNote holds what a broken parser may cost: at the start and in
+// a later build the folder is served, the note is named with its reason, and the
 // log has the stack once for the bytes that caused it.
 func TestAPanicCostsOneNote(t *testing.T) {
 	t.Parallel()
 
 	const bad, reason = "Bad.md", "panic while parsing this note: parser broke"
 	files := map[string]string{bad: "fine words\n", "Good.md": "good, see [[Other]] and [[Owed]]\n", "Other.md": "## 缺口帳\n\n- Owed\n"}
-	served := func(t *testing.T, gen *Generation) {
+	served := func(gen *Generation) {
 		t.Helper()
 		want := []BlockedSource{{Path: bad, Reason: reason, ParsePanic: true}}
 		if diff := cmp.Diff(want, gen.Freshness().Blocked); diff != "" || gen.built.complete {
@@ -505,52 +479,35 @@ func TestAPanicCostsOneNote(t *testing.T) {
 			t.Error("the note is taken for one that is not there")
 		}
 	}
-	for name, breakParser := range panicking {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			h := open(t, files, nil)
-			genuine := h.parsers
-			breakParser(&h.parsers)
-			h.write(t, bad, "poison\n")
-			for range degradeAfter {
-				h.after(t, maxRetryDelay)
-			}
-			served(t, h.Current())
-			if note, ok := h.Current().Note(bad); !ok || !note.Stale || note.Body != "fine words\n" {
-				t.Errorf("the note = %+v, found %t, want the last good copy", note, ok)
-			}
-			panics := func() []logLine {
-				return slices.DeleteFunc(slices.Clone(h.log), func(l logLine) bool { return l.level != slog.LevelError })
-			}
-			if len(h.logged(logPanicRepeated)) == 0 {
-				t.Error("the later attempts say nothing of the panic")
-			}
-			if got := panics(); len(got) != 1 || !strings.Contains(got[0].text, "path="+bad) || !strings.Contains(got[0].text, "poison(") {
-				t.Errorf("errors logged = %v, want one with the note and the stack", got)
-			}
-			h.write(t, bad, "poison again\n")
-			h.after(t, maxRetryDelay)
-			if len(panics()) != 2 {
-				t.Error("other bytes that panic were not reported")
-			}
-			broken := h.parsers
-			h.parsers = genuine
-			if gen := h.after(t, maxRetryDelay); !gen.Freshness().Complete {
-				t.Errorf("the note parses again and freshness = %+v", gen.Freshness())
-			}
-			h.parsers = broken
-			h.after(t, reconcilePeriod)
-			if len(panics()) != 3 {
-				t.Error("bytes that panic again after a good read were not reported")
-			}
+	h := open(t, files, nil)
+	h.parse = poison
+	h.write(t, bad, "poison\n")
+	for range degradeAfter {
+		h.after(t, maxRetryDelay)
+	}
+	served(h.Current())
+	if note, ok := h.Current().Note(bad); !ok || !note.Stale || note.Body != "fine words\n" {
+		t.Errorf("the note = %+v, found %t, want the last good copy", note, ok)
+	}
+	if got := h.logged(logParsePanicked); len(got) != 1 || !strings.Contains(got[0].text, "path="+bad) || !strings.Contains(got[0].text, "poison(") {
+		t.Errorf("panics logged = %v, want one with the note and the stack", got)
+	}
+	h.write(t, bad, "poison again\n")
+	h.after(t, maxRetryDelay)
+	if len(h.logged(logParsePanicked)) != 2 {
+		t.Error("other bytes that panic were not reported")
+	}
+	h.write(t, bad, "fine words again\n")
+	if gen := h.after(t, maxRetryDelay); !gen.Freshness().Complete {
+		t.Errorf("the note parses again and freshness = %+v", gen.Freshness())
+	}
 
-			fresh := newHarness(t, h.root, nil)
-			breakParser(&fresh.parsers)
-			served(t, fresh.start(t).Current())
-			if _, ok := fresh.Current().Note(bad); ok {
-				t.Error("a note never parsed was served as read")
-			}
-		})
+	h.write(t, bad, "poison\n")
+	fresh := newHarness(t, h.root, nil)
+	fresh.parse = poison
+	served(fresh.start(t).Current())
+	if _, ok := fresh.Current().Note(bad); ok {
+		t.Error("a note never parsed was served as read")
 	}
 }
 
@@ -746,7 +703,7 @@ func TestTheFolderMovedAway(t *testing.T) {
 
 // TestATroubleIsLoggedOnce holds the log to news: a scan refused for one cause
 // is one line until the cause changes or it ends, and a file refused is one line
-// until a build that finished saw it read.
+// until it was read again.
 func TestATroubleIsLoggedOnce(t *testing.T) {
 	t.Parallel()
 
@@ -763,29 +720,20 @@ func TestATroubleIsLoggedOnce(t *testing.T) {
 	}
 
 	edits := 0
-	build := func(ctx context.Context, fail bool, want int, when string) {
+	build := func(fail bool, want int, when string) {
 		t.Helper()
 		edits++
 		h.write(t, "z.md", strings.Repeat("x", edits))
 		h.fail["a.html"] = fail
-		h.rescan(ctx)
+		h.rescan(t.Context())
 		if got := len(h.logged(logSourceUnavailable)); got != want {
 			t.Errorf("%s: %d refusals logged, want %d", when, got, want)
 		}
 	}
-	build(t.Context(), true, 1, "the first refusal")
-	build(t.Context(), true, 1, "the same again")
-	ctx, cancel := context.WithCancel(t.Context())
-	h.onRead = func(rel string) {
-		if rel == "z.md" {
-			cancel()
-		}
-	}
-	build(ctx, false, 1, "read by a build that was stopped")
-	h.onRead = nil
-	build(t.Context(), true, 1, "refused still")
-	build(t.Context(), false, 1, "read by a build that finished")
-	build(t.Context(), true, 2, "refused anew")
+	build(true, 1, "the first refusal")
+	build(true, 1, "the same again")
+	build(false, 1, "read")
+	build(true, 2, "refused anew")
 }
 
 // TestProgress holds what a page waiting for the first build is told: how many
@@ -807,7 +755,7 @@ func TestProgress(t *testing.T) {
 			t.Errorf("reading %s: %d of %d in %q", rel, done, total, progress.Folder())
 		}
 	}
-	if _, err := New(t.Context(), h, slog.New(h), nil, schema.Ungoverned(), WithProgress(progress)); err != nil {
+	if _, err := New(t.Context(), h, slog.New(h), nil, schema.Ungoverned(), progress); err != nil {
 		t.Fatalf("New: %v", err)
 	}
 	if done, total := progress.Files(); len(h.reads) != 3 || done != 3 || total != 3 || progress.Folder() != "" {

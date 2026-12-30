@@ -1,12 +1,12 @@
 // Package vault is the vault on disk: path identity, the note model, and the
 // read capability that pins one directory. It splits frontmatter from body,
-// reads frontmatter values, and holds the one order vault paths sort by. The read face answers what is
-// under the pin, what each file was when observed, and what its bytes are now;
-// it never writes. Every read descends the recorded path component by
-// component and refuses the moment an object stops being the one observed, so
-// a rename under a reader's feet costs the read rather than yielding bytes.
-// Broken frontmatter is recorded on the note itself rather than returned as
-// an error. Frontmatter is decoded here and nowhere else.
+// reads frontmatter values, and holds the one order vault paths sort by. The
+// read face answers what is under the pin, what each file was when observed,
+// and what its bytes are now; it never writes. It follows no symbolic link, and
+// refuses a file that is no longer the one observed, so a rename under a
+// reader's feet costs the read rather than yielding other bytes. Broken
+// frontmatter is recorded on the note itself rather than returned as an error,
+// and frontmatter is decoded here and nowhere else.
 package vault
 
 import (

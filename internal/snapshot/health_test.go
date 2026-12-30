@@ -132,21 +132,3 @@ func TestHealthSchemaFaults(t *testing.T) {
 		t.Errorf("FrontmatterUnreadable = %+v, want the note whose block does not parse", got)
 	}
 }
-
-// TestHealthIsEmptyOnlyWithNothingToRepair holds the page's word that a folder
-// needs nothing: any one of these lists takes it back.
-func TestHealthIsEmptyOnlyWithNothingToRepair(t *testing.T) {
-	t.Parallel()
-
-	if !new(Health).Empty() {
-		t.Error("a folder with nothing to repair is not called healthy")
-	}
-	for i, h := range []Health{
-		{NavigationFaults: make([]nav.CoreFault, 1)}, {Unwritten: make([]HealthLink, 1)}, {TitleOnly: make([]HealthTitleLink, 1)},
-		{Islands: make([]HealthIslandGroup, 1)}, {Collisions: make([]HealthCollision, 1)},
-	} {
-		if h.Empty() {
-			t.Errorf("case %d: a folder with something to repair is called healthy", i)
-		}
-	}
-}

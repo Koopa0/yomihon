@@ -31,3 +31,12 @@ func Tilde(path string) string {
 	}
 	return path
 }
+
+// FolderName is what a vault is called when it gives itself no title: the last
+// element of its absolute path, and "" for the root of the filesystem.
+func FolderName(path string) string {
+	if name := filepath.Base(path); name != string(filepath.Separator) {
+		return name
+	}
+	return ""
+}

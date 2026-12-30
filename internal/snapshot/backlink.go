@@ -37,28 +37,18 @@ func (c *cited) placePaths(source string, paths []string, scan *vault.Scan) {
 	}
 }
 
-// Backlinks answers "which notes cite this one" for one generation, inverting
-// what the resolver knows from the extractor the adjudicator reads bodies with.
-type Backlinks struct {
-	byTarget map[string][]nav.NoteRef
-}
-
-// newBacklinks inverts one generation's citations, by the path of the note
-// writing them. A citation counts only when it leads to exactly one other note,
-// so an ambiguous name records nothing.
-func newBacklinks(notes []*vault.Note, links map[string]cited, idx *graph.Index, titles titleFunc) *Backlinks {
-	b := &Backlinks{byTarget: make(map[string][]nav.NoteRef)}
+// citingNotes inverts one generation's citations: the notes citing each path in
+// their bodies, by the name each shows. A citation counts only when it leads to
+// exactly one other note, so an ambiguous name records nothing.
+func citingNotes(notes []*vault.Note, links map[string]cited, idx *graph.Index, titles titleFunc) map[string][]nav.NoteRef {
+	byTarget := make(map[string][]nav.NoteRef)
 	for _, n := range notes {
 		seen := map[string]bool{n.RelPath: true}
 		cite := func(relPath string) {
-			if seen[relPath] {
-				return
+			if !seen[relPath] {
+				seen[relPath] = true
+				byTarget[relPath] = append(byTarget[relPath], nav.NoteRef{Name: titles(n.RelPath), RelPath: n.RelPath})
 			}
-			seen[relPath] = true
-			b.byTarget[relPath] = append(b.byTarget[relPath], nav.NoteRef{
-				Name:    titles(n.RelPath),
-				RelPath: n.RelPath,
-			})
 		}
 		for _, c := range links[n.RelPath].names {
 			if res := idx.Resolve(c.Target); res.Kind == graph.KindUnique {
@@ -69,21 +59,14 @@ func newBacklinks(notes []*vault.Note, links map[string]cited, idx *graph.Index,
 			cite(relPath)
 		}
 	}
-	for path := range b.byTarget {
-		slices.SortFunc(b.byTarget[path], func(a, c nav.NoteRef) int {
-			return cmp.Or(vault.ComparePaths(a.Name, c.Name), vault.ComparePaths(a.RelPath, c.RelPath))
+	sortByName(byTarget)
+	return byTarget
+}
+
+func sortByName(byTarget map[string][]nav.NoteRef) {
+	for _, refs := range byTarget {
+		slices.SortFunc(refs, func(a, b nav.NoteRef) int {
+			return cmp.Or(vault.ComparePaths(a.Name, b.Name), vault.ComparePaths(a.RelPath, b.RelPath))
 		})
 	}
-	return b
-}
-
-// To returns the notes citing relPath, sorted by the name each shows, and nil
-// when nothing cites it, which is an answer rather than a gap.
-func (b *Backlinks) To(relPath string) []nav.NoteRef {
-	return slices.Clone(b.byTarget[relPath])
-}
-
-// Citing reports how many notes cite relPath.
-func (b *Backlinks) Citing(relPath string) int {
-	return len(b.byTarget[relPath])
 }

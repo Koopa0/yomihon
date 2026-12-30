@@ -76,36 +76,25 @@ type HealthEmptyBranch struct {
 }
 
 // HealthNoteFindings is one note the schema had something to say about: how
-// many things it said and how heavy the heaviest of them was. What it said
-// stays on that note's own page, because one file described twice in two places
-// is how two accounts of it start to disagree. What travels is the number and
-// the weight, which the note's own page never states and which are the only way
-// a table can tell a note that drew one complaint from one that drew nine.
+// many things it said and how heavy the heaviest of them was. What it said is
+// asked with [Generation.SchemaFindings].
 type HealthNoteFindings struct {
 	Note     nav.NoteRef
 	Severity judge.Severity
 	Count    int
 }
 
-// schemaFaultRows splits what the schema said about the whole folder into the
-// two things somebody does differently about them: frontmatter that cannot be
-// read at all, which has to be repaired before anything else about the note can
-// be judged, and frontmatter that reads and carries something the schema does
-// not accept, which has a named field to change.
-//
-// The split is on the rule that fired rather than on a guess about the note,
-// because one of these findings is the judge's own statement that it could read
-// nothing. Both lists arrive in the order the folder was read, which is the
-// order every other list here is in.
+// schemaFaultRows splits what the schema said about the whole folder into
+// frontmatter that cannot be read at all, which has to be repaired before
+// anything else about the note can be judged, and frontmatter that reads and
+// carries something the schema does not accept. Both are in the order the
+// folder was read.
 func schemaFaultRows(
 	notes []*vault.Note,
 	findings map[string][]judge.Finding,
 	readings map[string]Reading,
 ) (unreadable, faults []HealthNoteFindings) {
 	for _, n := range notes {
-		if n == nil {
-			continue
-		}
 		found := findings[n.RelPath]
 		if len(found) == 0 {
 			continue
@@ -128,10 +117,7 @@ func schemaFaultRows(
 	return unreadable, faults
 }
 
-// heaviestFinding is the weight of the worst thing said about one note, which
-// is what somebody sorting by weight is choosing between. A lighter finding
-// beside a heavier one does not make the note lighter, so the row carries the
-// heaviest rather than the first or an average of them.
+// heaviestFinding is the weight of the worst thing said about one note.
 func heaviestFinding(found []judge.Finding) judge.Severity {
 	worst := found[0].Severity
 	for i := 1; i < len(found); i++ {
@@ -166,11 +152,6 @@ type HealthCollision struct {
 	Candidates []string
 }
 
-// Empty reports whether the folder has nothing to answer for.
-func (h *Health) Empty() bool {
-	return len(h.NavigationFaults) == 0 && len(h.Unwritten) == 0 && len(h.TitleOnly) == 0 && len(h.Islands) == 0 && len(h.Collisions) == 0
-}
-
 // newHealth gathers the whole-folder view from projections this generation
 // already built. cited is what each note cites, by path, as it was read when
 // the note was, and every citation is weighed by judge.Standing, the verdict
@@ -181,13 +162,10 @@ func (h *Health) Empty() bool {
 // listed here as unwritten where the check reports them under the course and
 // image rules. A Markdown link's dead path is one the check lists too; a path
 // it reads inside code is not a link on any page, and is not here.
-func newHealth(notes []*vault.Note, links map[string]cited, idx *graph.Index, planned judge.Planned, back *Backlinks, policy schema.ArtifactPolicy, titles map[string][]nav.NoteRef, roles schema.NavigationRoles, coverage *mapCoverage) Health {
+func newHealth(notes []*vault.Note, links map[string]cited, idx *graph.Index, planned judge.Planned, citedBy map[string][]nav.NoteRef, policy schema.ArtifactPolicy, titles map[string][]nav.NoteRef, roles schema.NavigationRoles, coverage *mapCoverage) Health {
 	var h Health
 	h.EmptyBranches = emptyBranchRows(coverage.maps)
 	var uncited []nav.NoteRef
-	if idx == nil {
-		return h
-	}
 	// Which files are instances decides which citations are anyone's to answer
 	// for, so a policy that was declared and could not be honoured leaves the
 	// three lists depending on it uncomputed: an answer built from an unknown
@@ -200,9 +178,6 @@ func newHealth(notes []*vault.Note, links map[string]cited, idx *graph.Index, pl
 		return h
 	}
 	for _, n := range notes {
-		if n == nil {
-			continue
-		}
 		// A template's citations name its own slots, not notes anyone owes.
 		if policy.IsNonInstance(n.RelPath) {
 			continue
@@ -212,7 +187,7 @@ func newHealth(notes []*vault.Note, links map[string]cited, idx *graph.Index, pl
 			holders := titles[graph.NormalizeKey(c.Target)]
 			return holders, judge.Standing(c, idx, planned, len(holders) > 0)
 		})
-		if back.Citing(n.RelPath) == 0 && !roles.IsPathType(n.Type()) && !roles.IsMapType(n.Type()) {
+		if len(citedBy[n.RelPath]) == 0 && !roles.IsPathType(n.Type()) && !roles.IsMapType(n.Type()) {
 			uncited = append(uncited, from)
 		}
 	}
@@ -300,7 +275,7 @@ func unmappedConcepts(notes []*vault.Note, links map[string]cited, idx *graph.In
 		return nil
 	}
 	inLayer := func(n *vault.Note) bool {
-		return n != nil && !policy.IsNonInstance(n.RelPath) && coverage.knowledge.Includes(n.RelPath)
+		return !policy.IsNonInstance(n.RelPath) && coverage.knowledge.Includes(n.RelPath)
 	}
 	mapped := make(map[string]bool)
 	for _, n := range notes {

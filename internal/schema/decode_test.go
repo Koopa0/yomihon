@@ -55,11 +55,9 @@ never_egress_dirs = ["Private"]
 
 func decode(t *testing.T, text string) *Contract {
 	t.Helper()
-	contract, err := decodeContract([]byte(text), policySource{})
-	if err != nil {
-		t.Fatalf("decodeContract() error = %v", err)
-	}
-	return contract
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{ContractRelPath: text})
+	return loadFrom(t, root)
 }
 
 // edited is validContract with one line of it changed.
@@ -183,7 +181,7 @@ func TestDecodeRefuses(t *testing.T) {
 		{"a value of another type", `journal = "Diary"`, `journal = ["Diary"]`, "incompatible types"},
 		{"unknown keys, sorted", "[rules]\n", "[rules]\nzeta = 1\nalpha = 1\n", `unknown keys: "rules.alpha", "rules.zeta"`},
 
-		{"an empty type name", types, `type = [""]`, "types: empty type name"},
+		{"an empty type name", types, `type = [""]`, "enums.type: empty value"},
 		{"a type listed twice", types, `type = ["caf\u00e9", "cafe\u0301"]`, "enums.type: duplicate value"},
 		{"a type with two tables", "[types.concept]\n", "[types.\"caf\\u00e9\"]\n[types.\"cafe\\u0301\"]\n", "types: duplicate type"},
 		{"an empty enum value", `level = ["cafe\u0301", "Caf\u00e9"]`, `level = [""]`, "enums.level: empty value"},
@@ -227,68 +225,27 @@ func TestDecodeRefuses(t *testing.T) {
 		{"an ignored folder that is no pattern", ignored, `ignored = ["../A"]`, `folders.ignored: pattern "../A" climbs out`},
 
 		// Two spellings the decoder binds to one field have no fixed winner.
-		{"tables that fold together", "[rules]\n", "[Folders]\n[rules]\n", `"Folders" and "folders"`},
-		{"keys that fold together", common, common + "\n\"\u017fEEN\" = 1\n\"seen\" = 1", "\"fields.seen\" and \"fields.\u017fEEN\""},
-		{"keys that fold in a row", "[rules]\n", "[[rows]]\na = 1\nA = 2\n[rules]\n", `"rows.A" and "rows.a"`},
-		{"keys that fold in an inline row", "[rules]\n", "[more]\nrows = [{a = 1, A = 2}]\n[rules]\n", `"more.rows.A" and "more.rows.a"`},
-		{"keys that only lowercase together", common, common + "\n\"\u0130x\" = 1\nix = 1", "unknown keys"},
-		{"keys that fold in two rows", "[rules]\n", "[[rows]]\na = 1\n[[rows]]\nA = 2\n[rules]\n", "unknown keys"},
+		{"tables that fold together", "[rules]\n", "[Folders]\n[rules]\n", `"folders", "Folders"`},
+		{"keys that fold together", common, common + "\n\"\u017fEEN\" = 1\n\"seen\" = 1", "\"fields.\\\"\u017fEEN\\\"\", \"fields.seen\""},
+		{"keys that fold in a row", "[rules]\n", "[[rows]]\na = 1\nA = 2\n[rules]\n", `"rows.a", "rows.A"`},
+		{"keys that fold in an inline row", "[rules]\n", "[more]\nrows = [{a = 1, A = 2}]\n[rules]\n", `"more.rows.a", "more.rows.A"`},
+		{"tables that fold above another", "[types.concept]\n", "[Types.concept]\n", `"types", "Types"`},
 	} {
-		_, err := decodeContract([]byte(edited(t, tt.from, tt.to)), policySource{})
+		_, err := decodeContract([]byte(edited(t, tt.from, tt.to)), nil)
 		if err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: decodeContract() error = %v, want it to say %q", tt.name, err, tt.want)
 		}
 	}
 }
 
-// The decoder's cost grows with the length of the key path, so a contract past
-// a bound is refused before the decoder sees it. The strings are the ways one
-// could hide the structure around it.
-func TestDecodeRefusesACostlyContract(t *testing.T) {
+// A rules file that is no list of a vault's rules is refused before the decoder
+// spends memory on it.
+func TestDecodeRefusesAContractPastItsSize(t *testing.T) {
 	t.Parallel()
-	const past = maxContractDepth + 1
-	nest := func(opener, leaf, closer string, n int) string {
-		return "[extra]\nx = " + strings.Repeat(opener, n) + leaf + strings.Repeat(closer, n) + "\n"
-	}
-	long := strings.Repeat("k", maxContractPathBytes)
-	for _, tt := range []struct{ name, extra string }{
-		{"inline tables", nest("{a = ", "1", "}", past)},
-		{"arrays", nest("[", "1", "]", past)},
-		{"a dotted key", "[extra]\n" + strings.Repeat("a . ", past) + "a = 1\n"},
-		{"a quoted dotted key", "[extra]\n" + strings.Repeat(`"a".`, past) + "a = 1\n"},
-		{"a table header", "[" + strings.Repeat("a.", past) + "a]\n"},
-		{"closers in a basic string", nest(`{s = "\"]}", a = `, "1", "}", past)},
-		{"closers in a multi-line string", nest(`{s = """\"""]}""""", a = `, "1", "}", past)},
-		{"closers in a multi-line literal", nest(`{s = ''']}'''', a = `, "1", "}", past)},
-		{"a backslash ending a literal", nest(`{s = '\', a = `, "1", "}", past)},
-		{"closers in comments", nest("[ # ]]]]\n", "1", "]", past)},
-		{"long keys opening nested tables", nest("{"+strings.Repeat("k.", 4)+"k = ", "1", "}", 8)},
-		{"the same inside an array", nest("[{"+strings.Repeat("k.", 4)+"k = ", "1", "}]", 8)},
-		{"a long header above a long key", "[" + strings.Repeat("h.", 19) + "h]\n" + strings.Repeat("k.", 19) + "k = 1\n"},
-		{"a header part of many bytes", "[extra." + long + "]\n"},
-		{"a quoted key of many bytes", "[extra]\n\"" + long + "\" = 1\n"},
-		{"a key of many bytes opening a table", "[extra]\nx = { " + long + " = { a = 1 } }\n"},
-		{"the same after a carriage return", "[extra]\nx = 1\r" + long + " = 1\n"},
-	} {
-		if _, err := decodeContract([]byte(validContract+tt.extra), policySource{}); !errors.Is(err, errContractTooDeep) {
-			t.Errorf("%s: decodeContract() error = %v, want the depth refusal", tt.name, err)
-		}
-	}
-	padding := strings.Repeat("# a comment\n", maxContractBytes/12)
-	if _, err := decodeContract([]byte(validContract+padding), policySource{}); !errors.Is(err, errContractTooLarge) {
-		t.Errorf("decodeContract() of a contract past the size bound = %v, want the size refusal", err)
-	}
-
-	for _, tt := range []struct{ name, extra string }{
-		{"arrays at the bound", nest("[", "1.5, 2.5", "]", maxContractDepth)},
-		{"a dotted key at the bound", "[extra]\n" + strings.Repeat("a.", maxContractPath-2) + "a = 1\n"},
-		{"inline tables at the bound", nest("{a = ", "07:32:00.5, b = +1.5", "}", maxContractPath-2)},
-		{"a key of bytes at the bound", "[extra]\n" + long[len("extra"):] + "=1\n"},
-		{"brackets and dots in text", "# " + strings.Repeat("[{a.", 200) + "\nx = \"" + strings.Repeat("[{a.", 200) + "\"\n"},
-	} {
-		if err := checkContractDepth([]byte(tt.extra)); err != nil {
-			t.Errorf("%s: checkContractDepth() = %v, want nil", tt.name, err)
-		}
+	comment := strings.Repeat("#", maxContractBytes-len(validContract))
+	decode(t, validContract+comment)
+	if _, err := decodeContract([]byte(validContract+comment+"#"), nil); !errors.Is(err, errContractTooLarge) {
+		t.Errorf("decodeContract() error = %v, want the size refusal", err)
 	}
 }
 
@@ -306,7 +263,7 @@ func FuzzDecodeContract(f *testing.F) {
 		f.Add([]byte(seed))
 	}
 	outcome := func(data []byte) string {
-		c, err := decodeContract(data, policySource{})
+		c, err := decodeContract(data, nil)
 		if err != nil {
 			return err.Error()
 		}

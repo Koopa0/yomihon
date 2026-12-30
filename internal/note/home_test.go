@@ -13,6 +13,7 @@ import (
 
 	"github.com/koopa0/yomihon/internal/mark"
 	"github.com/koopa0/yomihon/internal/schema"
+	"github.com/koopa0/yomihon/internal/schema/schematest"
 	"github.com/koopa0/yomihon/internal/vault"
 	"github.com/koopa0/yomihon/internal/wording"
 )
@@ -179,11 +180,11 @@ func TestTheDeskSaysWhyTheCheckingCommandsAreClosed(t *testing.T) {
 	root := writeNotes(t, map[string]string{"a.md": "words\n"})
 	holds(t, "the closed commands", deskBlock(t, page(t, open(t, root, rules(t, declare(`"/"`)...)), "/"), "privacy"), "never_egress_dirs")
 
-	path := contractPath(t, declare(`"Private"`)...)
-	contract := loadContract(t, path)
+	folder := rulesFolder(t, declare(`"Private"`)...)
+	contract := schematest.Load(t, folder)
 	h := open(t, root, contract)
 	lacks(t, "the desk under a usable declaration", page(t, h, "/"), `data-home-block="privacy"`)
-	write(t, filepath.Dir(path), filepath.Base(path), readFile(t, path)+"\n")
+	write(t, folder, schema.ContractRelPath, rulesText(t, folder)+"\n")
 	contract.PrivacyPolicy().ValidateSource()
 	holds(t, "the closed commands", deskBlock(t, page(t, h, "/"), "privacy"), wording.JoinGuide(wording.ContractChanged, wording.RestartYomihon, wording.ZhHant))
 }

@@ -2,10 +2,11 @@ package note_test
 
 import (
 	"html"
-	"os"
 	"strings"
 	"testing"
 
+	"github.com/koopa0/yomihon/internal/schema"
+	"github.com/koopa0/yomihon/internal/schema/schematest"
 	"github.com/koopa0/yomihon/internal/wording"
 )
 
@@ -71,18 +72,12 @@ func TestOnlyALessonIsGivenItsDrillItsSheetsAndItsVoice(t *testing.T) {
 func TestRulesThatChangedCloseWhatRestsOnThemUntilARestart(t *testing.T) {
 	files := lessonFiles(lessonAt, "lesson")
 	files["Writing/Odd.md"] = "---\ntype: memorandum\ncreated: 2026-06-01\n---\nbody\n"
-	path := contractPath(t)
-	h := open(t, writeNotes(t, files), loadContract(t, path))
+	folder := rulesFolder(t)
+	h := open(t, writeNotes(t, files), schematest.Load(t, folder))
 	holds(t, "the lesson", page(t, h, "/notes/"+lessonAt), lessonParts...)
 	holds(t, "the note of an unknown type", page(t, h, "/notes/Writing/Odd.md"), "study-path")
 
-	changed, err := os.ReadFile(path) // #nosec G304 -- the file this test wrote
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, append(changed, '\n'), 0o600); err != nil { // #nosec G703 -- the file this test wrote
-		t.Fatal(err)
-	}
+	write(t, folder, schema.ContractRelPath, rulesText(t, folder)+"\n")
 	restart := wording.JoinGuide(wording.ContractChanged, wording.RestartYomihon, wording.ZhHant)
 	lesson := page(t, h, "/notes/"+lessonAt)
 	holds(t, "the lesson after the change", lesson, restart)

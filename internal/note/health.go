@@ -9,7 +9,6 @@ import (
 	"github.com/koopa0/yomihon/internal/nav"
 	"github.com/koopa0/yomihon/internal/origin"
 	"github.com/koopa0/yomihon/internal/schema"
-	"github.com/koopa0/yomihon/internal/shell"
 	"github.com/koopa0/yomihon/internal/snapshot"
 	"github.com/koopa0/yomihon/internal/ui/layouts"
 	"github.com/koopa0/yomihon/internal/ui/pages"
@@ -18,19 +17,14 @@ import (
 )
 
 // health renders the whole-folder view of what needs attention. Every fact on
-// it is already computed for the single-note pages; nobody opens every note, so
-// gathering them is the only way they are ever seen.
-//
-// The gathering itself is shared, because the foot of every rail says how many
-// of these there are and a second count worked out beside the rail would be the
-// number that disagrees with this page. What is decided here is what each row
-// is called and in which language, which is a question about this request.
+// it was gathered when the generation was built; what is decided here is what
+// each row is called and in which language.
 func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
 	lang := origin.Language(r)
 	authority := h.sources.Authority()
 	snap := h.sources.Snapshot().Capture()
 	pageShell := h.projectShell(authority, snap)
-	found := shell.GatherFindings(snap)
+	found, fresh := snap.Health(), snap.Freshness()
 	articleLang := articleLanguageLookup(snap)
 	contract := h.enumContract(authority)
 	view := pages.HealthView{
@@ -39,9 +33,9 @@ func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
 		Islands:               healthIslands(found.Islands, lang, articleLang),
 		IslandCount:           healthIslandCount(found.Islands),
 		Collisions:            healthCollisions(found.Collisions, articleLang),
-		Blocked:               healthBlocked(found.Blocked),
-		Notices:               folderNotices(found.Root, lang),
-		Skipped:               healthSkipped(found.Skipped, lang),
+		Blocked:               healthBlocked(fresh.Blocked),
+		Notices:               folderNotices(fresh.Root, lang),
+		Skipped:               healthSkipped(snap.Skipped(), lang),
 		FrontmatterUnreadable: healthNoteFindings(found.FrontmatterUnreadable, snap, lang, contract, articleLang),
 		SchemaFaults:          healthNoteFindings(found.SchemaFaults, snap, lang, contract, articleLang),
 		NavigationFaults:      healthNavigationFaults(found.NavigationFaults, articleLang),
@@ -49,7 +43,7 @@ func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
 		EmptyBranches:         healthEmptyBranches(found.EmptyBranches, articleLang),
 		InstanceScopeUnknown:  pages.FaultOf(lang, found.InstanceScopeUnknown),
 		SchemaScopeUnknown:    schemaScopeUnknown(authority, pages.ContractStateFrom(pageShell.Governed, snap), lang),
-		LastComplete:          lastCompleteBuild(found.LastComplete),
+		LastComplete:          lastCompleteBuild(fresh.LastComplete),
 		// A word the table cannot order by leaves the page in its default
 		// order: the reader asked for this page, and the ordering is how it is
 		// laid out rather than what it is about.

@@ -42,7 +42,7 @@ func writeFiles(t *testing.T, root string, files map[string]string) {
 // fixtureRules is the rules file internal/schema's own tests read.
 func fixtureRules(t *testing.T) string {
 	t.Helper()
-	rules, err := os.ReadFile(filepath.Join("..", "..", "internal", "schema", "testdata", "contract.toml"))
+	rules, err := os.ReadFile(filepath.Join("..", "..", "internal", "schema", "testdata", "vault", filepath.FromSlash(schema.ContractRelPath)))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -46,19 +46,19 @@ func (g *Gate) Readable(scan Scan) func(rel string) bool {
 // itself; a marked location's heading arrives rendered, so its links are found
 // in body.
 //
-// The links are read with the extractor the gate was opened with and with the
-// plain-text reader below, each catching what the other does not.
+// The links are read with the extractor the gate was opened with and with
+// plainTargets, each catching what the other does not.
 func (g *Gate) Spells(text, body string, names Names) bool {
 	if spellsWithheldDir(text, g.withheld) {
 		return true
 	}
 	readable := g.Readable(names)
-	targets := slices.Concat(Targets(g.links(text)), plainTargets(text))
+	targets := slices.Concat(g.links(text), plainTargets(text))
 	if slices.ContainsFunc(targets, func(target string) bool { return !names.NameWithin(target, readable) }) {
 		return true
 	}
 	folded := graph.FoldFragment(text)
-	for _, target := range Targets(g.links(body)) {
+	for _, target := range g.links(body) {
 		name := graph.FoldFragment(strings.TrimSpace(target))
 		if name != "" && strings.Contains(folded, name) && !names.NameWithin(target, readable) {
 			return true

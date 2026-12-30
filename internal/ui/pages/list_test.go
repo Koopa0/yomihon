@@ -302,7 +302,7 @@ func TestTheRulesOfAFolderAreAbsentUnloadedOrInForce(t *testing.T) {
 		ContractAbsent:   {"a.md": "x"},
 		ContractUnloaded: {"a.md": "x", schema.ContractRelPath: string(contractText(t))},
 	} {
-		store, err := snapshot.New(t.Context(), openFolder(t, files), slog.New(slog.DiscardHandler), nil, schema.Ungoverned())
+		store, err := snapshot.New(t.Context(), openFolder(t, files), slog.New(slog.DiscardHandler), nil, schema.Ungoverned(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}

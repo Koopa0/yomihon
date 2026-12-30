@@ -17,7 +17,7 @@ import (
 	"github.com/koopa0/yomihon/internal/mark"
 	"github.com/koopa0/yomihon/internal/render"
 	"github.com/koopa0/yomihon/internal/schema"
-	"github.com/koopa0/yomihon/internal/shell"
+	"github.com/koopa0/yomihon/internal/schema/schematest"
 	"github.com/koopa0/yomihon/internal/snapshot"
 	"github.com/koopa0/yomihon/internal/vault"
 )
@@ -50,7 +50,7 @@ func courses(t *testing.T, files map[string]string, contract *schema.Contract, c
 			t.Error(closeErr)
 		}
 	})
-	store, err := snapshot.New(t.Context(), source, slog.New(slog.DiscardHandler), contract, contract.Governance())
+	store, err := snapshot.New(t.Context(), source, slog.New(slog.DiscardHandler), contract, contract.Governance(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func courses(t *testing.T, files map[string]string, contract *schema.Contract, c
 	mux := http.NewServeMux()
 	course.New(func() course.RequestSnapshot {
 		authority, snap := schema.CaptureAuthority(contract, contract.Governance()), store.Current().Capture()
-		request := course.RequestSnapshot{Shell: shell.Project("vault", authority, snap), Generation: snap, Authority: authority}
+		request := course.RequestSnapshot{Shell: snap.Shell("vault", authority), Generation: snap, Authority: authority}
 		if change != nil {
 			change(&request)
 		}
@@ -69,11 +69,7 @@ func courses(t *testing.T, files map[string]string, contract *schema.Contract, c
 
 func rules(t *testing.T) *schema.Contract {
 	t.Helper()
-	contract, err := schema.LoadFile(filepath.Join("..", "schema", "testdata", "contract.toml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return contract
+	return schematest.Load(t, "../schema/testdata/vault")
 }
 
 func get(t *testing.T, h http.Handler, target string, want int) string {
@@ -153,19 +149,19 @@ func TestWhatIsNoCourseIsAPageThatSaysSo(t *testing.T) {
 			t.Errorf("GET %s answers with no way on", target)
 		}
 	}
-	data, err := os.ReadFile(filepath.Join("..", "schema", "testdata", "contract.toml"))
+	data, err := os.ReadFile(filepath.Join("..", "schema", "testdata", "vault", filepath.FromSlash(schema.ContractRelPath)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	name := filepath.Join(t.TempDir(), "rules.toml")
+	root := t.TempDir()
+	name := filepath.Join(root, filepath.FromSlash(schema.ContractRelPath))
+	if err = os.MkdirAll(filepath.Dir(name), 0o750); err != nil {
+		t.Fatal(err)
+	}
 	if err = os.WriteFile(name, []byte(strings.Replace(string(data), "role = \"course\"", "role = \"none\"", 1)), 0o600); err != nil { // #nosec G703 -- a file under this test's own folder
 		t.Fatal(err)
 	}
-	broken, err := schema.LoadFile(name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h = courses(t, files, broken, nil)
+	h = courses(t, files, schematest.Load(t, root), nil)
 	for _, target := range []string{"/courses/Maps/Path.md", "/listen/Maps/Path.md"} {
 		if body := get(t, h, target, http.StatusServiceUnavailable); !strings.Contains(body, "unknown role") {
 			t.Errorf("GET %s does not say which rule closes the courses", target)

@@ -237,7 +237,7 @@ var constrainedCalls = map[string]struct {
 	"os.Getenv":    {0, isConstant(isPort), `"YOMIHON_PORT"`},
 	"os.LookupEnv": {0, isConstant(isPort), `"YOMIHON_PORT"`},
 	module + "/internal/egress.Open": {2, resolvesTo(module + "/internal/judge.LinkTargets"),
-		"judge.LinkTargets, the extractor the page and the check read links with"},
+		"judge.LinkTargets, the extractor the check reads links with"},
 }
 
 func isPort(v constant.Value) bool {

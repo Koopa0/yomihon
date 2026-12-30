@@ -10,6 +10,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/koopa0/yomihon/internal/schema"
+	"github.com/koopa0/yomihon/internal/schema/schematest"
 )
 
 // goldens lists every recorded output under testdata/golden beside the run that
@@ -164,13 +165,9 @@ func linted(name string) func(t *testing.T) string {
 	return func(t *testing.T) string {
 		t.Helper()
 		root := fixture(t, name)
-		contract, err := schema.Load(root)
-		if err != nil {
-			t.Fatalf("schema.Load: %v", err)
-		}
-		linter := NewFrontmatterLinter(contract)
+		linter := NewFrontmatterLinter(schematest.Load(t, root))
 		var all []Finding
-		err = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
 			if err != nil || entry.IsDir() || filepath.Ext(path) != ".md" {
 				return err
 			}

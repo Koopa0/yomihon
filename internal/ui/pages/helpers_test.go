@@ -76,7 +76,7 @@ func lacks(t *testing.T, page string, unwanted ...string) {
 
 func contractText(t *testing.T) []byte {
 	t.Helper()
-	text, err := os.ReadFile("../../schema/testdata/contract.toml")
+	text, err := os.ReadFile("../../schema/testdata/vault/" + schema.ContractRelPath)
 	if err != nil {
 		t.Fatal(err)
 	}

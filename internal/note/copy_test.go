@@ -3,13 +3,13 @@ package note_test
 import (
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/koopa0/yomihon/internal/schema"
+	"github.com/koopa0/yomihon/internal/schema/schematest"
 )
 
 const withholdsPrivate = "[privacy]\nnever_egress_dirs = [\"Private\"]\n\n[rules]\n"
@@ -25,7 +25,7 @@ func copying(t *testing.T, privacy string) (h http.Handler, root string, ids map
 		"Private/Draft.md": "---\ntype: thought\ndraft: true\ntitle: A private draft\nbased_on: \"[[Diary]]\"\n---\nIts words.\n",
 	})
 	setRules(t, root, privacy)
-	h, _ = keepingMarks(t, sources(t, root, loadContract(t, filepath.Join(root, filepath.FromSlash(schema.ContractRelPath)))), t.TempDir())
+	h, _ = keepingMarks(t, sources(t, root, schematest.Load(t, root)), t.TempDir())
 	ids = map[string]string{}
 	for name, body := range map[string]string{
 		"code":    `{"kind":"question","path":"Worker.md","anchor":"loop","quote":"for { work() }","body":"when does it end?"}`,
@@ -40,7 +40,7 @@ func copying(t *testing.T, privacy string) (h http.Handler, root string, ids map
 
 func setRules(t *testing.T, root, privacy string) {
 	t.Helper()
-	write(t, root, schema.ContractRelPath, readFile(t, contractPath(t, "[rules]\n", privacy)))
+	write(t, root, schema.ContractRelPath, rulesText(t, rulesFolder(t, "[rules]\n", privacy)))
 }
 
 // cite asks for a passage as it would be pasted elsewhere.

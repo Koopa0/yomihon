@@ -325,7 +325,7 @@ func (r *marksRequest) openVault(ctx context.Context) (*openedVault, error) {
 	// The generation logs what it reads by path, private ground included, and
 	// this face's stderr goes to the program that called it. Nothing it would
 	// say is this command's answer, so it says it to no one.
-	store, err := snapshot.New(ctx, source, slog.New(slog.DiscardHandler), rules, rules.Governance())
+	store, err := snapshot.New(ctx, source, slog.New(slog.DiscardHandler), rules, rules.Governance(), nil)
 	if err != nil {
 		closeRefused(source)
 		if ctxErr := ctx.Err(); ctxErr != nil {
