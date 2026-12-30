@@ -417,10 +417,9 @@ ends your part. Your branch does not have to be up to date with `main` to merge,
 but a branch that is behind can pass a gate `main` would fail, so rebase before
 you ask.
 
-Commit messages follow the conventional shape the history uses — `fix`, `feat`,
-`refactor`, `test`, `docs`, `chore`, `perf` — with a lowercase imperative
-description and no trailing period. The body explains why; the diff already
-shows what.
+The first line of a commit message is a plain sentence saying what changes for
+the reader, in the imperative and with no trailing period. The body explains
+why; the diff already shows what.
 
 Keep attribution trailers out of the commits on your branch, and do not say
 which tool wrote a change in a commit, a pull request, or a comment. A change

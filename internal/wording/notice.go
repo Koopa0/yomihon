@@ -19,6 +19,16 @@ var (
 	)
 )
 
+// A folder the rules file keeps from commands made for tools, and that is not
+// in the vault: most often one whose name is misspelt.
+var (
+	NoticeWithheldMissingTitle = both("規則檔要保密的資料夾不存在", "A folder the rules file keeps private is not here")
+	NoticeWithheldMissing      = both(
+		"如果名稱寫錯，真正的資料夾就沒有保密，給工具用的指令會列出其中的筆記。請核對規則檔的 never_egress_dirs，改好後重新啟動 yomihon。",
+		"If the name is misspelt, the real folder is not private, and commands made for tools list its notes. Check never_egress_dirs in the rules file, then restart yomihon.",
+	)
+)
+
 // RootDetail labels the selected path and startup name in the reader's language.
 // Both values already carry their filesystem spelling, including any escapes.
 func RootDetail(lang Lang, selected, opened string) string {

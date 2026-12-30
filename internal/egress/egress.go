@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 
 	"github.com/koopa0/yomihon/internal/schema"
 	"github.com/koopa0/yomihon/internal/vault"
@@ -160,6 +161,12 @@ func Allowing(ctx context.Context, reader *vault.Reader) func(rel string) bool {
 // draw and not what to send: the route that answers the control asks Allowed.
 func Offered(privacy schema.PrivacyPolicy, governed bool, rel string) bool {
 	return !governed || privacy.EgressAllowed(rel)
+}
+
+// Missing returns the withheld folders that the vault, asked by present, does
+// not have. The real folder behind a misspelt name is withheld from nobody.
+func Missing(privacy schema.PrivacyPolicy, present func(dir string) bool) []string {
+	return slices.DeleteFunc(privacy.WithheldDirs(), present)
 }
 
 // Rules is the rules file's other half, read in the same load: the scan

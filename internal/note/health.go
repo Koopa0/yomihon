@@ -34,7 +34,7 @@ func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
 		IslandCount:           healthIslandCount(found.Islands),
 		Collisions:            healthCollisions(found.Collisions, articleLang),
 		Blocked:               healthBlocked(fresh.Blocked),
-		Notices:               folderNotices(fresh.Root, lang),
+		Notices:               append(folderNotices(fresh.Root, lang), withheldMissing(contract, snap, lang)...),
 		Skipped:               healthSkipped(snap.Skipped(), lang),
 		FrontmatterUnreadable: healthNoteFindings(found.FrontmatterUnreadable, snap, lang, contract, articleLang),
 		SchemaFaults:          healthNoteFindings(found.SchemaFaults, snap, lang, contract, articleLang),

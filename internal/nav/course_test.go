@@ -84,12 +84,14 @@ func TestACourseIsReadAsDeclared(t *testing.T) {
 - [[V1]]
 ## Elective {sequence=local}
 - [[E1]]
+### Further {sequence=local}
+- [[E2]]
 `
 	facts := map[string]noteFacts{}
 	for _, name := range []string{"L4", "S1", "X1", "R1", "R2", "U1", "V1"} {
 		facts["Writing/"+name+".md"] = noteFacts{draft: true}
 	}
-	course := readCourse(t, "Maps/C.md", body, facts, "L1", "L2", "L4", "S1", "X1", "R1", "R2", "U1", "V1", "E1")
+	course := readCourse(t, "Maps/C.md", body, facts, "L1", "L2", "L4", "S1", "X1", "R1", "R2", "U1", "V1", "E1", "E2")
 
 	const want = `Part structural 6
   A primary 2
@@ -116,6 +118,8 @@ func TestACourseIsReadAsDeclared(t *testing.T) {
   0 V1: resolved
 Elective local 1
   1 E1: resolved *
+  Further local 1
+    0 E2: resolved *
 `
 	if diff := cmp.Diff(want, outline(course.Groups, "")); diff != "" {
 		t.Errorf("the course (-want +got):\n%s", diff)
@@ -123,8 +127,8 @@ Elective local 1
 	if course.Title != "The course" || course.Type != "study-path" {
 		t.Errorf("course = %q of type %q", course.Title, course.Type)
 	}
-	if course.Planned != 6 || course.Branched != 3 || course.Drafts != 1 {
-		t.Errorf("planned %d, on side branches %d, drafts %d, want 6, 3 and 1: L4 is the main line's one draft", course.Planned, course.Branched, course.Drafts)
+	if course.Planned != 6 || course.Branched != 4 || course.Drafts != 1 {
+		t.Errorf("planned %d, on side branches %d, drafts %d, want 6, 4 and 1: L4 is the main line's one draft", course.Planned, course.Branched, course.Drafts)
 	}
 	if got := course.Groups[0].Items[0].Group.Items[1].Entry.Gloss; got != "what it is about" {
 		t.Errorf("gloss = %q", got)
@@ -136,7 +140,7 @@ Elective local 1
 
 	placed := map[string][]Placement{}
 	pathPlacements(placed, &course)
-	if diff := cmp.Diff([]string{"Writing/E1.md", "Writing/L1.md", "Writing/L2.md", "Writing/L4.md", "Writing/S1.md"}, slices.Sorted(maps.Keys(placed))); diff != "" {
+	if diff := cmp.Diff([]string{"Writing/E1.md", "Writing/E2.md", "Writing/L1.md", "Writing/L2.md", "Writing/L4.md", "Writing/S1.md"}, slices.Sorted(maps.Keys(placed))); diff != "" {
 		t.Errorf("notes the course places (-want +got):\n%s", diff)
 	}
 }

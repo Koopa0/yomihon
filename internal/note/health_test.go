@@ -103,7 +103,8 @@ func TestHealthSaysWhatItCouldNotCheck(t *testing.T) {
 		page string
 		says string
 	}{
-		"rules that cannot tell a template": {page: read(nil, `["System/templates"]`, `["../outside"]`), says: `templates contains "../outside"`},
+		"rules that cannot tell a template":  {page: read(nil, `["System/templates"]`, `["../outside"]`), says: `templates contains "../outside"`},
+		"a private folder that is not there": {page: read(nil, "[rules]\n", "[privacy]\nnever_egress_dirs = [\"a\", \"Diray\"]\n\n[rules]\n"), says: "Diray"},
 		"rules that cannot be read": {
 			page: read(func(from *note.Sources) {
 				from.Contract = nil

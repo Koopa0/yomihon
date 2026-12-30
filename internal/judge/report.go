@@ -293,8 +293,8 @@ func visible(findings []Finding) []Finding {
 func humanReport(findings []Finding, roots domainRoots) string {
 	p := pack(findings, roots)
 	var s strings.Builder
-	fmt.Fprintf(&s, "%s: %d error, %d warn, %d hidden (%d planned forward-refs, %d external paths, %d other)\n",
-		numbered(len(findings), "finding"), p.errors, p.warns, p.hidden(), p.planned, p.external, p.otherInfo)
+	fmt.Fprintf(&s, "%s: %d error, %d warn, %d hidden (%d planned forward-refs, %s, %d other)\n",
+		numbered(len(findings), "finding"), p.errors, p.warns, p.hidden(), p.planned, numbered(p.external, "external path"), p.otherInfo)
 
 	if len(p.scoreboard) > 0 {
 		s.WriteString("\ndebt by domain:\n")
@@ -372,7 +372,7 @@ func markdownReport(findings []Finding, roots domainRoots) string {
 	}
 
 	if p.hidden() > 0 {
-		fmt.Fprintf(&s, "<details><summary>%d tracked forward-references · %d external paths · %d other (info)</summary>\n\n", p.planned, p.external, p.otherInfo)
+		fmt.Fprintf(&s, "<details><summary>%d tracked forward-references · %s · %d other (info)</summary>\n\n", p.planned, numbered(p.external, "external path"), p.otherInfo)
 		for i := range findings {
 			f := &findings[i]
 			if f.Severity == SeverityInfo {

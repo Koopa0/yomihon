@@ -8,7 +8,7 @@
 
 開啟你安裝的執行檔所屬版本的發佈頁，下載 **Source code** 壓縮檔。取出 `examples/vault/System/schemas/vault-schema.toml`，複製到筆記資料夾裡的 `System/schemas/vault-schema.toml`。不必安裝 Go，也不必 clone Git repo。入門規則檔要和執行檔取自同一個版本：不同版本的規則檔與執行檔不一定讀得懂彼此。某個版本的原始檔網址是 `https://raw.githubusercontent.com/koopa0/yomihon/<tag>/examples/vault/System/schemas/vault-schema.toml`，把 `<tag>` 換成該版本的 tag。從原始碼編譯時，使用[同一份 checkout 的入門規則檔](../examples/vault/System/schemas/vault-schema.toml)。
 
-入門規則檔是讓你調整的起點。請逐一核對資料夾、筆記類型、欄位清單與隱私目錄是否符合你的筆記。尤其 `privacy.never_egress_dirs` 會讓那些目錄不出現在指令輸出裡，但不會把它們從本機閱讀介面隱藏。yomihon 只讀取規則檔，不寫入它。
+入門規則檔是讓你調整的起點。請逐一核對資料夾、筆記類型、欄位清單與隱私目錄是否符合你的筆記。尤其 `privacy.never_egress_dirs` 會讓那些目錄不出現在指令輸出裡，但不會把它們從本機閱讀介面隱藏。「整體狀況」頁會指出不存在的隱私目錄，名稱寫錯時就會發現。yomihon 只讀取規則檔，不寫入它。
 
 下面的小範例先保留入門規則檔原樣。在筆記資料夾建立 `Concepts/`、`Inbox/`、`Lessons/`、`Maps/` 與 `Notes/`，對應入門規則檔 `folders.checked` 列出的目錄。第一、第二與第四個目錄可以先留空，再把下面四個檔案存入 `Notes` 與 `Lessons`。範例沿用英文檔名，wikilink 也寫這些檔名，標題也來自它們：筆記的標題取內文第一個 `#` 標題，沒有就用檔名；frontmatter 不寫標題，也不寫領域。
 

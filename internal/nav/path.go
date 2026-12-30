@@ -431,7 +431,7 @@ func (w *stopWalk) walk(g *PathGroup) {
 		// Reached here a side branch has no row it hangs from: a heading
 		// opened it. One a list row opened is handed to local by the part
 		// that lists the row.
-		w.branched += g.Planned
+		w.branched += sideRows(g)
 		w.locals = append(w.locals, localBranch{stops: localStops(g), part: w.part})
 	case g.Carries:
 		w.descend(g)
@@ -492,7 +492,7 @@ type rowPlace struct {
 // lesson that can be opened is not a component, so it hands nothing over; one
 // whose row is not among the rows passed is recorded as hanging from nothing.
 func (w *stopWalk) local(g *PathGroup, rows map[sequence.Span]rowPlace) {
-	w.branched += g.Planned
+	w.branched += sideRows(g)
 	branch := localBranch{stops: localStops(g), part: w.part}
 	if row, ok := rows[g.AnchorSpan]; ok {
 		branch.anchored = true
@@ -503,6 +503,18 @@ func (w *stopWalk) local(g *PathGroup, rows map[sequence.Span]rowPlace) {
 		}
 	}
 	w.locals = append(w.locals, branch)
+}
+
+// sideRows is how many rows a side branch lists, those of the side branches
+// written under it included.
+func sideRows(g *PathGroup) int {
+	rows := g.Planned
+	for _, item := range g.Items {
+		if item.Group != nil && item.Group.Projectable && item.Group.Role == sequence.RoleLocal {
+			rows += sideRows(item.Group)
+		}
+	}
+	return rows
 }
 
 // pointAt makes the main stop at index a place that points at a side branch

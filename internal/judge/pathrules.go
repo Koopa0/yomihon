@@ -29,7 +29,7 @@ var pathRuleAction = map[sequence.Rule]string{
 	sequence.RuleRoleOnEntry:        "give the branch its own row above the list it opens",
 	sequence.RuleRoleInvalid:        "use exactly one of primary, local or none",
 	sequence.RuleRoleMisplaced:      "put the declaration at the end of a heading, or of a row that opens a list",
-	sequence.RuleEntryOutsideBranch: "put the unit under a level-2 heading",
+	sequence.RuleEntryOutsideBranch: "put the unit under a heading below the title",
 	sequence.RuleEntryMultiTarget:   "give each unit its own row, or move the commentary to a paragraph below it",
 	sequence.RuleEntryNoncanonical:  "start the row with the unit's link",
 }

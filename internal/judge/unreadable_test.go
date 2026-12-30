@@ -91,7 +91,8 @@ func TestNamesThatCannotBeUsed(t *testing.T) {
 	root := folder{files: map[string]string{
 		"Notes/caf\u00e9.md": "", "Notes/cafe\u0301.md": "", "Notes/ok.md": "",
 	}}.write(t)
-	if err := os.WriteFile(filepath.Join(root, "Notes", "bad\xff.md"), nil, 0o600); err != nil {
+	notText := "bad\xff.md"
+	if err := os.WriteFile(filepath.Join(root, "Notes", notText), nil, 0o600); err != nil {
 		t.Skipf("this file system refuses a name that is not UTF-8: %v", err)
 	}
 	if entries, err := os.ReadDir(filepath.Join(root, "Notes")); err != nil || len(entries) != 4 {
