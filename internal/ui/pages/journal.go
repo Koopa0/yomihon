@@ -185,7 +185,7 @@ func NewJournalIndex(entries []nav.JournalEntry, month Month, closure nav.Closur
 		}
 	}
 	view := JournalView{
-		Count: plural(len(inMonth), wording.JournalCountOne, wording.JournalCountMany, lang),
+		Count: plural(len(entries), wording.JournalCountOne, wording.JournalCountMany, lang),
 		Title: wording.Journal.In(lang),
 		Lede:  wording.JournalIndexLede.In(lang),
 		Grid:  newMonthGrid(inMonth, entries, month, lang, articleLang),
@@ -361,7 +361,7 @@ func beyond(month, than string, direction int) bool {
 }
 
 // withholdJournal takes back what the page may not claim about a journal
-// declaration that was closed: how much the month holds, and that it holds
+// declaration that was closed: how much it holds, and that the month holds
 // none. It is the same withdrawal the mode indexes make, and for the same
 // reason — a declaration that could not be read is not a declaration of
 // nothing, and the reason is stated once at the head of the page.

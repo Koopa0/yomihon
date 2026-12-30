@@ -21,7 +21,7 @@ var (
 	)
 )
 
-// How many entries a month holds. Chinese counts writings with its own measure
+// How many entries the journal holds. Chinese counts writings with its own measure
 // word and English inflects the noun, so the count is a pair like every other.
 var (
 	JournalCountOne  = both("%d 篇", "%d entry")

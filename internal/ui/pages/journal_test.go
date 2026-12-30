@@ -344,6 +344,22 @@ func TestJournalSaysWhichAbsenceItIsLookingAt(t *testing.T) {
 	}
 }
 
+// The figure under the page's title is the journal's, as it is on every other
+// index and in the sidebar, whichever month the page is open at.
+func TestJournalCountsEveryEntryWhicheverMonthIsOpen(t *testing.T) {
+	t.Parallel()
+
+	quiet, ok := ParseMonth("2026-03")
+	if !ok {
+		t.Fatal(`ParseMonth("2026-03") refused a month it has to accept`)
+	}
+	for _, month := range []Month{julyMonth(t), quiet} {
+		if got, want := NewJournalIndex(journalFixture(), month, nav.Closure{}, wording.En, nil).Count, "8 entries"; got != want {
+			t.Errorf("the journal at %s counts %q, want %q", month, got, want)
+		}
+	}
+}
+
 // TestParseMonthRefusesWhatIsNotAMonth keeps a hand-written address from
 // reaching the calendar as something else. The page falls back to the month the
 // reader is in when this refuses, so anything it let through would be drawn as
@@ -381,7 +397,7 @@ func TestWithheldJournalClaimsNothingAboutTheMonth(t *testing.T) {
 		t.Error("a withheld journal states no reason")
 	}
 	if view.Count != "" {
-		t.Errorf("a withheld journal still measures the month: %q", view.Count)
+		t.Errorf("a withheld journal still counts its entries: %q", view.Count)
 	}
 	if view.Entries.Empty != "" {
 		t.Errorf("a withheld journal still says the month holds nothing: %q", view.Entries.Empty)
