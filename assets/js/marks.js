@@ -1310,7 +1310,8 @@ export function initMarks() {
     leaveField(session);
   }
 
-  // What is typed and not yet sent goes when the page is hidden or left.
+  // What is typed and not yet sent goes when the page is hidden or left, and
+  // before the browser asks for the page it is left for, which may show it.
   document.addEventListener('visibilitychange', () => {
     if (field && document.visibilityState === 'hidden') flush(field, { keepalive: true, leaving: true });
   });
@@ -1320,6 +1321,7 @@ export function initMarks() {
   // A reader who closes the page with words that were not kept is told once.
   addEventListener('beforeunload', (event) => {
     if (field?.failed) event.preventDefault();
+    else if (field) flush(field, { keepalive: true, leaving: true });
   });
 
   // --- the selection and its toolbar --------------------------------------
