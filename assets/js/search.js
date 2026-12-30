@@ -46,12 +46,16 @@ export function initSearch() {
     const currentRow = () => target.querySelector('[data-current]');
 
     // The row Enter opens. The first is current while the reader is typing a
-    // query; with the field empty nothing is, so Enter does nothing.
+    // query; with the field empty nothing is, so Enter does nothing. Focus stays
+    // in the field, so the field says which row it is.
     function setCurrent(row) {
-      for (const other of rows()) {
-        if (other === row) other.setAttribute('data-current', '');
-        else other.removeAttribute('data-current');
-      }
+      rows().forEach((other, index) => {
+        other.id = `${panel.id}-${index}`;
+        other.toggleAttribute('data-current', other === row);
+        if (other.getAttribute('role') === 'option') other.setAttribute('aria-selected', String(other === row));
+      });
+      if (row) input.setAttribute('aria-activedescendant', row.id);
+      else input.removeAttribute('aria-activedescendant');
       row?.scrollIntoView({ block: 'nearest' });
     }
 
@@ -72,6 +76,7 @@ export function initSearch() {
         section.querySelector('[data-recent-clear]')?.addEventListener('click', () => {
           recentSearches.clear();
           fillRecent(section);
+          (input.offsetParent ? input : visibleField()?.input)?.focus();
           afterRender();
         });
       }
@@ -85,8 +90,9 @@ export function initSearch() {
         const first = rows()[0];
         setCurrent(typed ? first : null);
         // A dropdown under a field with nothing typed and nothing remembered
-        // has nothing to say, so it is not drawn.
-        if (!isDialog) panel.hidden = !typed && recent === 0;
+        // has nothing to say, and one that arrives after the reader has left the
+        // field is not wanted, so neither is drawn.
+        if (!isDialog) panel.hidden = (!typed && recent === 0) || !region.contains(document.activeElement);
       }
     }
 
@@ -148,7 +154,7 @@ export function initSearch() {
           if (held) target.querySelector(`[data-search-select="${held}"]`)?.focus();
         }
         afterRender();
-        if (status) status.textContent = resultCount(status, query, count);
+        if (status) status.textContent = query ? resultCount(status, query, count) : '';
         if (syncsAddress) {
           // The results on screen just changed, so the address follows and a
           // copied URL reproduces them. Replaced, not pushed: typing is one
@@ -243,7 +249,11 @@ export function initSearch() {
       // A combobox says whether its list is showing. The list is shown and
       // put away from several places, so the attribute follows the panel
       // itself rather than each of them.
-      const syncExpanded = () => input.setAttribute('aria-expanded', String(!panel.hidden));
+      // With the list put away no row is current, and Enter searches.
+      const syncExpanded = () => {
+        input.setAttribute('aria-expanded', String(!panel.hidden));
+        if (panel.hidden) setCurrent(null);
+      };
       new MutationObserver(syncExpanded).observe(panel, { attributes: true, attributeFilter: ['hidden'] });
       syncExpanded();
 
@@ -259,6 +269,7 @@ export function initSearch() {
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
           if (found.length === 0) return;
           event.preventDefault();
+          panel.hidden = false;
           const at = found.indexOf(currentRow());
           const step = event.key === 'ArrowDown' ? 1 : -1;
           const start = step > 0 ? -1 : found.length;
