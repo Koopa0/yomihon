@@ -231,6 +231,52 @@ func TestTheAddressVaultsPrintsOpensThatVault(t *testing.T) {
 	})
 }
 
+// recordNow makes one record of a read and waits for it, after any that is being
+// made already.
+func recordNow(t *testing.T, h *host, m *mount) {
+	t.Helper()
+	eventually(t, "the record being made to end", func() bool { return m.touching.CompareAndSwap(false, true) })
+	defer m.touching.Store(false)
+	h.recordRead(t.Context(), m)
+}
+
+// Settling what the vault is called walks the whole folder when it has no rules
+// file, so the pages loaded in one minute settle it once. A rules file put
+// inside the folder, which the walk would find, is what shows whether one was
+// made: a folder that holds one is called by its own name.
+func TestPagesLoadedInTheSameMinuteDoNotWalkTheFolderForItsNameAgain(t *testing.T) {
+	t.Parallel()
+	configDir, root := t.TempDir(), t.TempDir()
+	write := func(rel, body string) {
+		t.Helper()
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o600); err != nil { // #nosec G703 -- a file under t.TempDir
+			t.Fatal(err)
+		}
+	}
+	write("README.md", "# My reading\n")
+	r := startRunning(t, configDir, root, someFreePort(t))
+	r.address(t)
+	store := listOf(t, configDir)
+	m := r.mountOf(idOf(t, store, root).ID)
+	// The one record the host makes of its own accord, at the end of the read.
+	eventually(t, "the vault to be called by its README's title", func() bool { return idOf(t, store, root).Name == "My reading" })
+
+	write("inner/"+schema.ContractRelPath, "x = 1\n")
+	recordNow(t, r.host, m)
+	if got := idOf(t, store, root).Name; got != "My reading" {
+		t.Errorf("a page loaded in the same minute had the folder walked again: it is called %q", got)
+	}
+	m.namedAt = m.namedAt.Add(-nameEvery)
+	recordNow(t, r.host, m)
+	if got := idOf(t, store, root).Name; got != filepath.Base(root) {
+		t.Errorf("a minute later the vault is called %q, want its folder's name: a rules file inside it may withhold the title", got)
+	}
+}
+
 // What the list keeps as a vault's name is read back by `yomihon vaults` for a
 // program, so it is never made from a README the rules file withholds or skips:
 // the folder's name stands in. readingSite.listName is the function that decides.
@@ -277,7 +323,7 @@ func TestTheNameVaultsPrintsNeverComesFromAReadmeTheRulesWithholdOrSkip(t *testi
 				m = r.mountOf(entry.ID)
 				return m != nil && m.site.Load() != nil
 			})
-			r.host.recordRead(t.Context(), m)
+			recordNow(t, r.host, m)
 
 			exit, stdout, stderr := runVaultsCommand(t, configDir, false)
 			var got []vaultsLine

@@ -89,6 +89,12 @@ type mount struct {
 
 	touching    atomic.Bool
 	touchWarned atomic.Bool
+
+	// name is what the list was last told the vault is called, title the README
+	// title it was settled from, and namedAt when. Only the one record being made
+	// at a time, which touching admits, reads or writes them.
+	name, title string
+	namedAt     time.Time
 }
 
 func newHost(log *slog.Logger, configDir confdir.ConfigDir, store *vaults.Store) *host {
@@ -150,6 +156,11 @@ func (h *host) startEager(id string) {
 		m.front.start()
 	}
 }
+
+// nameEvery is how often the name the list keeps is settled again while the
+// README's title stays as it was. Settling it asks whether a rules file governs
+// the folder, which in a folder with none is a walk of all of it.
+const nameEvery = time.Minute
 
 // touchTimeout bounds reading the rules file for the name the list keeps.
 const touchTimeout = 10 * time.Second
@@ -264,14 +275,15 @@ func (h *host) touch(ctx context.Context, m *mount) {
 
 // recordRead writes the read, and the name the list keeps, to the list.
 func (h *host) recordRead(ctx context.Context, m *mount) {
-	name := ""
 	if site := m.site.Load(); site != nil {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, touchTimeout)
-		defer cancel()
-		name = site.listName(ctx)
+		title := site.snapshots.Current().Capture().DeclaredTitle(snapshot.ReadmeRelPath)
+		if m.name == "" || title != m.title || time.Since(m.namedAt) >= nameEvery {
+			named, cancel := context.WithTimeout(ctx, touchTimeout)
+			m.name, m.title, m.namedAt = site.listName(named, title), title, time.Now()
+			cancel()
+		}
 	}
-	if _, err := h.store.Touch(m.entry.ID, name, time.Now()); err != nil && !errors.Is(err, vaults.ErrUnknown) && m.touchWarned.CompareAndSwap(false, true) {
+	if _, err := h.store.Touch(m.entry.ID, m.name, time.Now()); err != nil && !errors.Is(err, vaults.ErrUnknown) && m.touchWarned.CompareAndSwap(false, true) {
 		h.log.Warn("could not record the read in the list of vaults", "vault", m.entry.Path, "error", err)
 	}
 }
@@ -723,16 +735,15 @@ func (h *host) printAddress(out io.Writer, listener net.Listener) {
 	}
 }
 
-// listName is what the list keeps the vault's name as: its README's title, else
+// listName is what the list keeps the vault's name as: title, its README's, else
 // its folder's name. It is the one place that decides, for the list, which of the
 // two, and the list is read back by `yomihon vaults` for a program. A README the
 // rules file skips is no note and has no title to take (the snapshot says so),
 // and one the rules file withholds is not said, so the folder's name stands in;
 // so it does when the rules file cannot be honoured, since what it withholds is
 // then not known.
-func (site *readingSite) listName(ctx context.Context) string {
+func (site *readingSite) listName(ctx context.Context, title string) string {
 	folder := shell.VaultName(site.source.Name())
-	title := site.snapshots.Current().Capture().DeclaredTitle(snapshot.ReadmeRelPath)
 	if title == "" || !egress.Allowed(ctx, site.source, snapshot.ReadmeRelPath) {
 		return folder
 	}
