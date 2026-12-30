@@ -88,13 +88,6 @@ type openThought struct {
 }
 
 var (
-	// errOpenUndeclaredPrivacy is the refusal for a contract that leaves the
-	// privacy section out. The repair is named in full because it quotes
-	// nothing the vault wrote: the section is simply missing.
-	errOpenUndeclaredPrivacy = errors.New(
-		"the rules file declares no privacy policy, so " + openCommand + " lists nothing for a program to read; add a [privacy] table with never_egress_dirs = [] to " +
-			schema.ContractRelPath + ", naming in that list any directory whose notes must never leave this machine")
-
 	// errOpenMarksUnreadable is the whole answer about a marks file that
 	// exists and cannot be read. The machine's own error names the file's
 	// absolute path, which spells the home directory, so it is not repeated.
@@ -285,7 +278,7 @@ func (r *openRequest) list(ctx context.Context) (payload egress.Payload, notices
 	// is handed over only while that same source still stands.
 	payload, err = gate.Seal(data)
 	if err != nil {
-		return egress.Payload{}, nil, openRefusal(err)
+		return egress.Payload{}, nil, err
 	}
 	if notice := openNotice(entries, stored); notice != "" {
 		notices = append(notices, notice)
@@ -313,7 +306,7 @@ func (r *openRequest) openVault(ctx context.Context) (*openedVault, error) {
 	gate, err := egress.Open(ctx, source, judge.LinkTargets)
 	if err != nil {
 		closeRefused(source)
-		return nil, openRefusal(err)
+		return nil, err
 	}
 	r.rulesRead()
 	rules := gate.Rules()
@@ -337,17 +330,6 @@ func (r *openRequest) openVault(ctx context.Context) (*openedVault, error) {
 // refusal is the one told.
 func closeRefused(source *vault.Reader) {
 	_ = source.Close() //nolint:errcheck // the command is already refusing, and says why
-}
-
-// openRefusal is the refusal this command gives for one the gate gave. Only a
-// rules file that leaves out the [privacy] section is explained, since its repair
-// quotes nothing the vault wrote; any other fault would be explained by
-// quoting the rules file back out.
-func openRefusal(err error) error {
-	if errors.Is(err, egress.ErrUndeclared) {
-		return errOpenUndeclaredPrivacy
-	}
-	return err
 }
 
 // openNotice is the line for a list that holds no location, decided on what

@@ -71,17 +71,17 @@ is why the entry point's probe reads `$?`:
 | a `--baseline` file written by another fingerprint version | a fingerprint carries its algorithm version as a prefix, currently `v1:`, and subtracting across versions would silently under-subtract. The message names the offending line |
 | a vault no note at all could be read from | one unreadable file is reported and the rest judged, but where every read failed there is nothing in hand to judge, and a page whose every line said so under a passing exit code would read as a verdict. The refusal names the first file the reads stopped on |
 
-The second row is the one to expect on a vault that otherwise looks healthy,
-and it is wider than it looks. It prints
+The third row is the one to expect on a vault that otherwise looks healthy,
+and it is wider than it looks. A rules file with no `[privacy]` section, the
+commonest, is told what is missing and the table to add. Any other prints
 
 ```
 yomihon: privacy authority unavailable; agent-facing output disabled
 ```
 
-for **any** rules file that did not load — a missing `[privacy]` section is
-merely the commonest, and a `[fields] required` naming a key that
-`[fields] common` does not list reads exactly the same. It deliberately says no more, because
-the reason would quote the rules file back out under the very policy that is
+for **any** fault: a `[fields] required` naming a key that `[fields] common`
+does not list reads exactly like a table that is not TOML. It deliberately says
+no more, because the reason would quote the rules file back out under the very policy that is
 missing. One command tells you which:
 
 ```bash

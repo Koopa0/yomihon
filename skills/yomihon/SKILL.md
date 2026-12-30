@@ -109,10 +109,11 @@ program reads each of its lines as a finding.
 
 When the command cannot run at all it exits 2 with **empty stdout** and the
 reason on stderr. On a vault that otherwise looks healthy the cause is almost
-always a rules file yomihon could not use — most often one carrying no
-`[privacy]` section, or one written for another rules file format, but any
-refused rules file reads the same, because a rules file it could not load has
-granted nothing. `check` will not say which:
+always a rules file yomihon could not use. One carrying no `[privacy]` section is
+the most common, and the refusal says so and names the table to add. Any other
+refused rules file, such as one written for another rules file format, reads
+the same whatever is wrong with it, because a rules file it could not load has
+granted nothing. `check` will not say what:
 naming the reason would quote the rules file back out under the very policy that
 is missing. Read it where reading is the point:
 

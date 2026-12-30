@@ -291,6 +291,8 @@ func engineFormat(f outputFormat) judge.Format {
 // existing file's keys, which is vault content, and a path is not.
 func contractGuidance(err error) string {
 	switch {
+	case errors.Is(err, egress.ErrUndeclared):
+		return ""
 	case errors.Is(err, egress.ErrUnavailable):
 		return "  The rules file is at " + schema.ContractRelPath + " and yomihon could not use it.\n" +
 			"  The reason is not printed here: this command's output is written for a program to\n" +

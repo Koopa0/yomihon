@@ -244,10 +244,9 @@ way they open any other.
 The behaviour to know before you debug anything: **this section is fail-closed
 and it is not optional in practice.** A rules file with no `[privacy]` section has
 granted no permission, so `check`, `coverage` and `exists` all refuse to run at
-all, and exit 2. If your commands are refusing on a vault that otherwise looks
-healthy, look here first — and then at the rest of the rules file, because every
-other way a rules file can fail to load prints the same line. The startup log
-names this one outright:
+all, and exit 2, naming the table to add. Every other way a rules file can fail
+to load prints one line that does not say what is wrong. The startup log names
+this one too:
 
 ```
 level=WARN msg="rules file policy unavailable" capability=privacy

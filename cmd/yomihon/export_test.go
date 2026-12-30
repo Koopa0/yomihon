@@ -818,7 +818,7 @@ func TestExportRefusesARulesFileWithoutPrivacy(t *testing.T) {
 	c := newComputer(t, strings.Replace(leftOpenContract, "[privacy]\nnever_egress_dirs = [\"Private\"]\n", "", 1))
 	c.say(machinemarks.Mark{ID: markID(1), Kind: machinemarks.Thought, Path: exPipeline, Body: "UNDECLARED", At: exportDay(1)})
 	got := c.export()
-	if got.exit != 2 || got.stdout != "" || !strings.Contains(got.stderr, errOpenUndeclaredPrivacy.Error()) {
+	if got.exit != 2 || got.stdout != "" || !strings.Contains(got.stderr, egress.ErrUndeclared.Error()) {
 		t.Errorf("exit %d, stdout %q, stderr %q; want the refusal and nothing printed", got.exit, got.stdout, got.stderr)
 	}
 }

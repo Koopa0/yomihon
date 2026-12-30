@@ -175,7 +175,7 @@ var unresolvedContractGuidance = []string{
 // which paragraph each earns is this side's job, and getting it wrong is
 // invisible from the other side.
 //
-// The third case is the reason the classes have to be told apart at all. A
+// The last case is the reason the classes have to be told apart at all. A
 // folder that is not there has no contract to be missing and none to be broken,
 // so it earns neither paragraph — and telling its owner where a contract file
 // belongs, in a directory that does not exist, withholds the one thing they
@@ -186,7 +186,7 @@ func TestARefusalCarriesTheParagraphItsClassEarns(t *testing.T) {
 	folders := []struct {
 		name  string
 		build func(*testing.T) string
-		// wantLine takes the folder because one of the three answers names it.
+		// wantLine takes the folder because one of the answers names it.
 		// A fixed string could not: the folder is made by the test run.
 		wantLine func(root string) string
 		// wantSaid are the facts the paragraph under that line owes a reader.
@@ -218,6 +218,20 @@ func TestARefusalCarriesTheParagraphItsClassEarns(t *testing.T) {
 				return "yomihon: privacy authority unavailable; agent-facing output disabled"
 			},
 			wantSaid: unresolvedContractGuidance,
+		},
+		{
+			// Nothing is quoted by saying a section is missing, so this one
+			// says its repair and sends nobody to the server for it.
+			name: "a contract that declares no privacy",
+			build: func(t *testing.T) string {
+				t.Helper()
+				root := t.TempDir()
+				writeFile(t, root, schema.ContractRelPath, "[types.note]\n")
+				return root
+			},
+			wantLine: func(string) string {
+				return "yomihon: the rules file declares no privacy policy, so nothing is given to a program to read; add a [privacy] table with never_egress_dirs = [] to System/schemas/vault-schema.toml, naming in that list any directory whose notes must never leave this machine"
+			},
 		},
 		{
 			name: "a folder that is not there",

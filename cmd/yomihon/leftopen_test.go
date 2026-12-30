@@ -726,7 +726,7 @@ func TestLeftOpenRefusesWithoutPrivacyAuthority(t *testing.T) {
 		contract string // empty writes no contract at all
 		want     string
 	}{
-		{name: "no privacy section", contract: undeclared, want: "yomihon: the rules file declares no privacy policy, so marks lists nothing for a program to read; add a [privacy] table with never_egress_dirs = [] to System/schemas/vault-schema.toml, naming in that list any directory whose notes must never leave this machine\n"},
+		{name: "no privacy section", contract: undeclared, want: "yomihon: the rules file declares no privacy policy, so nothing is given to a program to read; add a [privacy] table with never_egress_dirs = [] to System/schemas/vault-schema.toml, naming in that list any directory whose notes must never leave this machine\n"},
 		{name: "invalid privacy section", contract: strings.Replace(openThoughtContract, "never_egress_dirs = []", `never_egress_dirs = ["../Quoted secret"]`, 1), want: "yomihon: privacy authority unavailable; agent-facing output disabled\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

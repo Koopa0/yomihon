@@ -108,7 +108,7 @@ func (r *openRequest) exportMarks(ctx context.Context) (payload egress.Payload, 
 	// handed over only while that same source still stands.
 	payload, err = gate.Seal([]byte(x.write(marks)))
 	if err != nil {
-		return egress.Payload{}, nil, openRefusal(err)
+		return egress.Payload{}, nil, err
 	}
 	if gate.WithoutRules() {
 		notices = append(notices, egress.NoRulesFile)

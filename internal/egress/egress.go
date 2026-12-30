@@ -28,14 +28,17 @@ import (
 var ErrUnavailable = errors.New("privacy authority unavailable; agent-facing output disabled")
 
 // ErrUndeclared is the refusal for a rules file that exists and leaves the
-// [privacy] section out. It prints as ErrUnavailable does and is a case of it;
-// it is separate because it is the one refusal a command may explain in full,
-// since its repair quotes nothing the vault wrote.
+// [privacy] section out. It is a case of ErrUnavailable, and the one that says
+// its reason and its repair: the section is missing, so neither quotes anything
+// the vault wrote.
 var ErrUndeclared error = undeclared{}
 
 type undeclared struct{}
 
-func (undeclared) Error() string { return ErrUnavailable.Error() }
+func (undeclared) Error() string {
+	return "the rules file declares no privacy policy, so nothing is given to a program to read; add a [privacy] table with never_egress_dirs = [] to " +
+		schema.ContractRelPath + ", naming in that list any directory whose notes must never leave this machine"
+}
 
 func (undeclared) Is(target error) bool { return target == ErrUnavailable }
 
