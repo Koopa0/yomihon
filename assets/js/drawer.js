@@ -119,6 +119,10 @@ export function initDrawer() {
     if (!media.matches || !rail) return;
     setOpen(true);
     focusFirst();
+    // The row of the page being read, placed only now: a closed drawer is not
+    // drawn, so nothing could be scrolled in it.
+    const row = rail.querySelector('.ui-navitem[aria-current="page"]');
+    if (row?.getBoundingClientRect().bottom > rail.getBoundingClientRect().bottom) row.scrollIntoView({ block: 'center', behavior: 'instant' });
   }
 
   function closeAndRestoreFocus() {

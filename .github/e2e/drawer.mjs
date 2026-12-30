@@ -3,7 +3,7 @@
 // reader back on the button that opened it.
 import assert from 'node:assert/strict';
 
-import { done, open } from './support/open.mjs';
+import { baseUrl as BASE, done, open } from './support/open.mjs';
 
 const NOTE = '/notes/Notes/cutover.md';
 const page = await open(NOTE, { width: 800 });
@@ -62,4 +62,11 @@ const phone = await open(NOTE, { width: 390, hasTouch: true, isMobile: true });
 await phone.locator('[data-nav-toggle]').tap();
 await phone.waitForFunction(() => document.getElementById('_y-nav-rail').contains(document.activeElement));
 assert.equal(await phone.evaluate(() => document.activeElement.matches('input')), false);
+// It opens where the reader is in a long course.
+await phone.goto(`${BASE}/notes/Writing/lessons/long-rail/Rail%20lesson%2020.md`);
+await phone.locator('[data-nav-toggle]').tap();
+await phone.waitForFunction(() => {
+  const row = document.querySelector('#_y-nav-rail .ui-navitem[aria-current="page"]').getBoundingClientRect();
+  return row.top > 0 && row.bottom <= innerHeight;
+});
 await done('drawer');
