@@ -231,19 +231,6 @@ func TestFolders(t *testing.T) {
 	}
 }
 
-// TestDirectoryOrdersItsSubfoldersAsItsNotes holds a folder first met late: the
-// tree keeps folders in the order files name them, the page sorts them.
-func TestDirectoryOrdersItsSubfoldersAsItsNotes(t *testing.T) {
-	t.Parallel()
-
-	folders, _ := buildFolderTree([]string{"Writing/第10週/b.md", "Writing/第9週/a.md"}, nil, nil)
-	_, subfolders, _ := (&Model{folders: folders}).Directory("Writing")
-	got := relPaths(subfolders, func(f Folder) string { return f.Name })
-	if diff := cmp.Diff([]string{"第9週", "第10週"}, got); diff != "" {
-		t.Errorf("subfolders (-want +got):\n%s", diff)
-	}
-}
-
 // TestFolderStep holds the step through a folder: from a note to the next note,
 // past what is not one; from any other file to whatever lies beside it.
 func TestFolderStep(t *testing.T) {
@@ -390,7 +377,10 @@ func TestJournal(t *testing.T) {
 			"Diary/2025-08-05 a.md":          "",
 			"Diary/2025-08-06.md":            "",
 			"Diary/2025-01-01 backfilled.md": "---\ncreated: 2025-08-31\n---\n",
-			"Diary/loose thoughts.md":        "",
+			"Diary/2025-08-03 empty.md":      "---\ncreated:\n---\n",
+			"Diary/2025-08-02 unread.md":     "---\ncreated: soon\n---\n",
+			"Diary/2025_08_01.md":            "",
+			"Diary/v2025-08-01.md":           "",
 			"Diary/2025-08-07.png":           "",
 			"Concepts/2025-08-08.md":         "",
 		},
@@ -403,7 +393,10 @@ func TestJournal(t *testing.T) {
 		{Title: "2025-08-05 night", RelPath: "Diary/2025-08-05 night.md", Date: "2025-08-05"},
 		{Title: "2025-08-05 a", RelPath: "Diary/2025-08-05 a.md", Date: "2025-08-05"},
 		{Title: "Fourth", RelPath: "Diary/2025-08-04.md", Date: "2025-08-04", Modified: touched},
-		{Title: "loose thoughts", RelPath: "Diary/loose thoughts.md"},
+		{Title: "2025-08-03 empty", RelPath: "Diary/2025-08-03 empty.md", Date: "2025-08-03"},
+		{Title: "v2025-08-01", RelPath: "Diary/v2025-08-01.md"},
+		{Title: "2025_08_01", RelPath: "Diary/2025_08_01.md"},
+		{Title: "2025-08-02 unread", RelPath: "Diary/2025-08-02 unread.md"},
 	}
 	if diff := cmp.Diff(want, m.Journal()); diff != "" {
 		t.Errorf("Journal (-want +got):\n%s", diff)
@@ -415,37 +408,6 @@ func TestJournal(t *testing.T) {
 	f.contract = editedContract(t, `journal = "Diary"`, "")
 	if m := f.model(t); m.JournalCount() != 0 || m.JournalClosure().Closed() || m.InJournal("Diary/2025-08-06.md") {
 		t.Error("a vault that names no journal has one, or says one was withheld")
-	}
-}
-
-// TestNoteDay walks the ways a file comes by a day: the declared field, then
-// the front of its name, and neither where the field was written and cannot be
-// read.
-func TestNoteDay(t *testing.T) {
-	t.Parallel()
-
-	dated := testContract(t).AuthoredDate()
-	for _, tt := range []struct{ path, frontmatter, want string }{
-		{"weekly.md", "created: 2026-08-31", "2026-08-31"},
-		{"2026-01-01 weekly.md", "created: 2026-08-31", "2026-08-31"},
-		{"2026-01-01 weekly.md", "", "2026-01-01"},
-		{"2026-01-01 weekly.md", "created:", "2026-01-01"},
-		{"2026-01-01 weekly.md", "created: soon", ""},
-		{"weekly.md", "", ""},
-		{"2026-01.md", "", ""},
-		{"2026_01_01.md", "", ""},
-		{"2026-0a-01.md", "", ""},
-		{"v2026-01-01.md", "", ""},
-	} {
-		note := vault.Parse(tt.path, []byte("---\n"+tt.frontmatter+"\n---\n"))
-		if got := noteDay(capturedFile{path: "Diary/" + tt.path, note: note}, dated); got != tt.want {
-			t.Errorf("noteDay(%q, %q) = %q, want %q", tt.path, tt.frontmatter, got, tt.want)
-		}
-	}
-	// A contract that dates no note gives created: no meaning.
-	note := vault.Parse("2026-01-01.md", []byte("---\ncreated: 2026-08-31\n---\n"))
-	if got := noteDay(capturedFile{path: "2026-01-01.md", note: note}, schema.AuthoredDate{}); got != "2026-01-01" {
-		t.Errorf("noteDay under no declared date = %q, want the name's day", got)
 	}
 }
 

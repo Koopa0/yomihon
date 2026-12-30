@@ -163,7 +163,6 @@ func reported(name string, format Format) func(t *testing.T) string {
 func linted(name string) func(t *testing.T) string {
 	return func(t *testing.T) string {
 		t.Helper()
-		t.Helper()
 		root := fixture(t, name)
 		contract, err := schema.Load(root)
 		if err != nil {
