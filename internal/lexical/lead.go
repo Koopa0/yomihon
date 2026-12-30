@@ -17,8 +17,8 @@ type Lead struct {
 	// word boundary before the hit when the hit would fall beyond the first
 	// line. It is empty when it would read as Runs does.
 	Near []Run
-	// Code says the hit lives only in a fenced block, so the passage is that
-	// line of code and not a sentence.
+	// Code says the hit lives only in a code block, so the passage is the line
+	// of code that holds it and not a sentence.
 	Code bool
 }
 
@@ -44,14 +44,14 @@ const (
 const sentenceStops = "。！？；!?;"
 
 // lead builds a result's lead from the first block of prose that holds a hit.
-// A heading's hit belongs to the title and the location, not to the excerpt.
-// Where the words are only in a code block the lead is that line.
+// Where there is none it is the line of code that holds one, and then the
+// heading.
 //
 // find is what the lead is looked up by and tokens what it marks. They differ
 // where the landing is the whole query as one phrase: a heading holding that
 // phrase is where the link lands, so any of the words will do from there on.
 func (e *entry) lead(find, tokens []string) Lead {
-	var code *block
+	var code, heading Lead
 	for i := range e.blocks {
 		b := &e.blocks[i]
 		text := e.plainText[b.Start:b.End]
@@ -64,17 +64,23 @@ func (e *entry) lead(find, tokens []string) Lead {
 		case hitStart < 0:
 		case b.Level > 0:
 			find = tokens
+			if len(heading.Runs) == 0 {
+				heading = e.leadFrom(b.Start, text, 0, hitStart, hitEnd, tokens)
+			}
 		case !b.Code:
-			return e.leadFrom(b.Start, text, hitStart, hitEnd, tokens)
-		case code == nil:
-			code = b
+			return e.leadFrom(b.Start, text, sentenceOpening(text, hitStart), hitStart, hitEnd, tokens)
+		case !code.Code:
+			from := strings.LastIndexByte(text[:hitStart], '\n') + 1
+			line, _, _ := strings.Cut(text[from:], "\n")
+			open := wholeWordStart(line, runesBefore(line, hitStart-from, leadSentenceBudget))
+			code = e.leadFrom(b.Start+from, line, open, hitStart-from, hitEnd-from, tokens)
+			code.Code = true
 		}
 	}
-	if code == nil {
-		return Lead{}
+	if code.Code {
+		return code
 	}
-	line, _, more := strings.Cut(e.plainText[code.Start:code.End], "\n")
-	return Lead{Runs: e.leadRuns(code.Start, code.Start+len(line), tokens, false, more), Code: true}
+	return heading
 }
 
 // firstHitIn is the earliest place any token occurs in a block, as offsets into
@@ -93,10 +99,10 @@ func (e *entry) firstHitIn(b *block, tokens []string) (start, end int) {
 	return sourceSpan(e.plainText[b.Start:b.End], foldStart, foldEnd)
 }
 
-// leadFrom cuts the lead of one block, whose text begins at blockStart in the
-// note's plain text and holds the hit at [hitStart, hitEnd).
-func (e *entry) leadFrom(blockStart int, text string, hitStart, hitEnd int, tokens []string) Lead {
-	open := sentenceOpening(text, hitStart)
+// leadFrom cuts the lead of one block or line, whose text begins at blockStart
+// in the note's plain text and holds the hit at [hitStart, hitEnd). It opens at
+// open.
+func (e *entry) leadFrom(blockStart int, text string, open, hitStart, hitEnd int, tokens []string) Lead {
 	end := min(len(text), max(hitEnd, wholeWordEnd(text, runesAfter(text, open, leadReach))))
 	lead := Lead{Runs: e.leadRuns(blockStart+open, blockStart+end, tokens, open > 0, end < len(text))}
 	if utf8.RuneCountInString(text[open:hitStart]) <= leadFirstLine {

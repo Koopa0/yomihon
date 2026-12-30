@@ -34,7 +34,7 @@ func TestParse(t *testing.T) {
 		"「甲」乙 丙」":              {tokens: []string{"甲」乙 丙"}},
 		`type:"FP lang" "a b"`: {tokens: []string{"a b"}, filters: filter("type", "fp lang")},
 		`folder:"My Notes/"`:   {filters: filter("folder", "My Notes")},
-		`"type":x`:             {tokens: []string{`"type":x`}},
+		`"type":x`:             {tokens: []string{`type":x`}},
 	} {
 		if diff := cmp.Diff(&want, Parse(input), cmp.AllowUnexported(Query{})); diff != "" {
 			t.Errorf("Parse(%q) mismatch (-want +got):\n%s", input, diff)

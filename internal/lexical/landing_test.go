@@ -108,9 +108,9 @@ func TestALeadIsThePassageHoldingTheHit(t *testing.T) {
 		{name: "from its sentence on", body: "First we greet. Then cache is hard. After that more.\n", query: "cache", lead: "…Then [cache] is hard. After that more."},
 		{name: "a fullwidth stop", body: "這是第一句。快取失效。第三句。\n", query: "快取", lead: "…[快取]失效。第三句。"},
 		{name: "the paragraph, not the heading or its neighbours", body: "## About cache\n\nNothing.\n\nThe cache is here.\n\nA third.\n", query: "cache", lead: "The [cache] is here."},
-		{name: "only a heading", body: "## About cache\n\nNothing.\n", query: "cache"},
+		{name: "only a heading", body: "## About cache\n\nNothing.\n", query: "cache", lead: "About [cache]"},
 		{name: "one list item", body: "- first\n- the cache item\n- third\n", query: "cache", lead: "the [cache] item"},
-		{name: "one line of code", body: "none\n\n```go\nx := 1\nfunc cache() {}\n```\n", query: "x", lead: "[x] := 1…", code: true},
+		{name: "one line of code", body: "none\n\n```go\nx := 1\n\tfunc cache() {}\ny := 2\n```\n", query: "cache", lead: "func [cache]() {}", code: true},
 		{name: "a link's display", body: "See [[lru-cache|手寫 LRU cache]] for ~~the~~ details.\n", query: "cache", lead: "See 手寫 LRU [cache] for ~the~ details."},
 		{name: "words under the heading they stand together in", body: "A topic.\n\n## Topic number 45\n\nUnder topic 45.\n", query: "topic number 45", lead: "Under [topic] [45]."},
 		{
