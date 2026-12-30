@@ -567,12 +567,15 @@ func listableFolders(folders []nav.Folder) []nav.Folder {
 	return out
 }
 
-// withoutReadme drops the vault's own README: it is the desk's frontispiece,
-// not a note in the table of contents.
-func withoutReadme(notes []nav.NoteRef) []nav.NoteRef {
-	return slices.DeleteFunc(slices.Clone(notes), func(n nav.NoteRef) bool {
-		return strings.EqualFold(n.RelPath, "README.md")
-	})
+// readmeFirst puts the vault's own README, which is where its author starts a
+// reader, ahead of its other top-level notes.
+func readmeFirst(notes []ListNote) {
+	at := slices.IndexFunc(notes, func(n ListNote) bool { return strings.EqualFold(n.RelPath, "README.md") })
+	if at > 0 {
+		readme := notes[at]
+		copy(notes[1:at+1], notes[:at])
+		notes[0] = readme
+	}
 }
 
 func countFolders(folders []nav.Folder) int {
@@ -587,7 +590,7 @@ func countFolders(folders []nav.Folder) int {
 func NewFolderIndexView(model *nav.Model, contract ContractState, q ListQuery, now time.Time, lang wording.Lang) FolderIndexView {
 	q = q.Resolved(SortByName)
 	top := listableFolders(model.ShelfFolders())
-	rootNotes, _ := splitNotesAndFiles(withoutReadme(model.RootNotes()))
+	rootNotes, _ := splitNotesAndFiles(model.RootNotes())
 	total := countNotes(rootNotes, top)
 
 	view := FolderIndexView{Title: wording.Folders.In(lang)}
@@ -640,6 +643,9 @@ func NewFolderIndexView(model *nav.Model, contract ContractState, q ListQuery, n
 			notes[i] = ListNote{Title: n.Name, RelPath: n.RelPath, Language: n.Language, Draft: listed.Draft, Modified: listed.Modified}
 		}
 		orderNotes(notes, q.Sort)
+		if q.Sort == SortByName {
+			readmeFirst(notes)
+		}
 		g := ListGroup{Rows: noteListRows(notes, q.Sort == SortByRecent || datesDistinguish(notes), now, lang)}
 		if len(top) > 0 {
 			g.Heading, g.Count = wording.RootNotes.In(lang), noteCountFact(len(rootNotes), lang)

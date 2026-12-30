@@ -3,6 +3,8 @@ package pages
 import (
 	"fmt"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -341,13 +343,24 @@ func TestAGroupHeadThatIsALinkIsOneTargetWithItsCount(t *testing.T) {
 	}
 }
 
-func TestTheFolderIndexLeavesOutTheVaultsReadme(t *testing.T) {
+func TestTheFolderIndexListsTheVaultsReadmeFirst(t *testing.T) {
 	t.Parallel()
 
-	got := withoutReadme([]nav.NoteRef{{Name: "技術自學", RelPath: "README.md"}, {Name: "Agents", RelPath: "AGENTS.md"}, {Name: "Nested", RelPath: "a/README.md"}})
-	if len(got) != 2 || got[0].RelPath != "AGENTS.md" || got[1].RelPath != "a/README.md" {
-		t.Errorf("notes = %+v, want only the top-level README gone", got)
+	root := t.TempDir()
+	for _, rel := range []string{"AGENTS.md", "README.md", "inbox.md"} {
+		if err := os.WriteFile(filepath.Join(root, rel), []byte("words\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
+	view := NewFolderIndexView(modelOf(t, root), ContractAbsent, ListQuery{}, listNow, wording.En)
+	if view.List.Count != "3 notes" {
+		t.Errorf("count = %q, want every note of the vault", view.List.Count)
+	}
+	var html strings.Builder
+	if err := ListBody(view.List, wording.En).Render(t.Context(), &html); err != nil {
+		t.Fatal(err)
+	}
+	inOrder(t, html.String(), "/notes/README.md", "/notes/AGENTS.md", "/notes/inbox.md")
 }
 
 // Ago says how long ago something was in the words the owner approved: minutes
