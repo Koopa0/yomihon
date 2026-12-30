@@ -28,7 +28,8 @@ func bookmarkBody(path string) string {
 func keep(t *testing.T, root, configDir string, marks ...machinemarks.Mark) {
 	t.Helper()
 	kept := openMarks(t, root, configDir)
-	for _, m := range marks {
+	for i := range marks {
+		m := marks[i]
 		if m.ID == "" {
 			b := make([]byte, 16)
 			_, _ = rand.Read(b)
