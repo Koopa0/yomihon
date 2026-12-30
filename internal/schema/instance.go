@@ -67,6 +67,13 @@ func (p ArtifactPolicy) IsNonInstance(rel string) bool {
 	return in
 }
 
+// Misdeclared reports whether the rules file names a template folder that cannot
+// be used, so that a template could pass for a note.
+func (p ArtifactPolicy) Misdeclared() bool {
+	claim := p.Claim()
+	return !claim.Trustworthy() && claim.Reason() == ReasonUnstated
+}
+
 // ValidateSource returns p only while the contract source it was derived from
 // is unchanged. Copies of one Contract share a one-way stale latch, so once any
 // consumer observes drift every instance projection stays unavailable. A source

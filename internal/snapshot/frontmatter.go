@@ -9,14 +9,15 @@ import (
 
 // NotesOfType returns captured readable notes of one declared type, including
 // notes outside the knowledge layer but never a declared non-instance, such as
-// a template. It grants no role meaning; the caller supplies the
-// type obtained from its rules authority.
+// a template: where which notes are templates cannot be told, it returns none.
+// It grants no role meaning; the caller supplies the type obtained from its
+// rules authority.
 func (g *Generation) NotesOfType(noteType string) []Reading {
-	if noteType == "" {
+	policy := g.ArtifactPolicy()
+	if noteType == "" || policy.Misdeclared() {
 		return nil
 	}
 	var notes []Reading
-	policy := g.ArtifactPolicy()
 	for rel := range g.notes {
 		reading := g.notes[rel]
 		if schema.NormalizeWord(reading.Type) == noteType && !policy.IsNonInstance(reading.RelPath) {

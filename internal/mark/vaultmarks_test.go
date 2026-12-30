@@ -628,12 +628,15 @@ func TestAdoptRefuses(t *testing.T) {
 	}
 	damaged := &computer{t: t, root: t.TempDir(), config: c.config, log: &logged{}}
 	writeFile(t, filepath.Join(damaged.dir(), "progress.json"), "not a file this wrote")
+	nameless := &computer{t: t, root: t.TempDir(), config: c.config, log: &logged{}}
+	writeFile(t, filepath.Join(nameless.dir(), "machine-id", "a folder in its place"), "")
 	before, inVault := tree(t, c.config), tree(t, c.root)
 	for path, want := range map[string]error{
 		"relative/path":             mark.ErrInvalid,
 		name(c):                     mark.ErrOwnPath,
 		name(other):                 mark.ErrOtherVault,
 		name(damaged):               mark.ErrEarlierUnreadable,
+		name(nameless):              mark.ErrEarlierUnreadable,
 		filepath.Join(old, "never"): mark.ErrNothingKept,
 	} {
 		if err := c.marks().Adopt(path); !errors.Is(err, want) {

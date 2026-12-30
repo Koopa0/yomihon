@@ -24,7 +24,7 @@
 go install github.com/koopa0/yomihon/cmd/yomihon@latest
 ```
 
-`@latest` 安裝最新的發行版，`@main` 安裝開發中的最新版本。
+`@latest` 安裝最新的發行版，`@main` 安裝開發中的最新版本，也就是本頁說明的版本。
 
 每個版本都有 macOS（Apple silicon 與 Intel）、Linux x86-64 與 Windows x86-64 的執行檔；其他機器請用 Go 安裝。在 macOS 與 Linux 上，把下載的檔案設為可執行，並以 `yomihon` 為名放進 `PATH`：
 
@@ -35,7 +35,7 @@ sudo mv yomihon_* /usr/local/bin/yomihon
 
 執行檔沒有 Apple 簽章；macOS 拒絕開啟時，執行 `xattr -d com.apple.quarantine /usr/local/bin/yomihon`。在 Windows 上，把檔案改名為 `yomihon.exe`。
 
-範例書庫附在原始碼裡，不在執行檔中。請從該版本的原始碼壓縮檔取得，或 clone 本 repo。
+範例書庫附在原始碼裡，不在執行檔中。請取你所安裝版本的原始碼：下載該版本的原始碼壓縮檔，或 clone 本 repo 後切到它的標籤。
 
 ## 使用
 

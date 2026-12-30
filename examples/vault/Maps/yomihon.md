@@ -4,7 +4,7 @@ created: 2026-09-22
 lang: en
 ---
 
-Courses and references in this library.
+Courses and references in this vault.
 
 ## Start with a book
 

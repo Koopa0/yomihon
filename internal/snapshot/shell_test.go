@@ -40,6 +40,10 @@ func TestRulesThatCannotBeUsedCloseTheCoursesAndSayWhy(t *testing.T) {
 		if len(got.Nav.KnowledgeNotes()) == 0 {
 			t.Errorf("%s: no note is listed", tt.name)
 		}
+		// One of them could be a template, which is no writing of the reader's.
+		if untold := tt.name == "rules that cannot tell a template"; (len(h.Current().NotesOfType("lesson")) == 0) != untold {
+			t.Errorf("%s: the notes of a type are listed: %t", tt.name, untold)
+		}
 	}
 }
 

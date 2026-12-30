@@ -87,6 +87,11 @@ func (vm *VaultMarks) earlier(old string) (*earlier, error) {
 		return nil, err
 	}
 	there := &VaultMarks{store: &Store{dir: dir}, folder: vm.folder, log: vm.log}
+	// View answers for this vault's own files too, so what is the earlier path's
+	// alone is asked first.
+	if _, err = there.store.machine(); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrEarlierUnreadable, err)
+	}
 	marks, err := there.View()
 	if err != nil {
 		return nil, err

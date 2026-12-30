@@ -24,7 +24,7 @@ A course lists its parts and marks the lesson you are on. Search, backlinks and 
 go install github.com/koopa0/yomihon/cmd/yomihon@latest
 ```
 
-`@latest` installs the latest release; `@main` installs the development head.
+`@latest` installs the latest release; `@main` installs the development head, which is what this page describes.
 
 Each release has a binary for macOS (Apple silicon and Intel), Linux x86-64 and Windows x86-64; on another machine, install with Go. On macOS and Linux, make the file you downloaded executable and put it on your `PATH` as `yomihon`:
 
@@ -35,7 +35,7 @@ sudo mv yomihon_* /usr/local/bin/yomihon
 
 The binaries are not signed by Apple. If macOS refuses to open yours, run `xattr -d com.apple.quarantine /usr/local/bin/yomihon`. On Windows, rename the file to `yomihon.exe`.
 
-The example vault comes with the source, not the binary. Take it from the release's source archive or clone this repository.
+The example vault comes with the source, not the binary. Take it from the source of the version you installed: the release's source archive, or a clone of this repository at its tag.
 
 ## Use
 

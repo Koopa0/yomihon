@@ -343,7 +343,7 @@ func noLocationNotice(entries []listedEntry, stored bool) string {
 // exit.
 func refuseIncomplete(snap *snapshot.Generation, allowed func(string) bool) error {
 	// A rules file that changed since it was read is the gate's to refuse.
-	if templates := snap.ArtifactPolicy().Claim(); !templates.Trustworthy() && templates.Reason() == schema.ReasonUnstated {
+	if snap.ArtifactPolicy().Misdeclared() {
 		return errMarksTemplates
 	}
 	for _, blocked := range snap.Freshness().Blocked {

@@ -90,12 +90,8 @@ func (vm *VaultMarks) View() (*View, error) {
 		return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}
 	v := &View{own: map[string]machinemarks.Line{}, others: map[string][]machinemarks.Line{}}
-	id, err := confdir.Read(vm.store.dir, machineFile, 64)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("%w: %s: %w", ErrUnreadable, machineFile, err)
-	}
-	if id := strings.TrimSpace(string(id)); machinefile.ValidID(id) {
-		v.Machine = id
+	if v.Machine, err = vm.store.machine(); err != nil {
+		return nil, err
 	}
 	v.ledger, v.ledgerErr = confdir.Read(vm.store.dir, ledgerFile, machinefile.MaxFileBytes)
 	if errors.Is(v.ledgerErr, fs.ErrNotExist) {
@@ -115,6 +111,19 @@ func (vm *VaultMarks) View() (*View, error) {
 	}
 	v.unite(kept, inFile)
 	return v, nil
+}
+
+// machine is the id this computer's file in the vault is named by, or nothing
+// where none was made.
+func (s *Store) machine() (string, error) {
+	data, err := confdir.Read(s.dir, machineFile, 64)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("%w: %s: %w", ErrUnreadable, machineFile, err)
+	}
+	if id := strings.TrimSpace(string(data)); machinefile.ValidID(id) {
+		return id, nil
+	}
+	return "", nil
 }
 
 // unite makes own the newest of each mark in the ledger, which holds kept, and in
