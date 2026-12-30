@@ -295,11 +295,14 @@ async function keep(control) {
     return;
   }
   drawHeld(place);
-  say(said, json?.previous ? control.dataset.markMoved : control.dataset.markSaved, 'kept', {
-    label: control.dataset.markUndo ?? '',
-    run: () => takeBack(control, said, json),
-  });
+  drawRows();
+  say(said, json?.previous ? control.dataset.markMoved : control.dataset.markSaved, 'kept', wayBack(control, said, json));
 }
+
+const wayBack = (control, said, made) => ({
+  label: control.dataset.markUndo ?? '',
+  run: () => takeBack(control, said, made),
+});
 
 // takeBack undoes a press: the bookmark it replaced is put back, and where it
 // replaced none the one it added is removed. Either happens only while the
@@ -314,18 +317,21 @@ async function takeBack(control, said, made) {
     answer = await change('PUT', endpoint, { ...previous, replaces: made.bookmark.at });
   } else {
     const held = await bookmarkNow(endpoint);
-    answer = held && held.at === made?.bookmark?.at ? await change('DELETE', endpoint) : { status: 409 };
+    if (held === undefined) answer = { status: 0 };
+    else answer = held?.at === made?.bookmark?.at ? await change('DELETE', endpoint) : { status: 409 };
   }
   // The button that was pressed goes with its sentence, so a reader on the
   // keyboard is put on the control it stood beside.
   if (focused) control.querySelector('[data-mark-button]')?.focus({ preventScroll: true });
   if (answer.status === 200) {
     drawHeld(previous);
+    drawRows();
     say(said, previous ? control.dataset.markRestored : control.dataset.markRemoved, 'kept');
   } else {
-    say(said, answer.status === 409 ? control.dataset.markElsewhere : control.dataset.markFailed, 'refused');
+    // One that did not reach the server can be pressed again.
+    const elsewhere = answer.status === 409;
+    say(said, elsewhere ? control.dataset.markElsewhere : control.dataset.markFailed, 'refused', elsewhere ? null : wayBack(control, said, made));
     recall();
-    drawRows();
   }
 }
 
@@ -361,12 +367,6 @@ async function recall() {
   drawHeld(held);
 }
 
-// afterBrowserPlacement calls back once the browser has finished moving the
-// window to the address's fragment. It does that on its own, when the document
-// has been parsed, which is after this file first runs, and a page placed
-// before the move is moved off its place by it. DOMContentLoaded is dispatched
-// just ahead of the move, so what a task queued from it does comes after; the
-// load event is the latest this waits, for a document whose parsing was over
 // drawRows puts the bookmark on the row of the note that holds it, in the lists
 // beside the page, and takes it off every other.
 async function drawRows() {
@@ -383,6 +383,12 @@ async function drawRows() {
   }
 }
 
+// afterBrowserPlacement calls back once the browser has finished moving the
+// window to the address's fragment. It does that on its own, when the document
+// has been parsed, which is after this file first runs, and a page placed
+// before the move is moved off its place by it. DOMContentLoaded is dispatched
+// just ahead of the move, so what a task queued from it does comes after; the
+// load event is the latest this waits, for a document whose parsing was over
 // before this file ran.
 function afterBrowserPlacement(then) {
   let called = false;
@@ -685,19 +691,21 @@ function initRemove() {
       return;
     }
     plate.hidden = true;
-    say(said, said.dataset.removed, 'kept', status === 200 && json ? {
+    const undo = {
       label: said.dataset.undo ?? '',
       run: async () => {
         const answer = await change('PUT', endpoint, { ...json, replaces: null });
         if (answer.status !== 200) {
-          say(said, answer.status === 409 ? said.dataset.elsewhere : said.dataset.failed, 'refused');
+          const elsewhere = answer.status === 409;
+          say(said, elsewhere ? said.dataset.elsewhere : said.dataset.failed, 'refused', elsewhere ? null : undo);
           return;
         }
         hush(said);
         plate.hidden = false;
         button.focus({ preventScroll: true });
       },
-    } : null);
+    };
+    say(said, said.dataset.removed, 'kept', status === 200 && json ? undo : null);
     said.querySelector('button')?.focus({ preventScroll: true });
   });
 }
