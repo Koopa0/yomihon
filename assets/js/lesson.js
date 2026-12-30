@@ -187,6 +187,7 @@ export function initLesson(enhanceCodeCopy) {
 
   function refreshRunControls() {
     playAllButton?.setAttribute('aria-pressed', String(running));
+    stopButton?.closest('.y-ttsbar').toggleAttribute('data-running', running);
     // Refused at the ends rather than wrapping: a note read in order has a
     // first paragraph with nothing before it and a last with nothing after.
     setStep(previousButton, cursor <= 0);
@@ -316,7 +317,22 @@ export function initLesson(enhanceCodeCopy) {
     refreshRunControls();
   }
 
-  // The walk moves on when an utterance ends of its own accord.
+  const inSight = (element) => {
+    const { top, bottom } = element.getBoundingClientRect();
+    return bottom > 0 && top < innerHeight;
+  };
+
+  // Brings the paragraph about to be read into sight, where all of it is not.
+  function follow(button) {
+    const { top, bottom } = (button.closest('.y-reading') ?? button).getBoundingClientRect();
+    if (top >= 0 && bottom <= innerHeight) return;
+    (button.closest('.y-reading') ?? button).scrollIntoView({
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    });
+  }
+
+  // The walk moves on when an utterance ends of its own accord. The page goes
+  // with it unless the reader has gone to look at something else.
   function advance() {
     if (cursor + 1 >= readingButtons.length) {
       endRun();
@@ -324,7 +340,9 @@ export function initLesson(enhanceCodeCopy) {
       resetSpeakButton();
       return;
     }
+    const beside = inSight(readingButtons[cursor].closest('.y-reading') ?? readingButtons[cursor]);
     speakAt(cursor + 1, true);
+    if (beside) follow(readingButtons[cursor]);
   }
 
   // Previous and next move the reader whether a walk is live or not: mid-walk
@@ -335,6 +353,7 @@ export function initLesson(enhanceCodeCopy) {
     const target = cursor + delta;
     if (target < 0 || target >= readingButtons.length) return;
     speakAt(target, running);
+    follow(readingButtons[target]);
   }
 
   function barButton(text, className) {
@@ -390,6 +409,7 @@ export function initLesson(enhanceCodeCopy) {
       // voice last took, or the first when they have not started yet or are
       // standing on the last one with nothing after it.
       speakAt(cursor >= 0 && cursor < readingButtons.length - 1 ? cursor : 0, true);
+      follow(readingButtons[cursor]);
     });
     previousButton = barButton(previousLabel, 'y-ttsbar__prev');
     previousButton.addEventListener('click', () => step(-1));

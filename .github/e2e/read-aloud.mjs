@@ -78,6 +78,22 @@ try {
   }), null);
   await page.close();
 
+  // On a phone the page goes with the voice, and the way to stop it stays.
+  page = await visit(LANGUAGES);
+  await page.setViewportSize({ width: 390, height: 500 });
+  await page.click('[data-readaloud-play]');
+  for (let index = 1; index <= 3; index += 1) {
+    await waitHanded(page, index);
+    await page.evaluate(() => window.__speechFixture.end());
+  }
+  await waitHanded(page, 4);
+  await page.waitForFunction(() => {
+    const bar = document.querySelector('.y-ttsbar').getBoundingClientRect();
+    const words = document.querySelector('[data-reading] p').getBoundingClientRect();
+    return bar.top >= 0 && bar.bottom <= words.top && words.bottom <= innerHeight;
+  }, null, { timeout: 3000 });
+  await page.close();
+
   // Each passage goes out in the language the author named.
   page = await visit(LANGUAGES);
   await page.click('[data-readaloud-play]');

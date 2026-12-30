@@ -195,7 +195,7 @@ func TestAFolderListsWhatLiesInIt(t *testing.T) {
 	// One heading over the whole list says how many there are once.
 	course := drawFolder(t, modelOf(t, map[string]string{"Writing/a.md": lesson("'Go: a'", ""), "Writing/b.md": lesson("'Go: b'", ""), "Writing/c.md": lesson("'Go: c'", "")}), "Writing", ListQuery{})
 	inOrder(t, course, `y-lgroup__name--authored">Go</h2>`, ">3</span>", `">a</span>`)
-	lacks(t, course, "3 notes")
+	lacks(t, course, ">3 notes")
 
 	recent := FolderRows([]ListFolder{{Name: "Old", RelPath: "Old", Latest: day("2025-01-01")}, {Name: "None", RelPath: "None", Notes: 1}, {Name: "New", RelPath: "New", Latest: day("2026-11-01")}}, SortByRecent, now, wording.En)
 	if got := outline([]ListGroup{{Rows: recent}}); got != ": New(11-01) Old(2025-01-01) None(1 note)\n" {

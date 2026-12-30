@@ -3241,6 +3241,7 @@ button.y-freshness__action {
 .y-prose .y-reading {
   margin: var(--sp-block) 0 0;
   position: relative;
+  scroll-margin-top: calc(var(--hdr-h) + var(--sp-8) + var(--sp-4));
 }
 
 .y-prose .y-reading > p {
@@ -3382,6 +3383,16 @@ button.y-freshness__action {
   margin: var(--sp-5) 0 var(--sp-2);
 }
 
+/* While a note is read through, the way to stop it stays in sight. */
+.y-ttsbar[data-running],
+[data-readaloud-bar]:has([data-running]) {
+  background: var(--bg);
+  box-shadow: 0 1px 0 var(--line);
+  position: sticky;
+  top: var(--hdr-h);
+  z-index: 5;
+}
+
 /* Broken between two speeds only where one row cannot hold them. */
 .y-ttsbar__speed {
   align-items: center;
@@ -3461,6 +3472,11 @@ button.y-freshness__action {
 
   .y-ttsbar button[data-speech-rate] {
     min-width: 40px;
+  }
+
+  /* The bar stands in three rows here. */
+  .y-prose .y-reading {
+    scroll-margin-top: calc(var(--hdr-h) + 144px);
   }
 
   /* The press reaches past the glyph, which stays the size of the text. */
