@@ -532,11 +532,21 @@ func TestStoppingWaitsForTheRecordOfARead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lock, err := confdir.Acquire(t.Context(), home, "vaults.lock", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	letGo := sync.OnceFunc(func() { _ = lock.Release() }) //nolint:errcheck // the lock is a file of this test's directory
+	holding, held, free := make(chan struct{}), make(chan error, 1), make(chan struct{})
+	go func() {
+		held <- confdir.Exclusive(home, "vaults.lock", func() error {
+			close(holding)
+			<-free
+			return nil
+		})
+	}()
+	<-holding
+	letGo := sync.OnceFunc(func() {
+		close(free)
+		if lockErr := <-held; lockErr != nil {
+			t.Error(lockErr)
+		}
+	})
 	t.Cleanup(letGo)
 	ask(t, addressOf(entry.Port), navigates)
 	stopped := make(chan error, 1)

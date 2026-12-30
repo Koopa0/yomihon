@@ -4,14 +4,14 @@
 // A mark is the reader's, never the author's: a note's status is the author's
 // word about the material, and a mark is the reader's word about their own
 // reading. Highlights, thoughts and questions live in the vault, in one file for
-// each computer under reader-notes/.yomihon/marks/, written by package
-// machinemarks and read together, so that git carries them between computers
-// and two machines never write one file. The vault keeps no field of them, the
-// scanner never meets them (it leaves out reader-notes/), and the one place in
-// the vault yomihon writes is that folder. The ledger, which is the local
-// backup, and everything else of the reader's stay in files of yomihon's own,
-// under the configuration directory the platform gives the person running it,
-// one directory per vault.
+// each computer under reader-notes/.yomihon/marks/, in the lines of package
+// machinemarks, and are read together, so that git carries them between
+// computers and two of them never write one file. The vault keeps no field of
+// them, the scanner never meets them (it leaves out reader-notes/), and the one
+// place in the vault yomihon writes is that folder. The ledger, which is this
+// computer's copy of its own file and the values it set aside, and everything
+// else of the reader's stay in files of yomihon's own, under the configuration
+// directory the platform gives the person running it, one directory per vault.
 //
 // Each mark has the note, the id of the nearest anchor above it, and, for a span
 // of text, the words chosen and a little of what surrounds them, so a mark can

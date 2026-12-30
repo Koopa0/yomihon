@@ -72,11 +72,24 @@ func write(fd int, p []byte) (int, error) { return 0, nil }`},
 
 	// What the two packages that write may do.
 	"machinefile, by a path and with no Folder": {as: machineFileWriter, src: `package machinefile
-import ("os"; "golang.org/x/sys/windows")
+import ("os"; "github.com/koopa0/yomihon/internal/mark/atomicfile")
 type Folder struct{ root *os.Root }
-func (f *Folder) Clear(name string) error { return f.root.Remove(name) }
-func Clean(root *os.Root, name string) error { return root.Remove(name) } //! Clean changes a file, or a process, and takes no Folder
-func move(from, to string) error { return os.Rename(from, to) } //! os.Rename
+func (f *Folder) Fill() error { return f.root.MkdirAll("marks", 0o755) }
+func Plant(root *os.Root) error { return atomicfile.Replace(root, "note.md", nil, 0o600) } //! Plant changes a file, or a process, and takes no Folder
+func move(from, to string) error { return os.Rename(from, to) } //! os.Rename`},
+	"a file replaced from outside the two writers": {src: `package fixture
+import ("os"; "github.com/koopa0/yomihon/internal/mark/atomicfile")
+func plant(vault *os.Root) error { return atomicfile.Replace(vault, "note.md", nil, 0o600) } //! internal/mark/atomicfile.Replace, which replaces a file in any folder it is handed`},
+	"atomicfile, in a folder it opens itself": {as: fileReplacer, src: `package atomicfile
+import ("os"; "golang.org/x/sys/windows")
+func Remove(dir *os.Root, name string) error { return dir.Remove(name) }
+func Wipe(path, name string) error { //! Wipe changes a file, or a process, and takes no os.Root
+	dir, err := os.OpenRoot(path)
+	if err != nil {
+		return err
+	}
+	return dir.Remove(name)
+}
 func wipe(path *uint16) error { return windows.DeleteFile(path) } //! golang.org/x/sys/windows.DeleteFile`,
 		stubs: map[string]string{"golang.org/x/sys/windows": `package windows
 func DeleteFile(path *uint16) error { return nil }`}},

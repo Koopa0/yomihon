@@ -133,7 +133,8 @@ func TestACommandThatWritesRefusesAnOverlappingFolder(t *testing.T) {
 	if _, err := os.Stat(configDir); !os.IsNotExist(err) {
 		t.Errorf("a figure command made the configuration directory inside the folder: %v", err)
 	}
-	earlier := leftForAFolderThatMoved(t, configDir, machinemarks.Mark{ID: markID(1), Kind: machinemarks.Question, Path: "Source.md", Anchor: "chapter", At: marksDay(1)})
+	earlier := resolved(t, t.TempDir())
+	keep(t, earlier, configDir, machinemarks.Mark{ID: markID(1), Kind: machinemarks.Question, Path: "Source.md", Anchor: "chapter", At: marksDay(1)})
 	before := vaultState(t, root)
 	if got := runMarksCommand(t, root, configDir, "--adopt", earlier); got.exit != 2 || !strings.Contains(got.stderr, overlapSays) {
 		t.Errorf("yomihon marks --adopt = exit %d, %q; want 2 and the refusal", got.exit, got.stderr)

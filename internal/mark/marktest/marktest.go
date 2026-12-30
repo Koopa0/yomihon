@@ -35,15 +35,6 @@ func Leave(tb testing.TB, root string, configDir confdir.ConfigDir, marks ...mac
 		tb.Fatalf("name the marks: %v", err)
 	}
 	vaultMarks := mark.OpenVaultMarks(store, reader, slog.New(slog.DiscardHandler))
-	defer func() {
-		if closeErr := vaultMarks.Close(); closeErr != nil {
-			tb.Errorf("close the marks: %v", closeErr)
-		}
-	}()
-	hand, err := vaultMarks.Marks()
-	if err != nil {
-		tb.Fatalf("open the marks: %v", err)
-	}
 	for i := range marks {
 		m := marks[i]
 		if m.ID == "" {
@@ -54,8 +45,13 @@ func Leave(tb testing.TB, root string, configDir confdir.ConfigDir, marks ...mac
 		if m.At.IsZero() {
 			m.At = time.Now()
 		}
-		if _, err = hand.Put(tb.Context(), &m, nil, nil); err != nil {
-			tb.Fatalf("leave a mark: %v", err)
+		if _, added, err := vaultMarks.Add(&m, nil); err != nil || !added {
+			tb.Fatalf("leave a mark: added %t, %v", added, err)
 		}
 	}
+}
+
+// Question is a question of a whole section.
+func Question(path, anchor string, at time.Time) machinemarks.Mark {
+	return machinemarks.Mark{Kind: machinemarks.Question, Path: path, Anchor: anchor, At: at}
 }

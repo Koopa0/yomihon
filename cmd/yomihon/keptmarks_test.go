@@ -34,79 +34,84 @@ func openMarks(t *testing.T, root, configDir string) *mark.VaultMarks {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store, err := mark.Open(confdir.At(configDir), reader.Name())
-	if err != nil {
-		t.Fatal(err)
-	}
-	kept := mark.OpenVaultMarks(store, reader, slog.New(slog.DiscardHandler))
 	t.Cleanup(func() {
-		if closeErr := kept.Close(); closeErr != nil {
-			t.Error(closeErr)
-		}
 		if closeErr := reader.Close(); closeErr != nil {
 			t.Error(closeErr)
 		}
 	})
-	return kept
+	store, err := mark.Open(confdir.At(configDir), reader.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return mark.OpenVaultMarks(store, reader, slog.New(slog.DiscardHandler))
 }
 
 // forget deletes the mark with this id, the way the page's delete does.
 func forget(t *testing.T, root, configDir, id string) {
 	t.Helper()
-	kept := openMarks(t, root, configDir)
-	hand, err := kept.Marks()
-	if err != nil {
-		t.Fatal(err)
-	}
-	view, err := hand.View()
-	if err != nil {
-		t.Fatal(err)
-	}
-	entry, ok := view.Entry(id, mark.AllMarks)
-	if !ok {
-		t.Fatalf("no mark %s to forget", id)
-	}
-	if _, err = hand.Delete(t.Context(), id, entry.Seen, nil); err != nil {
-		t.Fatalf("forget mark %s: %v", id, err)
-	}
+	change(t, root, configDir, id, func(m machinemarks.Mark) machinemarks.Mark {
+		m.Deleted = true
+		return m
+	})
 }
 
-// leftForAFolderThatMoved leaves marks for a folder that is no longer there,
-// and answers the path it was read under.
-func leftForAFolderThatMoved(t *testing.T, configDir string, marks ...machinemarks.Mark) string {
-	t.Helper()
-	parent, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	root := filepath.Join(parent, "earlier")
-	if err = os.Mkdir(root, 0o750); err != nil {
-		t.Fatal(err)
-	}
-	keep(t, root, configDir, marks...)
-	if err = os.RemoveAll(root); err != nil {
-		t.Fatal(err)
-	}
-	return root
-}
-
-// sayAgain writes a mark as a change of the value this computer now shows.
+// sayAgain writes a mark as a change of the value this computer now shows, or as
+// new where it shows none.
 func sayAgain(t *testing.T, root, configDir string, m *machinemarks.Mark) {
 	t.Helper()
-	kept := openMarks(t, root, configDir)
-	hand, err := kept.Marks()
+	view, err := openMarks(t, root, configDir).View()
 	if err != nil {
 		t.Fatal(err)
 	}
-	view, err := hand.View()
+	if len(view.Values(m.ID)) == 0 {
+		keep(t, root, configDir, *m)
+		return
+	}
+	change(t, root, configDir, m.ID, func(machinemarks.Mark) machinemarks.Mark { return *m })
+}
+
+func change(t *testing.T, root, configDir, id string, to func(machinemarks.Mark) machinemarks.Mark) {
+	t.Helper()
+	marks := openMarks(t, root, configDir)
+	view, err := marks.View()
 	if err != nil {
 		t.Fatal(err)
 	}
-	var seen machinemarks.Seen
-	if entry, ok := view.Entry(m.ID, mark.AllMarks); ok {
-		seen = entry.Seen
+	values := view.Values(id)
+	if len(values) == 0 {
+		t.Fatalf("no mark %s to change", id)
 	}
-	if _, err = hand.Put(t.Context(), m, seen, nil); err != nil {
+	if _, err = marks.Change(id, mark.Base{Seen: values[0].Seen()}, func(m machinemarks.Mark) (machinemarks.Mark, error) { return to(m), nil }); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// movedFolder is a folder that moved with its file of marks in it, as the file
+// was when it held the first mark alone. The others are kept outside it, for the
+// path it had.
+func movedFolder(t *testing.T, configDir string, files map[string]string, marks ...machinemarks.Mark) (root, earlier string) {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	earlier, root = filepath.Join(dir, "earlier"), filepath.Join(dir, "moved")
+	writeFiles(t, earlier, files)
+	keep(t, earlier, configDir, marks[0])
+	written, err := filepath.Glob(filepath.Join(earlier, filepath.FromSlash(marksFolder), "*.jsonl"))
+	if err != nil || len(written) != 1 {
+		t.Fatalf("the folder holds %v of marks, %v; want one file", written, err)
+	}
+	committed, err := os.ReadFile(written[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep(t, earlier, configDir, marks[1:]...)
+	if err = os.WriteFile(written[0], committed, 0o600); err != nil { // #nosec G703 -- a test's own path
+		t.Fatal(err)
+	}
+	if err = os.Rename(earlier, root); err != nil {
+		t.Fatal(err)
+	}
+	return root, earlier
 }

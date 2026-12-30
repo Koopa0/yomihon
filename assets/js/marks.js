@@ -198,7 +198,10 @@ export function initMarks() {
       }
       for (let attempt = 0; attempt < 2; attempt++) {
         const was = asOf(id);
-        const answer = await send(method, `${endpoint}/${id}`, { seen: bases.get(id), ...patch }, { keepalive });
+        // Words written here go into a mark another tab has made a question of,
+        // and leave it one.
+        const kind = mine && known.get(id)?.kind === 'question' ? undefined : patch.kind;
+        const answer = await send(method, `${endpoint}/${id}`, { seen: bases.get(id), ...patch, kind }, { keepalive });
         if (answer.status === 200) {
           draw(answer.json);
           return { ok: true, was };
@@ -446,22 +449,38 @@ export function initMarks() {
 
   // --- the line at the bottom and what can be taken back -------------------
 
-  // A step is one mark as it was before a change and as the change left it.
-  // Taking it back puts the first there and doing it again the second, and
-  // either is done only while the mark is what the other end says: a later
-  // change of the same mark, here or in another tab, is not written over.
+  // A step is one mark as it was before a change and as the change left it, each
+  // with the seen the server gave that value. Taking it back puts the first there
+  // and doing it again the second, and either is done only on the very value the
+  // other end is: a later change of the same mark, here or in another tab, is not
+  // written over, also where it left the mark looking the same.
   const undoable = [];
   const NOTHING = { deleted: true };
   const asOf = (id) => {
     const mark = known.get(id);
-    return !mark || mark.deleted ? NOTHING : { kind: mark.kind, body: mark.body, resolved: isResolved(mark) };
+    if (!mark || mark.deleted) return { ...NOTHING, seen: mark?.seen };
+    return { kind: mark.kind, body: mark.body, resolved: isResolved(mark), seen: mark.seen };
   };
+  // A mark that is given back an earlier value is a new value to the server, and
+  // the steps that led to or from the earlier one go on from the new.
+  const became = new Map(); // the seen of a value -> the seen of the same, given back
+  const seenNow = (state) => {
+    let seen = state.seen;
+    while (became.has(seen)) seen = became.get(seen);
+    return seen;
+  };
+  function givenBack(id, state) {
+    const was = seenNow(state);
+    const now = bases.get(id);
+    if (!was) state.seen = now;
+    else if (was !== now) became.set(was, now);
+  }
   const same = (a, b) => Boolean(a.deleted) === Boolean(b.deleted) && a.kind === b.kind && a.body === b.body && a.resolved === b.resolved;
 
   // record keeps a change that was just made. what names it once it is taken
   // back, said is what the line says when it is made.
   function record({ id, what, said, before }) {
-    const entry = { id, what, said, before, after: asOf(id) };
+    const entry = { id, what, said, before: { ...before }, after: asOf(id) };
     undoable.unshift(entry);
     undoable.length = Math.min(undoable.length, UNDO_STEPS);
     return entry;
@@ -514,10 +533,13 @@ export function initMarks() {
     } catch {
       return { ok: false, status: 0 };
     }
-    if (!same(asOf(id), from)) return { ok: false, stale: true };
+    if (seenNow(from) !== bases.get(id)) return { ok: false, stale: true };
     const place = placeOf(id);
     const result = await restore(id, to);
-    if (result.ok) focusFrom(place);
+    if (result.ok) {
+      givenBack(id, to);
+      focusFrom(place);
+    }
     return result;
   }
 
@@ -919,7 +941,7 @@ export function initMarks() {
       making: null,
       // The mark as it was when the field opened, which cancelling goes back to
       // and the step that closing it leaves is made from.
-      before: mark ? asOf(id) : NOTHING,
+      before: asOf(id),
       // The words the reader has had in this field, which it may write over.
       mine: new Set([plain(mark?.body)]),
       // Whether the reader has been shown words another page has written since.
@@ -1032,8 +1054,8 @@ export function initMarks() {
 
   async function flush(session, { final = false, keepalive = false, leaving = false, restored = false } = {}) {
     // A page that is being left does not wait for a thought that is being made:
-    // the words go in a send of their own, of the same id, which the server
-    // answers with the thought when the first is written already.
+    // the words go in a send of their own, of the same id and the same edit, so
+    // the server keeps them whichever of the two it is handed first.
     if (leaving && session.creating) return keepWhileLeaving(session);
     // A thought that is being made is waited for, so that what comes after it is
     // a change of that thought and not the making of a second.
@@ -1054,6 +1076,7 @@ export function initMarks() {
     // A send that has to outlive the page can carry only so much.
     const survive = keepalive && size <= TOO_LONG;
     let result;
+    session.edit.seq += 1;
     if (want.create !== undefined) {
       session.making = want.create;
       session.creating = keepSectionThought(session, want.create, { keepalive: survive }).finally(() => {
@@ -1061,7 +1084,6 @@ export function initMarks() {
       });
       result = await session.creating;
     } else {
-      session.edit.seq += 1;
       session.mine.add(plain(want.patch.body));
       result = await change('PATCH', session.id, { edit: { ...session.edit }, ...want.patch }, { mine: session.mine, keepalive: survive, immediate: leaving });
     }
@@ -1090,8 +1112,9 @@ export function initMarks() {
     const body = session.parts.text.value;
     if (body.trim() === '' || body === session.making) return { ok: true };
     if (new Blob([body]).size > TOO_LONG) return { ok: false, status: 413 };
+    session.edit.seq += 1;
     try {
-      const request = { id: session.draftId, kind: 'thought', path, anchor: session.anchor, body };
+      const request = { id: session.draftId, kind: 'thought', path, anchor: session.anchor, body, edit: { ...session.edit } };
       const answer = await send('POST', endpoint, request, { keepalive: true });
       return answer.status === 200 || answer.status === 201 ? { ok: true } : refused(answer);
     } catch {
@@ -1114,7 +1137,7 @@ export function initMarks() {
 
   async function keepSectionThought(session, body, { keepalive = false } = {}) {
     const id = session.id ?? session.draftId;
-    const request = { id, kind: 'thought', path, anchor: session.anchor, body };
+    const request = { id, kind: 'thought', path, anchor: session.anchor, body, edit: { ...session.edit } };
     let answer;
     try {
       answer = await send('POST', endpoint, request, { keepalive });
@@ -1238,6 +1261,7 @@ export function initMarks() {
     closeNow(session);
     const { id, before, made } = session;
     const now = asOf(id);
+    if (id && same(now, before)) givenBack(id, before);
     if (!now.deleted && !same(now, before)) {
       const emptied = now.kind === 'highlight';
       did({ id, what: emptied ? strings.whatToHighlight : strings.whatWords, said: emptied ? strings.nowHighlight : strings.kept, before });
@@ -1270,7 +1294,8 @@ export function initMarks() {
     // tab's change since is not written over.
     const result = id && !same(asOf(id), before) ? await restore(id, before) : { ok: true };
     closeNow(session);
-    const written = before.kind === 'question' ? before : { kind: 'thought', resolved: false };
+    if (id && result.ok) givenBack(id, before);
+    const written = before.kind === 'question' ? { ...before, seen: undefined } : { kind: 'thought', resolved: false };
     if (!result.ok) {
       status.say(result.gone || result.stale ? strings.cannotUndo : fmt(strings.notUndone, reason(result)), { failed: !(result.gone || result.stale) });
     } else if (id && typed.trim() !== '' && typed !== (before.body ?? '')) {

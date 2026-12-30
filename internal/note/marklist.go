@@ -241,7 +241,7 @@ func (h *Handler) newestMarks(snap *snapshot.Generation, authority schema.Author
 // marksChangeable is whether a mark can be changed now: this process keeps marks
 // and the reader's folder can be written to.
 func (h *Handler) marksChangeable() bool {
-	return h.sources.Kept != nil && h.sources.Kept.Writable() == mark.WritableOK
+	return h.sources.Kept != nil && h.sources.Kept.Writable() == nil
 }
 
 // markDrawer draws the rows of one request from one generation.

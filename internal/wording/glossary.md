@@ -54,7 +54,7 @@ Not counting by the right word reads as careless in Chinese: 篇 for a note, 份
 
 These are names of files and values, not screen words, and stay as they are written here.
 
-- `progress.json` (the bookmark and the finished notes), `ledger.jsonl` and `figures.json`, and the `yomihon/<digest>` directory they sit in.
+- `progress.json` (the bookmark and the finished notes), `ledger.jsonl` and `set-aside.jsonl` (the ledger), `machine-id` and `figures.json`, and the `yomihon/<digest>` directory they sit in.
 - A rules file's `role` values: `course`, `lesson`, `map` and `thought`. A folder with no rules file is read by the note's `type`: `course` or `study-path`, `unit` or `lesson`, `index`, `moc` or `map`, and `thought`.
 - The words the command line writes: `kind` is `location` or `thought`, and `lost` is `note` or `location`.
 

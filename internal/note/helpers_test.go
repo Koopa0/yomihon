@@ -172,11 +172,6 @@ func keepingMarks(t *testing.T, from *note.Sources, configDir string) (http.Hand
 		t.Fatal(err)
 	}
 	kept := mark.OpenVaultMarks(store, from.Source, from.Log)
-	t.Cleanup(func() {
-		if err := kept.Close(); err != nil {
-			t.Error(err)
-		}
-	})
 	from.Marks, from.Kept = kept.All, kept
 	handler := note.New(from)
 	mux := http.NewServeMux()

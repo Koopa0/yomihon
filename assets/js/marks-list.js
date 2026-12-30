@@ -51,26 +51,30 @@ export function initMarksList() {
       if (!read.json?.seen) return { gone: true };
       if (method === 'DELETE' && plain(read.json.body) !== shown) return { unread: true };
       answer = await send(method, `${endpoint}/${id}`, { seen: read.json.seen, ...patch });
-      if (answer.status === 200) return { ok: true };
+      if (answer.status === 200) return { ok: true, base: read.json.seen, seen: answer.json.seen };
       if (answer.json?.reason === 'gone') return { gone: true };
       if (answer.json?.reason !== 'stale') break;
     }
     return refused(answer);
   }
 
-  // undo takes back one change, or says that another page has already been there.
-  // One that nothing answered is still there to be asked for again.
+  // undo takes back one change and nothing later, or says that the mark was
+  // changed since. One that nothing answered is still there to be asked for again.
   const undo = (entry) => inTurn(async () => {
     if (!undoable.includes(entry)) return;
-    const result = await change(entry.method, entry.id, entry.patch).catch(() => ({ status: 0 }));
-    if (!result.ok && !result.gone) {
-      status.say(fmt(strings.notUndone, reasonOf(strings, result)), { failed: true, action: { label: strings.undo, run: () => undo(entry) } });
+    const answer = await send(entry.method, `${endpoint}/${entry.id}`, { seen: entry.seen, ...entry.patch }).catch(() => ({ status: 0 }));
+    const undone = answer.status === 200;
+    if (!undone && answer.status !== 409 && answer.status !== 404) {
+      status.say(fmt(strings.notUndone, reasonOf(strings, refused(answer))), { failed: true, action: { label: strings.undo, run: () => undo(entry) } });
       return;
     }
     undoable.splice(undoable.indexOf(entry), 1);
+    // What the undo left is what a change this one was made on is taken back from.
+    const before = undoable.find((one) => one.id === entry.id && one.seen === entry.base);
+    if (undone && before) before.seen = answer.json.seen;
     await refresh();
     focusRow(rowOf(entry.id));
-    status.say(result.ok ? fmt(strings.undone, entry.label) : strings.cannotUndo);
+    status.say(undone ? fmt(strings.undone, entry.label) : strings.cannotUndo);
   });
 
   const acts = {
@@ -98,7 +102,7 @@ export function initMarksList() {
     const left = rows();
     focusRow(rowOf(id) ?? left[Math.min(at, left.length - 1)]);
     if (!result.ok) return;
-    const entry = { id, label: strings[act.what], ...act.back };
+    const entry = { id, base: result.base, seen: result.seen, label: strings[act.what], ...act.back };
     undoable.unshift(entry);
     status.say(strings[act.said], { action: { label: strings.undo, run: () => undo(entry) } });
   });

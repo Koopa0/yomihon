@@ -618,10 +618,10 @@ func exportAfter(t *testing.T, rules string, steps ...saying) string {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if view.MachineID() == "" {
+			if view.Machine == "" {
 				continue
 			}
-			rel := marksFolder + "/" + view.MachineID() + ".jsonl"
+			rel := marksFolder + "/" + view.Machine + ".jsonl"
 			data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel))) // #nosec G304 -- a test's own path
 			if err != nil {
 				t.Fatal(err)
@@ -662,7 +662,8 @@ func TestExportPrintsEveryValueTwoComputersGaveAMark(t *testing.T) {
 		steps []saying
 		want  string // what follows the link to the note
 	}{
-		{"changed on the other alone", marksContract, []saying{first, {on: 1, path: exPipeline, body: "changed", sync: true}}, "\n\nchanged\n"},
+		{"changed on the other alone", marksContract, []saying{first, {on: 1, path: exPipeline, body: "changed", sync: true}}, "\n\nchanged\n\nOther version:\n- <time>: thought. first\n"},
+		{"deleted without knowing the other's words", marksContract, apart(saying{}, saying{path: exPipeline, body: "other"}), "\n\nOther versions:\n- <time>: deleted.\n- <time>: thought. other\n"},
 		{"the same words on both", marksContract, apart(saying{path: exPipeline, body: "same"}, saying{path: exPipeline, body: "same"}), "\n\nsame\n"},
 		{"different words", marksContract, apart(saying{path: exPipeline, body: "newest"}, saying{path: exPipeline, body: "other\nover two lines"}),
 			"\n\nnewest\n\nOther version:\n- <time>: thought. other\n  over two lines\n"},
@@ -672,7 +673,7 @@ func TestExportPrintsEveryValueTwoComputersGaveAMark(t *testing.T) {
 		{"moved to another heading", marksContract, apart(saying{path: exPipeline, body: "same"}, saying{path: exPipeline, anchor: "other", body: "same"}),
 			"\n\nsame\n\nOther version:\n- <time>: thought. — [Pipeline](Notes/go/Pipeline.md), Other\n  same\n"},
 		{"set aside by this computer", marksContract, []saying{first, {on: 0, path: exPipeline, body: "mine", sync: true}, {on: 1, path: exPipeline, body: "theirs"}, {on: 0, path: exPipeline, body: "last", sync: true}},
-			"\n\nlast\n\nOther version:\n- <time>: thought. mine\n"},
+			"\n\nlast\n\nOther versions:\n- <time>: thought. theirs\n- <time>: thought. mine\n"},
 		{"withheld words on the other", marksContract, apart(saying{path: exPipeline, body: "newest"}, saying{path: exPipeline, body: secret}), ""},
 		{"the same with nothing withheld", strings.Replace(marksContract, `"Private", `, ``, 1), apart(saying{path: exPipeline, body: "newest"}, saying{path: exPipeline, body: secret}),
 			"\n\nnewest\n\nOther version:\n- <time>: thought. " + secret + "\n"},

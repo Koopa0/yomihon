@@ -1,26 +1,12 @@
 // Package machinefile is the one code that may write inside a vault, and the one
-// file it may write there: this machine's own file of marks, at
+// file it may write there: this computer's own file of marks, at
 // reader-notes/.yomihon/marks/<machine id>.jsonl.
 //
-// What it works on is a Folder, which only Open makes, from the vault the server
-// pinned. A function that changes a file takes one, and every change goes
-// through os.Root handles opened from it, one folder at a time, each held to
-// being a folder and not a link. Inside the marks folder it does three things
-// and no others: it creates a temporary file under a name it made, renames that
-// file over this machine's file, and removes a temporary file it made or one a
-// crash left. internal/archlock reads this package with its types and holds it
-// to exactly that, so a change here that opened, renamed or removed any other
-// name, the reader's own Markdown above all, fails the build.
-//
-// It knows nothing of what the file holds; the lines and their rules belong to
-// the code that calls it. It takes no lock: a caller that reads the file before
-// it replaces it holds the vault's lock around both.
+// It knows nothing of what the file holds, and it takes no lock: a caller that
+// reads the file before it replaces it holds one around both.
 package machinefile
 
 import (
-	"bytes"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -29,520 +15,192 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
-	"time"
 
+	"github.com/koopa0/yomihon/internal/mark/atomicfile"
 	"github.com/koopa0/yomihon/internal/vault"
 )
 
-// The folders on the way to the machine files. They are not configurable, and
-// they are constants so that the guard can read, at each call that makes or
-// enters a folder, which one it is.
-const (
-	// readerFolder is spelled exactly: a folder that differs from it only in case
-	// is the same folder where the filesystem does not tell them apart, and the
-	// author's own where it does, which is never written in. The scan leaves out
-	// every spelling (internal/vault.ReaderFolder), so it never reads what is
-	// written here.
-	readerFolder  = "reader-notes"
-	yomihonFolder = ".yomihon"
-	marksFolder   = "marks"
-)
+// marksFolder is the folder of the machine files, and onTheWay each folder down
+// to it. The scan leaves the first of them out, so it never reads what is
+// written here.
+const marksFolder = vault.ReaderFolder + "/.yomihon/marks"
 
-const (
-	// extension is what every machine file's name ends in, and the one thing a
-	// reader of the folder lists by.
-	extension = ".jsonl"
-	// tempPrefix begins every temporary file's name. It is a dot name, which no
-	// reader of the folder lists, and does not end in extension, so a file a
-	// crash leaves behind is never read as another machine's marks.
-	tempPrefix = ".tmp-"
-	// staleAfter is how old a temporary file has to be before a write removes
-	// it. A younger one may be another process's write still in progress, and a
-	// sync on a USB disk or a network share can take a long time, so the margin
-	// is wide: a temporary file a crash left costs nothing while it waits.
-	staleAfter = 10 * time.Minute
-	folderMode = 0o755
-	fileMode   = 0o644
-	// ownerWrite is the permission bit that lets the folder's owner write in it.
-	ownerWrite = 0o200
-	// renameAttempts and renameWait are how long a rename that failed for a
-	// reason that passes is tried again: on Windows a rename over a file
-	// someone has open to read is refused until they close it, and a reader of
-	// the folder holds a file open for the instant it takes to read it. Nothing
-	// else is retried, and on other platforms no rename is, since none of their
-	// failures is one that passes.
-	renameAttempts = 8
-	renameWait     = 10 * time.Millisecond
-)
+var onTheWay = []string{vault.ReaderFolder, vault.ReaderFolder + "/.yomihon", marksFolder}
 
-// MaxFileBytes is the most a machine file may hold. Every reader of the folder
-// reads another machine's file up to this size, so a longer one would be a file
-// no other machine can read, and is refused rather than written.
+// extension is what every machine file's name ends in.
+const extension = ".jsonl"
+
+// MaxFileBytes is the most a machine file may hold, written or read. Another
+// computer's file is not one this program is known to have written.
 const MaxFileBytes = 16 << 20
 
-// ErrNotAFolder means a name on the way to the machine file is a link, or
-// something other than a folder. A link is refused wherever it points: one that
-// pointed at a folder of notes would have the marks written among them.
-var ErrNotAFolder = errors.New("is a link or not a folder")
-
-// ErrLink is what is said besides ErrNotAFolder when the name is a link, so a
-// reader who is told why the folder cannot be used is told which of the two it
-// is.
-var ErrLink = errors.New("is a link")
-
-// ErrMoved means the vault's folder is no longer at the path it was pinned
-// from, so the path would open some other folder.
-var ErrMoved = errors.New("the vault's folder is no longer where it was opened")
-
-// ErrMachineID means a machine id is not 8 lowercase hexadecimal digits.
-var ErrMachineID = errors.New("a machine id is 8 lowercase hexadecimal digits")
-
-// ErrTooLarge means a machine file, written or read, is longer than
-// MaxFileBytes: one being written is refused, and one being read was not
-// written by any machine.
-var ErrTooLarge = errors.New("the machine file is longer than its limit")
-
-// Folder is the vault's reader folder, as a capability to write this machine's
-// file in it. Only Open makes one, and nothing outside this package can fill
-// one in. The zero Folder names nothing and is refused by everything here.
-type Folder struct {
-	vault *os.Root
-}
-
-// The names a write in the marks folder may use. os.Root takes strings, so each
-// call passes the one field of one of these, and internal/archlock reads that
-// from the types: a rename only moves a tempName over a machineFileName, and an
-// open to write or a removal only ever names a tempName. Only newTemp and
-// staleTemps make a tempName and only machineFile makes a machineFileName, so
-// no other string can reach those calls.
-type (
-	tempName        struct{ temp string }
-	machineFileName struct{ file string }
+var (
+	// ErrNotAFolder means a name on the way to the machine files is a link, or
+	// something else that is not a folder. A link is refused wherever it points:
+	// one to a folder of notes would have the marks written among them.
+	ErrNotAFolder = errors.New("is a link or not a folder")
+	// ErrMoved means the vault's folder is no longer at the path it was opened
+	// from, so the path would open another.
+	ErrMoved = errors.New("the vault's folder is no longer where it was opened")
+	// ErrReadOnly means the folder the file goes in has no write permission.
+	ErrReadOnly = errors.New("the reader folder is read only")
+	// ErrTooLarge means a file is longer than MaxFileBytes.
+	ErrTooLarge = errors.New("the machine file is longer than its limit")
 )
 
-// Open pins the reader folder of the vault r reads. It writes nothing and makes
-// no folder: a vault that has never had a mark written stays as it is. It
-// refuses a reader folder, or a folder inside it on the way to the machine
-// files, that is a link or not a folder, with ErrNotAFolder.
-//
-// The vault is opened again from the path r was pinned at and compared with
-// r's own handle, so a folder moved there since is refused with ErrMoved.
-func Open(r *vault.Reader) (*Folder, error) {
-	root, err := os.OpenRoot(r.Name())
+// machineID is what a machine id is: eight lowercase hexadecimal digits, chosen
+// at random once for each computer and vault.
+var machineID = regexp.MustCompile(`^[0-9a-f]{8}$`)
+
+// ValidID says id is one a machine file can be named by.
+func ValidID(id string) bool { return machineID.MatchString(id) }
+
+// Folder is the marks folder of one vault. Of makes one, from the vault the
+// server opened; the zero Folder is refused by everything here.
+type Folder struct{ vault *vault.Reader }
+
+// Of is the marks folder of the vault r reads. It looks at nothing: each method
+// opens the vault again, at the path r was opened from, and refuses one that is
+// not the folder r holds.
+func Of(r *vault.Reader) Folder { return Folder{vault: r} }
+
+// open opens the vault, and looks at each folder on the way to the marks. deepest
+// is the last one that is there, and found says that it is the marks folder.
+func (f Folder) open() (root *os.Root, deepest fs.FileInfo, found bool, err error) {
+	root, err = os.OpenRoot(f.vault.Name())
 	if err != nil {
-		return nil, fmt.Errorf("open the vault to write: %w", err)
+		return nil, nil, false, fmt.Errorf("open the vault: %w", err)
 	}
-	same, err := r.SameRoot(root)
+	deepest, found, err = f.look(root)
+	if err != nil {
+		return nil, nil, false, errors.Join(err, root.Close())
+	}
+	return root, deepest, found, nil
+}
+
+func (f Folder) look(root *os.Root) (deepest fs.FileInfo, found bool, err error) {
+	same, err := f.vault.SameRoot(root)
 	if err == nil && !same {
 		err = ErrMoved
 	}
-	f := &Folder{vault: root}
 	if err == nil {
-		var d *folders
-		d, err = f.enter()
-		err = errors.Join(err, d.close())
+		deepest, err = root.Stat(".")
 	}
 	if err != nil {
-		return nil, errors.Join(err, root.Close())
+		return nil, false, err
 	}
-	return f, nil
-}
-
-// Close releases the vault's handle.
-func (f *Folder) Close() error {
-	if f == nil || f.vault == nil {
-		return nil
-	}
-	return f.vault.Close()
-}
-
-// ReadOnly says the deepest folder on the way to the machine file that exists,
-// the vault's own when none does yet, has no write permission for its owner. It
-// asks the folder's mode and writes nothing, makes nothing, and says nothing of
-// a mount, an access list or another account's folder that refuses a write: a
-// write that is refused for one of those fails when it is made, and the reader
-// is told then. A folder the way to which is a link, or not a folder, is the
-// error Open gives. On Windows a folder's read-only attribute does not stop
-// anything being written in it, so nothing there is read only.
-func (f *Folder) ReadOnly() (readOnly bool, err error) {
-	if f == nil || f.vault == nil {
-		return false, errors.New("ask the folder about writing: no folder")
-	}
-	d, err := f.enter()
-	defer func() { err = errors.Join(err, d.close()) }()
-	if err != nil {
-		return false, err
-	}
-	deepest := f.vault
-	for _, below := range []*os.Root{d.marks, d.yomihon, d.notes} {
-		if below != nil {
-			deepest = below
-			break
+	for _, name := range onTheWay {
+		info, err := root.Lstat(name)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return deepest, false, nil
+		case err != nil:
+			return nil, false, err
+		case !info.IsDir():
+			return nil, false, fmt.Errorf("%s %w", name, ErrNotAFolder)
 		}
+		deepest = info
 	}
-	info, statErr := deepest.Stat(".")
-	if statErr != nil {
-		return false, fmt.Errorf("ask the folder about writing: %w", statErr)
-	}
-	return runtime.GOOS != "windows" && info.Mode().Perm()&ownerWrite == 0, nil
+	return deepest, true, nil
 }
 
-// Replace installs data as the machine file of machineID, making the
-// folders on the way on the first write.
-//
-// machineID is this machine's own id, which the caller keeps and passes. Only
-// its shape is checked here: nothing in this package or in the guard can tell
-// this machine's id from another machine's, so a caller that passed another's
-// would replace that machine's file.
-//
-// The bytes go to a temporary file in the marks folder, which is synced and
-// renamed over the machine file, so a machine that stops part way leaves the
-// old file or the new one and never part of either. Nil means the write is on
-// stable storage: each folder on the way is synced before the temporary file is
-// written, the marks folder after the rename, and the file is read back and
-// compared with data. A step that fails is an error. One that fails before the
-// rename leaves the machine file as it was; one that fails after it, a sync of
-// the marks folder or the read back, means the new file is installed and
-// whether it is on stable storage is not known. A temporary file older than ten
-// minutes, which only a crash leaves, is removed first.
-func (f *Folder) Replace(machineID string, data []byte) error {
-	if f == nil || f.vault == nil {
-		return errors.New("replace the machine file: no folder")
-	}
-	name, err := machineFile(machineID)
+// Writable is nil where the machine file could be written, and why not
+// otherwise. It asks the folder's mode and writes nothing, so a mount or an
+// access list that refuses a write is met when the write is made. On Windows a
+// folder's read-only attribute stops nothing.
+func (f Folder) Writable() error {
+	root, deepest, _, err := f.open()
 	if err != nil {
 		return err
 	}
-	if len(data) > MaxFileBytes {
-		return fmt.Errorf("%w: %d bytes", ErrTooLarge, len(data))
+	if err := root.Close(); err != nil {
+		return err
 	}
-	d, err := f.prepare()
-	if err == nil {
-		err = d.replace(name, data, time.Now())
+	if runtime.GOOS != "windows" && deepest.Mode().Perm()&0o200 == 0 {
+		return ErrReadOnly
 	}
-	return errors.Join(err, d.close())
+	return nil
 }
 
-// File is one machine file as ReadAll found it.
+// Replace installs data as the machine file of id, making the folders on the
+// way on the first write. id is this computer's own, which nothing here can tell
+// from another's.
+func (f Folder) Replace(id string, data []byte) (err error) {
+	switch {
+	case !ValidID(id):
+		return fmt.Errorf("%q is not a machine id", id)
+	case len(data) > MaxFileBytes:
+		return ErrTooLarge
+	}
+	root, _, found, err := f.open()
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	if !found {
+		if err = root.MkdirAll(marksFolder, 0o755); err != nil {
+			return fmt.Errorf("make the marks folder: %w", err)
+		}
+	}
+	marks, err := root.OpenRoot(marksFolder)
+	if err != nil {
+		return err
+	}
+	return errors.Join(atomicfile.Replace(marks, id+extension, data, 0o644), marks.Close())
+}
+
+// File is one machine file as Read found it.
 type File struct {
-	// ID is the machine id the file's name says.
-	ID string
-	// Data is what the file holds. It is nil when Err is not.
+	// ID is the machine id its name says.
+	ID   string
 	Data []byte
-	// Err is why the file could not be read: it is longer than MaxFileBytes, it
-	// is not a regular file, or the system refused it. One file that cannot be
-	// read does not stop the others being read.
+	// Err is why the file could not be read. The others are read all the same.
 	Err error
 }
 
-// errNotRegular means a name in the marks folder that ends as a machine file's
-// does is a folder, a link, a named pipe or some other thing than a file.
-var errNotRegular = errors.New("is not a regular file")
-
-// ReadAll reads every machine file in the marks folder, in the order
-// of their names: every entry whose name is a machine id and the extension. It
-// reads through the folders it enters one at a time, as a write does, so a link
-// on the way is refused, and it makes nothing and changes nothing: a vault with
-// no marks folder answers no files, and nil.
-//
-// The folder is listed and each file then opened, so a file replaced between
-// the two is read as the new one, whole, and one removed is left out. A rename
-// never shows a reader part of a file.
-func (f *Folder) ReadAll() (files []File, err error) {
-	if f == nil || f.vault == nil {
-		return nil, errors.New("read the machine files: no folder")
-	}
-	d, err := f.enter()
-	defer func() { err = errors.Join(err, d.close()) }()
-	if err != nil || d.marks == nil {
+// Read reads every machine file, in the order of their names. It makes nothing:
+// a vault with no marks folder answers none.
+func (f Folder) Read() (files []File, err error) {
+	root, _, found, err := f.open()
+	if err != nil {
 		return nil, err
 	}
-	entries, err := fs.ReadDir(d.marks.FS(), ".")
+	defer func() { err = errors.Join(err, root.Close()) }()
+	if !found {
+		return nil, nil
+	}
+	entries, err := fs.ReadDir(root.FS(), marksFolder)
 	if err != nil {
 		return nil, fmt.Errorf("list the marks folder: %w", err)
 	}
 	for _, entry := range entries {
-		id, found := strings.CutSuffix(entry.Name(), extension)
-		if !found || !machineIDShape.MatchString(id) {
+		id, isMachineFile := strings.CutSuffix(entry.Name(), extension)
+		if !isMachineFile || !ValidID(id) {
 			continue
 		}
 		file := File{ID: id}
-		if !entry.Type().IsRegular() {
-			file.Err = fmt.Errorf("%s %w", entry.Name(), errNotRegular)
+		// A named pipe would keep whoever opens it waiting.
+		if entry.Type().IsRegular() {
+			file.Data, file.Err = readWhole(root, marksFolder+"/"+entry.Name())
 		} else {
-			file.Data, file.Err = readWhole(d.marks, entry.Name())
+			file.Err = errors.New("is not a regular file")
 		}
 		files = append(files, file)
 	}
 	return files, nil
 }
 
-// readWhole reads the machine file called name, up to MaxFileBytes.
-func readWhole(marks *os.Root, name string) ([]byte, error) {
-	file, err := marks.Open(name)
+func readWhole(root *os.Root, name string) ([]byte, error) {
+	file, err := root.Open(name)
 	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", name, err)
+		return nil, err
 	}
-	info, err := file.Stat()
-	if err == nil && !info.Mode().IsRegular() {
-		err = fmt.Errorf("%s %w", name, errNotRegular)
-	}
-	var data []byte
-	if err == nil {
-		data, err = io.ReadAll(io.LimitReader(file, MaxFileBytes+1))
-	}
-	if err = errors.Join(err, file.Close()); err != nil {
-		return nil, fmt.Errorf("read %s: %w", name, err)
+	data, readErr := io.ReadAll(io.LimitReader(file, MaxFileBytes+1))
+	if err := errors.Join(readErr, file.Close()); err != nil {
+		return nil, err
 	}
 	if len(data) > MaxFileBytes {
-		return nil, fmt.Errorf("%s: %w", name, ErrTooLarge)
+		return nil, ErrTooLarge
 	}
 	return data, nil
-}
-
-// folders are the three folders on the way to the machine files, each opened
-// through the one above it.
-type folders struct {
-	notes, yomihon, marks *os.Root
-}
-
-// replace is Replace inside the marks folder.
-func (d *folders) replace(name machineFileName, data []byte, now time.Time) error {
-	removeStale(d.marks, now)
-	// Opened before anything is installed, so that a folder that cannot be synced
-	// refuses the write while the machine file still holds what it held.
-	marks, err := openDirectory(d.marks)
-	if err != nil {
-		return fmt.Errorf("open the marks folder to sync it: %w", err)
-	}
-	defer marks.close() //nolint:errcheck // closing a directory opened to sync it reports nothing about the write
-	t, err := newTemp(d.marks, data)
-	if err != nil {
-		return err
-	}
-	for attempt := 1; ; attempt++ {
-		err = d.marks.Rename(t.temp, name.file)
-		if err == nil || attempt == renameAttempts || !transient(err) {
-			break
-		}
-		time.Sleep(time.Duration(attempt) * renameWait)
-	}
-	if err != nil {
-		_ = d.marks.Remove(t.temp) //nolint:errcheck // best-effort: the failed rename is what the caller acts on
-		return fmt.Errorf("install the machine file: %w", err)
-	}
-	if err = marks.sync(); err != nil {
-		return fmt.Errorf("sync the marks folder: %w", err)
-	}
-	return readBack(d.marks, name, data)
-}
-
-// machineIDShape is what a machine id is: eight lowercase hexadecimal digits,
-// chosen at random once per machine.
-var machineIDShape = regexp.MustCompile(`^[0-9a-f]{8}$`)
-
-// machineFile is the name of the machine file of id, and the one way to make a
-// machineFileName: a name of the marks folder that ends in extension and holds
-// nothing but the id.
-func machineFile(id string) (machineFileName, error) {
-	if !machineIDShape.MatchString(id) {
-		return machineFileName{}, fmt.Errorf("%w: %q", ErrMachineID, id)
-	}
-	return machineFileName{file: id + extension}, nil
-}
-
-// tempShape is what a temporary file this package made is called.
-var tempShape = regexp.MustCompile(`^\.tmp-[0-9a-f]{12}$`)
-
-// newTemp writes data to a new temporary file in marks and syncs it. The name
-// is new: the file is created exclusively, so nothing that was there is opened.
-func newTemp(marks *os.Root, data []byte) (tempName, error) {
-	random := make([]byte, 6)
-	_, _ = rand.Read(random) // crypto/rand.Read never returns an error
-	t := tempName{temp: tempPrefix + hex.EncodeToString(random)}
-	file, err := marks.OpenFile(t.temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
-	if err != nil {
-		return tempName{}, fmt.Errorf("create the temporary file: %w", err)
-	}
-	_, err = file.Write(data)
-	if err == nil {
-		err = file.Sync()
-	}
-	if err = errors.Join(err, file.Close()); err != nil {
-		_ = marks.Remove(t.temp) //nolint:errcheck // best-effort: the failed write is what the caller acts on
-		return tempName{}, fmt.Errorf("write the temporary file: %w", err)
-	}
-	return t, nil
-}
-
-// removeStale removes the temporary files in marks that are older than
-// staleAfter at now. It is best-effort: a file it cannot remove is one more
-// dot file in a folder nothing lists, and is no reason to refuse a write.
-func removeStale(marks *os.Root, now time.Time) {
-	for _, t := range staleTemps(marks, now) {
-		_ = marks.Remove(t.temp) //nolint:errcheck // best-effort, as above
-	}
-}
-
-// staleTemps lists the temporary files in marks that are older than staleAfter
-// at now, and is the other way to make a tempName: from a name that has the
-// shape newTemp gives one, of a regular file.
-func staleTemps(marks *os.Root, now time.Time) []tempName {
-	entries, err := fs.ReadDir(marks.FS(), ".")
-	if err != nil {
-		return nil
-	}
-	var stale []tempName
-	for _, entry := range entries {
-		if !tempShape.MatchString(entry.Name()) || !entry.Type().IsRegular() {
-			continue
-		}
-		if info, err := entry.Info(); err == nil && now.Sub(info.ModTime()) > staleAfter {
-			stale = append(stale, tempName{temp: entry.Name()})
-		}
-	}
-	return stale
-}
-
-// readBack reads the machine file and compares it with data.
-func readBack(marks *os.Root, name machineFileName, data []byte) error {
-	file, err := marks.Open(name.file)
-	if err != nil {
-		return fmt.Errorf("read the machine file back: %w", err)
-	}
-	held, err := io.ReadAll(io.LimitReader(file, int64(len(data))+1))
-	if err = errors.Join(err, file.Close()); err != nil {
-		return fmt.Errorf("read the machine file back: %w", err)
-	}
-	if !bytes.Equal(held, data) {
-		return errors.New("the machine file does not read back as what was written")
-	}
-	return nil
-}
-
-// enter opens the reader folder, .yomihon in it and marks in that, as far as
-// they are there. It makes nothing and changes nothing, and is all Open does to
-// the folders: a folder that is not there is not an error, and enter stops at it
-// and answers the ones it entered.
-func (f *Folder) enter() (*folders, error) {
-	d := &folders{}
-	var err error
-	d.notes, err = enterReaderFolder(f.vault)
-	if err == nil {
-		d.yomihon, err = enterYomihonFolder(d.notes)
-	}
-	if err == nil {
-		d.marks, err = enterMarksFolder(d.yomihon)
-	}
-	if errors.Is(err, fs.ErrNotExist) {
-		err = nil
-	}
-	return d, err
-}
-
-// prepare is enter for a write: it makes each of the three folders that is not
-// there before it enters it, and syncs the folder above each, whether this
-// write made the folder or found it.
-func (f *Folder) prepare() (*folders, error) {
-	d := &folders{}
-	err := held(f.vault, f.vault.Mkdir(readerFolder, folderMode))
-	if err == nil {
-		d.notes, err = enterReaderFolder(f.vault)
-	}
-	if err == nil {
-		err = held(d.notes, d.notes.Mkdir(yomihonFolder, folderMode))
-	}
-	if err == nil {
-		d.yomihon, err = enterYomihonFolder(d.notes)
-	}
-	if err == nil {
-		err = held(d.yomihon, d.yomihon.Mkdir(marksFolder, folderMode))
-	}
-	if err == nil {
-		d.marks, err = enterMarksFolder(d.yomihon)
-	}
-	return d, err
-}
-
-func enterReaderFolder(root *os.Root) (*os.Root, error) {
-	opened, err := root.OpenRoot(readerFolder)
-	return entered(root, readerFolder, opened, err)
-}
-
-func enterYomihonFolder(notes *os.Root) (*os.Root, error) {
-	opened, err := notes.OpenRoot(yomihonFolder)
-	return entered(notes, yomihonFolder, opened, err)
-}
-
-func enterMarksFolder(yomihon *os.Root) (*os.Root, error) {
-	opened, err := yomihon.OpenRoot(marksFolder)
-	return entered(yomihon, marksFolder, opened, err)
-}
-
-// held takes what a Mkdir in parent answered and syncs parent, so that the
-// folder's entry in it is on stable storage: nil when the folder was made or
-// was there already and the sync succeeded, the failure otherwise. A folder that
-// was there is synced too, since nothing says that the write that made it
-// synced it: that write may have failed at this very step. It costs a sync of
-// each of the three folders above the machine file on every write.
-func held(parent *os.Root, mkdir error) error {
-	if mkdir != nil && !errors.Is(mkdir, fs.ErrExist) {
-		return fmt.Errorf("make a folder on the way to the machine file: %w", mkdir)
-	}
-	d, err := openDirectory(parent)
-	if err == nil {
-		err = errors.Join(d.sync(), d.close())
-	}
-	if err != nil {
-		return fmt.Errorf("sync the folder above a folder on the way to the machine file: %w", err)
-	}
-	return nil
-}
-
-// entered holds a folder just opened through parent to being the folder that
-// parent names and not a link. It is checked after the open, against what is
-// open, so a link put in its place at any moment is refused: the name is a
-// folder only if it is not a link now and is the very folder that was opened.
-func entered(parent *os.Root, name string, opened *os.Root, openErr error) (*os.Root, error) {
-	if openErr != nil {
-		if info, err := parent.Lstat(name); err == nil && info.Mode().Type() != fs.ModeDir {
-			return nil, notAFolder(name, info)
-		}
-		return nil, fmt.Errorf("open %s: %w", name, openErr)
-	}
-	named, err := parent.Lstat(name)
-	if err != nil {
-		return nil, errors.Join(fmt.Errorf("open %s: %w", name, err), opened.Close())
-	}
-	here, err := opened.Stat(".")
-	if err != nil {
-		return nil, errors.Join(fmt.Errorf("open %s: %w", name, err), opened.Close())
-	}
-	if named.Mode().Type() != fs.ModeDir || !os.SameFile(named, here) {
-		return nil, errors.Join(notAFolder(name, named), opened.Close())
-	}
-	return opened, nil
-}
-
-// notAFolder is the refusal for a name that is not a folder, and says which
-// kind of not a folder it is when it is a link.
-func notAFolder(name string, info fs.FileInfo) error {
-	if info.Mode()&fs.ModeSymlink != 0 {
-		return fmt.Errorf("%s %w: %w", name, ErrNotAFolder, ErrLink)
-	}
-	return fmt.Errorf("%s %w", name, ErrNotAFolder)
-}
-
-// close releases the folders that were entered.
-func (d *folders) close() error {
-	if d == nil {
-		return nil
-	}
-	var err error
-	for _, r := range []*os.Root{d.marks, d.yomihon, d.notes} {
-		if r != nil {
-			err = errors.Join(err, r.Close())
-		}
-	}
-	return err
 }

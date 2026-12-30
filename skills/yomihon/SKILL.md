@@ -263,7 +263,8 @@ yomihon marks --root <vault> --export
 
 It prints every highlight, thought and question as Markdown: the passage, the note
 and section it is from, and the words beside it, under the same privacy
-declaration.
+declaration. A mark whose own words are listed only after `deleted.` was deleted, and
+one of the files still holds other words of it.
 
 Exit codes: `0` with the list, an empty one included · `2` the command could
 not run. stdout is the list alone. When no location is listed, stderr says

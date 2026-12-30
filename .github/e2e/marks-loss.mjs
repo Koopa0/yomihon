@@ -95,6 +95,15 @@ const recordSends = (page) => page.addInitScript(() => {
   await page.locator(`#mn-${id}[data-state="resolved"]`).waitFor();
   assert.equal(await page.locator('[data-mstatus-alert]').textContent(), '');
 
+  // The same where that tab made a question of a thought.
+  const turned = await begin(page, 'Zeta passage is the first item', 'a thought');
+  await holds(page, turned, 'a thought');
+  await elsewhere(page, turned, { kind: 'question' });
+  await page.keyboard.type(' that is asked now');
+  await holds(page, turned, 'a thought that is asked now');
+  assert.equal((await stored(page, turned)).kind, 'question', 'the words turned the question back into a thought');
+  await finish(page);
+
   // Another tab wrote other words. They are shown, and stay, until the reader
   // chooses their own; and can be had back.
   await page.locator(`#mn-${id}`).focus();
@@ -123,6 +132,19 @@ const recordSends = (page) => page.addInitScript(() => {
   assert.equal((await stored(page, id)).body, 'written after the step', 'the undo wrote over another tab');
   await reopen(page);
   assert.equal(await page.locator(`#mn-${id}`).getAttribute('data-state'), 'question', 'the undo went through over another tab');
+
+  // Deleted here, put back and deleted again in another tab, the mark looks as
+  // this page left it: that deletion is still not this page's to take back.
+  await page.locator(`#mn-${id} [data-act="delete"]`).evaluate((button) => button.click());
+  await until(async () => (await stored(page, id)).deleted, 'the mark is not deleted');
+  for (const again of ['put', 'delete']) {
+    const { seen } = await stored(page, id);
+    const answer = await page.context().request[again](`${baseUrl}/mark/${id}`, { data: { seen } });
+    assert.ok(answer.ok(), `the other tab's ${again} was answered ${answer.status()}`);
+  }
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(500);
+  assert.equal((await stored(page, id)).deleted, true, "the undo took back another tab's deletion");
   await page.context().close();
 }
 
@@ -199,6 +221,30 @@ const recordSends = (page) => page.addInitScript(() => {
   await holds(page, posts[0].id, 'first and the rest');
   assert.equal(await page.evaluate(() => window.sends.filter((send) => send.method === 'POST').at(-1).keepalive), true, 'the last send does not outlive the page');
   made();
+  await page.waitForTimeout(500);
+  await page.unroute('**/mark');
+
+  // Left when the server has made the thought and only its answer is on the way.
+  await reopen(page);
+  let answered;
+  const answering = new Promise((resolve) => { answered = resolve; });
+  posts.length = 0;
+  await page.route('**/mark', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    posts.push(route.request().postDataJSON());
+    const first = posts.length === 1;
+    const response = await route.fetch();
+    if (first) await answering;
+    return route.fulfill({ response });
+  });
+  await sectionThought(page, 2);
+  await page.keyboard.type('made first');
+  await until(() => posts.length === 1, 'nothing was sent');
+  await holds(page, posts[0].id, 'made first');
+  await page.keyboard.type(' and then more');
+  await leave(page);
+  await holds(page, posts[0].id, 'made first and then more');
+  answered();
   await page.waitForTimeout(500);
   await page.unroute('**/mark');
 

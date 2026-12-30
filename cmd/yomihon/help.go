@@ -136,10 +136,12 @@ var commandHelp = map[string]string{
 		"\n" +
 		"The bookmark and the finished notes are kept on this computer, under the\n" +
 		"folder's path. For a folder that moved, --adopt takes the absolute path it\n" +
-		"had and brings them across with the marks made here, before the list is made:\n" +
-		"only what is on a note this folder holds, and only what the rules of both\n" +
-		"folders let be read. What was kept for the earlier path stays. Without --adopt\n" +
-		"this command writes nothing.\n" +
+		"had and brings them across with the marks made here, before the list is made.\n" +
+		"Marks are taken only where this folder holds the file they were written in,\n" +
+		"which one that moved does. Where nothing was marked, the bookmark and the\n" +
+		"finished notes are taken on your word, unless another folder is still at that\n" +
+		"path. What was kept for the earlier path stays. Without --adopt this command\n" +
+		"writes nothing.\n" +
 		"\n" +
 		"Nothing in a directory the rules file withholds is listed, nor an item whose\n" +
 		"title or heading links there or spells the directory's name and a slash.\n" +
@@ -160,11 +162,12 @@ var commandHelp = map[string]string{
 		"highlight, thought and question as Markdown to standard output, for you to\n" +
 		"hand to another program: the words you chose, a link to the note relative to\n" +
 		"the vault's root, and your own words, grouped as open questions, thoughts,\n" +
-		"highlights and resolved questions. A mark that two computers changed\n" +
-		"differently is printed with every version, and so are the values this\n" +
-		"computer set aside. It takes no --format and no --adopt. The rules file\n" +
-		"withholds what it withholds from the list; a note that cannot be read does not\n" +
-		"stop it, and its marks are printed as they were kept.\n",
+		"highlights and resolved questions. A mark whose files hold other versions of\n" +
+		"it, from another computer or set aside on this one, is printed with each of\n" +
+		"them, and a deleted one only where one of those says words it was not\n" +
+		"deleted with. It takes no --format and no --adopt. The rules file withholds\n" +
+		"what it withholds from the list; a note that cannot be read does not stop it,\n" +
+		"and its marks are printed as they were kept.\n",
 	approveFigureCommand: "Usage: yomihon " + approveFigureCommand + " [--root <dir>] <path>\n" +
 		"\n" +
 		"Approves one figure, by its exact bytes, to run its scripts on the reading\n" +

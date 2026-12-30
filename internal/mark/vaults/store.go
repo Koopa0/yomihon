@@ -1,13 +1,10 @@
 package vaults
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
 	"slices"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -36,7 +33,6 @@ type Store struct {
 
 	mu      sync.Mutex
 	stamp   stamp
-	told    stamp
 	touched map[string]touch
 }
 
@@ -95,8 +91,7 @@ func (s *Store) InstanceFile() string { return s.dir.Join(instanceFile) }
 
 // List is every vault, the one read most recently first. A list that cannot be
 // read answers ErrDamaged and no vaults; the next change saves it as damaged. An
-// entry that cannot be used is left out of the answer, and said once for each
-// state of the file.
+// entry that cannot be used is left out of the answer, and said.
 func (s *Store) List() ([]Entry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -104,7 +99,9 @@ func (s *Store) List() ([]Entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.sayLeftOut(skipped)
+	if len(skipped) > 0 && s.say != nil {
+		s.say(describeLeftOut(skipped))
+	}
 	return recentFirst(list), nil
 }
 
@@ -159,9 +156,6 @@ func (s *Store) Add(root string, start int, at time.Time) (entry Entry, added bo
 			}
 			entry = list[i]
 			return list, false, nil
-		}
-		if len(list) >= maxVaults {
-			return nil, false, ErrFull
 		}
 		port, portErr := s.choosePort(list, start)
 		if portErr != nil {
@@ -323,11 +317,9 @@ func (s *Store) read() (list []Entry, raw []byte, skipped []string, err error) {
 // now, so that a vault another process added a moment ago is in it. change
 // answers the list to write and whether it differs; a list that cannot be read
 // is saved as damaged first and the change is made to an empty one, which keeps
-// what the reader had in a file they can open and never deletes it. The store's
-// methods take no context, so the wait for the lock is bounded by
-// confdir.LockWait alone.
+// what the reader had in a file they can open.
 func (s *Store) update(change func(list []Entry) ([]Entry, bool, error)) error {
-	return confdir.Exclusive(context.Background(), s.dir, lockFile, confdir.LockWait, func() error { return s.updateHeld(change) })
+	return confdir.Exclusive(s.dir, lockFile, func() error { return s.updateHeld(change) })
 }
 
 // updateHeld is update with the lock already taken.
@@ -345,7 +337,6 @@ func (s *Store) updateHeld(change func(list []Entry) ([]Entry, bool, error)) err
 		return err
 	}
 	if !changed {
-		s.sayLeftOut(skipped)
 		return nil
 	}
 	data, err := encode(next)
@@ -372,22 +363,19 @@ func (s *Store) updateHeld(change func(list []Entry) ([]Entry, bool, error)) err
 
 // saveDamaged keeps the list as it is before it is replaced, for the reader to
 // open: the bytes it had, or, when it was never read (raw is nil), the file
-// itself, renamed. It says what was wrong and where the list is kept.
+// itself, renamed. It takes the place of one kept before, and says where it is.
 func (s *Store) saveDamaged(raw []byte, damaged bool, skipped []string) error {
-	name, err := s.freeDamagedName()
-	if err != nil {
-		return fmt.Errorf("save the damaged list of vaults: %w", err)
-	}
+	var err error
 	if raw == nil {
-		err = confdir.Rename(s.dir, listFile, name)
+		err = confdir.Rename(s.dir, listFile, damagedFile)
 	} else {
-		err = confdir.Replace(s.dir, name, raw)
+		err = confdir.Replace(s.dir, damagedFile, raw)
 	}
 	if err != nil {
 		return fmt.Errorf("save the damaged list of vaults: %w", err)
 	}
 	if s.say != nil {
-		where := s.dir.Join(name)
+		where := s.dir.Join(damagedFile)
 		if damaged {
 			s.say("the list of vaults could not be read and is kept as " + where + "; a new list was started")
 		} else {
@@ -397,50 +385,11 @@ func (s *Store) saveDamaged(raw []byte, damaged bool, skipped []string) error {
 	return nil
 }
 
-// freeDamagedName is the first name for a damaged list that is not taken. The
-// first name is never given again, so an earlier list is not written over; when
-// every name is taken, the last is.
-func (s *Store) freeDamagedName() (string, error) {
-	name := damagedName(damagedCopies)
-	for n := 1; n <= damagedCopies; n++ {
-		_, err := confdir.Stat(s.dir, damagedName(n))
-		if errors.Is(err, os.ErrNotExist) {
-			return damagedName(n), nil
-		}
-		if err != nil {
-			return "", err
-		}
-	}
-	return name, nil
-}
-
-// damagedName is the nth name a damaged list is kept under.
-func damagedName(n int) string {
-	if n <= 1 {
-		return damagedFile
-	}
-	return strings.TrimSuffix(damagedFile, ".json") + "-" + strconv.Itoa(n) + ".json"
-}
-
-// sayLeftOut says what was left out of the list, once for each state the file is
-// in, so that a poll of it does not say it again.
-func (s *Store) sayLeftOut(skipped []string) {
-	if len(skipped) == 0 || s.say == nil || s.told.present && s.told.equal(s.stamp) {
-		return
-	}
-	s.told = s.stamp
-	s.say(describeLeftOut(skipped))
-}
-
-// describeLeftOut is a line naming the entries that could not be used.
+// describeLeftOut is a line naming the first of the entries that could not be
+// used.
 func describeLeftOut(skipped []string) string {
-	const shown = 3
-	line := "the list of vaults has " + strconv.Itoa(len(skipped)) + " entries that could not be used and are left out"
 	if len(skipped) == 1 {
-		line = "the list of vaults has 1 entry that could not be used and is left out"
+		return "the list of vaults has 1 entry that could not be used and is left out (" + skipped[0] + ")"
 	}
-	if len(skipped) > shown {
-		return line + " (" + strings.Join(skipped[:shown], "; ") + "; and " + strconv.Itoa(len(skipped)-shown) + " more)"
-	}
-	return line + " (" + strings.Join(skipped, "; ") + ")"
+	return fmt.Sprintf("the list of vaults has %d entries that could not be used and are left out, the first %s", len(skipped), skipped[0])
 }

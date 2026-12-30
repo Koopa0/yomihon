@@ -17,34 +17,12 @@ func openLock(dir Dir, name string) (*os.File, error) {
 }
 
 // tryLock takes the exclusive lock on file if it is free, without waiting, and
-// says whether it did. It is flock and not fcntl: a lock fcntl takes belongs to
-// the process, so a second claim from the same process would be granted.
+// says whether it did. It is flock and not fcntl, whose locks belong to the
+// process and not to the handle.
 func tryLock(file *os.File) (bool, error) {
-	err := flock(file, syscall.LOCK_EX|syscall.LOCK_NB)
-	if errors.Is(err, syscall.EWOULDBLOCK) {
+	err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) // #nosec G115 -- a descriptor the system handed out fits an int
+	if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EINTR) {
 		return false, nil
 	}
 	return err == nil, err
-}
-
-func unlock(file *os.File) error { return flock(file, syscall.LOCK_UN) }
-
-// flock applies how to file's descriptor, again if a signal interrupted it.
-func flock(file *os.File, how int) error {
-	conn, err := file.SyscallConn()
-	if err != nil {
-		return err
-	}
-	var lockErr error
-	if err := conn.Control(func(fd uintptr) {
-		for {
-			lockErr = syscall.Flock(int(fd), how) // #nosec G115 -- a descriptor the system handed out fits an int
-			if !errors.Is(lockErr, syscall.EINTR) {
-				return
-			}
-		}
-	}); err != nil {
-		return err
-	}
-	return lockErr
 }

@@ -1,301 +1,176 @@
+// Package machinemarks is the format of the reader's marks in the vault: one
+// file of JSON lines for each computer, each line one mark. It reads and writes
+// no file; package mark does that.
+//
+// The time a line was written, at, decides which of several lines of one mark
+// counts: the newest. On a tie a mark that is there counts before a deleted one,
+// and then the line in the file whose name is larger. A new line is always
+// written later than the newest known one (see Next), so a change made after
+// reading another counts over it whatever the clocks say.
 package machinemarks
 
 import (
 	"bytes"
-	"crypto/sha256"
+	"cmp"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"iter"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"github.com/koopa0/yomihon/internal/mark/sealedline"
-	"github.com/koopa0/yomihon/internal/vault"
 )
 
-// lineFormat is the one line format this version reads and writes. A line that
-// says a larger one is kept where it is and is not read.
-const lineFormat = 1
+// format is the version of the line, which each line says. A line that says
+// another is not read.
+const format = 1
 
-// The kinds a mark is in. They are one mark in three states: the reader turns a
-// highlight into a thought or a question, and back, and the mark keeps its id.
-const (
-	Highlight Kind = "highlight"
-	Thought   Kind = "thought"
-	Question  Kind = "question"
-)
+// timeLayout is how at is written: in UTC and always to the nanosecond, so that
+// the time a page sends back is the very one it was sent.
+const timeLayout = "2006-01-02T15:04:05.000000000Z"
 
-// Kind is the state a mark is in.
-type Kind string
+// lastYear is the last year a line may say it was written in. A line from the
+// end of time would leave no later moment for the change after it.
+const lastYear = 9000
 
-// Mark is the whole value of one mark, as one line of a machine file holds it.
-// A change of state, a new word, a resolved question or a deletion is a new
-// whole value under the same ID.
-type Mark struct {
-	// ID names the mark for as long as it exists: 32 lowercase hexadecimal
-	// digits.
-	ID   string `json:"id"`
-	Kind Kind   `json:"kind"`
-	// Path is the note, as the product spells it: a vault-relative slash path.
-	Path   string `json:"path"`
-	Anchor string `json:"anchor,omitempty"`
-	// Quote is the words the reader chose, and Before and After a little of
-	// what stood on either side. A mark of a whole section has none of the
-	// three, and so is never a highlight: a highlight is a passage.
-	Quote    string `json:"quote,omitempty"`
-	Before   string `json:"before,omitempty"`
-	After    string `json:"after,omitempty"`
-	Identity string `json:"identity,omitempty"`
-	// Body is the reader's own words in any state: what a thought says, why a
-	// question is one.
-	Body string `json:"body,omitempty"`
-	// Resolved is when the reader said a question was answered. Only the reader
-	// sets it: writing in a question does not, and it is kept when the mark
-	// becomes another state, so it is still there if it becomes a question
-	// again.
-	Resolved time.Time `json:"resolved,omitzero"`
-	// Deleted is a tombstone: the mark stays in the file, so that an older copy
-	// of the file coming back through git does not bring it back to life.
-	Deleted bool      `json:"deleted,omitempty"`
-	At      time.Time `json:"at"`
-}
-
-// Edit names one edit a page makes of a mark, which it may send more than once,
-// and the send of it that a line holds. A later send of the same edit may
-// follow an earlier one that is still on its way, as the last words a page
-// sends as it is left are; this is how the two are told from two edits writing
-// over each other.
+// Edit names one sitting of the reader's in the field of a mark, and which send
+// of it a line holds, so that the last words a page sends as it closes are told
+// from another page's change when an earlier send of them is still on its way.
 type Edit struct {
 	ID  string `json:"id"`
 	Seq uint64 `json:"seq"`
 }
 
-// Seen is which revision of each writer's line of one mark a page had read: the
-// keys are writers, "machine/process", and the values the highest rev of that
-// writer's line the page showed. It is what a change says it was made on top
-// of.
-type Seen map[string]uint64
-
-// markLine is one line of a machine file.
-type markLine struct {
-	Fmt int `json:"fmt"`
-	// M is the machine that wrote the line, and S the process of that machine.
-	M string `json:"m"`
-	// Rev counts the lines a writer has written; see counter.
-	Rev uint64 `json:"rev"`
-	// T is the time in milliseconds, for a person to read and to order
-	// conflicts for showing. Nothing is decided by it.
-	T    int64 `json:"t"`
-	Mark Mark  `json:"mark"`
-	// Seen is what the writer's page had read of this mark's other lines.
-	Seen Seen   `json:"seen,omitempty"`
-	Edit *Edit  `json:"edit,omitempty"`
-	S    string `json:"s,omitempty"`
+// Before says e is an earlier send of the same edit as later. Either may be nil.
+func (e *Edit) Before(later *Edit) bool {
+	return e != nil && later != nil && e.ID == later.ID && e.Seq < later.Seq
 }
 
-// Writer is who wrote a line: its machine and process, "machine/process". Two
-// lines of one writer are in the order of their revs; lines of two writers,
-// even of one machine, are in an order only when the later says it had read the
-// earlier.
-func (l *markLine) Writer() string { return l.M + "/" + l.S }
+// Line is one line of a machine file: a mark as the reader left it at one time.
+type Line struct {
+	Mark
 
-// encode is l as one line without its newline, sealed (internal/mark/sealedline).
-func (l *markLine) encode() ([]byte, error) {
-	return sealedline.Seal(l)
+	// Written is when the reader gave the mark this value.
+	Written time.Time
+	// Edit is the sitting it came from, nil where there was none.
+	Edit *Edit
+	// Machine is the id of the computer whose file the line is in.
+	Machine string
+	// Raw is the line's bytes without a newline. A line that is kept is written
+	// back as it was read.
+	Raw []byte
 }
 
-// verdict is what reading one line found.
-type verdict int
+// document is a line as its JSON, in the order it is written.
+type document struct {
+	Version int    `json:"v"`
+	Written string `json:"at"`
+	Mark           //nolint:embeddedstructfieldcheck // the version and the time come first in a line
 
-const (
-	// readable is a line this version reads.
-	readable verdict = iota
-	// marker is one of git's conflict markers, which stand between the two
-	// sides of a conflict in the file itself.
-	marker
-	// damaged is a line that is not one this version wrote and left alone:
-	// not JSON, not whole, a checksum that does not fit, or a value no writer
-	// makes.
-	damaged
-	// newer is a whole line of a later format. It is kept and not read.
-	newer
-)
-
-// decode reads one line, without its newline.
-func decode(raw []byte) (markLine, verdict) {
-	if conflictMarker(raw) {
-		return markLine{}, marker
-	}
-	// A line of a later format is judged first, since the way a later format is
-	// checked is that format's own: it is kept as it is and not read.
-	var head struct {
-		Fmt int `json:"fmt"`
-	}
-	if json.Unmarshal(raw, &head) != nil {
-		return markLine{}, damaged
-	}
-	if head.Fmt > lineFormat {
-		return markLine{}, newer
-	}
-	if sealedline.Check(raw) != sealedline.Whole {
-		return markLine{}, damaged
-	}
-	var l markLine
-	if json.Unmarshal(raw, &l) != nil || l.Fmt != lineFormat || !l.wellFormed() {
-		return markLine{}, damaged
-	}
-	return l, readable
+	Edit *Edit `json:"edit,omitempty"`
 }
 
-// wellFormed says a line is one every writer here makes: ids and codes in
-// their shapes, a rev, and a mark that holds its shape.
-func (l *markLine) wellFormed() bool {
-	if !isMachine(l.M) || (l.S != "" && !isMachine(l.S)) || l.Rev == 0 {
-		return false
+// NewLine is the line of m written at at in the file of machine. What is not a
+// shape a machine file holds is refused with ErrInvalid.
+func NewLine(m *Mark, at time.Time, edit *Edit, machine string) (Line, error) {
+	line := Line{Mark: *m, Written: at.UTC().Round(0), Edit: edit, Machine: machine}
+	if err := line.validate(); err != nil {
+		return Line{}, err
 	}
-	return l.Mark.Validate() == nil
+	var raw bytes.Buffer
+	encoder := json.NewEncoder(&raw)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(document{Version: format, Written: line.Written.Format(timeLayout), Mark: *m, Edit: edit}); err != nil {
+		return Line{}, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	line.Raw = bytes.TrimSuffix(raw.Bytes(), []byte("\n"))
+	return line, nil
 }
 
-// The bounds a mark is held to: the size of the things themselves, so that a
-// value beyond them was not produced by a reading page. A line of another
-// machine is untrusted, and is held to them too.
-const (
-	maxPathBytes    = 1024
-	maxAnchorBytes  = 256
-	maxQuoteBytes   = 8 << 10
-	maxContextBytes = 512
-	maxBodyBytes    = 32 << 10
-	identityLength  = 2 * sha256.Size
-)
-
-// Validate says m is a mark the machine files hold, and what is wrong with it
-// when it is not, wrapping ErrInvalidMark. It is the one rule of a mark's
-// shape, which a page's request and a line of any machine are both held to: a
-// highlight is a passage and carries no words of its own, a thought says
-// something, and every field is in its shape and within its bound. A deleted
-// mark keeps the words it had, and need not have any.
-func (m *Mark) Validate() error {
-	if err := m.shape(); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidMark, err)
+// Decode reads one line of the file of machine.
+func Decode(raw []byte, machine string) (Line, error) {
+	var d document
+	if err := json.Unmarshal(raw, &d); err != nil {
+		return Line{}, err
 	}
-	return nil
+	if d.Version != format {
+		return Line{}, fmt.Errorf("the line is of format %d, not %d", d.Version, format)
+	}
+	at, err := time.Parse(timeLayout, d.Written)
+	if err != nil {
+		return Line{}, err
+	}
+	line := Line{Mark: d.Mark, Written: at, Edit: d.Edit, Machine: machine, Raw: raw}
+	err = line.validate()
+	return line, err
 }
 
-func (m *Mark) shape() error {
+func (l *Line) validate() error {
 	switch {
-	case !ValidID(m.ID):
-		return errors.New("the id is not 32 lowercase hex digits")
-	case m.At.IsZero():
-		return errors.New("the mark has no time")
-	case m.Quote == "" && (m.Before != "" || m.After != ""):
-		return errors.New("words around nothing")
-	case m.Identity != "" && !ValidIdentity(m.Identity):
-		return errors.New("the identity is not a content identity")
+	case l.Written.IsZero() || l.Written.Year() > lastYear:
+		return fmt.Errorf("%w: written at no usable time", ErrInvalid)
+	case l.Edit != nil && (l.Edit.ID == "" || len(l.Edit.ID) > maxEditBytes || !utf8.ValidString(l.Edit.ID)):
+		return fmt.Errorf("%w: the edit has no usable id", ErrInvalid)
 	}
-	if err := m.kindHolds(); err != nil {
-		return err
-	}
-	if err := vault.CheckStoredPath(m.Path, maxPathBytes); err != nil {
-		return fmt.Errorf("the note path: %w", err)
-	}
-	if err := CheckAnchor(m.Anchor); err != nil {
-		return err
-	}
-	for _, f := range [...]struct {
-		name  string
-		value string
-		limit int
-	}{
-		{"the quote", m.Quote, maxQuoteBytes},
-		{"the words before it", m.Before, maxContextBytes},
-		{"the words after it", m.After, maxContextBytes},
-		{"the body", m.Body, maxBodyBytes},
-	} {
-		switch {
-		case !utf8.ValidString(f.value) || strings.ContainsRune(f.value, 0):
-			return fmt.Errorf("%s is not text", f.name)
-		case len(f.value) > f.limit:
-			return fmt.Errorf("%s is too long", f.name)
+	return l.Validate()
+}
+
+// conflictMarker is a line git leaves between the two sides of a conflict. The
+// lines around it are read as any are.
+var conflictMarker = regexp.MustCompile(`^(<{7,}|>{7,}|\|{7,})( .*)?$|^={7,}$`)
+
+// Lines are the lines of a file with their numbers, without the empty ones and
+// git's conflict markers. A checkout on Windows may have ended them with a
+// carriage return.
+func Lines(data []byte) iter.Seq2[int, []byte] {
+	return func(yield func(int, []byte) bool) {
+		number := 0
+		for raw := range bytes.SplitSeq(data, []byte("\n")) {
+			number++
+			raw = bytes.TrimSuffix(raw, []byte("\r"))
+			if len(raw) > 0 && !conflictMarker.Match(raw) && !yield(number, raw) {
+				return
+			}
 		}
 	}
-	return nil
 }
 
-// kindHolds says the mark's kind is one there is, and carries what that kind
-// carries.
-func (m *Mark) kindHolds() error {
-	switch {
-	case !m.Kind.valid():
-		return fmt.Errorf("%q is not a kind of mark", string(m.Kind))
-	case m.Kind == Highlight && m.Body != "":
-		return errors.New("a highlight carries no words of its own")
-	case m.Kind == Highlight && m.Quote == "" && !m.Deleted:
-		return errors.New("a highlight is a passage and has its words")
-	case m.Kind == Thought && m.Body == "" && !m.Deleted:
-		return errors.New("a thought says something")
+// Encode is the whole file that holds lines, the first mark made first.
+func Encode(lines iter.Seq[Line]) []byte {
+	sorted := slices.SortedFunc(lines, func(a, b Line) int {
+		return cmp.Or(a.At.Compare(b.At), strings.Compare(a.ID, b.ID))
+	})
+	var out bytes.Buffer
+	for i := range sorted {
+		out.Write(sorted[i].Raw)
+		out.WriteByte('\n')
 	}
-	return nil
+	return out.Bytes()
 }
 
-// CheckAnchor says a is an anchor a mark or a bookmark may hold: empty, for the
-// note as a whole, or an id a renderer wrote, with no space, control character
-// or character that ends the fragment of an address.
-func CheckAnchor(a string) error {
-	switch {
-	case !utf8.ValidString(a):
-		return errors.New("the anchor is not valid UTF-8")
-	case len(a) > maxAnchorBytes:
-		return errors.New("the anchor is too long")
-	case strings.ContainsFunc(a, func(r rune) bool {
-		return strings.ContainsRune(`#?/\"'<>`, r) || r <= ' ' || r == 0x7f
-	}):
-		return errors.New("the anchor carries a character an id cannot hold")
+// Compare orders two lines of one mark: it is positive where a counts over b.
+func Compare(a, b *Line) int {
+	if byTime := a.Written.Compare(b.Written); byTime != 0 {
+		return byTime
 	}
-	return nil
-}
-
-// ValidID says s is a mark's id: 32 lowercase hexadecimal digits.
-func ValidID(s string) bool { return isHex(s, 32) }
-
-// ValidIdentity says s is a content identity as a page stamps it: the SHA-256
-// of a note's bytes in lowercase hexadecimal.
-func ValidIdentity(s string) bool { return isHex(s, identityLength) }
-
-// conflictMarker says a line is one of git's conflict markers: a run of seven
-// or more '<', '>' or '|' alone or followed by a space, or a line of seven or
-// more '=' alone. A line of marks is a JSON object, which begins with '{', so
-// no line of marks is one.
-func conflictMarker(line []byte) bool {
-	if len(line) < 7 {
-		return false
-	}
-	c := line[0]
-	if c != '<' && c != '>' && c != '|' && c != '=' {
-		return false
-	}
-	run := len(line) - len(bytes.TrimLeft(line, string(c)))
-	if run < 7 {
-		return false
-	}
-	if run == len(line) {
-		return true
-	}
-	return c != '=' && line[run] == ' '
-}
-
-func (k Kind) valid() bool { return k == Highlight || k == Thought || k == Question }
-
-func isMachine(s string) bool { return isHex(s, 8) }
-
-func isHex(s string, n int) bool {
-	if len(s) != n {
-		return false
-	}
-	for i := range len(s) {
-		if c := s[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
+	if a.Deleted != b.Deleted {
+		if a.Deleted {
+			return -1
 		}
+		return 1
 	}
-	return true
+	return strings.Compare(a.Machine, b.Machine)
 }
+
+// Next is the time a new line is written at: now, or the moment after newest
+// where the clock is not past it.
+func Next(now, newest time.Time) time.Time {
+	if now.After(newest) {
+		return now
+	}
+	return newest.Add(1)
+}
+
+// Seen names the line, for a page to say which value of the mark it shows.
+func (l *Line) Seen() string { return l.Written.Format(timeLayout) + "/" + l.Machine }

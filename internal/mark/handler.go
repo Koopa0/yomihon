@@ -1,7 +1,6 @@
 package mark
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,18 +11,6 @@ import (
 	"github.com/koopa0/yomihon/internal/origin"
 	"github.com/koopa0/yomihon/internal/wording"
 )
-
-// writeContext is the context a change of the reader's marks is made under: the
-// request's, without its cancellation. A change the server has received is made
-// even when the page that sent it has gone, a page left as its words were sent
-// or a fetch the browser gave up on, since what the reader wrote is theirs to
-// keep. Each of its waits for a lock is bounded by confdir.LockWait on its own:
-// the vault's, and the ledger's for each line it records. Its wait for a change
-// of this process already under way, which machinemarks makes one at a time, is
-// not bounded.
-func writeContext(r *http.Request) context.Context {
-	return context.WithoutCancel(r.Context())
-}
 
 // The paths the Handler answers at. They are exported because the route and the
 // address a reading page posts to are decided on two sides of a package

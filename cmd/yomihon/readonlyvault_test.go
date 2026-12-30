@@ -162,15 +162,15 @@ func TestNoRouteWritesIntoTheVaultOutsideTheMarksFolder(t *testing.T) {
 	v.send(t, http.MethodPost, "/preferences", "theme=dark")
 	v.send(t, http.MethodPost, "/mark", `{"kind":"question","path":"`+exLesson+`"}`)
 	var kept struct {
-		ID   string          `json:"id"`
-		Seen json.RawMessage `json:"seen"`
+		ID   string `json:"id"`
+		Seen string `json:"seen"`
 	}
 	answer := v.send(t, http.MethodPost, "/mark", `{"kind":"thought","path":"`+exLesson+`","body":"a thought of mine"}`)
 	for _, step := range []struct{ method, change string }{{http.MethodPatch, `,"body":"changed"`}, {http.MethodDelete, ""}, {http.MethodPut, ""}} {
 		if err := json.Unmarshal([]byte(answer), &kept); err != nil {
 			t.Fatal(err)
 		}
-		answer = v.send(t, step.method, "/mark/"+kept.ID, `{"seen":`+string(kept.Seen)+step.change+`}`)
+		answer = v.send(t, step.method, "/mark/"+kept.ID, `{"seen":"`+kept.Seen+`"`+step.change+`}`)
 	}
 	if err := v.site.close(); err != nil {
 		t.Fatal(err)

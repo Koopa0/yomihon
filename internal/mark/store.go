@@ -1,7 +1,6 @@
 package mark
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -53,11 +52,9 @@ func (s *Store) Dir() string {
 // exclusive runs change as the only writer of this vault's progress.json,
 // in this process and in any other on the same directory: a change reads a file
 // and replaces it whole, so one that read before another replaced would write
-// the other's away. confdir lets this process's changes through one at a time
-// in the order they asked. The store's methods take no context, so the wait for
-// the lock is bounded by confdir.LockWait alone.
+// the other's away.
 func (s *Store) exclusive(change func() error) error {
-	return confdir.Exclusive(context.Background(), s.dir, progressLock, confdir.LockWait, change)
+	return confdir.Exclusive(s.dir, progressLock, change)
 }
 
 // loadProgress reads progress.json. When it is not there the reader has kept

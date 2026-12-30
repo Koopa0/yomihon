@@ -62,7 +62,7 @@ func stateWord(m *machinemarks.Mark) string {
 // side of a conflict, and the values this computer set aside.
 type exportedMark struct {
 	mark   machinemarks.Mark
-	others []machinemarks.Value
+	others []machinemarks.Line
 }
 
 // exportMarks writes the export. notices are the lines that go to stderr beside
@@ -73,13 +73,7 @@ func (r *marksRequest) exportMarks(_ context.Context, v *openedVault) (data []by
 		return nil, nil, errMarksUnreadable
 	}
 	x := &exporter{snap: v.snap, gate: v.gate, lang: wording.En, cite: note.Citer(v.snap, v.allowed, wording.En)}
-	kept := mark.OpenVaultMarks(store, v.source, slog.New(slog.DiscardHandler))
-	defer func() {
-		if closeErr := kept.Close(); closeErr != nil && err == nil {
-			data, notices, err = nil, nil, errMarksUnreadable
-		}
-	}()
-	marks, incomplete, err := x.gather(kept)
+	marks, incomplete, err := x.gather(mark.OpenVaultMarks(store, v.source, slog.New(slog.DiscardHandler)))
 	if err != nil {
 		return nil, nil, errMarksUnreadable
 	}
@@ -123,49 +117,76 @@ func (x *exporter) citation(m *machinemarks.Mark) (note.Citation, bool) {
 	return cite, true
 }
 
-// admit is the gate the marks are read under.
-func (x *exporter) admit(m *machinemarks.Mark) bool {
-	_, ok := x.citation(m)
-	return ok
-}
-
 // gather reads every mark the gate lets out, with the values of it that do
-// not count, in the order the groups print them. incomplete says a file of
-// marks could not be read in full.
+// not count, in the order the groups print them. A mark is withheld whole when
+// any value of it is. incomplete says a file of marks could not be read in full.
 func (x *exporter) gather(kept *mark.VaultMarks) (marks []exportedMark, incomplete bool, err error) {
 	view, err := kept.View()
 	if err != nil {
 		return nil, false, err
 	}
-	for _, e := range view.Entries(x.admit) {
-		if !e.Deleted() {
-			marks = append(marks, exportedMark{mark: e.Mark(), others: otherValues(e.Values, e.Aside)})
+	setAside, asideErr := kept.SetAside()
+	aside := map[string][]machinemarks.Line{}
+	for i := range setAside {
+		aside[setAside[i].ID] = append(aside[setAside[i].ID], setAside[i])
+	}
+	for _, values := range view.All() {
+		all := slices.Concat(values, aside[values[0].ID])
+		others := otherValues(all)
+		if values[0].Deleted {
+			others = wordsNotDeleted(&values[0], others)
 		}
+		if (values[0].Deleted && len(others) == 0) || x.withholds(all) {
+			continue
+		}
+		marks = append(marks, exportedMark{mark: values[0].Mark, others: others})
 	}
 	slices.SortStableFunc(marks, func(a, b exportedMark) int {
 		return cmp.Or(cmp.Compare(exportRank(&a.mark), exportRank(&b.mark)), a.mark.At.Compare(b.mark.At), strings.Compare(a.mark.ID, b.mark.ID))
 	})
-	return marks, view.Incomplete(), nil
+	return marks, len(view.Problems) > 0 || asideErr != nil, nil
+}
+
+// withholds says the gate keeps one of values in.
+func (x *exporter) withholds(values []machinemarks.Line) bool {
+	for i := range values {
+		if _, ok := x.citation(&values[i].Mark); !ok {
+			return true
+		}
+	}
+	return false
 }
 
 // exportRank is where the group of a mark stands in an export: what the reader
 // still has to answer comes first.
 func exportRank(m *machinemarks.Mark) int { return slices.Index(pages.MarkKinds, note.KindOf(m)) }
 
-// otherValues are the values of a mark that do not count, newest first: the
-// others of a conflict and the values set aside. A value that says what an
+// otherValues are the values of a mark that do not count, newest first, where
+// values are all of it with the one that counts first. A value that says what an
 // earlier one said, or what the mark says, is not said twice.
-func otherValues(values, aside []machinemarks.Value) []machinemarks.Value {
-	all := slices.Concat(values[1:], aside)
-	slices.SortStableFunc(all, func(a, b machinemarks.Value) int {
-		return cmp.Or(b.Time.Compare(a.Time), strings.Compare(b.Writer, a.Writer), cmp.Compare(b.Rev, a.Rev))
-	})
+func otherValues(values []machinemarks.Line) []machinemarks.Line {
+	others := slices.Clone(values[1:])
+	slices.SortStableFunc(others, func(a, b machinemarks.Line) int { return machinemarks.Compare(&b, &a) })
 	seen := map[string]bool{valueKey(&values[0].Mark): true}
-	return slices.DeleteFunc(all, func(v machinemarks.Value) bool {
-		key := valueKey(&v.Mark)
+	return slices.DeleteFunc(others, func(l machinemarks.Line) bool {
+		key := valueKey(&l.Mark)
 		defer func() { seen[key] = true }()
 		return seen[key]
 	})
+}
+
+// wordsNotDeleted is what an export prints of a deleted mark, which is nothing
+// unless one of others says words the deletion does not carry: another computer
+// may have written them before it knew of the deletion. The deletion is then
+// printed first, as a value like them.
+func wordsNotDeleted(deletion *machinemarks.Line, others []machinemarks.Line) []machinemarks.Line {
+	others = slices.DeleteFunc(others, func(l machinemarks.Line) bool {
+		return l.Deleted || l.Body == "" || l.Body == deletion.Body
+	})
+	if len(others) == 0 {
+		return nil
+	}
+	return slices.Insert(others, 0, *deletion)
 }
 
 // valueKey is what a value says, for telling one that repeats another: its
@@ -203,13 +224,17 @@ func (x *exporter) write(marks []exportedMark) string {
 	return b.String()
 }
 
-// entry is one mark: its citation, and the other values of it after.
+// entry is one mark: its citation, and the other values of it after. A deleted
+// one is cited without the words it was deleted with.
 func (x *exporter) entry(e *exportedMark) string {
 	cite, ok := x.citation(&e.mark)
 	if !ok {
 		// The gate was asked of this mark when it was read, and nothing it
 		// answers changes while one export is made.
 		panic("main: a mark the gate let in is withheld")
+	}
+	if e.mark.Deleted {
+		cite.Words = ""
 	}
 	text := note.Cite(&cite, x.lang, func(markdown string) string {
 		return x.snap.Render(e.mark.Path, markdown, x.lang).HTML
@@ -233,13 +258,13 @@ func (x *exporter) entry(e *exportedMark) string {
 // otherLine is one value of a mark that does not count, as an item of a list:
 // when it was written, what it is, where it stood when that is not where the
 // mark stands, and the reader's words in it.
-func (x *exporter) otherLine(v *machinemarks.Value, shown *machinemarks.Mark) string {
-	line := "- " + v.Time.UTC().Format(exportTimeLayout) + ": "
-	if v.Mark.Deleted {
+func (x *exporter) otherLine(v *machinemarks.Line, shown *machinemarks.Mark) string {
+	line := "- " + v.Written.Format(exportTimeLayout) + ": "
+	if v.Deleted {
 		return line + exportDeleted
 	}
 	line += stateWord(&v.Mark) + "."
-	if v.Mark.Path != shown.Path || v.Mark.Anchor != shown.Anchor {
+	if v.Path != shown.Path || v.Anchor != shown.Anchor {
 		// The place is written as every place is, and the gate was asked of it
 		// with the rest of the value when the mark was read.
 		cite, ok := x.citation(&v.Mark)
@@ -247,15 +272,15 @@ func (x *exporter) otherLine(v *machinemarks.Value, shown *machinemarks.Mark) st
 			panic("main: a value the gate let in is withheld")
 		}
 		place := note.Cite(&note.Citation{Title: cite.Title, Path: cite.Path, Section: cite.Section}, x.lang, func(markdown string) string {
-			return x.snap.Render(v.Mark.Path, markdown, x.lang).HTML
+			return x.snap.Render(v.Path, markdown, x.lang).HTML
 		})
 		line += " " + place
-		if words := splitWords(v.Mark.Body); len(words) > 0 {
+		if words := splitWords(v.Body); len(words) > 0 {
 			line += "\n  " + strings.Join(words, "\n  ")
 		}
 		return line
 	}
-	words := splitWords(v.Mark.Body)
+	words := splitWords(v.Body)
 	if len(words) == 0 {
 		return line
 	}

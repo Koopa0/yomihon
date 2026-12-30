@@ -25,7 +25,7 @@ import (
 // The boundary walk reads every shipped package of this module with its types,
 // on each system the release is built for, and holds each use of a name of the
 // standard library to what a reader trusts yomihon for: only the two packages
-// that write name what changes a file; the environment is read through os,
+// that write, and the one they replace a file with, name what changes a file; the environment is read through os,
 // syscall or os/user only where the rules below allow; the network is named
 // only by the server's own names; and what an agent is handed leaves through a
 // sealed payload. A use is judged by what it resolves to, not by how it is
@@ -43,6 +43,8 @@ const (
 	rawWriter = module + "/internal/mark/confdir"
 	// machineFileWriter writes this machine's file of marks in the vault.
 	machineFileWriter = module + "/internal/mark/machinefile"
+	// fileReplacer replaces a file in a folder the two writers opened.
+	fileReplacer = module + "/internal/mark/atomicfile"
 	// systemCalls holds the system calls syscall no longer adds, and its names
 	// are judged the way syscall's are.
 	systemCalls = "golang.org/x/sys"
@@ -54,29 +56,27 @@ const (
 // writer is a package that may write, and the type each of its exported
 // functions that writes is handed, so a write goes where that type was pointed.
 type writer struct {
+	// dir names a type of the package, or of the standard library's as os.Root.
 	dir string
-	// may reports what the package may name beyond readOnly; nil is anything.
-	may func(key string) bool
+	// may is what the package may name beyond readOnly; nil is anything.
+	may []string
 }
 
 var writers = map[string]writer{
 	rawWriter: {dir: "Dir"},
-	// machinefile writes through the root it opens and the files that root
-	// opens. On Windows it also reopens a folder by its path to flush it, with
-	// the names of flushWindows. Which file it writes is held by its own tests.
-	machineFileWriter: {dir: "Folder", may: func(key string) bool {
-		return key == "os.OpenRoot" || strings.HasPrefix(key, "os.Root.") || strings.HasPrefix(key, "os.File.") ||
-			strings.HasPrefix(key, "os.O_") || slices.Contains(flushWindows, strings.TrimPrefix(key, systemCalls+"/windows."))
+	// machinefile makes the folders on the way and leaves the file itself to
+	// atomicfile. Which file that is is held by its own tests.
+	machineFileWriter: {dir: "Folder", may: []string{"os.Root.MkdirAll"}},
+	// atomicfile writes in the folder it is handed open. On Windows it opens that
+	// folder again by its path, to flush it.
+	fileReplacer: {dir: "os.Root", may: []string{
+		"os.Root.OpenFile", "os.Root.Remove", "os.Root.Rename", "os.O_WRONLY", "os.O_CREATE", "os.O_EXCL", "os.File.Write", "os.File.Sync",
+		systemCalls + "/windows.UTF16PtrFromString", systemCalls + "/windows.CreateFile", systemCalls + "/windows.GENERIC_WRITE",
+		systemCalls + "/windows.FILE_SHARE_READ", systemCalls + "/windows.FILE_SHARE_WRITE", systemCalls + "/windows.FILE_SHARE_DELETE",
+		systemCalls + "/windows.OPEN_EXISTING", systemCalls + "/windows.FILE_FLAG_BACKUP_SEMANTICS",
+		systemCalls + "/windows.FlushFileBuffers", systemCalls + "/windows.CloseHandle",
+		systemCalls + "/windows.ERROR_ACCESS_DENIED", systemCalls + "/windows.ERROR_SHARING_VIOLATION",
 	}},
-}
-
-// flushWindows are the names of golang.org/x/sys/windows machinefile uses to
-// flush a folder and to tell a rename's passing failures from lasting ones.
-var flushWindows = []string{
-	"ByHandleFileInformation", "CloseHandle", "CreateFile", "ERROR_ACCESS_DENIED", "ERROR_FILENAME_EXCED_RANGE",
-	"ERROR_SHARING_VIOLATION", "FILE_FLAG_BACKUP_SEMANTICS", "FILE_FLAG_OPEN_REPARSE_POINT", "FILE_SHARE_DELETE",
-	"FILE_SHARE_READ", "FILE_SHARE_WRITE", "FlushFileBuffers", "GENERIC_WRITE", "GetFileInformationByHandle",
-	"GetFinalPathNameByHandle", "Handle", "MAX_LONG_PATH", "OPEN_EXISTING", "UTF16ToString",
 }
 
 // reachesFilesystem reports whether a package can change a file or run a
@@ -102,7 +102,7 @@ var readOnly = []string{
 	"os.Stat", "os.ReadFile", "os.DirFS", "os.OpenRoot", "os.SameFile",
 	"os.DevNull", "os.ModeCharDevice", "os.ModeSymlink",
 	"os.File.Close", "os.File.Read", "os.File.Seek", "os.File.Stat",
-	"os.Root.Close", "os.Root.FS", "os.Root.Lstat", "os.Root.Open", "os.Root.OpenRoot", "os.Root.Stat",
+	"os.Root.Close", "os.Root.FS", "os.Root.Lstat", "os.Root.Name", "os.Root.Open", "os.Root.OpenRoot", "os.Root.Stat",
 	"syscall.EPIPE", "syscall.ECONNRESET", "syscall.SIGTERM",
 }
 
@@ -214,6 +214,8 @@ var placeRules = []placeRule{
 		"decodes YAML, and a note's frontmatter is decoded once, in internal/vault"},
 	{named(rawWriter + ".At"), []string{"internal/mark/confdir/"},
 		"makes a configuration directory at any path, for a test; shipped code takes confdir.Platform"},
+	{named(fileReplacer + ".*"), []string{"internal/mark/atomicfile/", "internal/mark/confdir/", "internal/mark/machinefile/"},
+		"replaces a file in any folder it is handed, and only the two writers hand it one"},
 	{named("net/http.NotFound"), nil, "writes the standard library's own sentence; take one from internal/wording"},
 }
 
@@ -471,7 +473,7 @@ func refusedUses(u *unit) []site {
 			found = append(found, u.at(id.Pos(), what))
 			continue
 		}
-		if isWriter && (w.may == nil || w.may(sym.key)) {
+		if isWriter && (w.may == nil || slices.Contains(w.may, sym.key)) {
 			continue
 		}
 		if what, refused := refusal(sym, obj); refused {
@@ -529,7 +531,7 @@ func shape(u *unit) []site {
 			continue
 		}
 		if sym, ok := resolve(obj); ok && !slices.Contains(writerQueries, sym.key) {
-			if _, refused := refusal(sym, obj); refused {
+			if _, refused := refusal(sym, obj); refused || sym.path == fileReplacer && u.path != fileReplacer {
 				holders[i].writes = true
 			}
 		}
@@ -555,6 +557,11 @@ func shape(u *unit) []site {
 		}
 	}
 	dir := u.pkg.Scope().Lookup(w.dir)
+	if path, name, elsewhere := strings.Cut(w.dir, "."); elsewhere {
+		if i := slices.IndexFunc(u.pkg.Imports(), func(p *types.Package) bool { return p.Path() == path }); i >= 0 {
+			dir = u.pkg.Imports()[i].Scope().Lookup(name)
+		}
+	}
 	var found []site
 	for _, h := range holders {
 		if !h.writes || !h.obj.Exported() {

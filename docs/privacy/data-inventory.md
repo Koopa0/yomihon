@@ -19,14 +19,14 @@ this document.
 | Parsed notes, rendered HTML, diagnostics, graph, search index | Process memory, rebuilt from the vault | Until the snapshot is replaced or the process exits | The process and the request being served |
 | HTTP method, path, query, headers, mark forms; CLI flags and arguments | Request and output buffers | The request or action | The local caller |
 | `slog` records: address, vault root, rules file state, scan and render failures; the marks directory's absolute path when reading or writing a file in it fails, and the note path the caller submitted when a bookmark is refused | stderr | Not persisted by yomihon | Whatever captures the terminal |
-| The reader's highlights, thoughts and questions — `reader-notes/.yomihon/marks/<machine id>.jsonl` in the vault: one append-only file of JSON lines for each computer, which that computer alone writes and the others only read. A line holds the format number, the machine id and the code of the process that wrote it, a revision number, which revisions of other writers' lines the page had read, the time, a checksum and the mark: a random id, its kind, a note path, an anchor id, when it was made, a deleted flag, and, for a highlight, a question or a thought, the words the reader chose with a little of what stood on either side, the content identity of the note's bytes, the words the reader wrote, and when a question was resolved. A question marked on a whole section carries only the kind, id, path, anchor and time | The vault, in its own folder `reader-notes/`, which the scan leaves out; it is the one place yomihon writes in a vault. Git carries it to other computers when the reader commits and pushes | Until the reader deletes the mark, which stays in the file as a deleted line so that an older copy of the file does not bring it back; no expiry. Words that were committed stay in git history after they are deleted. Up to 5,000 marks that are not deleted, of every computer, a line up to 64 KiB, this computer's file up to 20,000 lines, and a file past 16 MiB is not read. A crash can strand a temporary file in that folder, which the next write removes | Whatever can read the vault: the same OS account, other computers that pull it, an agent or program given the vault. Another computer's lines are untrusted data and are drawn escaped. The local reading client receives marks, with the reader's words, over `GET /mark/{id}` and in the pages that draw them; `yomihon marks` writes the questions' path, anchor and time outside withheld ground to its caller, and `yomihon marks --export` writes the marks themselves, the reader's words among them, to its caller (below) |
-| The reader's bookmark and finished notes — `progress.json` and its adjacent `.progress-*.json` in the same per-vault directory, holding that vault's absolute path; the one bookmark, when there is one: a note path, an anchor id, a distance below it, the content identity of the bytes that were on screen, and when it was set; and the notes the reader has finished, each a note path and when. It is written when the reader adds, moves, removes or puts back the bookmark, says a note is finished or takes that back, and, when `yomihon marks --adopt` brings across what was kept for an earlier path, with the bookmark and finished notes found there | The platform's configuration directory, never the vault | Until the reader changes it or deletes the file; yomihon never expires one. A crash can strand a temporary file holding that same content, and nothing removes it | The same OS account |
-| The figure approvals — `figures.json` and its adjacent `.figures-*.json` in the same per-vault directory. Each entry is a figure's vault path, the SHA-256 of the bytes approved, and when; the file also names the vault's absolute path. No figure content is copied | The platform's configuration directory, never the vault | Until `yomihon revoke-figure` removes an entry or the file is deleted; an approval stops applying, without being removed, the moment the figure's bytes change | The same OS account. The reading server reads it on each page and each frame request and never writes it; `approve-figure` and `revoke-figure` write it, owner-only, by sibling-file rename. `check`, `coverage` and `exists` never read it |
-| The reader's list of vaults — `vaults.json` and its adjacent `.vaults-*.json`, directly in `os.UserConfigDir()`/`yomihon`, beside the per-vault directories. For each vault the reader has opened: its id (the name of that vault's directory), its absolute path, the name it was last called (the title of its README only when the rules file lets that file be said, and the folder's name otherwise), when a page of it was last loaded (written at most once a minute) and the loopback port it is served on, which it keeps. An entry that cannot be used (a port that is not one, a path that is not a folder's, an id that is another vault's) is left out and the rest are read, each on the port it had. When the list is next rewritten, and when it could not be read at all, what it was is kept as `vaults.damaged.json` instead of being deleted: byte for byte when it was read, and renamed whole when it was too long or not a regular file. A later one is kept as `vaults.damaged-2.json`, up to `vaults.damaged-8.json`, and never replaces the first; once all eight are taken the last is replaced. The store is `internal/mark/vaults` | The platform's configuration directory, never the vault | Until `yomihon vaults remove` takes an entry out or the file is deleted; yomihon never expires one; a vault removed can be brought back only by the process that removed it, from memory. Set-aside lists stay until they are deleted. A crash can strand a temporary file holding the same content | The same OS account. The running yomihon reads it when its size or modification time changes and writes it, owner-only, by sibling-file rename; `yomihon <dir>` and `yomihon vaults remove` write it, and `yomihon vaults` reads it |
+| The reader's highlights, thoughts and questions — `reader-notes/.yomihon/marks/<machine id>.jsonl` in the vault: one file of JSON lines for each computer, which that computer alone writes and the others only read. There is one line for each mark, holding the format number, when this value was written, which sitting of an edit it came from where there was one, and the mark: a random id, its kind, a note path, an anchor id, when it was made, a deleted flag, and, for a highlight, a question or a thought, the words the reader chose with a little of what stood on either side, the content identity of the note's bytes, the words the reader wrote, and when a question was resolved. A question marked on a whole section carries only the kind, id, path, anchor and times | The vault, in its own folder `reader-notes/`, which the scan leaves out; it is the one place yomihon writes in a vault. Git carries it to other computers when the reader commits and pushes | Until the reader deletes the mark, which stays in the file as a deleted line so that an older copy of the file does not bring it back; no expiry. Words that were committed stay in git history after they are deleted. A file past 16 MiB is neither written nor read. A crash can strand one temporary file in that folder, which the next write replaces | Whatever can read the vault: the same OS account, other computers that pull it, an agent or program given the vault. Another computer's lines are untrusted data and are drawn escaped. The local reading client receives marks, with the reader's words, over `GET /mark/{id}` and in the pages that draw them; `yomihon marks` writes the questions' path, anchor and time outside withheld ground to its caller, and `yomihon marks --export` writes the marks themselves, the reader's words among them, to its caller (below) |
+| The reader's bookmark and finished notes — `progress.json` and, while it is written, `.progress.json.tmp` in the same per-vault directory, holding that vault's absolute path; the one bookmark, when there is one: a note path, an anchor id, a distance below it, the content identity of the bytes that were on screen, and when it was set; and the notes the reader has finished, each a note path and when. It is written when the reader adds, moves, removes or puts back the bookmark, says a note is finished or takes that back, and, when `yomihon marks --adopt` brings across what was kept for an earlier path, with the bookmark and finished notes found there | The platform's configuration directory, never the vault | Until the reader changes it or deletes the file; yomihon never expires one. A crash can strand the temporary file, holding that same content, which the next write replaces | The same OS account |
+| The figure approvals — `figures.json` and, while it is written, `.figures.json.tmp` in the same per-vault directory. Each entry is a figure's vault path, the SHA-256 of the bytes approved, and when; the file also names the vault's absolute path. No figure content is copied | The platform's configuration directory, never the vault | Until `yomihon revoke-figure` removes an entry or the file is deleted; an approval stops applying, without being removed, the moment the figure's bytes change | The same OS account. The reading server reads it on each page and each frame request and never writes it; `approve-figure` and `revoke-figure` write it, owner-only, by sibling-file rename. `check`, `coverage` and `exists` never read it |
+| The reader's list of vaults — `vaults.json` and, while it is written, `.vaults.json.tmp`, directly in `os.UserConfigDir()`/`yomihon`, beside the per-vault directories. For each vault the reader has opened: its id (the name of that vault's directory), its absolute path, the name it was last called (the title of its README only when the rules file lets that file be said, and the folder's name otherwise), when a page of it was last loaded (written at most once a minute) and the loopback port it is served on, which it keeps. An entry that cannot be used (a port that is not one, a path that is not a folder's, an id that is another vault's) is left out and the rest are read, each on the port it had. When the list is next rewritten, and when it could not be read at all, what it was is kept as `vaults.damaged.json` instead of being deleted: byte for byte when it was read, and renamed whole when it was too long or not a regular file. The next damaged list takes its place. The store is `internal/mark/vaults` | The platform's configuration directory, never the vault | Until `yomihon vaults remove` takes an entry out or the file is deleted; yomihon never expires one; a vault removed can be brought back only by the process that removed it, from memory. The damaged list stays until it is deleted. A crash can strand the temporary file, holding the same content, which the next write replaces | The same OS account. The running yomihon reads it when its size or modification time changes and writes it, owner-only, by sibling-file rename; `yomihon <dir>` and `yomihon vaults remove` write it, and `yomihon vaults` reads it |
 | `vaults.lock`, in the same directory — an empty file that the operating system's lock is held on while the list is changed. It holds nothing and names no vault | The platform's configuration directory | Made by the first change and kept; the lock on it is let go when the change ends or the process holding it ends, a crash included | The same OS account. Made by whatever changes the list: the running yomihon, `yomihon <dir>` and `yomihon vaults remove` |
-| `progress.lock`, `figures.lock`, `ledger.lock` and `machine-file.lock`, in each per-vault directory — empty files that the operating system's lock is held on while `progress.json`, `figures.json`, `ledger.jsonl`, or this machine's file of marks in the vault (with the ledger line recorded for it) are changed. Each holds nothing and names no vault | The platform's configuration directory | Made by the first change and kept; the lock on it is let go when the change ends or the process holding it ends, a crash included | The same OS account. Made by whatever changes those files: the running yomihon, `yomihon marks --adopt` (`ledger.lock` only when it writes the ledger), `yomihon approve-figure` and `yomihon revoke-figure`; `machine-file.lock` is taken by `internal/mark/machinemarks` when a route or `--adopt` writes a mark |
-| The ledger — `ledger.jsonl` and its adjacent `.ledger-*.jsonl`, in each per-vault directory: an append-only record of what this machine writes for that vault into its file of marks in the vault, one JSON line each. A line holds its sequence number, the time to the millisecond, its kind, the machine id and the process code that wrote it, on a mark's line the id of that mark, the bytes it keeps (a mark's whole line, the reader's words among them, the whole of this machine's file of marks as a write replaced it, or a line of this machine's own value that a change replaced while it was hidden beside another computer's), as text or, when they are not UTF-8 or base64 is shorter, as base64, and a checksum. `ledger.damaged.jsonl` beside it holds, byte for byte, the lines a compaction found changed after they were written. It is what this computer's marks are put back from, without the reader being asked and without a word to the reader; the routes that write a mark write it, and `yomihon marks --adopt` writes the marks it brings in it, or copies the earlier path's whole when the vault is the one it was kept for | The platform's configuration directory, never the vault | Until the file is deleted; no expiry and no cap. Once it is past 8 MiB and twice what a compaction would leave of it, the next line compacts it: every line is kept but a mark's line that a newer line of the same mark by the same machine supersedes, and a line cut short by a crash is kept as it is. The copies of this machine's file of marks are kept whole for ever; past 1 GiB the ledger is not read and nothing more is recorded. A compaction killed part way can strand a `.ledger-*.jsonl` holding the same records, which the next process to write the ledger removes. The damaged lines moved there stay until deleted | The same OS account. Written only through `internal/mark/confdir`; read by the reading server, to put back the marks git took out of this computer's file, and by `yomihon marks --adopt`, which reads the earlier path's. It holds the reader's words, as the file in the vault does, and is not in the vault, so git neither carries nor removes it |
-| The machine id — 8 random hexadecimal digits, made at a vault's first write and kept as a `header` line of that vault's ledger, with a code for each process of yomihon that has written for it. It is the name of this computer's file of marks in the vault and the `m` of each line, the process code the `s`. It is not derived from the host, the user or a path, and it names none of them | The ledger in the per-vault directory of the configuration directory, and, as a file name and in each line, the vault | Until the ledger is deleted, when the next write makes a new one; also replaced, and said to the log, when a line under it that none of this computer's processes wrote shows that another computer holds a copy of this configuration. What was written under the old id stays this computer's and is carried into the file of the new one | The same OS account for the ledger; whatever can read the vault for the file name and the lines |
+| `progress.lock`, `figures.lock` and `marks.lock`, in each per-vault directory — empty files that the operating system's lock is held on while `progress.json`, `figures.json`, or the ledger and this computer's file of marks in the vault are changed. Each holds nothing and names no vault | The platform's configuration directory | Made by the first change and kept; the lock on it is let go when the change ends or the process holding it ends, a crash included | The same OS account. Made by whatever changes those files: the running yomihon, `yomihon marks --adopt`, `yomihon approve-figure` and `yomihon revoke-figure` |
+| The ledger — `ledger.jsonl` and `set-aside.jsonl`, in each per-vault directory. The first is exactly the lines this computer's file of marks in the vault should hold, the reader's words among them, replaced whole before that file is. The second is only added to: the lines a write was about to take out of the two files, which are a value that differed from the newest one and lost, a value another computer's hid and a change replaced, and a line that could not be read. The marks git took out of this computer's file are put back from the first, without a word to the reader | The platform's configuration directory, never the vault | Until the files are deleted; no expiry. `ledger.jsonl` holds up to 16 MiB; `set-aside.jsonl` has no cap, and past 16 MiB is added to and not read | The same OS account. Read and written by the reading server; `yomihon marks` reads them, and `--adopt` reads the earlier path's and writes this one's. They hold the reader's words, as the file in the vault does, and are not in the vault, so git neither carries nor removes them |
+| The machine id — `machine-id` in each per-vault directory: 8 random hexadecimal digits, made at a vault's first mark. It is the name of this computer's file of marks in the vault. It is not derived from the host, the user or a path, and it names none of them | The per-vault directory of the configuration directory, and, as a file name, the vault | Until the file is deleted, when the next write makes a new one. A second computer that was given a copy of the configuration directory writes under the same id: nothing is lost, and where both changed one mark the older value is set aside | The same OS account for the file; whatever can read the vault for the name |
 | `instance.json`, in the same directory — a running yomihon's record of itself: its process id, the starting port it holds and when it started | The platform's configuration directory | Until the process ends, which removes it; one a crash leaves names a process that is gone, and is ignored | The same OS account. Written by the running yomihon, read by `yomihon <dir>` to find it |
 | A proposed thought note's frontmatter and `based_on` link | The response's read-only text field; the OS clipboard when the reader copies it; the `obsidian://new` URI when the reader chooses that handoff | The page lifetime; clipboard and external-editor policies own their copies | The local browser, clipboard, and selected editor |
 
@@ -49,13 +49,15 @@ About those rows:
   and a read creates nothing there, except that a page that reads the marks may put back into this computer's own file, at most every few seconds, the marks git took out of it. A write is refused when `reader-notes` is a
   link, is not a folder or is read-only, and the reader is told only that the mark could not be kept; why goes to the log. yomihon
   never edits, creates or deletes a note of the reader's or an agent's; the only
-  vault paths it writes are under `reader-notes/.yomihon/marks/`. Lines of other
-  computers are shown even when older or newer than this version when they can
-  be; lines it cannot read are counted and logged, never dropped. A mark that two
+  vault paths it writes are under `reader-notes/.yomihon/marks/`. A line it
+  cannot read is passed over, and the log says so; one of this computer's own is
+  set aside whole before its file is next written, and one of another computer's
+  stays in that computer's file, which is not read past its thousandth such line.
+  A mark that two
   computers edited differently keeps every value, never overwritten silently: the
   other computer's in its own file, and this computer's own that a later change
   replaces while hidden, set aside whole in the ledger first; the reader
-  sees the newest live one and nothing says there
+  sees the newest and nothing says there
   is another. The file is the reader's words: committed to git, they
   stay in its history, and a program or agent that can read the vault can read
   them.
@@ -70,60 +72,30 @@ About those rows:
   longer than its cap is treated as one that cannot be read. Deleting the
   per-vault directory clears the bookmark, the finished notes, the ledger and
   the machine id, not the marks in the vault.
-- **The ledger is this computer's record of the marks.** One line for each change,
-  per vault, in the configuration directory, where git cannot take it back. A
-  line is recorded before the file in the vault is written, so it is the commit
-  point; when git removes marks from this computer's own file, the next page that
-  reads the marks writes them back, with nothing said to the reader and a line
-  in the log. It is on the same computer as the
-  vault, so it does not survive that computer's failure, and it holds the
-  reader's words as the file does.
+- **The ledger is this computer's own copy of the marks.** It is in the
+  configuration directory, where git cannot take it back, and is written before
+  the file in the vault; when git removes marks from this computer's own file,
+  the next page that reads the marks writes them back, with nothing said to the
+  reader and a line in the log. It is on the same computer as the vault, so it
+  does not survive that computer's failure.
 - **Reading the marks without yomihon.** The files are JSON lines, and the
-  rule for which line of a mark counts is one `jq` can follow. Run this in the
-  vault's folder (the program is `internal/mark/machinemarks/read-marks.jq`,
-  which the tests run against what yomihon reads):
+  latest line of a mark is the one that counts. Run this in the vault's folder;
+  Linux and Windows need `jq` installed:
 
 ```sh
-jq -c -n -R '[inputs | fromjson? | select(type == "object" and .fmt == 1 and (.mark.id | type) == "string")]
-| map(. + {w: (.m + "/" + (.s // ""))})
-| unique_by([.w, .rev, .mark.id])
-| group_by(.mark.id)
-| map(
-    . as $group
-    | [ $group[] | . as $line
-        | select(
-            any($group[] | . as $other
-                | ($other.w == $line.w and $other.rev > $line.rev)
-                  or ($other.w != $line.w and (($other.seen // {})[$line.w] // 0) >= $line.rev))
-            | not
-          )
-      ]
-    | if length == 0 then ($group | group_by(.w) | map(max_by(.rev))) else . end
-    | sort_by([.t, .w, .rev]) | reverse
-    | (map(.mark.deleted != true) | index(true) // 0) as $first
-    | [.[$first]] + .[:$first] + .[$first + 1:]
-    | {id: .[0].mark.id, mark: .[0].mark, conflict: (.[1:] | map(.mark))}
-  )
-| .[]' reader-notes/.yomihon/marks/*.jsonl
+jq -c -n -R '[inputs | fromjson? | select(type == "object" and .v == 1)]
+| group_by(.id)[] | max_by([.at, .deleted != true])
+| select(.deleted != true)' reader-notes/.yomihon/marks/*.jsonl
 ```
-
-It prints one object for each mark: the value that counts (`mark`) and the
-other values that two computers' differing edits left (`conflict`), which no page of the reader shows. It does not check the checksum of a
-line, hold a field to the bounds yomihon holds it to, or read this computer's
-ledger, so a line changed by hand is read by it and not by yomihon, and what
-git took out of the working tree is not seen. Linux and Windows need `jq`
-installed.
 
 - **What a program that reads the files directly gets, with no export.** The
   privacy declaration binds what yomihon says, not what the account can read. A
   program or agent that can open the vault reads every mark's words, a
   question's included, from the machine files, and a mark the reader deleted
   stays there whole, its words with it, as a line marked deleted. The ledger in
-  the configuration directory, outside the vault, holds every change this
-  computer made, each with the words it had then, and the values it set aside,
-  and is read by any program of the same account. Such a program can also write
-  a machine file; yomihon finds a line that was changed (its checksum does not
-  fit) and counts it, and cannot prevent it. Keeping the words from a program
+  the configuration directory holds this computer's marks again and the values
+  it set aside, and is read by any program of the same account. Such a program
+  can also write a machine file, and yomihon reads what it wrote. Keeping the words from a program
   that reads files takes the operating system: another account, another
   working directory, permissions or a sandbox.
 
@@ -131,27 +103,27 @@ installed.
   reader's own files.** The marks are in the vault and move with it. The
   bookmark, the finished notes and the ledger are in a directory named from the
   vault's path, so a vault that moved has none of them until they are brought
-  across. The command reads the directory the earlier path names, whose
-  `progress.json`, where there is one, has to record that path, and writes two
-  places: `progress.json` and the ledger in this vault's own directory, and
-  this computer's file of marks in the vault. It brings the bookmark, a
-  finished note or a mark only when it is on a note this folder holds and the
-  rules let be read, because one on a note this folder has not got, or on
-  ground it withholds, would reach the list as a path this folder's rules never
-  judged. When a folder is still at the earlier path, what that folder's rules
-  withhold is left behind too, and rules there that cannot be read refuse the
-  command. The ledger is carried whole, `ledger.jsonl` and the lines set aside
-  beside it, only into the vault it was kept for: one that has no ledger of its
-  own, holds the file of marks that ledger wrote, and would get no mark back
-  from it on a note that is refused. Otherwise the ledger is read for its
-  marks, each is asked about like the rest, and what may come is written as new
-  lines of this computer's, leaving out a mark the vault already has in any
-  form. The earlier directory is only read, never changed. Figure approvals are
-  not carried: a permission about a folder's figures is given again in the new
-  place. The command says only that it adopted, and no count, since a count
-  would say how many marks were refused. Run again, it brings back a bookmark
-  or a finished note that was cleared here since; a mark deleted here stays
-  deleted.
+  across. The command reads what is kept for the earlier path and writes this
+  vault's own. The marks are united the way a file of this computer's is: the
+  newest of each stays, so what was marked here since the move is kept, and a
+  value that loses is set aside. The bookmark comes across where there is none
+  here, and the finished notes that are not here yet. A refusal brings nothing
+  of any of them.
+  Marks come only into the vault that holds the file they were written in,
+  which a folder that moved does: the path is the caller's word, and another
+  folder's marks, made under rules this one does not know, are refused, with
+  nothing written and nothing printed of them. What is printed afterwards goes
+  through this folder's own rules like any list. The earlier directory is only
+  read, never changed. Marks of a folder that was cloned again, before the file
+  they are in was ever committed, are refused by the same rule: copying that
+  directory's `ledger.jsonl` into the clone as
+  `reader-notes/.yomihon/marks/<its machine-id>.jsonl` brings them back. Where
+  no mark was ever made at the earlier path there is no file to know the folder
+  by: the bookmark and the finished notes are then taken on the caller's word,
+  and refused while another folder is still at that path. Figure
+  approvals are not carried: a permission about a folder's figures is given
+  again in the new place. Run again, the command brings back a bookmark or a
+  finished note that was cleared here since; a mark deleted here stays deleted.
 - **`yomihon marks` hands the reader's marks to whoever runs it.** It lists
   each marked location — the note's path, the anchor and the words of the
   heading or drill card it names, the note's title, a wikilink,
@@ -199,12 +171,15 @@ installed.
   from the vault's root, the name of the section, and the words the reader
   wrote, grouped as open questions, thoughts, highlights and resolved
   questions; it names no vault, no folder on this machine, and no time of its
-  own. Where two computers changed a mark differently it also writes every other
-  value of it, and the values this computer set aside in the ledger, each under
+  own. Where the files hold other values of a mark, another computer's or an
+  earlier one of this computer's that it set aside, it writes those too, each under
   its mark with the time it was written (in UTC) and its state, and a deleted
   one as `deleted.`; it does not say which computer wrote a value. A mark is
   written once, whatever number of files hold lines of it, and a value that
-  repeats another is not written again. Text that the vault or another computer
+  repeats another is not written again. A deleted mark is left out, unless one of
+  its other values says words the deletion does not carry, as when another
+  computer wrote them before it knew of the deletion: it is then written with no
+  words of its own, `deleted.` and those values under it. Text that the vault or another computer
   wrote and a terminal would act on (control characters, line separators,
   direction marks) is written out as `\uXXXX`, so the output cannot send an
   escape sequence to the terminal it is read on.
@@ -257,8 +232,8 @@ installed.
   source identity, relocation, sentence reconstruction, or lossless recovery.
   The only backup is git, once the reader commits and pushes, and the local
   ledger. Deletion, `git clean` or a machine failure can lose marks that were
-  never committed. An unreadable file of this computer's marks produces a
-  visible failure and is not replaced by the next change. The marks and the
+  never committed. A file of this computer's marks that cannot be read is said in
+  the log and is not replaced by the next change. The marks and the
   bookmark are in separate files, so damage to one does not cost the other.
 - **Nothing is request-logged.** Note bodies and raw search queries never reach
   a log. A failed query records its byte count and filter keys.

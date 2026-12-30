@@ -43,9 +43,6 @@ type readingSite struct {
 	// nothing here and is wrong.
 	snapshots *snapshot.Store
 	source    *vault.Reader
-	// kept holds the reader folder open for the marks; it is let go before the
-	// vault is, and is nil where the process has nowhere to keep marks.
-	kept      *mark.VaultMarks
 	cancel    context.CancelFunc
 	watchers  sync.WaitGroup
 	requestMu sync.Mutex
@@ -253,7 +250,6 @@ func composeReadingSite(ctx context.Context, source *vault.Reader, configDir con
 		handler:   origin.LoopbackOnly(handler),
 		snapshots: store,
 		source:    source,
-		kept:      kept,
 		cancel:    cancel,
 	}
 	site.watchers.Go(func() { site.snapshots.Run(watchCtx) })
@@ -344,9 +340,6 @@ func (site *readingSite) close() error {
 		}
 		site.watchers.Wait()
 		site.requests.Wait()
-		if site.kept != nil {
-			site.closeErr = errors.Join(site.closeErr, site.kept.Close())
-		}
 		if site.source != nil {
 			site.closeErr = errors.Join(site.closeErr, site.source.Close())
 		}

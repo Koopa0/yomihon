@@ -36,13 +36,11 @@ type progressDocument struct {
 	Finished []Finished `json:"finished,omitempty"`
 }
 
-// progress is what progress.json holds, read whole and written whole, and the
-// vault it records.
+// progress is what progress.json holds, read whole and written whole.
 type progress struct {
 	// bookmark is nil when the reader keeps none.
 	bookmark *Bookmark
 	finished []Finished
-	vault    string
 }
 
 // decodeProgress reads a progress.json and holds the bookmark and every finished
@@ -63,7 +61,7 @@ func decodeProgress(data []byte) (progress, error) {
 	if err := checkFinished(doc.Finished); err != nil {
 		return progress{}, err
 	}
-	return progress{bookmark: doc.Bookmark, finished: doc.Finished, vault: doc.Vault}, nil
+	return progress{bookmark: doc.Bookmark, finished: doc.Finished}, nil
 }
 
 func checkFinished(held []Finished) error {

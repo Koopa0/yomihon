@@ -9,7 +9,6 @@ package approval
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -199,11 +198,9 @@ func without(held []Approval, relPath string) []Approval {
 }
 
 // exclusive runs change as the only writer of the approvals, in this process
-// and in any other on the same directory: the lock lets this process's writers
-// through in the order they asked. The store's methods take no context, so the
-// wait for the lock is bounded by confdir.LockWait alone.
+// and in any other on the same directory.
 func (s *Store) exclusive(change func() error) error {
-	return confdir.Exclusive(context.Background(), s.dir, lockFile, confdir.LockWait, change)
+	return confdir.Exclusive(s.dir, lockFile, change)
 }
 
 // write installs the whole list. It refuses one the next read would refuse, so

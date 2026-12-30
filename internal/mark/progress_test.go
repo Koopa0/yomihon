@@ -1,284 +1,280 @@
 package mark_test
 
 import (
+	"encoding/json"
 	"errors"
-	"fmt"
-	"log/slog"
 	"net/http"
-	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
-	"github.com/google/go-cmp/cmp"
-
 	"github.com/koopa0/yomihon/internal/mark"
-	"github.com/koopa0/yomihon/internal/mark/confdir"
-	"github.com/koopa0/yomihon/internal/wording"
 )
 
-func (r *rig) progressPath() string { return filepath.Join(r.store.Dir(), "progress.json") }
-
-func (r *rig) progress() string { return contents(r.t, r.progressPath()) }
-
-// placeIn is the request that keeps the bookmark in note.
-func placeIn(note string) fields {
-	return fields{"path": note, "anchor": "section-one", "offset": 420, "identity": anIdentity}
+func aPlace() *mark.Bookmark {
+	return &mark.Bookmark{RelPath: aNote, Anchor: "section-one", Offset: 420, Identity: anIdentity, At: time.Date(2026, 9, 17, 10, 0, 0, 0, time.UTC)}
 }
 
-type moved struct {
+func progressPath(s *mark.Store) string { return filepath.Join(s.Dir(), "progress.json") }
+
+func finishedNotes(t *testing.T, s *mark.Store) (names []string) {
+	t.Helper()
+	held, err := s.FinishedNotes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range held {
+		names = append(names, f.RelPath)
+	}
+	return names
+}
+
+// The bookmark and the finished notes are in one file, and neither replaces the
+// other. What is already so writes nothing.
+func TestTheBookmarkAndTheFinishedNotesAreKept(t *testing.T) {
+	t.Parallel()
+	c := newComputer(t)
+	store, _ := c.open()
+	if _, had, err := store.ClearBookmark(); had || err != nil {
+		t.Errorf("ClearBookmark where there is none = %t, %v", had, err)
+	}
+	if err := store.SetFinished("Notes/a.md", false); err != nil {
+		t.Error(err)
+	}
+	if made := tree(t, c.config); len(made) > 0 {
+		t.Errorf("changing nothing made %v", made)
+	}
+	for _, note := range []string{"Notes/c.md", "Notes/a.md", "Notes/b.md"} {
+		if err := store.SetFinished(note, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, later := aPlace(), aPlace()
+	later.RelPath, later.At = "Notes/z.md", first.At.Add(time.Hour)
+	if _, had, err := store.MoveBookmark(first, nil); had || err != nil {
+		t.Fatalf("the first MoveBookmark = %t, %v; want nothing replaced", had, err)
+	}
+	before := contents(t, progressPath(store))
+	if err := store.SetFinished("Notes/a.md", true); err != nil || contents(t, progressPath(store)) != before {
+		t.Errorf("finishing a finished note changed the file, %v", err)
+	}
+	if previous, had, err := store.MoveBookmark(later, nil); !had || err != nil || previous != *first {
+		t.Errorf("MoveBookmark = %v, %t, %v; want the one it replaced", previous, had, err)
+	}
+	again, _ := c.open()
+	if held, found, err := again.Bookmark(); !found || err != nil || held != *later {
+		t.Errorf("the bookmark is %v, %t, %v; want the later", held, found, err)
+	}
+	if removed, had, err := again.ClearBookmark(); !had || err != nil || removed != *later {
+		t.Errorf("ClearBookmark = %v, %t, %v; want the later", removed, had, err)
+	}
+	if err := again.SetFinished("Notes/a.md", false); err != nil {
+		t.Error(err)
+	}
+	if got, want := finishedNotes(t, store), []string{"Notes/c.md", "Notes/b.md"}; !slices.Equal(got, want) {
+		t.Errorf("the finished notes are %q, want %q", got, want)
+	}
+}
+
+func TestWhatTheProgressFileCannotHoldIsRefused(t *testing.T) {
+	t.Parallel()
+	c := newComputer(t)
+	store, _ := c.open()
+	for name, spoil := range map[string]func(*mark.Bookmark){
+		"a path that climbs out":               func(b *mark.Bookmark) { b.RelPath = "../outside.md" },
+		"an anchor that could cut the address": func(b *mark.Bookmark) { b.Anchor = "here#elsewhere" },
+		"an offset past any document":          func(b *mark.Bookmark) { b.Offset = 1 << 30 },
+		"an identity that is not one":          func(b *mark.Bookmark) { b.Identity = "not-a-digest" },
+		"no time":                              func(b *mark.Bookmark) { b.At = time.Time{} },
+	} {
+		b := aPlace()
+		spoil(b)
+		if _, _, err := store.MoveBookmark(b, nil); !errors.Is(err, mark.ErrInvalid) {
+			t.Errorf("MoveBookmark with %s = %v, want ErrInvalid", name, err)
+		}
+	}
+	if err := store.SetFinished("../outside.md", true); !errors.Is(err, mark.ErrInvalid) {
+		t.Errorf("SetFinished of a path that climbs out = %v, want ErrInvalid", err)
+	}
+	if made := tree(t, c.config); len(made) > 0 {
+		t.Errorf("a refusal made %v", made)
+	}
+	var many []string
+	for i := range 10000 {
+		many = append(many, `{"path":"n`+strconv.Itoa(i)+`.md","at":"2026-09-17T10:00:00Z"}`)
+	}
+	writeFile(t, progressPath(store), `{"version":1,"vault":"/v","finished":[`+strings.Join(many, ",")+`]}`)
+	if err := store.SetFinished("one-more.md", true); !errors.Is(err, mark.ErrInvalid) {
+		t.Errorf("finishing more notes than the file may hold = %v, want ErrInvalid", err)
+	}
+}
+
+// The file is the reader's only record of where they were. One that cannot be
+// read is said to be so and is not written over.
+func TestAProgressFileThatCannotBeReadIsNotReplaced(t *testing.T) {
+	t.Parallel()
+	finished := `{"path":"a.md","at":"2026-09-17T10:00:00Z"}`
+	for name, body := range map[string]string{
+		"not JSON":              "this is not a file yomihon wrote\n",
+		"empty":                 "",
+		"another version":       `{"version":99,"vault":"/v","finished":[` + finished + `]}`,
+		"no vault":              `{"version":1,"finished":[` + finished + `]}`,
+		"two values":            `{"version":1,"vault":"/v"} {}`,
+		"a bookmark of nothing": `{"version":1,"vault":"/v","bookmark":{}}`,
+		"an unknown field":      `{"version":1,"vault":"/v","streak":3}`,
+		"a note twice":          `{"version":1,"vault":"/v","finished":[` + finished + `,` + finished + `]}`,
+		"a path that climbs":    `{"version":1,"vault":"/v","finished":[{"path":"../a.md","at":"2026-09-17T10:00:00Z"}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			store, _ := newComputer(t).open()
+			writeFile(t, progressPath(store), body)
+			if _, _, err := store.Bookmark(); !errors.Is(err, mark.ErrUnreadable) {
+				t.Errorf("Bookmark = %v, want ErrUnreadable", err)
+			}
+			if _, _, err := store.MoveBookmark(aPlace(), nil); !errors.Is(err, mark.ErrUnreadable) {
+				t.Errorf("MoveBookmark = %v, want ErrUnreadable", err)
+			}
+			if got := contents(t, progressPath(store)); got != body {
+				t.Errorf("the file changed to %q", got)
+			}
+		})
+	}
+}
+
+// bookmarkAnswer is what setting a bookmark answers.
+type bookmarkAnswer struct {
 	Bookmark mark.Bookmark  `json:"bookmark"`
 	Previous *mark.Bookmark `json:"previous"`
 }
 
-func (r *rig) putBookmark(body fields) moved {
-	r.t.Helper()
-	return decoded[moved](r.t, r.do(http.StatusOK, http.MethodPut, "/bookmark", body))
+// asSent is a bookmark as a page sends it to put it back, on top of what replaces
+// says is there.
+func asSent(t *testing.T, b *mark.Bookmark, replaces any) string {
+	t.Helper()
+	return asJSON(t, map[string]any{"path": b.RelPath, "anchor": b.Anchor, "offset": b.Offset, "identity": b.Identity, "at": b.At, "replaces": replaces})
 }
 
-// undoing is the request that puts b back where replaces is kept, the time of a
-// bookmark or nil for none.
-func undoing(b *mark.Bookmark, replaces any) fields {
-	return fields{"path": b.RelPath, "anchor": b.Anchor, "offset": b.Offset, "identity": b.Identity, "at": b.At, "replaces": replaces}
+func aBookmarkIn(path string) string {
+	return `{"path":"` + path + `","anchor":"section-one","offset":420,"identity":"` + anIdentity + `"}`
 }
 
-// A move and a deletion are both undone with what they answered, and the file is
-// then as it was, byte for byte.
-func TestTheBookmarkIsMovedClearedAndPutBack(t *testing.T) {
+// An undo of a move or of a clear is taken only where what it replaces is what
+// the page left, so another page's move is not lost.
+func TestTheBookmarkRoutesMoveClearAndPutBack(t *testing.T) {
 	t.Parallel()
-	r := newRig(t)
-	r.do(http.StatusNoContent, http.MethodGet, "/bookmark", nil)
-	r.do(http.StatusNotFound, http.MethodDelete, "/bookmark", nil)
-	if entries, err := os.ReadDir(r.conf); err != nil || len(entries) != 0 {
-		t.Errorf("asking after a bookmark that is not there made %v, %v", entries, err)
+	s := newServer(t, notes{"a.md": "", "b.md": "", "c.md": ""})
+	s.want(http.StatusNoContent, http.MethodGet, mark.BookmarkPath, "")
+	s.want(http.StatusNotFound, http.MethodDelete, mark.BookmarkPath, "")
+	first := decoded[bookmarkAnswer](t, s.want(http.StatusOK, http.MethodPut, mark.BookmarkPath, aBookmarkIn("a.md")))
+	if at := first.Bookmark.At; first.Previous != nil || time.Since(at).Abs() > time.Minute || at.Location() != time.UTC || !at.Equal(at.Truncate(time.Millisecond)) {
+		t.Errorf("the first bookmark was answered %+v, want none before it and a time in UTC to the millisecond", first)
+	}
+	answered := s.want(http.StatusOK, http.MethodGet, mark.BookmarkPath, "")
+	said := decoded[map[string]any](t, answered)
+	delete(said, "at")
+	if asJSON(t, said) != `{"anchor":"section-one","offset":420,"path":"a.md"}` || answered.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("GET says %v with %v, want the place and nothing else, and no copy kept", said, answered.Header())
 	}
 
-	first := r.putBookmark(placeIn(aNote))
-	want := mark.Bookmark{RelPath: aNote, Anchor: "section-one", Offset: 420, Identity: anIdentity, At: first.Bookmark.At}
-	if first.Previous != nil || first.Bookmark != want {
-		t.Errorf("the first bookmark was answered %+v", first)
+	time.Sleep(2 * time.Millisecond) // an undo tells two moves apart by their milliseconds
+	second := decoded[bookmarkAnswer](t, s.want(http.StatusOK, http.MethodPut, mark.BookmarkPath, aBookmarkIn("b.md")))
+	if second.Previous == nil || *second.Previous != first.Bookmark {
+		t.Fatalf("a move answers %+v, want the bookmark it replaced", second)
 	}
-	if at := want.At; time.Since(at) > time.Minute || at.Location() != time.UTC || !at.Equal(at.Truncate(time.Millisecond)) {
-		t.Errorf("the bookmark was kept at %s, want now, in UTC and to the millisecond", at)
+	s.want(http.StatusConflict, http.MethodPut, mark.BookmarkPath, asSent(t, &first.Bookmark, first.Bookmark.At))
+	s.want(http.StatusConflict, http.MethodPut, mark.BookmarkPath, asSent(t, &first.Bookmark, nil))
+	back := decoded[bookmarkAnswer](t, s.want(http.StatusOK, http.MethodPut, mark.BookmarkPath, asSent(t, &first.Bookmark, second.Bookmark.At)))
+	if back.Bookmark != first.Bookmark {
+		t.Errorf("the bookmark put back is %+v, want %+v", back.Bookmark, first.Bookmark)
 	}
-	got := r.do(http.StatusOK, http.MethodGet, "/bookmark", nil)
-	shown := fields{"path": aNote, "anchor": "section-one", "offset": 420.0, "at": want.At.Format(time.RFC3339Nano)}
-	if diff := cmp.Diff(shown, decoded[fields](t, got)); diff != "" || got.Header().Get("Cache-Control") != "no-store" {
-		t.Errorf("GET, cached %q (-want +got):\n%s", got.Header().Get("Cache-Control"), diff)
+	if cleared := decoded[mark.Bookmark](t, s.want(http.StatusOK, http.MethodDelete, mark.BookmarkPath, "")); cleared != first.Bookmark {
+		t.Errorf("DELETE answers %+v, want what was kept", cleared)
 	}
-
-	before := r.progress()
-	time.Sleep(2 * time.Millisecond) // two bookmarks of one millisecond are not told apart
-	second := r.putBookmark(placeIn(otherNote))
-	if second.Previous == nil || *second.Previous != want || second.Bookmark.RelPath != otherNote {
-		t.Fatalf("the move was answered %+v", second)
-	}
-	r.putBookmark(undoing(second.Previous, second.Bookmark.At))
-	if after := r.progress(); after != before {
-		t.Errorf("a move undone left %s, want %s", after, before)
-	}
-	cleared := decoded[mark.Bookmark](t, r.do(http.StatusOK, http.MethodDelete, "/bookmark", nil))
-	r.do(http.StatusNoContent, http.MethodGet, "/bookmark", nil)
-	r.putBookmark(undoing(&cleared, nil))
-	if after := r.progress(); after != before {
-		t.Errorf("a deletion undone left %s, want %s", after, before)
+	s.want(http.StatusConflict, http.MethodPut, mark.BookmarkPath, asSent(t, &first.Bookmark, second.Bookmark.At))
+	s.want(http.StatusOK, http.MethodPut, mark.BookmarkPath, asSent(t, &first.Bookmark, nil))
+	if inVault := tree(t, s.root); len(inVault) > 0 {
+		t.Errorf("the routes made %v in the vault", inVault)
 	}
 }
 
-// A page undoes only its own move: replaces is what it expects to find.
-func TestAnUndoOverAnotherPagesBookmarkIsRefused(t *testing.T) {
+func TestTheBookmarkRouteRefusesWhatItWillNotKeep(t *testing.T) {
 	t.Parallel()
-	r := newRig(t)
-	put := func(status int, replaces any) {
-		t.Helper()
-		before := r.progress()
-		body := placeIn(otherNote)
-		body["replaces"] = replaces
-		r.do(status, http.MethodPut, "/bookmark", body)
-		if r.progress() != before {
-			t.Errorf("replaces %v was refused and changed the file", replaces)
-		}
-	}
-	put(http.StatusConflict, "2001-01-01T00:00:00Z")
-	r.putBookmark(placeIn(aNote))
-	put(http.StatusConflict, "2001-01-01T00:00:00Z")
-	put(http.StatusConflict, nil)
-	put(http.StatusBadRequest, "yesterday")
-}
-
-func TestABookmarkPutBackKeepsItsTimeInUTC(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	body := placeIn(aNote)
-	body["at"] = "2026-09-17T19:00:00.123456+09:00"
-	r.putBookmark(body)
-	if held := r.progress(); !strings.Contains(held, `"at": "2026-09-17T10:00:00.123Z"`) {
-		t.Errorf("the file holds %s", held)
-	}
-}
-
-// One refusal is given for every place that is not kept, so that it does not say
-// which of them the vault holds.
-func TestABookmarkThatIsRefusedWritesNothing(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	r.putBookmark(placeIn(otherNote))
-	before := r.progress()
-	for _, tt := range []struct {
-		field string
-		value any
-		want  int
+	s := newServer(t, notes{"a.md": "", "b.md": ""})
+	s.want(http.StatusOK, http.MethodPut, mark.BookmarkPath, aBookmarkIn("b.md"))
+	before := tree(t, s.config)
+	with := func(field string) string { return strings.TrimSuffix(aBookmarkIn("a.md"), "}") + "," + field + "}" }
+	for name, tt := range map[string]struct {
+		body string
+		want int
 	}{
-		{"path", "Notes/gone.md", http.StatusUnprocessableEntity},
-		{"path", "../escape.md", http.StatusUnprocessableEntity},
-		{"at", time.Now().Add(24 * time.Hour), http.StatusUnprocessableEntity},
-		{"at", time.Time{}, http.StatusUnprocessableEntity},
-		{"identity", "soon", http.StatusUnprocessableEntity},
-		{"offset", 1 << 30, http.StatusUnprocessableEntity},
-		{"offset", -1, http.StatusUnprocessableEntity},
-		{"anchor", "here#elsewhere", http.StatusUnprocessableEntity},
-		{"anchor", strings.Repeat("a", 5000), http.StatusRequestEntityTooLarge},
+		"a note the vault does not hold": {aBookmarkIn("gone.md"), http.StatusUnprocessableEntity},
+		"a path that climbs out":         {aBookmarkIn("../a.md"), http.StatusUnprocessableEntity},
+		"a time a day ahead":             {with(`"at":"` + time.Now().Add(24*time.Hour).Format(time.RFC3339) + `"`), http.StatusUnprocessableEntity},
+		"what is no time":                {with(`"replaces":"yesterday"`), http.StatusBadRequest},
+		"a field nobody knows":           {with(`"colour":"blue"`), http.StatusBadRequest},
+		"two values":                     {aBookmarkIn("a.md") + "{}", http.StatusBadRequest},
+		"more than a bookmark needs":     {with(`"colour":"` + strings.Repeat("a", 5000) + `"`), http.StatusRequestEntityTooLarge},
 	} {
-		body := placeIn(aNote)
-		body[tt.field] = tt.value
-		response := r.do(tt.want, http.MethodPut, "/bookmark", body)
-		if tt.want == http.StatusUnprocessableEntity && strings.TrimSpace(response.Body.String()) != wording.BookmarkRefused.In(wording.En) {
-			t.Errorf("%s %v was answered %q", tt.field, tt.value, response.Body)
+		if got := s.send(http.MethodPut, mark.BookmarkPath, tt.body); got.Code != tt.want {
+			t.Errorf("%s = %d %q, want %d", name, got.Code, got.Body, tt.want)
 		}
 	}
-	if after := r.progress(); after != before {
-		t.Errorf("a refusal changed the file from %s to %s", before, after)
+	if got := s.sendAs("text/plain", http.MethodPut, mark.BookmarkPath, aBookmarkIn("a.md")); got.Code != http.StatusUnsupportedMediaType {
+		t.Errorf("a body that is not sent as JSON = %d, want 415", got.Code)
+	}
+	if after := tree(t, s.config); asJSON(t, after) != asJSON(t, before) {
+		t.Error("a refusal changed what is kept")
 	}
 }
 
-func TestANoteIsFinishedOnceAndUntilTheReaderSaysNot(t *testing.T) {
+func TestTheFinishedRoutes(t *testing.T) {
 	t.Parallel()
-	r := newRig(t)
-	finished := func(want string) {
-		t.Helper()
-		response := r.do(http.StatusOK, http.MethodGet, "/finished", nil)
-		if got := strings.TrimSpace(response.Body.String()); got != want || response.Header().Get("Cache-Control") != "no-store" {
-			t.Errorf("GET /finished = %s, cached %q, want %s", got, response.Header().Get("Cache-Control"), want)
+	held := notes{"Notes/a.md": "", "Notes/b.md": ""}
+	s := newServer(t, held)
+	for _, step := range []struct {
+		method, note string
+		status       int
+		want         string
+	}{
+		{http.MethodDelete, "Notes/a.md", http.StatusNoContent, `[]`},
+		{http.MethodPut, "Notes/b.md", http.StatusNoContent, `["Notes/b.md"]`},
+		{http.MethodPut, "Notes/a.md", http.StatusNoContent, `["Notes/b.md","Notes/a.md"]`},
+		{http.MethodPut, "Notes/gone.md", http.StatusNotFound, `["Notes/b.md","Notes/a.md"]`},
+		{http.MethodPut, "Notes/a%0A.md", http.StatusUnprocessableEntity, `["Notes/b.md","Notes/a.md"]`},
+		{http.MethodDelete, "Notes/b.md", http.StatusNoContent, `["Notes/a.md"]`},
+	} {
+		s.want(step.status, step.method, mark.FinishedPath+"/"+step.note, "")
+		got := s.want(http.StatusOK, http.MethodGet, mark.FinishedPath, "")
+		if strings.TrimSpace(got.Body.String()) != step.want || got.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("after %s %s the finished notes are %s, want %s", step.method, step.note, got.Body, step.want)
 		}
 	}
-	r.do(http.StatusNoContent, http.MethodDelete, "/finished/"+aNote, nil)
-	if r.progress() != "" {
-		t.Error("saying that a note is not finished made a file")
-	}
-	finished(`[]`)
-	r.putBookmark(placeIn(aNote))
-	r.do(http.StatusNoContent, http.MethodPut, "/finished/"+otherNote, nil)
-	r.do(http.StatusNoContent, http.MethodPut, "/finished/"+aNote, nil)
-	finished(`["Notes/other.md","Notes/source.md"]`)
-	before := r.progress()
-	time.Sleep(2 * time.Millisecond)
-	r.do(http.StatusNoContent, http.MethodPut, "/finished/"+aNote, nil)
-	r.do(http.StatusNotFound, http.MethodPut, "/finished/Notes/gone.md", nil)
-	r.do(http.StatusUnprocessableEntity, http.MethodPut, "/finished/Notes/a%0A.md", nil)
-	r.do(http.StatusUnprocessableEntity, http.MethodDelete, "/finished/Notes/a%0A.md", nil)
-	if after := r.progress(); after != before {
-		t.Errorf("what was so already, or refused, changed the file from %s to %s", before, after)
-	}
-	r.do(http.StatusOK, http.MethodDelete, "/bookmark", nil)
-	finished(`["Notes/other.md","Notes/source.md"]`)
-	delete(r.notes, otherNote) // its file is gone, and it can still be said not to be finished
-	r.do(http.StatusNoContent, http.MethodDelete, "/finished/"+otherNote, nil)
-	finished(`["Notes/source.md"]`)
+	// A note that is gone from the vault can still be said not to be finished.
+	delete(held, "Notes/a.md")
+	s.want(http.StatusNoContent, http.MethodDelete, mark.FinishedPath+"/Notes/a.md", "")
 
-	reopened, _ := openMarks(t, r.root, r.conf, slog.New(slog.DiscardHandler))
-	if held, err := reopened.FinishedNotes(); err != nil || len(held) != 1 || time.Since(held[0].At) > time.Minute {
-		t.Errorf("after a restart the finished notes are %v, %v", held, err)
+	store, _ := s.open()
+	const damaged = `{"version":1,"finished":[`
+	writeFile(t, progressPath(store), damaged)
+	for _, request := range [][2]string{{http.MethodPut, mark.BookmarkPath}, {http.MethodDelete, mark.BookmarkPath}, {http.MethodPut, mark.FinishedPath + "/Notes/b.md"}} {
+		s.want(http.StatusInternalServerError, request[0], request[1], aBookmarkIn("Notes/b.md"))
+	}
+	s.want(http.StatusNoContent, http.MethodGet, mark.BookmarkPath, "")
+	s.want(http.StatusNoContent, http.MethodGet, mark.FinishedPath, "")
+	if contents(t, progressPath(store)) != damaged {
+		t.Error("the damaged file was changed")
 	}
 }
 
-// A file yomihon cannot read is one the reader may still mend, so nothing is
-// written over it.
-func TestAProgressFileThatCannotBeReadIsNeverReplaced(t *testing.T) {
-	t.Parallel()
-	finished := func(path, at string) string {
-		return `{"version":1,"vault":"/v","finished":[{"path":"` + path + `","at":"` + at + `"}]}`
-	}
-	const at = "2026-09-17T10:00:00Z"
-	for name, data := range map[string]string{
-		"not JSON":                      "this is not a file yomihon wrote\n",
-		"empty":                         "",
-		"a later version":               `{"version":99,"vault":"/v"}`,
-		"no vault":                      `{"version":1}`,
-		"two values":                    `{"version":1,"vault":"/v"} {}`,
-		"a field it does not know":      `{"version":1,"vault":"/v","streak":3}`,
-		"a bookmark with no place":      `{"version":1,"vault":"/v","bookmark":{}}`,
-		"a note finished at no time":    finished("a.md", "0001-01-01T00:00:00Z"),
-		"a note out of the vault":       finished("../a.md", at),
-		"a note finished twice":         strings.Replace(finished("a.md", at), "[", `[{"path":"a.md","at":"`+at+`"},`, 1),
-		"more finished notes than fits": finishedNotes(10001),
-		"more bytes than a file has":    `{"version":1,"vault":"/v"}` + strings.Repeat(" ", 4<<20),
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			r := newRig(t)
-			writeFile(t, r.progressPath(), data)
-			if _, _, err := r.store.Bookmark(); !errors.Is(err, mark.ErrUnreadable) {
-				t.Errorf("Bookmark() = %v, want ErrUnreadable", err)
-			}
-			r.do(http.StatusNoContent, http.MethodGet, "/bookmark", nil)
-			r.do(http.StatusNoContent, http.MethodGet, "/finished", nil)
-			r.do(http.StatusInternalServerError, http.MethodPut, "/bookmark", placeIn(aNote))
-			r.do(http.StatusInternalServerError, http.MethodDelete, "/bookmark", nil)
-			r.do(http.StatusInternalServerError, http.MethodPut, "/finished/"+aNote, nil)
-			r.do(http.StatusInternalServerError, http.MethodDelete, "/finished/"+aNote, nil)
-			if r.progress() != data {
-				t.Error("the file was changed")
-			}
-		})
-	}
-}
-
-func finishedNotes(n int) string {
-	entries := make([]string, n)
-	for i := range entries {
-		entries[i] = `{"path":"Notes/n` + strconv.Itoa(i) + `.md","at":"2026-09-17T10:00:00Z"}`
-	}
-	return `{"version":1,"vault":"/v","finished":[` + strings.Join(entries, ",") + `]}`
-}
-
-func TestOneFinishedNoteMoreThanFitsIsRefused(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	writeFile(t, r.progressPath(), finishedNotes(10000))
-	r.do(http.StatusUnprocessableEntity, http.MethodPut, "/finished/"+aNote, nil)
-	r.do(http.StatusNoContent, http.MethodDelete, "/finished/Notes/n0.md", nil)
-	r.do(http.StatusNoContent, http.MethodPut, "/finished/"+aNote, nil)
-}
-
-// Two processes on one vault each read, change and write the one file.
-func TestTwoStoresOnOneDirectoryLoseNothing(t *testing.T) {
-	t.Parallel()
-	conf := confdir.At(t.TempDir())
-	const each = 25
-	var writers sync.WaitGroup
-	for w := range 2 {
-		writers.Go(func() {
-			store, err := mark.Open(conf, "/vaults/notes")
-			for i := 0; err == nil && i < each; i++ {
-				err = confdir.ErrLocked
-				for errors.Is(err, confdir.ErrLocked) { // as a reader who presses again
-					err = store.SetFinished(fmt.Sprintf("Notes/w%d-%d.md", w, i), true)
-				}
-			}
-			if err != nil {
-				t.Errorf("writer %d: %v", w, err)
-			}
-		})
-	}
-	writers.Wait()
-	store, err := mark.Open(conf, "/vaults/notes")
+func asJSON(t *testing.T, v any) string {
+	t.Helper()
+	data, err := json.Marshal(v)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if held, err := store.FinishedNotes(); err != nil || len(held) != 2*each {
-		t.Errorf("%d notes are finished, %v, want %d", len(held), err, 2*each)
-	}
+	return string(data)
 }

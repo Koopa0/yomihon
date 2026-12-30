@@ -64,16 +64,10 @@ const (
 	lockFile     = "vaults.lock"
 	instanceFile = "instance.json"
 
-	// damagedCopies is how many lists that could not be used are kept side by
-	// side. The first is never replaced, so what the reader first lost stays;
-	// when all are taken the last one is.
-	damagedCopies = 8
-
 	// maxListBytes bounds what a read takes in. An entry is a path, a name, a
 	// time and two numbers; a file this long holds far more vaults than a
 	// reader has, and a longer one was not written here.
 	maxListBytes = 1 << 20
-	maxVaults    = 4096
 	maxPathBytes = 4096
 	maxNameBytes = 256
 	maxPort      = 65535
@@ -188,9 +182,6 @@ func decode(raw []byte) (list []Entry, skipped []string, err error) {
 	}
 	if file.Version != version {
 		return nil, nil, fmt.Errorf("version %d is not the version %d this reads", file.Version, version)
-	}
-	if len(file.Vaults) > maxVaults {
-		return nil, nil, fmt.Errorf("%d vaults is more than the %d this holds", len(file.Vaults), maxVaults)
 	}
 	ids, ports := map[string]bool{}, map[int]bool{}
 	for i, one := range file.Vaults {

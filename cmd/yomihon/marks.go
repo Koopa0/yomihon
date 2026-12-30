@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"log/slog"
 	"path/filepath"
 	"slices"
@@ -114,17 +113,17 @@ var (
 	errAdoptRelative   = errors.New("--adopt takes the folder's earlier path, as an absolute path; nothing was adopted")
 	errAdoptOwn        = errors.New("the path given to --adopt is this folder's own; nothing was adopted")
 	errAdoptNothing    = errors.New("no marks are kept for the path given to --adopt; nothing was adopted")
-	errAdoptOther      = errors.New("what is kept for the path given to --adopt records another folder; nothing was adopted")
+	errAdoptOther      = errors.New("this folder does not hold the file of marks written at the path given to --adopt, so it is not known to be the same folder; nothing was adopted")
+	errAdoptStillThere = errors.New("a folder is still at the path given to --adopt and no marks are kept for it to be known by, so it is not known to have moved here; nothing was adopted")
 	errAdoptFull       = errors.New("what is kept for the path given to --adopt does not fit beside the marks kept for this folder; nothing was adopted")
 	errAdoptUnreadable = errors.New("what is kept for the path given to --adopt cannot be read; nothing was adopted")
-	errAdoptRules      = errors.New("the rules of the folder at the path given to --adopt cannot be read, so what they withhold is unknown; nothing was adopted")
 	errAdoptFailed     = errors.New("the marks for the path given to --adopt could not be adopted")
 )
 
 // adoptedNotice is the one line said of an adoption that went through. It
 // carries no count: how many marks were brought across would say how many sit
 // on notes this folder withholds or has not got.
-const adoptedNotice = "adopted what was kept for the earlier path, where this folder holds the notes"
+const adoptedNotice = "adopted what was kept for the earlier path"
 
 // The lines that say why the list holds no marked location. They go to
 // stderr, so stdout stays the data alone, and each says only what was
@@ -296,7 +295,7 @@ func (r *marksRequest) list(ctx context.Context, v *openedVault) (data []byte, n
 		return nil, nil, incomplete
 	}
 	if r.adopt != "" {
-		if refused := r.adoptEarlier(ctx, v); refused != nil {
+		if refused := r.adoptEarlier(v.source); refused != nil {
 			return nil, nil, refused
 		}
 		notices = append(notices, adoptedNotice)
@@ -439,33 +438,21 @@ func unreadableThought(snap *snapshot.Generation, rel string) bool {
 }
 
 // adoptEarlier brings the marks, the bookmark and the finished notes kept for
-// the folder's earlier path across to this folder, each only where this folder's
-// scan holds the note and the gate lets it be read. The gate's own readable
-// test is the one asked, so a note in withheld ground is refused here as it is
-// refused in the list: what another folder's marks say of ground this folder
-// withholds, or of notes it has not got, never becomes part of this folder's
-// output.
-func (r *marksRequest) adoptEarlier(ctx context.Context, v *openedVault) error {
+// the folder's earlier path across to this folder. Marks are brought only into
+// the folder that holds the file they were written in, which is the folder that
+// moved; what they say is then listed under this folder's gate as its own are.
+func (r *marksRequest) adoptEarlier(source *vault.Reader) error {
 	// Adopting writes this folder's marks, into a configuration directory that
 	// must not be inside the folder, nor the folder inside it: it is refused
 	// unless the two are known to be apart.
 	if notApart := r.configDir.Classify(r.root); notApart != nil {
 		return fmt.Errorf("%w; nothing was adopted", notApart)
 	}
-	allowedThere, err := earlierRules(ctx, r.adopt)
-	if err != nil {
-		return err
-	}
-	store, err := mark.Open(r.configDir, v.source.Name())
+	store, err := mark.Open(r.configDir, source.Name())
 	if err != nil {
 		return errAdoptFailed
 	}
-	kept := mark.OpenVaultMarks(store, v.source, slog.New(slog.DiscardHandler))
-	adoptErr := kept.Adopt(ctx, r.adopt, func(rel string) bool {
-		_, held := v.snap.Note(rel)
-		return held && v.allowed(rel) && allowedThere(rel)
-	})
-	err = errors.Join(adoptErr, kept.Close())
+	err = mark.OpenVaultMarks(store, source, slog.New(slog.DiscardHandler)).Adopt(r.adopt)
 	switch {
 	case err == nil:
 		return nil
@@ -475,42 +462,16 @@ func (r *marksRequest) adoptEarlier(ctx context.Context, v *openedVault) error {
 		return errAdoptNothing
 	case errors.Is(err, mark.ErrOtherVault):
 		return errAdoptOther
+	case errors.Is(err, mark.ErrStillThere):
+		return errAdoptStillThere
 	case errors.Is(err, mark.ErrEarlierUnreadable):
 		return errAdoptUnreadable
 	case errors.Is(err, mark.ErrUnreadable):
 		return errMarksUnreadable
-	case errors.Is(err, mark.ErrInvalid):
+	case errors.Is(err, mark.ErrInvalid), errors.Is(err, mark.ErrFull):
 		return errAdoptFull
 	default:
 		return errAdoptFailed
-	}
-}
-
-// earlierRules is what the rules file of the folder at the earlier path lets be
-// said, when one is still there: a folder that was copied rather than moved
-// keeps the rules its marks were made under, and what they withhold is not
-// brought into a folder that withholds nothing. With no folder there, or none
-// with rules of its own, there is nothing more to ask.
-func earlierRules(ctx context.Context, earlier string) (allowed func(rel string) bool, err error) {
-	everything := func(string) bool { return true }
-	source, err := vault.Open(earlier)
-	if errors.Is(err, fs.ErrNotExist) {
-		return everything, nil
-	}
-	if err != nil {
-		return nil, errAdoptRules
-	}
-	defer source.Close() //nolint:errcheck // nothing was written, and the rules are read by then
-	gate, err := egress.Open(ctx, source, judge.LinkTargets)
-	switch {
-	case err == nil:
-		return gate.Allows, nil
-	case ctx.Err() != nil:
-		return nil, ctx.Err()
-	case errors.Is(err, egress.ErrUnavailable):
-		return nil, errAdoptRules
-	default:
-		return everything, nil
 	}
 }
 
@@ -531,17 +492,12 @@ func (r *marksRequest) questions(source *vault.Reader) (kept keptQuestions, err 
 		return keptQuestions{}, errMarksUnreadable
 	}
 	reader := mark.OpenVaultMarks(store, source, slog.New(slog.DiscardHandler))
-	defer func() {
-		if closeErr := reader.Close(); closeErr != nil && err == nil {
-			kept, err = keptQuestions{}, errMarksUnreadable
-		}
-	}()
 	view, err := reader.View()
 	if err != nil {
 		return keptQuestions{}, errMarksUnreadable
 	}
-	kept.incomplete = view.Incomplete()
-	kept.stored = kept.incomplete || view.MachineID() != "" || len(view.Entries(mark.AllMarks)) > 0
+	kept.incomplete = len(view.Problems) > 0
+	kept.stored = kept.incomplete || view.Machine != "" || len(view.All()) > 0
 	if kept.marks, err = reader.Questions(); err != nil {
 		return keptQuestions{}, errMarksUnreadable
 	}
