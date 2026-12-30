@@ -388,6 +388,9 @@ func (h *exampleServeHarness) run() (exit int, output string) {
 	return 0, string(out)
 }
 
+// exampleServeGoBoundary stands for the go command. Nothing waits on the child's
+// timeout: it is only what ends a child whose test was killed, and it is long
+// because a loaded machine may take many seconds to read the vault.
 const exampleServeGoBoundary = `#!/bin/sh
 set -eu
 case "$1" in
@@ -398,10 +401,10 @@ case "$1" in
     [ "$2" = -o ] || exit 24
     cat > "$3" <<'CHILD'
 #!/bin/sh
-exec "$YOMIHON_TEST_EXAMPLE_BINARY" -test.run='^TestExampleServeChild$' -test.v -test.timeout=5s -- "$@"
+exec "$YOMIHON_TEST_EXAMPLE_BINARY" -test.run='^TestExampleServeChild$' -test.v -test.timeout=10m -- "$@"
 CHILD
     chmod 700 "$3" ;;
-  run) shift 2; exec "$YOMIHON_TEST_EXAMPLE_BINARY" -test.run='^TestExampleServeChild$' -test.v -test.timeout=5s -- "$@" ;;
+  run) shift 2; exec "$YOMIHON_TEST_EXAMPLE_BINARY" -test.run='^TestExampleServeChild$' -test.v -test.timeout=10m -- "$@" ;;
   *) echo 'unexpected Go boundary' >&2; exit 25 ;;
 esac
 `

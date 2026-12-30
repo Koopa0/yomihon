@@ -46,106 +46,41 @@ const (
 	blocks = 300
 )
 
-// someFreePort is the starting port for a test, with the forty above it left to
-// that test alone. Every port of the block is one nothing holds now.
+// someFreePort is the starting port for a test, with the ones above it in its
+// block left to that test alone. Every port of the block is one nothing holds now.
 //
-// The block is claimed before it is looked at: looking is binding, and another
-// run's block that is looked at while it is being used has a port it has not
-// bound yet taken for the moment of the look.
+// The block is claimed by holding its last port, which every run on the machine
+// sees and the system releases when a run is killed. It is claimed before it is
+// looked at: looking is binding, and a block that another run looks at while it
+// is being used has a port it has not bound yet taken for the moment of the look.
 func someFreePort(t *testing.T) int {
 	t.Helper()
 	for range blocks {
 		port := firstPort + portsPerTest*(int(nextBlock.Add(1))%blocks)
-		release, ok := claimBlock(port)
-		if !ok {
+		claim, err := listenLoopback(t.Context(), strconv.Itoa(port+portsPerTest-1))
+		if err != nil {
 			continue
 		}
 		if !blockFree(t.Context(), port) {
-			release()
+			_ = claim.Close() //nolint:errcheck // the port is released either way
 			continue
 		}
-		t.Cleanup(release)
+		t.Cleanup(func() { _ = claim.Close() }) //nolint:errcheck // the port is released either way
 		return port
 	}
 	t.Fatal("no block of ports is free for this test")
 	return 0
 }
 
-// staleClaim is how long a claim on a block stands before it is taken to be one a
-// run that was killed left behind.
-const staleClaim = 20 * time.Minute
-
-// claimDir is where the claims are made: the user's temporary directory, which
-// every run of the tests by that user on the machine shares.
-func claimDir() string { return filepath.Join(os.TempDir(), "yomihon-test-ports") }
-
-// claimBlock records, where every run of these tests on this machine can see it,
-// that this run has the block that starts at port. Another run that is using
-// its blocks at the same time, as several do on a machine that several people
-// work on, then takes another block instead of the same ports. A directory is made
-// for it because making one either succeeds or does not, whoever else is making it.
-// Where nothing can be recorded the block is used unclaimed.
-func claimBlock(port int) (release func(), ok bool) {
-	dir := claimDir()
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return func() {}, true
-	}
-	claim := filepath.Join(dir, strconv.Itoa(port))
-	for range 2 {
-		err := os.Mkdir(claim, 0o750)
-		if err == nil {
-			return func() { _ = os.Remove(claim) }, true //nolint:errcheck // a claim that stays is taken over when it is stale
-		}
-		if !errors.Is(err, os.ErrExist) {
-			return func() {}, true
-		}
-		if info, statErr := os.Stat(claim); statErr == nil && time.Since(info.ModTime()) < staleClaim {
-			return nil, false
-		}
-		_ = os.Remove(claim) //nolint:errcheck // another run may have taken it over first, and then this one asks again
-	}
-	return nil, false
-}
-
-// blockFree says whether nothing holds any port of the block that starts at port.
+// blockFree says whether nothing holds any port of the block that starts at port,
+// but the last, which is the claim.
 func blockFree(ctx context.Context, port int) bool {
-	for offset := range portsPerTest {
+	for offset := range portsPerTest - 1 {
 		if !portFree(ctx, port+offset) {
 			return false
 		}
 	}
 	return true
-}
-
-// A block one run has is not given to another, until the first lets go of it or
-// is old enough to have been killed.
-func TestABlockOfPortsOneRunHasIsNotGivenToAnotherRun(t *testing.T) {
-	t.Parallel()
-	port := 100000 + os.Getpid() // not a port, so no block of a real test is touched
-	release, ok := claimBlock(port)
-	if !ok {
-		t.Fatal("a block nobody has was not given")
-	}
-	if _, again := claimBlock(port); again {
-		t.Error("a block that is claimed was given again")
-	}
-	release()
-	release, ok = claimBlock(port)
-	if !ok {
-		t.Fatal("a block that was let go of was not given")
-	}
-	defer release()
-
-	claim := filepath.Join(claimDir(), strconv.Itoa(port))
-	old := time.Now().Add(-2 * staleClaim)
-	if err := os.Chtimes(claim, old, old); err != nil {
-		t.Fatal(err)
-	}
-	release2, ok := claimBlock(port)
-	if !ok {
-		t.Fatal("a claim old enough to be a killed run's was not taken over")
-	}
-	release2()
 }
 
 // holder binds port on this machine's loopback and holds it until the test ends,

@@ -139,16 +139,25 @@ var loopbackBlock atomic.Int32
 
 // freeLoopbackPort is the starting port for a process a test starts, with the
 // few above it left to that test alone, chosen from the process's own id so that
-// two runs of these tests on one machine do not count up from the same port.
+// two runs of these tests on one machine do not count up from the same port. The
+// last port of the block is held until the test ends, which is how a run that
+// does meet it knows the block is taken before looking at the rest of it.
 func freeLoopbackPort(t *testing.T) int {
 	t.Helper()
 	const block = 8
+	bind := func(port int) (net.Listener, error) {
+		return (&net.ListenConfig{}).Listen(t.Context(), "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	}
 	for range 1000 {
 		port := 10000 + block*((os.Getpid()+int(loopbackBlock.Add(1)))%1000)
+		claim, err := bind(port + block - 1)
+		if err != nil {
+			continue
+		}
 		free := true
-		for offset := range block {
-			listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port+offset)))
-			if err != nil {
+		for offset := range block - 1 {
+			listener, bindErr := bind(port + offset)
+			if bindErr != nil {
 				free = false
 				break
 			}
@@ -156,9 +165,12 @@ func freeLoopbackPort(t *testing.T) int {
 				t.Fatal(err)
 			}
 		}
-		if free {
-			return port
+		if !free {
+			_ = claim.Close() //nolint:errcheck // the port is released either way
+			continue
 		}
+		t.Cleanup(func() { _ = claim.Close() }) //nolint:errcheck // the port is released either way
+		return port
 	}
 	t.Fatal("no block of ports is free for this test")
 	return 0
