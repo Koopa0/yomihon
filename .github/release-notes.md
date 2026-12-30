@@ -7,7 +7,7 @@ Since v0.3.0, yomihon edits no note: the only thing it writes into a vault is wh
 - **Mark what you read.** Select words to highlight them (`h`), mark them as a question (`q`), or write a thought beside them. "Mark as question" and "Write a thought" beside a section do the same for the whole section. Every change can be undone. The marks are kept in your vault, one file for each computer under `reader-notes/.yomihon/marks/`, so git carries them to your other computers.
 - **Copy with its source.** `c` copies the selected passage as a Markdown quotation that names its note, its section and a link back. Code is copied as it is written.
 - **My marks** holds everything you marked: questions, thoughts, highlights and what you resolved, newest first, by note, or oldest first. Each row leads to its passage, and the list copies as Markdown in one press.
-- **Say a note is finished.** A finished note is ticked in its course and in the sidebar, and a course opens at the first lesson you have not finished.
+- **Say a note is finished.** Press "Mark finished" at the end of a note, and it carries a check in its course and in the sidebar. Nothing is counted.
 - **No note is written.** The status panel and `POST /status` are gone. Bookmarks, finished notes and figure approvals stay on this computer.
 - **No rules file needed.** Courses, units and indexes are read from the type a note names, and `check`, `coverage`, `exists` and `marks` answer instead of refusing.
 - **Several folders at once.** One running yomihon serves every folder you open, each at an address it keeps. `yomihon <dir>` adds one and prints its address, `yomihon vaults` lists them, and `yomihon vaults remove <name>` takes one out.
