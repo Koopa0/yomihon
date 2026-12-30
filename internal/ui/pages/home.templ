@@ -114,7 +114,7 @@ templ Home(v HomeView, c layouts.Chrome) {
 						}
 						for _, way := range v.ways() {
 							<div class={ "y-homeway", templ.KV("y-homeway--whole", way.Whole) }>
-								@ShelfBlock(way.Block.Shelf, way.Block.Mode, deskBlockItems, c.Lang, false)
+								@ShelfBlock(way.Block.Shelf, way.Block.Mode, way.Items, c.Lang, false)
 							</div>
 						}
 					</div>

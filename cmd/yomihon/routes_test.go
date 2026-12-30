@@ -642,7 +642,7 @@ func TestFolderShelfScope(t *testing.T) {
 			rootFiles:   true,
 			wantCount:   "5 篇",
 			wantShelf:   []string{"/folders/Concepts", "/folders/System", "/folders/Outside", "/notes/Welcome.md", "/notes/Board.canvas"},
-			wantPreview: []string{"/folders/Concepts", "/folders/System", "/folders/Outside"},
+			wantPreview: []string{"/folders/Concepts", "/folders/System", "/folders/Outside", "/notes/Welcome.md", "/notes/Board.canvas"},
 		},
 		{
 			name:        "empty declaration",
@@ -650,14 +650,14 @@ func TestFolderShelfScope(t *testing.T) {
 			rootFiles:   true,
 			wantCount:   "5 篇",
 			wantShelf:   []string{"/folders/Concepts", "/folders/System", "/folders/Outside", "/notes/Welcome.md", "/notes/Board.canvas"},
-			wantPreview: []string{"/folders/Concepts", "/folders/System", "/folders/Outside"},
+			wantPreview: []string{"/folders/Concepts", "/folders/System", "/folders/Outside", "/notes/Welcome.md", "/notes/Board.canvas"},
 		},
 		{
 			name:        "missing contract",
 			rootFiles:   true,
 			wantCount:   "6 篇",
 			wantShelf:   []string{"/folders/Concepts", "/folders/System", "/folders/Outside", "/notes/README.md", "/notes/Welcome.md", "/notes/Board.canvas"},
-			wantPreview: []string{"/folders/Concepts", "/folders/System", "/folders/Outside"},
+			wantPreview: []string{"/folders/Concepts", "/folders/System", "/folders/Outside", "/notes/README.md", "/notes/Welcome.md", "/notes/Board.canvas"},
 		},
 		{
 			name:        "malformed contract",
@@ -665,7 +665,7 @@ func TestFolderShelfScope(t *testing.T) {
 			rootFiles:   true,
 			wantCount:   "6 篇",
 			wantShelf:   []string{"/folders/Concepts", "/folders/System", "/folders/Outside", "/notes/README.md", "/notes/Welcome.md", "/notes/Board.canvas"},
-			wantPreview: []string{"/folders/Concepts", "/folders/System", "/folders/Outside"},
+			wantPreview: []string{"/folders/Concepts", "/folders/System", "/folders/Outside", "/notes/README.md", "/notes/Welcome.md", "/notes/Board.canvas"},
 		},
 		{
 			name:        "malformed knowledge declaration",
@@ -673,7 +673,7 @@ func TestFolderShelfScope(t *testing.T) {
 			rootFiles:   true,
 			wantCount:   "6 篇",
 			wantShelf:   []string{"/folders/Concepts", "/folders/System", "/folders/Outside", "/notes/README.md", "/notes/Welcome.md", "/notes/Board.canvas"},
-			wantPreview: []string{"/folders/Concepts", "/folders/System", "/folders/Outside"},
+			wantPreview: []string{"/folders/Concepts", "/folders/System", "/folders/Outside", "/notes/README.md", "/notes/Welcome.md", "/notes/Board.canvas"},
 		},
 		{
 			name:        "declared folder has no captured files",

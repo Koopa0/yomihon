@@ -407,6 +407,10 @@ type DeskBlock struct {
 // own page takes over. The desk is a way in, not a fifth listing.
 const deskBlockItems = 3
 
+// deskFolderItemsAlone is how many the folders show where they are the only way
+// in that lists anything: four rows of the strip's three columns.
+const deskFolderItemsAlone = 12
+
 // NewDeskBlocks builds the four ways in from the same projections the mode
 // index pages list, so a block and the page its heading opens can never
 // disagree about what the vault holds. A withheld declaration leaves its block
@@ -441,8 +445,8 @@ func NewDeskBlocks(model *nav.Model, roles schema.NavigationRoles, contract Cont
 			readableFolders = append(readableFolders, folder)
 		}
 	}
-	// The strip has room for three, and the vault's own order says nothing
-	// about which three a reader wants: the biggest folders are where most of
+	// The strip has room for a few, and the vault's own order says nothing
+	// about which ones a reader wants: the biggest folders are where most of
 	// the notes are, as the Atelier's strip lists them. The full index keeps
 	// the vault's order and every folder.
 	slices.SortStableFunc(readableFolders, func(a, b nav.Folder) int {

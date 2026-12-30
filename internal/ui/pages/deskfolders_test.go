@@ -1,8 +1,10 @@
 package pages
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -110,6 +112,38 @@ func TestFolderCountLeavesOutATermThatIsZero(t *testing.T) {
 	for _, tt := range tests {
 		if got := folderCount(tt.notes, tt.folders, tt.lang); got != tt.want {
 			t.Errorf("folderCount(%d, %d) = %q, want %q", tt.notes, tt.folders, got, tt.want)
+		}
+	}
+}
+
+// A folder nothing else is known of has only its folders and notes to go in by,
+// so the desk shows them; beside a course they are one way in of several, and a
+// few are enough.
+func TestTheDeskShowsWhatAFolderHoldsWhereNothingElseIsListed(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{"inbox.md": "# Inbox\n", "todo.md": "# Todo\n"}
+	for _, name := range []string{"blog", "projects", "reading", "trips", "work"} {
+		files[name+"/a.md"] = "# A\n"
+	}
+	withCourse := maps.Clone(files)
+	withCourse["work/unit.md"] = "---\ntype: unit\n---\n# Unit\n"
+	withCourse["work/go.md"] = "---\ntype: course\n---\n## Course {sequence=primary}\n- [[unit]]\n"
+	for name, tt := range map[string]struct {
+		files map[string]string
+		want  int
+	}{
+		"a plain folder":       {files: files, want: 7},
+		"a folder of a course": {files: withCourse, want: 3},
+	} {
+		snap := ungovernedSnapshot(t, tt.files)
+		view := HomeView{Blocks: NewDeskBlocks(snap.Navigation(), snap.NavigationRoles(), ContractAbsent, wording.En, nil)}
+		_, strip, found := strings.Cut(renderHome(t, &view, wording.En), `data-home-block="folders"`)
+		if !found {
+			t.Fatalf("%s: the desk draws no folders", name)
+		}
+		strip, _, _ = strings.Cut(strip, "</section>")
+		if got := strings.Count(strip, "data-desk-item"); got != tt.want {
+			t.Errorf("%s: the desk lists %d folders and notes, want %d", name, got, tt.want)
 		}
 	}
 }
