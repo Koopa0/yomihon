@@ -6577,6 +6577,17 @@ button.y-colophon__door {
   position: relative;
 }
 
+/* A glyph is not a solid point: the line would show through it, so the page's
+   own ground stands behind it. */
+.y-lesson .y-navmark {
+  background: var(--bg);
+  padding-block: 2px;
+}
+
+.y-lesson:hover .y-navmark {
+  background: linear-gradient(var(--overlay) 0 100%) var(--bg);
+}
+
 /* The points are stops on the line and nothing more: drawn in the line's own
    ink and all one shape, whatever status the lesson is at. A status that needs
    noticing is said once, at the row's other end, rather than twice down the
