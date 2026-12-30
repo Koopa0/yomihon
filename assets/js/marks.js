@@ -1328,10 +1328,14 @@ export function initMarks() {
   function readSelection() {
     framing = 0;
     const selection = getSelection();
-    if (!selection || selection.isCollapsed || selection.rangeCount === 0) return hideToolbar();
-    const got = capture(prose, selection.getRangeAt(0));
-    if (!got) return hideToolbar();
+    const got = selection?.isCollapsed === false ? capture(prose, selection.getRangeAt(0)) : null;
+    if (!got) {
+      hideToolbar();
+      showActions();
+      return;
+    }
     captured = got;
+    actions.hidden = true;
     // What is chosen is what the keys are for, not a mark the reader was at.
     const at = focusedMark();
     if (at && !selection.getRangeAt(0).intersectsNode(at)) at.blur();
@@ -1391,9 +1395,11 @@ export function initMarks() {
     });
     actions.append(act);
   }
-  prose.addEventListener('focusin', (event) => {
-    const piece = event.target.closest?.("mark.y-mark[data-kind='highlight'][tabindex]");
-    if (!piece || field || hidden()) return;
+  // showActions puts them there, unless other words are chosen: the toolbar is for
+  // those, and so are the keys.
+  function showActions() {
+    const piece = document.activeElement?.closest("mark.y-mark[data-kind='highlight'][tabindex]");
+    if (!piece || field || captured || hidden()) return;
     const rect = piece.getClientRects()[0];
     if (!rect) return;
     const slot = slotFor(prose, piece);
@@ -1401,7 +1407,8 @@ export function initMarks() {
     actions.dataset.for = piece.dataset.mark;
     actions.hidden = false;
     setBar(actions, rect.left, rect.top - actions.offsetHeight - 6);
-  });
+  }
+  prose.addEventListener('focusin', showActions);
   prose.addEventListener('focusout', (event) => {
     if (actions.hidden) return;
     const to = event.relatedTarget;
