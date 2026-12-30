@@ -130,13 +130,15 @@ export function initMarks() {
     unwrap(pieces);
   }
 
-  // look is what the reader sees of a mark: its state and the words with it.
-  function lookOf(id) {
-    const drawn = noteOf(id) ?? piecesOf(id)[0];
+  // look is what the reader sees of a mark in a text: its state and the words
+  // with it, which the note of a whole section carries as an attribute.
+  function lookIn(text, id) {
+    const drawn = text.querySelector(`[id="mn-${id}"]`) ?? text.querySelector(`mark[data-mark="${id}"]`);
     if (!drawn) return null;
     const words = drawn.querySelector('.y-mnote__words:not(.y-mnote__words--quote)');
     return { state: drawn.dataset.state, words: plain(words?.textContent || words?.dataset.text) };
   }
+  const lookOf = (id) => lookIn(prose, id);
 
   // read asks for a mark as it is now, and shows it where that is not what the
   // page shows. The answer is null where there is no such mark.
@@ -394,11 +396,11 @@ export function initMarks() {
     const theirs = readWords(page);
     const ours = readWords(prose);
     const idsIn = (text) => [...text.querySelectorAll('mark.y-mark[tabindex], .y-mnote')].map(({ dataset }) => dataset.mark ?? dataset.mnote);
-    const lookIn = (text, id) => {
-      const drawn = text.querySelector(`[id="mn-${id}"]`) ?? text.querySelector(`mark[data-mark="${id}"]`);
-      return drawn && `${drawn.dataset.state} ${drawn.querySelector('.y-mnote__words')?.textContent}`;
+    const differs = (id) => {
+      const [here, there] = [lookIn(prose, id), lookIn(page, id)];
+      return here?.state !== there?.state || here?.words !== there?.words;
     };
-    const changed = [...new Set([...idsIn(prose), ...idsIn(page)])].filter((id) => id !== field?.id && lookIn(prose, id) !== lookIn(page, id));
+    const changed = [...new Set([...idsIn(prose), ...idsIn(page)])].filter((id) => id !== field?.id && differs(id));
     const read = await Promise.all(changed.map(async (id) => {
       const base = bases.get(id);
       const { status: got, json } = await send('GET', `${endpoint}/${id}`);

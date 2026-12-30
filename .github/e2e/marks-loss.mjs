@@ -305,5 +305,14 @@ const recordSends = (page) => page.addInitScript(() => {
   await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
   await until(async () => (await drawn(page)).some((each) => each.id === other.id), 'another tab\'s mark is not drawn when the page is shown again');
   assert.ok(Math.abs((await heading()) - left) <= 1, `a mark drawn above the reader moved the heading from ${left} to ${await heading()}`);
+  // Another tab writes a thought on a section again.
+  const about = await keep(page, { kind: 'thought', anchor: 'the-third-passage', body: 'the first words' });
+  const shown = async (words) => {
+    await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await until(async () => (await drawn(page)).find((each) => each.id === about.id)?.note === words, `the thought on the section does not say ${words}`);
+  };
+  await shown('the first words');
+  await page.context().request.patch(`${baseUrl}/mark/${about.id}`, { data: { seen: about.seen, kind: 'thought', body: 'the second words' } });
+  await shown('the second words');
 }
 await done('marks-loss');
