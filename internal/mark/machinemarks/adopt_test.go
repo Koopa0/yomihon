@@ -24,8 +24,9 @@ func (c *clone) adopt(earlier *clone, admit func(string) bool) error {
 
 // An adoption brings the marks of the earlier ledger that no machine has: one
 // that is here and deleted stays deleted, one deleted there does not come, a
-// mark in the same place as the reader's own is not taken for a second, and
-// adopting again writes nothing.
+// mark in the same place as the reader's own is not taken for a second, the same
+// words marked at another place of the section and another thought about it are
+// marks of their own, and adopting again writes nothing.
 func TestAdoptBringsOnlyWhatIsNew(t *testing.T) {
 	t.Parallel()
 	old, a := newClone(t, "old"), newClone(t, "A")
@@ -34,14 +35,18 @@ func TestAdoptBringsOnlyWhatIsNew(t *testing.T) {
 	old.say(7, "deleted there")
 	old.delete(7)
 	old.put(highlight(6, "dead tuples"), nil)
+	elsewhere := highlight(8, "dead tuples")
+	elsewhere.Before, elsewhere.After = "Later, ", " are said again"
+	old.put(elsewhere, nil)
 	a.say(1, "first")
+	a.say(9, "a thought about the same section")
 	a.delete(1)
 	a.put(highlight(5, "dead tuples"), nil)
 
 	if err := a.adopt(old, everywhere); err != nil {
 		t.Fatal(err)
 	}
-	for n, want := range map[int]string{1: "deleted:first", 4: "arrived with an adoption", 6: "(none)", 7: "(none)"} {
+	for n, want := range map[int]string{1: "deleted:first", 4: "arrived with an adoption", 6: "(none)", 7: "(none)", 8: ""} {
 		if got := a.words(n); got != want {
 			t.Errorf("mark %d reads %q after an adoption, want %q", n, got, want)
 		}
