@@ -160,7 +160,7 @@ func TestASecondStartDoesNotConvertAgainOrBringBackWhatWasDeleted(t *testing.T) 
 
 	// The reader clears the first old question; that is the first write.
 	over := machineMarksOver(t, first, root, config)
-	if _, err := over.TakeIn(t.Context(), nil); err != nil {
+	if _, err := over.Restore(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	was, err := over.View()
