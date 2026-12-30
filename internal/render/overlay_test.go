@@ -119,6 +119,18 @@ func TestOverlayPutsANoteAfterTheBlockThatHoldsTheEndOfTheWords(t *testing.T) {
 			want:     `<ul><li>Alpha ` + testFirst + `beta</mark>N</li><li>Next</li></ul>`,
 		},
 		{
+			name:     "a cell of a table that scrolls: after the box it scrolls in",
+			fragment: `<div class="y-tablewrap"><table><tr><td>Alpha beta</td></tr></table></div><p>Next.</p>`,
+			words:    "beta",
+			want:     `<div class="y-tablewrap"><table><tr><td>Alpha ` + testFirst + `beta</mark></td></tr></table></div>N<p>Next.</p>`,
+		},
+		{
+			name:     "a block of code: after the box it is drawn in",
+			fragment: `<div class="y-code"><pre><code>Alpha beta</code></pre></div><p>Next.</p>`,
+			words:    "beta",
+			want:     `<div class="y-code"><pre><code>Alpha ` + testFirst + `beta</mark></code></pre></div>N<p>Next.</p>`,
+		},
+		{
 			name:     "a cell of a table: after the table",
 			fragment: `<table><tr><td>Alpha beta</td><td>x</td></tr></table><p>Next.</p>`,
 			words:    "beta",

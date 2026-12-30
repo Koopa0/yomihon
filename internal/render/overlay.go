@@ -66,6 +66,9 @@ func Overlay(fragment string, spans []Span, notes []Note, tail string) string {
 // open is an element the cursor is inside.
 type open struct {
 	name string
+	// frame is whether it is the box a table scrolls in or a block of code is
+	// drawn in, which a note about what is in it stands after.
+	frame bool
 	// notes wait here for the element's end tag, and after for it to be written:
 	// a fold holds the notes about its body and is followed by those about its
 	// title.
@@ -96,7 +99,7 @@ func (o *overlay) take(kind html.TokenType, token html.Token, raw []byte) {
 	case html.StartTagToken:
 		o.out.Write(raw)
 		if !voidTag[token.Data] {
-			o.stack = append(o.stack, open{name: token.Data})
+			o.stack = append(o.stack, open{name: token.Data, frame: isFrame(token.Attr)})
 		}
 	case html.EndTagToken:
 		o.close(token.Data, raw)
@@ -155,7 +158,7 @@ var placedAfter = map[string]bool{
 // words, and for a cell of a table the table.
 var carriers = map[string]bool{
 	"p": true, "h1": true, "h2": true, "h3": true, "h4": true, "h5": true, "h6": true,
-	"pre": true, "li": true, "dd": true, "dt": true, "figcaption": true, "summary": true,
+	"pre": true, "li": true, "dd": true, "dt": true, "figcaption": true,
 	"blockquote": true, "div": true, "section": true, "article": true, "aside": true,
 	"details": true, "td": true, "th": true,
 }
@@ -187,9 +190,19 @@ func (o *overlay) wait(note string) {
 		o.stack[i].after = append(o.stack[i].after, note)
 		return
 	}
-	if i := o.carrier(); i >= 0 {
+	i := o.carrier()
+	switch {
+	case i > 0 && o.stack[i-1].frame:
+		o.stack[i-1].after = append(o.stack[i-1].after, note)
+	case i >= 0:
 		o.stack[i].notes = append(o.stack[i].notes, note)
 	}
+}
+
+func isFrame(attributes []html.Attribute) bool {
+	return slices.ContainsFunc(attributes, func(a html.Attribute) bool {
+		return a.Key == "class" && (a.Val == codeFigureClass || a.Val == tableWrapClass)
+	})
 }
 
 // fold is the index in the stack of the fold whose title the cursor is in, or -1.

@@ -167,10 +167,11 @@ export function sectionAt(prose, node) {
 }
 
 // The element a note about words ends in is put after: a paragraph, a heading, a
-// block of code or a table, and at the end of a list item or a block that holds
-// the words directly. It is the same choice the server makes for a page that
-// arrives with the note, so a note made now is where it will be after a reload.
-const AFTER = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'PRE', 'TABLE', 'DD', 'DT', 'FIGCAPTION', 'SUMMARY']);
+// block of code or a table and the box it is drawn in, the fold the words are the
+// title of, and at the end of a list item or a block that holds the words
+// directly. It is the same choice the server makes for a page that arrives with
+// the note, so a note made now is where it will be after a reload.
+const AFTER = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'PRE', 'TABLE', 'DD', 'DT', 'FIGCAPTION']);
 const CARRIERS = new Set([...AFTER, 'LI', 'BLOCKQUOTE', 'DIV', 'SECTION', 'ARTICLE', 'ASIDE', 'DETAILS', 'TD', 'TH']);
 
 // slotFor is where a note about words ending in a node goes: the parent and the
@@ -178,16 +179,20 @@ const CARRIERS = new Set([...AFTER, 'LI', 'BLOCKQUOTE', 'DIV', 'SECTION', 'ARTIC
 export function slotFor(prose, node) {
   let element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
   while (element && element !== prose && !CARRIERS.has(element.tagName.toUpperCase())) element = element.parentElement;
+  const fold = element.closest('details > summary')?.parentElement;
+  if (fold) return slotAfter(fold);
   if (!element || element === prose) return { parent: prose, before: null };
   let carrier = element;
   if (carrier.tagName === 'TD' || carrier.tagName === 'TH') carrier = carrier.closest('table') ?? carrier;
-  if (AFTER.has(carrier.tagName.toUpperCase())) {
-    // A note belongs after the carrier and after the notes already there.
-    let at = carrier;
-    while (at.nextElementSibling?.matches('.y-mnote, .y-mfield')) at = at.nextElementSibling;
-    return { parent: at.parentElement, before: at.nextSibling };
-  }
-  return { parent: carrier, before: null };
+  carrier = carrier.closest('.y-code, .y-tablewrap') ?? carrier;
+  return AFTER.has(carrier.tagName.toUpperCase()) || carrier.matches('.y-code, .y-tablewrap') ? slotAfter(carrier) : { parent: carrier, before: null };
+}
+
+// slotAfter is the place after an element and after the notes already there.
+function slotAfter(element) {
+  let at = element;
+  while (at.nextElementSibling?.matches('.y-mnote, .y-mfield')) at = at.nextElementSibling;
+  return { parent: at.parentElement, before: at.nextSibling };
 }
 
 // wrap draws a span of the words as marks: each text it runs through is split
