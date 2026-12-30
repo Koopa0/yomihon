@@ -119,11 +119,11 @@ func sourceMarkup(filename, source string) string {
 // substring, then chroma's own match on the name, then plain text.
 func lexerFor(filename string) chroma.Lexer {
 	if name, ok := lexerAliases[strings.ToLower(path.Ext(filename))]; ok {
-		if l := namedLexer(name); l != nil {
+		if l := lexers.Get(name); l != nil {
 			return l
 		}
 	}
-	if l := matchedLexer(filename); l != nil {
+	if l := lexers.Match(filename); l != nil {
 		return l
 	}
 	return lexers.Fallback
