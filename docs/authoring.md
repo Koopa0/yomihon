@@ -32,17 +32,17 @@ lang: en
 - [[Start]] — revisit when needed
 ```
 
-The shortest main line is three lines: one heading ending in `{sequence=primary}` and two lesson rows. The side branch adds a separate row **under** `Start`; its `{sequence=local}` marker belongs on that row, not on `Start` itself.
+The shortest main line is three lines: one heading ending in `{sequence=primary}` and two unit rows. The side branch adds a separate row **under** `Start`; its `{sequence=local}` marker belongs on that row, not on `Start` itself.
 
 | Marker | What the reader gets |
 | --- | --- |
-| `primary` | The main line, in written order; its lessons count toward the course total. |
+| `primary` | The main line, in written order; its units count toward the course total. |
 | `local` | An optional branch with its own count and previous/next order; it does not join the main line. |
 | `none` | Reference material outside the course count and previous/next order. |
 
-Put a marker at the end of an H2–H6 heading or a row that opens a child list. Every branch declares its own role. A lesson row starts with one wikilink; commentary can follow it.
+Put a marker at the end of an H2–H6 heading or a row that opens a child list. Every branch declares its own role. A unit row starts with one wikilink; commentary can follow it.
 
-## Write the lessons
+## Write the units
 
 ### `Lessons/Start.md`
 
@@ -83,7 +83,7 @@ lang: en
 An optional explanation for readers who want more detail.
 ```
 
-These values belong to the starter. For your own course, choose values your adapted rules file allows. Keep each lesson's slug unique and stable, and set `lang` to its authored language.
+These values belong to the starter. For your own course, choose values your adapted rules file allows. Keep each unit's slug unique and stable, and set `lang` to its authored language.
 
 ## Know the fields
 
@@ -99,7 +99,7 @@ When one note replaces another, delete the old one and add its file name to the 
 
 ## Read and check
 
-Run `yomihon ~/notes`, substituting your folder. Open the address it prints, then **Courses**, then **First course**. It has two main-line lessons and one optional lesson. Start's next lesson is Continue; Extra stays in its side branch.
+Run `yomihon ~/notes`, substituting your folder. Open the address it prints, then **Courses**, then **First course**. It has two main-line units and one optional unit. Start's next lesson is Continue; Extra stays in its side branch.
 
 Run `yomihon check --root ~/notes` to find broken links, frontmatter problems and undeclared course branches. Findings do not change your files; correct them in your editor. The Health page, linked at the foot of the desk, lists link and frontmatter problems while you read. Without a rules file the command still answers, says that nothing is withheld, and skips the checks that need note types.
 

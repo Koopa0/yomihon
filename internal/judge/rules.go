@@ -44,7 +44,7 @@ const (
 	// RuleCalloutTitleMarkup reports a callout title whose markup the page
 	// shows as text.
 	RuleCalloutTitleMarkup RuleID = "callout.title_markup"
-	// RuleScanSkipped reports a path the scan saw that is not a regular file.
+	// RuleScanSkipped reports a path the scan saw and read nothing from.
 	RuleScanSkipped RuleID = "scan.skipped"
 	// RuleScanUnreadable reports a file the scan listed and the read could not
 	// open.
