@@ -30,6 +30,8 @@ func Text(text string) string {
 }
 
 func visible(text, layout string) string {
+	// A stray byte is no character, and a terminal may read it as a control.
+	text = strings.ToValidUTF8(text, "\ufffd")
 	if !strings.ContainsFunc(text, ActsOnTerminal) {
 		return text
 	}

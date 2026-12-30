@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -105,14 +106,15 @@ func TestACommandReadsNothingUnderRulesItCannotUse(t *testing.T) {
 }
 
 // TestNoCommandLetsANameActOnATerminal gives every command that prints a name
-// one with an escape sequence, a line break and a direction override in it.
+// one with an escape sequence, a line break and a direction override in it, and
+// check a link that holds a byte that is no character.
 func TestNoCommandLetsANameActOnATerminal(t *testing.T) {
 	t.Parallel()
 	const loud = "a\x1b[2J\nb\u202e"
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{
 		schema.ContractRelPath:                  fixtureRules(t) + "\n[privacy]\nnever_egress_dirs = []\n",
-		"Concepts/" + loud + "/" + loud + ".md": "---\ntype: concept\ncreated: 2026-01-01\n---\n[[Gone" + loud + "]] [[Gone\u202e]] [[Gone\u202e]]\n",
+		"Concepts/" + loud + "/" + loud + ".md": "---\ntype: concept\ncreated: 2026-01-01\n---\n[[Gone" + loud + "]] [[Gone\u202e]] [[Gone\u202e]] [[Gone\x9b2J]]\n",
 	})
 	broken := t.TempDir()
 	writeFile(t, broken, loud+"/"+schema.ContractRelPath, "")
@@ -127,7 +129,7 @@ func TestNoCommandLetsANameActOnATerminal(t *testing.T) {
 			t.Errorf("%q does not show the name as it is:\n%q", line, said)
 		}
 		for _, r := range said {
-			if r != '\n' && egress.ActsOnTerminal(r) || strings.Contains(said, "2J\nb") {
+			if r != '\n' && egress.ActsOnTerminal(r) || strings.Contains(said, "2J\nb") || !utf8.ValidString(said) {
 				t.Errorf("%q prints what a terminal acts on:\n%q", line, said)
 				break
 			}
