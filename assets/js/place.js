@@ -103,13 +103,18 @@ export function lastRead(elements, scroller = page()) {
 // the first.
 export const anchorAtReadingLine = () => lastRead(anchorsIn(page()));
 
+// textScale is how much larger the text is drawn than at its middle size, which
+// a depth is kept at: a page of larger lines is that much longer.
+const textScale = () => (Number.parseFloat(getComputedStyle(document.querySelector('.y-article .y-prose')).fontSize) || 17) / 17;
+
 // placeAtReadingLine is the place to keep. With no anchor above the line it
 // keeps the depth alone.
 export function placeAtReadingLine() {
   const scroller = page();
   const point = scroller.scrollTop + readingLine(scroller);
   const anchor = anchorAtReadingLine();
-  const offset = Math.max(0, Math.round(anchor ? point - depthOf(anchor, scroller) : point));
+  const depth = anchor ? point - depthOf(anchor, scroller) : point;
+  const offset = Math.max(0, Math.round(depth / textScale()));
   return { anchor: anchor?.id ?? '', offset };
 }
 
@@ -117,8 +122,8 @@ export function placeAtReadingLine() {
 // kept place, or null where the note no longer has the anchor, or has it
 // closed: a depth measured from nothing is an unrelated place.
 export function windowTopFor({ anchor, offset }) {
-  if (anchor === '') return topForPoint(offset, page());
+  if (anchor === '') return topForPoint(offset * textScale(), page());
   const element = [...anchorsIn(page())].find((one) => one.id === anchor);
   if (!element || element.getClientRects().length === 0) return null;
-  return topFor(element, offset);
+  return topFor(element, offset * textScale());
 }
