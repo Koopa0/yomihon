@@ -64,7 +64,6 @@ func NewRecentShelf(notes []nav.NoteSummary, now time.Time, lang wording.Lang, a
 			Text:     n.Title,
 			Href:     notesHref(n.RelPath),
 			When:     listDate(n.Modified.In(now.Location()), now),
-			ByTitle:  true,
 			Where:    strings.Join(where, " · "),
 			Language: rowLanguage(articleLang, n.RelPath),
 		})
