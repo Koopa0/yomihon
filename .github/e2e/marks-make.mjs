@@ -164,6 +164,17 @@ for (const [width, typed, first, next] of [
   await reading.context().close();
 }
 
+// A paragraph that has a note is chosen whole by a press of three, which ends
+// where the note begins.
+{
+  const { page: reading } = await openMarks({ marks: [{ kind: 'thought', quote: 'Delta passage stands in', body: 'a note' }] });
+  await reading.getByText('Epsilon passage ends it.').click({ clickCount: 3 });
+  await reading.locator('[data-marks-toolbar]').waitFor();
+  await reading.keyboard.press('q');
+  await until(async () => (await drawn(reading)).some((each) => each.kind === 'question' && /^Delta passage.*Epsilon passage ends it\.$/.test(each.text)), 'the paragraph with a note is not marked whole');
+  await reading.context().close();
+}
+
 // The words of an embedded note are marked in the section that embeds it.
 await visit(page, '/notes/Notes/prose-type.md');
 await choose(page, 'Beta body, with a footnote');

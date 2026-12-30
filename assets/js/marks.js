@@ -13,7 +13,7 @@
 // have changed the mark since: what this page asks for is then made over that,
 // unless it would take away words the reader has not been shown.
 
-import { capture, readWords, slotFor, spanIn, spanOf, unwrap, within, wrap } from './marks-text.js';
+import { capture, covered, readWords, slotFor, spanIn, spanOf, unwrap, within, wrap } from './marks-text.js';
 import { initIllumination, initMarksLayout } from './marks-layer.js';
 import { copyFrom, plain, reasonOf, refused, send } from './marks-send.js';
 import { createStatus } from './marks-status.js';
@@ -1345,8 +1345,7 @@ export function initMarks() {
     bar.style.setProperty('--bar-top', `${Math.round(top - box.top - from.clientTop)}px`);
   }
 
-  function showToolbar(selection) {
-    const range = selection.getRangeAt(0);
+  function showToolbar(range) {
     const rects = range.getClientRects();
     const last = rects[rects.length - 1];
     if (!last) return hideToolbar();
@@ -1359,7 +1358,8 @@ export function initMarks() {
   function readSelection() {
     framing = 0;
     const selection = getSelection();
-    const got = selection?.isCollapsed === false ? capture(prose, selection.getRangeAt(0)) : null;
+    const range = selection?.isCollapsed === false ? covered(prose, selection.getRangeAt(0)) : null;
+    const got = range && capture(prose, range);
     if (!got) {
       hideToolbar();
       showActions();
@@ -1369,8 +1369,8 @@ export function initMarks() {
     actions.hidden = true;
     // What is chosen is what the keys are for, not a mark the reader was at.
     const at = focusedMark();
-    if (at && !selection.getRangeAt(0).intersectsNode(at)) at.blur();
-    showToolbar(selection);
+    if (at && !range.intersectsNode(at)) at.blur();
+    showToolbar(range);
   }
 
   document.addEventListener('selectionchange', () => {

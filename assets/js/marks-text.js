@@ -129,6 +129,17 @@ function utf8Head(s, limit) {
   return new TextDecoder().decode(bytes.slice(0, at));
 }
 
+// covered is a selection as the words it covers. A press of three to choose a
+// paragraph ends at the start of whatever comes next, which may be a note or lie
+// past the text.
+export function covered(prose, range) {
+  if (range.endOffset > 0 || within(prose, range.endContainer)) return range;
+  const last = readWords(prose).pieces.findLast(({ node }) => range.endContainer.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING);
+  const words = range.cloneRange();
+  if (last) words.setEnd(last.node, last.node.data.length);
+  return words;
+}
+
 // capture is what a selection says to the server: the words chosen, the words
 // before and after them, and the section they stand in, and for a copy the passage
 // with its paragraphs apart. It is null where the
