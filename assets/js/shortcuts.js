@@ -79,7 +79,11 @@ export function initShortcuts({ drawer, rail, sidebar, search, marks, undoBookma
         // drawer is above.
         rail.expand();
         sidebar.focusFilter();
+        return;
       }
+      // A page with nothing to narrow is still searched from the same key.
+      event.preventDefault();
+      search.toggle();
       return;
     }
     if (event.key === '[') {

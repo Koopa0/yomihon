@@ -44,6 +44,7 @@ const pickShortcuts = async (page, value) => {
 const SITES = [
   'modified-printables-stay-native',
   'plain-filter-opens',
+  'plain-filter-searches-where-nothing-filters',
   'plain-drawer-toggles',
   'open-sheet-holds-printables',
   'wide-key-folds-the-column-not-the-drawer',
@@ -139,6 +140,14 @@ const MUTATIONS = {
   'disable-plain-filter': {
     target: 'plain-filter-opens',
     apply: rewriteScript("    if (event.key === '/') {", '    if (false) {'),
+  },
+  // The key silent again on a page that has nothing to narrow.
+  'leave-the-filter-key-silent-without-a-filter': {
+    target: 'plain-filter-searches-where-nothing-filters',
+    apply: rewriteScript(
+      '      event.preventDefault();\n      search.toggle();\n      return;\n    }\n    if (event.key === \'[\') {',
+      '      return;\n    }\n    if (event.key === \'[\') {',
+    ),
   },
   'disable-plain-drawer': {
     target: 'plain-drawer-toggles',
@@ -597,6 +606,23 @@ try {
   await secondPage.close();
 
   await pickShortcuts(page, 'on');
+
+  // A page with nothing to narrow is searched from the same key, wherever the
+  // search is at that width.
+  await page.goto(BASE + SETTINGS, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('html[data-js]');
+  if (await page.locator(`${FILTER}, [data-list-filter]`).count() !== 0) broken('the settings page has a filter of its own');
+  for (const width of [1280, PHONE]) {
+    await page.setViewportSize({ width, height: 800 });
+    const key = await press(page, '/');
+    after = await state(page);
+    if (!searchAnswered(after, width) || !key.defaultPrevented) {
+      fail('plain-filter-searches-where-nothing-filters', `at ${width}px plain / left ${searchWords(after)}, prevented=${key.defaultPrevented}`);
+    }
+    await press(page, 'Escape');
+  }
+  await page.setViewportSize({ width: 800, height: 800 });
+
   await page.goto(BASE + PAGE, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('html[data-js][data-nav="closed"]');
   after = await state(page);
@@ -730,7 +756,7 @@ try {
     || narrow.box.left < 0
     || narrow.box.right > 360
     || !narrow.noteVisible
-    || !['/', '[', '?'].every((key) => narrow.noteText.includes(key))
+    || !narrow.noteText.includes('Esc')
   ) {
     fail('shortcut-control-reachable', `360px settings page: control=${JSON.stringify(narrow.box)}, noteVisible=${narrow.noteVisible}, note=${JSON.stringify(narrow.noteText)}`);
   }
