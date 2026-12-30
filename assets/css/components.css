@@ -2795,12 +2795,14 @@ html[data-js][data-arrival='kept'] .y-main {
    it sat thousands of pixels above the viewport, detected but unseen. Sticky
    keeps it just below the header (the --hdr-h every pinned edge here clears)
    without moving the reader's place; the page ground behind it, because it
-   floats over prose once stuck. Scoped to the state attribute the banner
-   carries. No motion is added, so reduced-motion needs nothing. */
+   floats over prose once stuck. It is as wide as the column it sits in, so its
+   words are inset to where the prose starts. Scoped to the state attribute the
+   banner carries. No motion is added, so reduced-motion needs nothing. */
 .y-freshness[data-freshness] {
   background: var(--bg);
   border-bottom: 1px solid var(--border-faint);
-  padding: var(--sp-2) 0;
+  padding-block: var(--sp-2);
+  padding-inline: max(var(--gutter-read), (100% - var(--measure-read)) / 2);
   position: sticky;
   top: var(--hdr-h);
   z-index: 5;
