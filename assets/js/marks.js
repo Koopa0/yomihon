@@ -1324,6 +1324,16 @@ export function initMarks() {
     else if (field) flush(field, { keepalive: true, leaving: true });
   });
 
+  // A phone's keyboard comes up after the field has the focus, over the end of the
+  // field and its buttons.
+  window.visualViewport?.addEventListener('resize', () => {
+    const { offsetTop, height, scale } = window.visualViewport;
+    if (!field?.parts.element.contains(document.activeElement) || scale > 1.05) return;
+    const box = field.parts.element.getBoundingClientRect();
+    const under = Math.min(box.bottom + 8 - offsetTop - height, box.top - offsetTop);
+    if (under > 0) scrollBy({ top: under, behavior: 'instant' });
+  });
+
   // --- the selection and its toolbar --------------------------------------
 
   let captured = null;

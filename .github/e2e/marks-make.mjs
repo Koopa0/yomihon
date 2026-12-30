@@ -92,6 +92,10 @@ await page.evaluate(() => {
 });
 const omicron = await begin(page, 'Omicron passage is the last');
 assert.ok(await page.evaluate(() => document.querySelector('.y-mfield').getBoundingClientRect().bottom <= innerHeight), 'the field opens below the window');
+// Nor is it under a phone's keyboard, which comes up after it.
+await page.setViewportSize({ width: 1512, height: 560 });
+await until(() => page.evaluate(() => document.querySelector('.y-mfield').getBoundingClientRect().bottom <= innerHeight), 'the field is under the keyboard');
+await page.setViewportSize({ width: 1512, height: 1000 });
 await page.click('.y-mfield__cancel');
 await field(page).waitFor({ state: 'detached' });
 await is(omicron, 'highlight: Omicron passage is the last | ');

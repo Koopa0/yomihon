@@ -9875,6 +9875,11 @@ mark[data-mark] {
     --act-height: 44px;
   }
 
+  /* Under 16px an iPhone zooms the page to the words being written. */
+  .y-mfield__text {
+    font-size: max(16px, 1em);
+  }
+
   .y-mbar__act,
   .y-mnote__act,
   .y-mnote__more > summary,
