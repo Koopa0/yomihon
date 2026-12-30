@@ -1,17 +1,19 @@
 package main
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/koopa0/yomihon/internal/mark"
 	"github.com/koopa0/yomihon/internal/mark/confdir"
 	"github.com/koopa0/yomihon/internal/mark/machinemarks"
-	"github.com/koopa0/yomihon/internal/mark/marktest"
 	"github.com/koopa0/yomihon/internal/vault"
 )
 
@@ -21,10 +23,24 @@ func bookmarkBody(path string) string {
 	return fmt.Sprintf(`{"path":%q,"anchor":"","offset":0,"identity":%q}`, path, strings.Repeat("a", 64))
 }
 
-// keep leaves each mark in the vault, as this computer's page would.
+// keep leaves each mark in the vault, as this computer's page would. A mark with
+// no id is given one, and one with no time is made now.
 func keep(t *testing.T, root, configDir string, marks ...machinemarks.Mark) {
 	t.Helper()
-	marktest.Leave(t, root, confdir.At(configDir), marks...)
+	kept := openMarks(t, root, configDir)
+	for _, m := range marks {
+		if m.ID == "" {
+			b := make([]byte, 16)
+			_, _ = rand.Read(b)
+			m.ID = hex.EncodeToString(b)
+		}
+		if m.At.IsZero() {
+			m.At = time.Now()
+		}
+		if _, added, err := kept.Add(&m, nil); err != nil || !added {
+			t.Fatalf("keep a mark: added %t, %v", added, err)
+		}
+	}
 }
 
 // openMarks is what the page holds of a vault's marks.
