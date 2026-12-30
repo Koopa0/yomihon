@@ -168,6 +168,9 @@ type List struct {
 	// when a filter held everything back.
 	Empty   string
 	Cleared ListCleared
+	// Said is what is read aloud once a filter has put this list in place of
+	// another: how much of it is left.
+	Said string
 }
 
 // ListCleared is what a filter that matched nothing says, and the way back.

@@ -61,7 +61,11 @@ function filterAsYouType(list, form, input, endpoint, delay) {
       const holder = document.createElement('template');
       holder.innerHTML = html;
       const next = holder.content.querySelector('[data-list-body]');
-      if (body && next) body.replaceWith(next);
+      if (body && next) {
+        body.replaceWith(next);
+        const status = list.querySelector('[data-list-status]');
+        if (status) status.textContent = next.dataset.listSaid;
+      }
     } catch (error) {
       if (error.name !== 'AbortError') console.warn('[yomihon] list filter failed:', error);
     }

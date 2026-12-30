@@ -21,8 +21,10 @@ templ sidebar(s Sidebar, c layouts.Chrome) {
 		if s.FilterShown(c.Lang) {
 			@railHead(c)
 		}
-		<p class="y-filter-empty" data-filter-empty hidden>{ wording.FilterNoMatch.In(c.Lang) }</p>
-		<p class="y-filter-partial" data-filter-partial data-filter-partial-one={ wording.FilterPartialOne.In(c.Lang) } data-filter-partial-many={ wording.FilterPartialMany.In(c.Lang) } data-filter-searchall={ wording.FilterSearchAll.In(c.Lang) } hidden></p>
+		<div role="status">
+			<p class="y-filter-empty" data-filter-empty hidden>{ wording.FilterNoMatch.In(c.Lang) }</p>
+			<p class="y-filter-partial" data-filter-partial data-filter-partial-one={ wording.FilterPartialOne.In(c.Lang) } data-filter-partial-many={ wording.FilterPartialMany.In(c.Lang) } data-filter-searchall={ wording.FilterSearchAll.In(c.Lang) } hidden></p>
+		</div>
 		if s.Model != nil {
 			if faults := s.CapabilityFaults(c.Lang); len(faults) > 0 {
 				<div class="y-railsep" aria-hidden="true"></div>

@@ -108,6 +108,21 @@ func folderCount(notes, folders int, lang wording.Lang) string {
 	return strings.Join(parts, wording.CountJoin.In(lang))
 }
 
+// shownCount says how many notes and folders a list has drawn.
+func shownCount(groups []ListGroup, lang wording.Lang) string {
+	var notes, folders int
+	for _, g := range groups {
+		for i := range g.Rows {
+			if g.Rows[i].Folder {
+				folders++
+			} else {
+				notes++
+			}
+		}
+	}
+	return folderCount(notes, folders, lang)
+}
+
 // NewFolderLevel builds one level of the tree from the list rule.
 func NewFolderLevel(in *FolderInput) FolderView {
 	notes, others := splitNotesAndFiles(in.Notes)
@@ -142,6 +157,13 @@ func NewFolderLevel(in *FolderInput) FolderView {
 	if q.Sort != SortByRecent {
 		for i := range list.Groups {
 			list.Groups[i].Split = len(list.Groups[i].Rows) > splitRows
+		}
+	}
+	list.Said = list.Count
+	if q.Filter != "" {
+		list.Said = shownCount(list.Groups, in.Lang)
+		if list.Said == "" {
+			list.Said = list.Cleared.Text
 		}
 	}
 	if folders == 0 {
