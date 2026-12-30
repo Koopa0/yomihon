@@ -1960,40 +1960,33 @@ html[data-js][data-arrival='kept'] .y-main {
   color: var(--fg);
 }
 
-/* The highlighter's palette is drawn for a white page, so on screen every
-   token returns to the ink and a few take a mineral colour. Paper keeps the
-   palette. */
-@media not print {
-  .chroma span {
-    background-color: transparent;
-    color: inherit;
-    font-weight: inherit;
-  }
+.chroma .line {
+  display: flex;
+}
 
-  .chroma :is(.gh, .gs) {
-    font-weight: var(--fw-semibold);
-  }
+.chroma :is(.gh, .gs) {
+  font-weight: var(--fw-semibold);
+}
 
-  .chroma :is(.k, .kc, .kd, .kn, .kp, .kr) {
-    color: var(--code-keyword);
-    font-weight: var(--fw-semibold);
-  }
+.chroma :is(.k, .kc, .kd, .kn, .kp, .kr) {
+  color: var(--code-keyword);
+  font-weight: var(--fw-semibold);
+}
 
-  .chroma :is(.kt, .nc) {
-    color: var(--code-type);
-  }
+.chroma :is(.kt, .nc) {
+  color: var(--code-type);
+}
 
-  .chroma :is(.s, .s1, .s2, .sa, .sb, .sc, .sd, .se, .sh, .si, .sr, .ss, .sx, .dl) {
-    color: var(--code-string);
-  }
+.chroma :is(.s, .s1, .s2, .sa, .sb, .sc, .sd, .se, .sh, .si, .sr, .ss, .sx, .dl) {
+  color: var(--code-string);
+}
 
-  .chroma :is(.m, .mb, .mf, .mh, .mi, .il, .mo) {
-    color: var(--code-number);
-  }
+.chroma :is(.m, .mb, .mf, .mh, .mi, .il, .mo) {
+  color: var(--code-number);
+}
 
-  .chroma :is(.c, .c1, .ch, .cm, .cp, .cpf, .cs) {
-    color: var(--fg-muted);
-  }
+.chroma :is(.c, .c1, .ch, .cm, .cp, .cpf, .cs) {
+  color: var(--fg-muted);
 }
 
 /* Tables are set in booktabs. The heavy rules are the scroll container's, so
@@ -6134,7 +6127,6 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
     --selected: transparent;
     --on-selected: #000;
     --code-ground: #fff;
-    --code-string: #000;
     --reader: #000;
     --reader-wash: transparent;
   }

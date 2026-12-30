@@ -1,17 +1,15 @@
 // Package asset serves yomihon's fixed, compile-time-known set of static
 // files: the vendored mermaid ES-module runtime, yomihon's own fixed native
 // client-module graph, the canonical brand mark and the same mark on a paper
-// tile, the product stylesheet assembled from its hand-written parts, and the
-// generated chroma stylesheet.
+// tile, and the product stylesheet assembled from its hand-written parts.
 //
 // Its entire security property rests on one invariant: registry (built
 // once, at package init, from what is compiled into the binary via
-// github.com/koopa0/yomihon/assets' embed.FS, or computed in memory by
-// render.ChromaCSS) is a fixed, closed map. Request membership is an exact
-// lookup of r.PathValue("path") against that map; the version query selects
-// only cache policy. There is no filepath.Join, no os.Open, no
-// directory listing, and no way for a request to add, remove, or address
-// anything outside the set decided at build time.
+// github.com/koopa0/yomihon/assets' embed.FS) is a fixed, closed map. Request
+// membership is an exact lookup of r.PathValue("path") against that map; the
+// version query selects only cache policy. There is no filepath.Join, no
+// os.Open, no directory listing, and no way for a request to add, remove, or
+// address anything outside the set decided at build time.
 //
 // Handing a reader arbitrary bytes out of the vault is a different problem
 // with a different answer: the route that serves a vault image or PDF lives in
@@ -32,7 +30,6 @@ import (
 
 	"github.com/koopa0/yomihon/assets"
 	"github.com/koopa0/yomihon/internal/origin"
-	"github.com/koopa0/yomihon/internal/render"
 	"github.com/koopa0/yomihon/internal/wording"
 )
 
@@ -91,12 +88,9 @@ var registry = buildRegistry()
 // buildRegistry assembles the fixed asset set: the explicitly named product
 // modules, the two brand marks, and whole vendored mermaid/ subtree from
 // assets.Files (see that package's doc comment for why the mermaid tree is
-// more than one file), plus render.ChromaCSS's computed stylesheet, which has
-// no embedded file backing it at all.
+// more than one file).
 func buildRegistry() map[string]entry {
-	reg := map[string]entry{
-		"chroma.css": fixed(cssContentType, []byte(render.ChromaCSS())),
-	}
+	reg := map[string]entry{}
 	for _, name := range []string{
 		"yomihon.js",
 		"codecopy.js",

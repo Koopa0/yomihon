@@ -94,17 +94,3 @@ func TestWhatANameSaysTheFileIs(t *testing.T) {
 		}
 	}
 }
-
-// TestChromaCSS holds one sheet that colours a keyword for each theme, light on
-// paper whatever the theme, and never over a rule of the page's own.
-func TestChromaCSS(t *testing.T) {
-	t.Parallel()
-	const lightKeyword, darkKeyword = "#cf222e", "#ff7b72"
-	light, dark, found := strings.Cut(render.ChromaCSS(), "@media not print")
-	if !found || !strings.HasPrefix(strings.TrimSpace(light), "@layer ") || !strings.Contains(dark, `:root[data-theme="dark"]`) || !strings.Contains(dark, `:root:not([data-theme="light"])`) {
-		t.Fatalf("the sheet is not one layer with a dark part kept off paper:\n%.200s", light)
-	}
-	if !strings.Contains(light, lightKeyword) || strings.Contains(light, darkKeyword) || !strings.Contains(dark, darkKeyword) || strings.Contains(dark, lightKeyword) {
-		t.Error("a theme is given the other's colours")
-	}
-}

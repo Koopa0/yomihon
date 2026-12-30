@@ -157,24 +157,22 @@ func TestTheImportMapGivesEveryModuleItsServedVersion(t *testing.T) {
 func TestStylesheetsAskOnlyForServedFilesAtTheirCurrentVersion(t *testing.T) {
 	t.Parallel()
 	reference := regexp.MustCompile(`url\(\s*['"]?([^'")]+)['"]?\s*\)`)
-	for _, sheet := range []string{"app.css", "chroma.css"} {
-		w := get(t, "/static/"+sheet)
-		if got := w.Header().Get("Content-Type"); w.Code != http.StatusOK || got != "text/css; charset=utf-8" {
-			t.Fatalf("%s: status %d as %q", sheet, w.Code, got)
+	w := get(t, "/static/app.css")
+	if got := w.Header().Get("Content-Type"); w.Code != http.StatusOK || got != "text/css; charset=utf-8" {
+		t.Fatalf("status %d as %q", w.Code, got)
+	}
+	css := regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(w.Body.String(), "")
+	if strings.Contains(css, "@import") {
+		t.Error("the stylesheet imports another")
+	}
+	for _, match := range reference.FindAllStringSubmatch(css, -1) {
+		if strings.HasPrefix(match[1], "data:") {
+			continue
 		}
-		css := regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(w.Body.String(), "")
-		if strings.Contains(css, "@import") {
-			t.Errorf("%s imports another stylesheet", sheet)
-		}
-		for _, match := range reference.FindAllStringSubmatch(css, -1) {
-			if strings.HasPrefix(match[1], "data:") {
-				continue
-			}
-			name, version, _ := strings.Cut(match[1], "?v=")
-			served := get(t, name)
-			if !strings.HasPrefix(name, "/static/") || served.Code != http.StatusOK || version != token(served.Body.Bytes()) {
-				t.Errorf("%s asks for %s, want a served file at the version of its bytes", sheet, match[1])
-			}
+		name, version, _ := strings.Cut(match[1], "?v=")
+		served := get(t, name)
+		if !strings.HasPrefix(name, "/static/") || served.Code != http.StatusOK || version != token(served.Body.Bytes()) {
+			t.Errorf("the stylesheet asks for %s, want a served file at the version of its bytes", match[1])
 		}
 	}
 }
