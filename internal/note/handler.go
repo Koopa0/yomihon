@@ -1,6 +1,6 @@
 // Package note owns the general reading surface — every route a reader
 // reaches that is not one of the dedicated faces. Register mounts Home, one
-// rendered note, an external-editor thought stub, two notes read side by side, one folder, the
+// rendered note, two notes read side by side, one folder, the
 // maps mode page, the folders mode page, the reader's marks, the copies a reader
 // takes of them and of a passage, the whole-vault health page, a vault file's raw
 // bytes, the freshness poll a page keeps open on the note it is
@@ -56,8 +56,8 @@ type Sources struct {
 	// process keeps none; a read error is said on the desk and the marks page.
 	Marks  func() ([]machinemarks.Mark, error)
 	Source *vault.Reader
-	// Contract supplies the field vocabulary a thought stub is written from;
-	// the note type it is for comes from the snapshot's roles.
+	// Contract supplies the values a field may hold, listed where a note
+	// breaks one.
 	Contract *schema.Contract
 	// VaultName is the opened folder's startup name, fixed even when the
 	// selecting pathname changes. The scanner reports divergence separately.
@@ -137,7 +137,6 @@ const indexesAddress = "/indexes"
 // refusals are answered separately by LocalizedRouter.
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /notes/{path...}", h.show)
-	mux.HandleFunc("GET /thought/{path...}", h.thought)
 	mux.HandleFunc("GET "+pages.MarksAddress, h.marks)
 	mux.HandleFunc("GET "+pages.MarksCopyAddress, h.copyMarks)
 	mux.HandleFunc("GET "+mark.MarkPath+"/{id}/copy", h.copyMark)
@@ -425,7 +424,7 @@ func (h *Handler) reading(
 	} else {
 		result = snap.RenderExcerptIn("", rel, n.Body, lang)
 	}
-	declaredSources, sourceDiagnostics := snap.DeclaredSources(rel, lang)
+	sources, sourceDiagnostics := snap.DeclaredSources(rel, lang)
 	result.Diagnostics = append(result.Diagnostics, sourceDiagnostics...)
 	if n.TOMLFrontmatter {
 		result.Diagnostics = append(result.Diagnostics, render.Diagnostic{Kind: render.DiagFrontmatterTOML})
@@ -468,7 +467,6 @@ func (h *Handler) reading(
 	if marked && kept.RelPath == n.RelPath {
 		heldHere = &kept
 	}
-	door := offersTemplate(authority, snap, rel)
 	var titleThoughts []pages.ThoughtLine
 	var placeNotes map[string][]string
 	// A note that stands alone on its page draws the reader's marks.
@@ -478,7 +476,7 @@ func (h *Handler) reading(
 	}
 	asked := h.askedIn(append(slices.Clone(conceptRefs), rel))
 	result.HTML, titleThoughts = h.sectionsIn(r.Context(), snap, n, &result, &sectionRecord{
-		idPrefix: idPrefix, door: door, place: heldHere, notes: placeNotes, cards: cards, asked: asked,
+		idPrefix: idPrefix, place: heldHere, notes: placeNotes, cards: cards, asked: asked,
 	}, lang)
 
 	// One resolved sidebar answers both the navigation and the article's own
@@ -501,12 +499,10 @@ func (h *Handler) reading(
 		Title:             n.Title,
 		RelPath:           n.RelPath,
 		Language:          n.Language,
-		Type:              n.Type,
 		Draft:             n.Draft,
 		Kind:              noteKind(&state, snap.NavigationRoles(), n),
 		VerifiedOn:        verifiedOn,
 		VerifiedAt:        verifiedAt,
-		Prerequisites:     prerequisites(snap, rel),
 		ObsidianHref:      obsidianOpenHref(h.sources.Source, n.RelPath),
 		FilePath:          notePath(h.sources.Source, n.RelPath),
 		Diagnostic:        n.FrontmatterDiagnostic,
@@ -514,10 +510,7 @@ func (h *Handler) reading(
 		ParsePanic:        cause.ParsePanic,
 		ParseReason:       cause.Reason,
 		RenderDiagnostics: faults(result.Diagnostics, snap),
-		CitedBy:           snap.CitedBy(rel),
-		BasedOn:           declaredSources,
-		DeclaredBy:        declaredBy(snap, rel, &result, idPrefix, lang),
-		Pair:              pairOffer(snap, state.shell.Nav, n),
+		Related:           related(snap, n, &result, sources, &foot, pairOffer(snap, state.shell.Nav, n), idPrefix, lang),
 		Prev:              foot.Prev,
 		Next:              foot.Next,
 		StepsLabel:        foot.Label,
@@ -539,7 +532,6 @@ func (h *Handler) reading(
 		BookmarkSet:       marked,
 		FinishedAddress:   finishedAddress,
 		Finished:          sidebar.Finished[n.RelPath],
-		ThoughtDoor:       door,
 		MarksOn:           alone && h.sources.Kept != nil,
 		MarkRoutes:        h.markRoutes(),
 		Asked:             asked,
@@ -555,6 +547,15 @@ func (h *Handler) reading(
 		FrontmatterUnclosed: n.FrontmatterUnclosed,
 	}
 	return view, conceptRefs
+}
+
+// obsidianOpenHref is the link that opens a note in Obsidian, or "" when the
+// vault is not one Obsidian has opened.
+func obsidianOpenHref(source *vault.Reader, rel string) string {
+	if !source.HasObsidianFolder() {
+		return ""
+	}
+	return pages.ObsidianHref(source.Name(), rel)
 }
 
 // verifiedDay is the one date the note's facts print and the machine-readable
@@ -579,21 +580,6 @@ func notePath(source *vault.Reader, rel string) string {
 		return ""
 	}
 	return filepath.Join(root, filepath.FromSlash(rel))
-}
-
-// prerequisites are the notes the author named as ones to know first, each with
-// the language it declares so its name is read in it.
-func prerequisites(snap *snapshot.Generation, rel string) []nav.NoteRef {
-	refs := snap.Prerequisites(rel)
-	for i := range refs {
-		if refs[i].RelPath == "" {
-			continue
-		}
-		if named, ok := snap.Note(refs[i].RelPath); ok {
-			refs[i].Language = named.Language
-		}
-	}
-	return refs
 }
 
 // schemaNotices turns what the schema said about a note into sentences a

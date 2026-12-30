@@ -19,7 +19,7 @@ templ Marks(v MarksView, c layouts.Chrome) {
 			@sidebar(v.Sidebar, c)
 			<main id="_y-main" tabindex="-1" class="y-main" data-index="marks">
 				<div class="y-home">
-					@indexHead("", wording.MarksTitle.In(c.Lang), v.List.Lede, c.Lang)
+					@indexHead("", wording.MarksTitle.In(c.Lang), v.List.Lede)
 					<div data-marks-region { markListAttrs(&v, c.Lang)... }>
 						<div class="y-choices">
 							@choices(v.kinds(c.Lang), MarksAddress)

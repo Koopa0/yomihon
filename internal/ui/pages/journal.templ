@@ -11,7 +11,7 @@ templ JournalIndex(v JournalView, c layouts.Chrome) {
 			@sidebar(v.Sidebar, c)
 			<main id="_y-main" tabindex="-1" class="y-main" data-index={ journalMode }>
 				<div class="y-home">
-					@indexHead(v.Count, v.Title, v.Lede, c.Lang)
+					@indexHead(v.Count, v.Title, "")
 					if v.Fault.Stated() {
 						@indexFault(v.Fault, c)
 					} else {

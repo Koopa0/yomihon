@@ -1,10 +1,7 @@
 // Keep the place a reader meant to come back to, and put them back on it when
 // they return to it from the desk.
 //
-// Both halves are here because they are one agreement about what a position
-// is: the id of the nearest anchor above the top of the window, and how far
-// below it the window sits. A pixel alone would not survive a change of text
-// size or typeface, and a mark is meant to survive days.
+// What a place is, and the way back to one, are place.js's.
 //
 // A page is drawn from the place the server held when it was made, and a page
 // the browser shows again is older than that. So the place is also read back
@@ -19,25 +16,17 @@
 // the page needs nothing here.
 //
 // Beside it in the row is the control that copies the note's path for the
-// reader's own editor, with the line of the section they are in. That section
-// is asked at the reading line under the header. The bookmark still asks at the
-// top of the window: the anchor a place is kept against and the distance kept
-// below it are one agreement, and moving the anchor alone would put a reader
-// back somewhere else.
+// reader's own editor, with the line of the section they are in.
 //
 // A note also opens where the reader last stopped in it, without their having
-// pressed anything. That place is kept in this browser's own storage, against
-// the section the reading line is in, and is put back by the same agreement the
-// bookmark's is: an anchor and a distance below it, here measured at the
-// reading line rather than at the top of the window, with the line's own
-// movement in the last screen run the other way so the window comes back where
-// it was. The bookmark and this are two places and neither stands in for the
-// other.
+// pressed anything. That place is kept in this browser's own storage. It and
+// the bookmark are two places and neither stands in for the other.
 //
 // Every word this shows comes from the page, which is where the two languages
 // are decided.
 
 import { send } from './marks-send.js';
+import { anchorAtReadingLine, placeAtReadingLine, windowTopFor } from './place.js';
 import { forgetPosition, positionOn, recallPosition, rememberPosition } from './positions.js';
 import { pageNow, whenShownAgain } from './shown.js';
 
@@ -48,92 +37,6 @@ const OFFSET_PARAM = 'at';
 
 function readingColumn() {
   return document.querySelector('.y-article');
-}
-
-// documentTop is where an element sits measured from the top of the document,
-// which is the frame the stored offset is in. A rectangle alone is measured
-// from the top of the window and moves as the page scrolls.
-function documentTop(element) {
-  return Math.round(element.getBoundingClientRect().top + window.scrollY);
-}
-
-// The reading line is where the reader's eyes are taken to be. The header stays
-// over the top of the window, so the text being read starts under it, and the
-// line is set this far below its lower edge.
-const READING_LINE_BELOW_HEADER = 24;
-
-// readingGeometry is what the reading line depends on: its distance under the
-// header, the window's height, and how far the document scrolls.
-function readingGeometry() {
-  const header = document.querySelector('.y-header');
-  const under = Math.max(0, header?.getBoundingClientRect().bottom ?? 0) + READING_LINE_BELOW_HEADER;
-  const scroller = document.scrollingElement ?? document.documentElement;
-  const view = window.innerHeight;
-  return { under, view, range: Math.max(0, scroller.scrollHeight - view) };
-}
-
-// readingLineAt is the reading line's distance from the top of the window when
-// the window is scrolled to top. In the last screen of the document it moves
-// down with the scroll, evenly, and is at the bottom of the window where the
-// document ends: a short section at the end can never be scrolled up to the
-// line under the header, and would otherwise never be the one being read.
-function readingLineAt(top, { under, view, range } = readingGeometry()) {
-  const left = range - top;
-  if (left >= view) return under;
-  return under + (1 - Math.max(0, left) / view) * (view - under);
-}
-
-function readingLine() {
-  return readingLineAt(window.scrollY);
-}
-
-// scrollForPoint is the window top that puts the reading line on a point of the
-// document, which is readingLineAt run the other way: the point the line is on
-// grows with the top, so there is one answer. Above the last screen the line
-// stands a fixed distance down and the answer is that distance back from the
-// point. Inside it the line moves, along a straight line, and the answer is
-// solved from that line. Asked for a point the document does not reach, it
-// answers the nearest top there is.
-function scrollForPoint(point) {
-  const { under, view, range } = readingGeometry();
-  const plain = point - under;
-  if (plain <= range - view) return Math.max(0, plain);
-  // The line moves this far down for each pixel scrolled in the last screen.
-  const slope = Math.max(0, (view - under) / view);
-  return Math.min(range, Math.max(0, (point - view + range * slope) / (1 + slope)));
-}
-
-// lastAnchorAbove is the last anchor in the rendered body at or above the
-// point of the document at point, and where it sits; none where there is no
-// such anchor.
-function lastAnchorAbove(point) {
-  const article = readingColumn();
-  let anchor = '';
-  let anchorTop = Number.NEGATIVE_INFINITY;
-  if (article) {
-    for (const element of article.querySelectorAll('.y-prose [id]')) {
-      if (!element.hasAttribute('data-mark-anchor')) continue;
-      // A closed part of the note has IDs but no position in the document.
-      if (element.getClientRects().length === 0) continue;
-      const elementTop = documentTop(element);
-      if (elementTop <= point && elementTop > anchorTop) {
-        anchor = element.id;
-        anchorTop = elementTop;
-      }
-    }
-  }
-  return { anchor, anchorTop };
-}
-
-// positionNow is the place to keep: the last anchor at or above the top of the
-// window in the rendered body, and the distance from it down to that top. A
-// position with no anchor above it keeps the distance alone, which is
-// the weaker promise a pixel can make and the only one available there.
-function positionNow() {
-  const top = Math.max(0, Math.round(window.scrollY));
-  const { anchor, anchorTop } = lastAnchorAbove(top);
-  if (anchor === '') return { anchor: '', offset: top };
-  return { anchor, offset: Math.max(0, top - anchorTop) };
 }
 
 // The sentence a press earns is a small label beside the control. It is not on
@@ -244,13 +147,12 @@ export function undoBookmark() {
   return true;
 }
 
-// sectionAt is the section the element with the id anchor stands in: the last
-// one whose heading is that element or comes before it, which is how the server
-// chose it for a note that already held the place. It is null where there is no
-// such element or it stands above the first section.
-function sectionAt(anchor) {
+// sectionAt is the section the anchor stands in: the last one whose heading is
+// that element or comes before it, which is how the server chose it for a note
+// that already held the place. It is null where there is no such element or it
+// stands above the first section.
+function sectionAt(element) {
   const article = readingColumn();
-  const element = anchor ? document.getElementById(anchor) : null;
   if (!article || !element) return null;
   let held = null;
   for (const section of article.querySelectorAll('.y-prose .y-sect')) {
@@ -268,7 +170,7 @@ function showPlace(anchor) {
   const article = readingColumn();
   if (!article) return;
   for (const label of article.querySelectorAll('[data-section-bookmark]')) label.hidden = true;
-  sectionAt(anchor)?.querySelector('[data-section-bookmark]')?.removeAttribute('hidden');
+  sectionAt(document.getElementById(anchor))?.querySelector('[data-section-bookmark]')?.removeAttribute('hidden');
 }
 
 // How many times this document has kept a place. A reading of where the place is
@@ -288,7 +190,7 @@ async function change(method, endpoint, body) {
 
 async function keep(control) {
   const said = control.querySelector('[data-mark-said]');
-  const place = { path: control.dataset.markPath ?? '', ...positionNow() };
+  const place = { path: control.dataset.markPath ?? '', ...placeAtReadingLine() };
   const { status, json } = await change('PUT', control.dataset.markEndpoint ?? '', { ...place, identity: control.dataset.markIdentity ?? '' });
   if (status !== 200) {
     say(said, control.dataset.markFailed, 'refused');
@@ -349,11 +251,11 @@ async function bookmarkNow(endpoint) {
 
 // recall draws the place as the server holds it now. A page is drawn from the
 // file as it stood when the page was made, so one that is shown again from the
-// browser's HTTP cache, or fetched ahead of the visit, is older than the place
-// the reader last left, and one restored from the back/forward cache is older
-// still and runs nothing of its own. What is asked is where the place is, and the
-// answer is drawn as the server draws it for a note that holds the place, or taken
-// down where the place is in another note or in none.
+// browser's HTTP cache is older than the place the reader last left, and one
+// restored from the back/forward cache is older still and runs nothing of its
+// own. What is asked is where the place is, and the answer is drawn as the server
+// draws it for a note that holds the place, or taken down where the place is in
+// another note or in none.
 //
 // A page that cannot be answered keeps what it was drawn with, which is what the
 // server last knew.
@@ -450,31 +352,6 @@ function readingNote() {
 // written mid-scroll is replaced by the next, so this only spares the storage.
 const STOPPED_FOR = 400;
 
-// placeAtReadingLine is the place to keep for a note: the last anchor at or
-// above the reading line, and the distance from it down to the line. The
-// bookmark asks at the top of the window; this is the section the reader's eyes
-// are in. A line with no anchor above it keeps its depth alone, the weaker
-// promise a pixel can make.
-function placeAtReadingLine() {
-  const point = Math.round(window.scrollY + readingLine());
-  const { anchor, anchorTop } = lastAnchorAbove(point);
-  if (anchor === '') return { anchor: '', offset: point };
-  return { anchor, offset: Math.max(0, point - anchorTop) };
-}
-
-// windowTopFor is where the window has to be for the reading line to stand on a
-// kept place, or null where the note no longer has the section the place was
-// kept against, or has it closed. A depth measured from nothing would drop the
-// reader at an unrelated place, so such a note opens at its top.
-function windowTopFor({ anchor, offset }) {
-  if (anchor === '') return scrollForPoint(offset);
-  const element = document.getElementById(anchor);
-  const prose = readingColumn()?.querySelector('.y-prose');
-  if (!element || !prose?.contains(element) || !element.hasAttribute('data-mark-anchor')) return null;
-  if (element.getClientRects().length === 0) return null;
-  return scrollForPoint(documentTop(element) + offset);
-}
-
 // placeToOpenAt is the place kept for this note, when this document is one to
 // put it back in. It is asked the three things the head script asks before the
 // first frame: the setting is on, the address names no section, because a
@@ -497,6 +374,10 @@ function openWhereStopped(reveal) {
     watchStops();
     return;
   }
+  openAt(place, reveal);
+}
+
+function openAt(place, reveal) {
   settle(
     () => {
       const top = windowTopFor(place);
@@ -544,10 +425,9 @@ function watchStops() {
   });
 }
 
-// land finishes the return to a kept place the address asked for, and opens a
-// note where its reader stopped when the address asked for nothing. The browser
-// goes to the fragment by itself; what is left is the distance below it,
-// measured from the same anchor the mark was taken against.
+// land finishes the return to the bookmark, which the address asked for, and
+// opens a note where its reader stopped when the address asked for nothing. The
+// browser goes to the fragment by itself; what is left is the distance below it.
 //
 // The head script held the column out of sight for this document, so every way
 // out of here reveals it. The distance is applied once the browser has moved to
@@ -578,43 +458,22 @@ function land() {
     return;
   }
 
-  let anchor = null;
-  if (address.hash.length > 1) {
-    let id = '';
-    try {
-      id = decodeURIComponent(address.hash.slice(1));
-    } catch {
-      id = address.hash.slice(1);
-    }
-    anchor = document.getElementById(id);
-    // The note no longer carries the anchor this mark was taken against, so
-    // the distance below it measures from nothing and would drop the reader at
-    // an unrelated depth. A browser running none of this is left at the top of
-    // the document by the same address; this leaves them there too.
-    if (!anchor) {
-      reveal();
-      watchStops();
-      return;
-    }
+  let anchor = address.hash.slice(1);
+  try {
+    anchor = decodeURIComponent(anchor);
+  } catch {
+    // An address written by hand names the anchor as it stands.
   }
-  settle(
-    () => {
-      window.scrollTo(0, (anchor ? documentTop(anchor) : 0) + offset);
-    },
-    reveal,
-    watchStops,
-  );
+  openAt({ anchor, offset }, reveal);
 }
 
 // pathNow is what the copy control writes: the note's full path, then a colon
-// and the line its current section's heading opens on in the file. The section
-// is the one that holds the last anchor at or above the reading line. Where
-// there is none, or the page could not vouch for its line, the path stands
+// and the line the heading of the section being read opens on in the file.
+// Where there is none, or the page could not vouch for its line, the path stands
 // alone: a wrong line is worse than none.
 function pathNow(control) {
   const path = control.dataset.path ?? '';
-  const { anchor } = lastAnchorAbove(Math.round(window.scrollY + readingLine()));
-  const line = sectionAt(anchor)?.dataset.sourceLine;
+  const line = sectionAt(anchorAtReadingLine())?.dataset.sourceLine;
   return line ? `${path}:${line}` : path;
 }
 

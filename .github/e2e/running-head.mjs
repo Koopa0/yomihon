@@ -20,7 +20,7 @@ try {
     const shown = button.checkVisibility({ visibilityProperty: true, opacityProperty: true });
     return want === null ? !shown : shown && button.querySelector('[data-running-head-title]').textContent.trim() === want;
   }, words, { timeout: 2000 }).catch(() => assert.fail(`the header does not name ${words}`));
-  const sections = await page.evaluate(() => [...document.querySelectorAll('.y-prose > [data-level="2"], .y-prose > .y-sect > [data-level="2"]')].map((heading) => ({ id: heading.id, words: heading.textContent.replace(/\s+/g, ' ').trim() })));
+  const sections = await page.evaluate(() => [...document.querySelectorAll('.y-prose [data-level="2"]')].map((heading) => ({ id: heading.id, words: heading.textContent.replace(/\s+/g, ' ').trim() })));
   assert.ok(sections.length > 3);
   const readAt = (id, above = 0) => page.evaluate(([to, px]) => {
     document.getElementById(to).scrollIntoView();
@@ -44,7 +44,7 @@ try {
   await head.click();
   await list.waitFor();
   assert.equal(await head.getAttribute('aria-expanded'), 'true');
-  const rows = await list.locator('a').evaluateAll((all) => all.map((row) => ({ id: decodeURIComponent(row.hash.slice(1)), words: row.querySelector('.y-contentspop__title').textContent.trim(), now: row.getAttribute('aria-current') })));
+  const rows = await list.locator('a').evaluateAll((all) => all.map((row) => ({ id: decodeURIComponent(row.hash.slice(1)), words: row.textContent.trim(), now: row.getAttribute('aria-current') })));
   assert.deepEqual(rows, sections.map((section, index) => ({ ...section, now: index === 2 ? 'location' : null })));
   await list.locator('a').nth(3).click();
   await list.waitFor({ state: 'hidden' });

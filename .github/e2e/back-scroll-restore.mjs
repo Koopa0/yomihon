@@ -50,7 +50,7 @@ for (const [chrome, persisted] of [[browser, false], [reviving, true]]) {
 }
 await reviving.close();
 
-const page = await open('/notes/Notes/Glass%20Tide.md', { width: 390, cookies: { position: 'off' } });
+const page = await open('/notes/Notes/Glass%20Tide.md', { width: 390 });
 const left = await page.evaluate(() => { scrollTo(0, 1200); return Math.round(scrollY); });
 for (const change of [false, true]) {
   await page.locator('.y-prefslink:visible').first().click();

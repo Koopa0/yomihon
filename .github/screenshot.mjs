@@ -43,10 +43,8 @@ try {
   await context.addCookies([
     { name: 'yomihon_lang', value: LANG, url: BASE },
     { name: 'yomihon_theme', value: 'light', url: BASE },
-    // The course beside the text and the buttons beside a section are what the
-    // picture is of; both are folded away until a reader asks.
+    // The course beside the text is folded away until a reader asks for it.
     { name: 'yomihon_rail', value: 'open', url: BASE },
-    { name: 'yomihon_sectionbuttons', value: 'always', url: BASE },
   ]);
   const page = await context.newPage();
   const response = await page.goto(BASE + PAGE, { waitUntil: 'networkidle' });
@@ -66,6 +64,9 @@ try {
     console.error(`screenshot: ${PAGE} carries note languages ${JSON.stringify(authored)}, want exactly ["${LANG}"]: the picture would show a note nobody reading this README can read`);
     process.exit(1);
   }
+  // The buttons beside a section are drawn while the pointer rests on it.
+  await page.locator('.y-sect').first().hover();
+  await page.waitForTimeout(1000);
   await page.screenshot({ path: OUT });
   console.log(`screenshot: wrote ${OUT} (${LANG})`);
 } finally {

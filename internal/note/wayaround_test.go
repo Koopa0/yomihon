@@ -118,10 +118,25 @@ func TestAFolderOfManyNotesIsTrimmedAroundTheOneBeingRead(t *testing.T) {
 	holds(t, "the rail", rail, `href="/folders/Diary"`, "data-rail-trimmed=", "data-filter-partial")
 }
 
-func TestTheEndOfANoteListsWhatLinksToIt(t *testing.T) {
-	h := open(t, writeNotes(t, map[string]string{"cited.md": "words\n", "citer.md": "[[cited]]\n"}), nil)
-	holds(t, "what links here", between(t, page(t, h, "/notes/cited.md"), `<nav class="y-citedby"`, "</nav>"), `href="/notes/citer.md"`)
-	lacks(t, "a note nothing links to", page(t, h, "/notes/citer.md"), `<nav class="y-citedby"`)
+// A note related in several ways stands once, under the strongest, and the
+// course's own steps are not repeated for linking here.
+func TestTheEndOfANoteListsEachRelatedNoteOnce(t *testing.T) {
+	h := open(t, writeNotes(t, map[string]string{
+		"Maps/path.md": "---\ntype: study-path\n---\n# Path\n\n## Part {sequence=primary}\n\n- [[One]]\n- [[Two]]\n",
+		"One.md":       "---\ntype: lesson\nlang: en\nbased_on: \"[[Book]]\"\nprerequisites: [\"[[Book]]\", \"[[Basics]]\"]\n---\nSee [[Book]].\n",
+		"One zh.md":    "---\nlang: zh-Hant\n---\n[[One]]\n",
+		"Two.md":       "---\ntype: lesson\n---\n[[One]]\n",
+		"Book.md":      "[[One]]\n", "Basics.md": "words\n", "Claim.md": "---\nbased_on: \"[[One]]\"\n---\n[[One]]\n", "Diary.md": "[[One]]\n",
+	}), rules(t))
+	var got []string
+	for _, m := range regexp.MustCompile(`<ul class="y-related__list" role="list" aria-label="([^"]*)"|class="y-related__name" href="/notes/([^"]*)"|class="y-related__(beside)"`).FindAllStringSubmatch(page(t, h, "/notes/One.md"), -1) {
+		got = append(got, m[1]+m[2]+m[3])
+	}
+	want := []string{"出自", "Book.md", "先備知識", "Basics.md", "出自這篇", "Claim.md", "連到這篇", "Diary.md", "One%20zh.md"}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("the end of the note lists (-want +got):\n%s", diff)
+	}
+	lacks(t, "a note nothing relates to", page(t, h, "/notes/Diary.md"), "y-related")
 }
 
 func TestWhatIsNotThereAnswersAsAPageAndMissingBytesDoNot(t *testing.T) {

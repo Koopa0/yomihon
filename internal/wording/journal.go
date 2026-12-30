@@ -5,10 +5,6 @@ package wording
 
 // What the journal page says around its calendar.
 var (
-	JournalIndexLede = both(
-		"依月份閱讀日記。",
-		"Read the journal a month at a time.",
-	)
 	// JournalIndexEmpty is for a vault with no journal at all, which is a
 	// different thing from a month nobody wrote in.
 	JournalIndexEmpty = both(

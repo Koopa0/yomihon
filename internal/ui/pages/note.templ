@@ -8,7 +8,6 @@ import (
 	"github.com/koopa0/yomihon/internal/drill"
 	"github.com/koopa0/yomihon/internal/nav"
 	"github.com/koopa0/yomihon/internal/render"
-	"github.com/koopa0/yomihon/internal/snapshot"
 	"github.com/koopa0/yomihon/internal/ui/layouts"
 	"github.com/koopa0/yomihon/internal/wording"
 )
@@ -26,12 +25,11 @@ type NoteView struct {
 	// language the page's own words are in arrives with the chrome, so one
 	// page cannot hold two answers to it.
 	Language string
-	Type     string
 	// Draft is whether the note declares itself unfinished, which the head
 	// says in one quiet word and nothing else on the page acts on.
 	Draft bool
 	// Kind is what the note is to the vault besides a note, which the head
-	// says beside its draft. The colophon's type and path already say it.
+	// says beside its draft.
 	Kind NoteKind
 	// ObsidianHref is the obsidian://open URI for this note, already built
 	// and escaped by ObsidianHref. Empty renders no editor link.
@@ -54,10 +52,6 @@ type NoteView struct {
 	// file's own change time is the checkout's, not the author's.
 	VerifiedOn string
 	VerifiedAt string
-	// Prerequisites are the notes the author named as ones to know first, in
-	// the order they wrote them. A name that placed one note is a link; any
-	// other stays the author's own text.
-	Prerequisites []nav.NoteRef
 	// TitleThoughts are the reader's own thoughts whose source is the note as
 	// a whole, listed beside its title.
 	TitleThoughts []ThoughtLine
@@ -89,21 +83,9 @@ type NoteView struct {
 	StepsOnward     nav.NoteRef
 	StepsToContents bool
 	StepsAsides     []nav.NoteRef
-	// CitedBy are the notes whose text links here. An empty list draws nothing.
-	CitedBy []nav.NoteRef
-	// BasedOn are the sources this note declared in based_on, in declaration
-	// order, grouped by file with the authored locations retained. An unresolved
-	// name stays unlinked. An empty list hides the block — declaring
-	// nothing is the default, not a finding.
-	BasedOn []snapshot.DeclaredSource
-	// DeclaredBy keeps each declaring note separate from places in this source.
-	DeclaredBy []DeclaringNoteView
-	// Pair is the one other note this one is offered to be read beside, or the
-	// zero value where none is. The offer says the same words whichever way the
-	// pair was found, so nothing here says which; two candidates at the same
-	// footing are no offer at all, this surface never picking one of them.
-	Pair nav.NoteRef
-	TOC  []render.TOCEntry
+	// Related are the notes listed after the text, by how they relate to it.
+	Related []RelatedGroup
+	TOC     []render.TOCEntry
 
 	// IDPrefix is the id space this article occupies. It is empty on a page
 	// showing one note, where every name inside the article is the note's own,
@@ -148,9 +130,6 @@ type NoteView struct {
 	// reader has said so.
 	FinishedAddress string
 	Finished        bool
-	// ThoughtDoor is whether a note of the reader's own can be started from the
-	// vault's template for one.
-	ThoughtDoor bool
 	// MarksOn is whether the page draws the reader's own marks: a note that
 	// stands alone on its page, where the marks can be read.
 	MarksOn bool
@@ -231,7 +210,7 @@ templ noteArticle(v NoteView, lang wording.Lang) {
 		@articleHead(v, lang)
 		@inlineAids(v, lang)
 		@layouts.CodeCopy(lang)
-		<div class="y-prose" data-section-numbers?={ v.numbersSections() }>
+		<div class="y-prose">
 			if strings.TrimSpace(v.BodyHTML) == "" && !v.hasUnclosedComment() {
 				@nothingToShow(nothingNotice{Kind: "note"}) {
 					<p lang={ lang.Tag() }>{ wording.NoteEmptyBody.In(lang) }</p>
@@ -432,13 +411,12 @@ templ noteTitle(v NoteView) {
 	}
 }
 
-// colophon is where a note ends, as a book ends on its colophon: a rule, a
-// small seal, the way on to the note before and after this one, and a foot that
-// says what the file is and offers the two doors out of the page. It closes
-// every note, whatever stands above it, so a reader always finds the end in the
-// same place and the same shape.
+// colophon is where a note ends, as a book ends on its colophon: a rule, the way
+// on to the note before and after this one, and a foot that says where the file
+// is and offers the two doors out of the page. It closes every note, whatever
+// stands above it, so a reader always finds the end in the same place.
 //
-// The seal is a picture and nothing else. The way on is the one place a page
+// The way on is the one place a page
 // offers a previous and a next, whether the order is a course's or the folder's.
 // The foot holds nothing the header already does: the header copies the file's
 // full path and leads home, to the marks and to the settings, and the foot
@@ -446,11 +424,6 @@ templ noteTitle(v NoteView) {
 templ colophon(v NoteView, lang wording.Lang) {
 	if v.colophonShown() {
 		<footer class="y-colophon" lang={ lang.Tag() }>
-			<span class="y-colophon__seal" aria-hidden="true">
-				<span class="y-colophon__rule"></span>
-				@layouts.Icon("bookmark")
-				<span class="y-colophon__rule"></span>
-			</span>
 			@finishControl(v, lang)
 			@sequenceSteps(v, lang)
 			@colophonFoot(v, lang)
@@ -459,7 +432,7 @@ templ colophon(v NoteView, lang wording.Lang) {
 }
 
 // finishControl is where the reader says they have read the note to the end,
-// between the note's seal and the way on to the next. It is one button that
+// ahead of the way on to the next. It is one button that
 // keeps its name and says by its pressed state whether the note is finished.
 // Its press is a request a form cannot make, so the page hides it until the
 // script has marked the document.
@@ -476,20 +449,16 @@ templ finishControl(v NoteView, lang wording.Lang) {
 	}
 }
 
-// colophonFoot is the foot of the colophon: the note's facts on the left, read
-// as a description list, and the doors out of the page on the right.
-//
-// Every term carries the interface's language and every value the note's own:
-// a type, a BCP 47 tag and a path are the contract's own spelling, never
-// translated, so only the label beside each is. The path needs no label on the
-// page, its shape says what it is, so its term is there for a screen reader
-// alone.
+// colophonFoot is the foot of the colophon: the file and the day the author
+// checked it on the left, and the doors out of the page on the right. The path
+// needs no label on the page, its shape says what it is, so its term is there
+// for a screen reader alone.
 //
 // The day is the author's: the one they wrote as the day they checked the note,
 // never the file's change time, which a checkout stamps on every file at once. A
 // note that wrote none shows no day.
 templ colophonFoot(v NoteView, lang wording.Lang) {
-	if v.factRows() || v.ObsidianHref != "" || v.ThoughtDoor || v.keepsMarks() {
+	if v.factRows() || v.ObsidianHref != "" || v.keepsMarks() {
 		<div class="y-colophon__foot">
 			if v.factRows() {
 				<dl class="y-colophon__facts">
@@ -497,20 +466,6 @@ templ colophonFoot(v NoteView, lang wording.Lang) {
 						<div>
 							<dt class="y-offscreen">{ wording.RawFile.In(lang) }</dt>
 							<dd><a class="y-colophon__path" href={ templ.URL(rawHref(v.RelPath)) }>{ v.RelPath }</a></dd>
-						</div>
-					}
-					if v.Type != "" {
-						<div>
-							<dt>{ wording.FileType.In(lang) }</dt>
-							<dd>{ v.Type }</dd>
-						</div>
-					}
-					// A note that declared no lang shows no fact for one: the absence
-					// is the answer, not a blank waiting to be filled in.
-					if v.Language != "" {
-						<div>
-							<dt>{ wording.NoteLanguage.In(lang) }</dt>
-							<dd>{ v.Language }</dd>
 						</div>
 					}
 					if v.VerifiedOn != "" {
@@ -521,35 +476,17 @@ templ colophonFoot(v NoteView, lang wording.Lang) {
 					}
 				</dl>
 			}
-			if v.ObsidianHref != "" || v.ThoughtDoor || v.keepsMarks() {
+			if v.ObsidianHref != "" || v.keepsMarks() {
 				<p class="y-colophon__doors">
 					@obsidianDoor(v, lang)
-					@thoughtDoor(v, lang)
+					// A thought about the note as a whole; a section has its own
+					// beside its heading.
+					if v.keepsMarks() {
+						@writeThought("y-colophon__door", "", v.Title, lang)
+					}
 				</p>
 			}
 		</div>
-	}
-}
-
-// prerequisites are the notes the author named as ones to know first, in the
-// order they wrote them. A name that placed one note is a link; any other stays
-// the author's own text.
-templ prerequisites(v NoteView, lang wording.Lang) {
-	if len(v.Prerequisites) > 0 {
-		<nav class="y-prereq" aria-label={ wording.Prerequisites.In(lang) }>
-			<div class="ui-side__label">{ wording.Prerequisites.In(lang) }</div>
-			<ul class="y-related__list" role="list">
-				for _, ref := range v.Prerequisites {
-					<li>
-						if ref.RelPath != "" {
-							<a class="ui-navitem" href={ templ.URL(notesHref(ref.RelPath)) } { authoredLanguageAttrs(ref.Language)... }>{ ref.Name }</a>
-						} else {
-							<span class="ui-navitem">{ ref.Name }</span>
-						}
-					</li>
-				}
-			</ul>
-		</nav>
 	}
 }
 
@@ -562,109 +499,6 @@ templ prerequisites(v NoteView, lang wording.Lang) {
 templ obsidianDoor(v NoteView, lang wording.Lang) {
 	if v.ObsidianHref != "" {
 		<a class="y-colophon__door" lang={ lang.Tag() } href={ templ.SafeURL(v.ObsidianHref) }>{ wording.OpenInObsidian.In(lang) }</a>
-	}
-}
-
-// thoughtDoor is the page-level way to leave a thought about the note as a
-// whole, on the page where it keeps the reader's marks, and the way to a note of
-// their own in the vault. They stand beside the Obsidian door, in the same quiet
-// style, so they read as something the reader can do with the note rather than as
-// a stray line of the article. A section has its own beside its heading.
-templ thoughtDoor(v NoteView, lang wording.Lang) {
-	if v.keepsMarks() {
-		@writeThought("y-colophon__door", "", v.Title, lang)
-	}
-	if v.ThoughtDoor {
-		<a class="y-colophon__door" lang={ lang.Tag() } href={ templ.URL(thoughtHref(v.RelPath, "")) } aria-label={ fmt.Sprintf(wording.ThoughtSectionFmt.In(lang), v.Title) }>{ wording.ThoughtDoor.In(lang) }</a>
-	}
-}
-
-// pairOffer is the way to the page that holds this note and one other at once.
-// It is absent where no other note belongs beside this one, which is the
-// ordinary case: a note with no translation and no declared source has no pair
-// to offer, and a block saying so on every page would be furniture.
-//
-// The link reads as what following it does. The partner's own name is the link
-// text and carries whatever language that note declared, since a translation's
-// title is written in the language it was translated into.
-templ pairOffer(v NoteView, lang wording.Lang) {
-	if v.Pair.RelPath != "" {
-		<nav class="y-pair" aria-label={ wording.CompareOfferNav.In(lang) }>
-			<div class="ui-side__label">{ wording.CompareOffer.In(lang) }</div>
-			<a class="ui-navitem" href={ templ.URL(compareHref(v.RelPath, v.Pair.RelPath)) } { authoredLanguageAttrs(v.Pair.Language)... }>{ v.Pair.Name }</a>
-		</nav>
-	}
-}
-
-// basedOn lists the sources this note declared in based_on. It is absent when
-// the note declared none: that is the default, not a finding. A unique
-// resolution is a title and a link; an unresolved or ambiguous value is the
-// author's own text, never a guessed address.
-templ basedOn(v NoteView, lang wording.Lang) {
-	if len(v.BasedOn) > 0 {
-		@basedOnBlock(v, lang)
-	}
-}
-
-templ basedOnBlock(v NoteView, lang wording.Lang) {
-	<nav class="y-basedon" aria-label={ wording.BasedOnNav.In(lang) }>
-		<div class="ui-side__label">
-			{ wording.BasedOn.In(lang) }
-			<span class="ui-navitem__count">{ strconv.Itoa(len(v.BasedOn)) }</span>
-		</div>
-		<ul class="y-basedon__groups">
-			for _, ref := range v.BasedOn {
-				<li>
-					if ref.RelPath == "" {
-						<span class="ui-navitem">{ ref.Name }</span>
-					} else if len(ref.Locations) == 1 && !ref.WholeFile {
-						@sourceLocation(ref.RelPath, ref.Name+" › ", ref.Locations[0])
-					} else {
-						<a class="ui-navitem" href={ templ.URL(notesHref(ref.RelPath)) }>{ ref.Name }</a>
-						if len(ref.Locations) > 0 {
-							<ul class="y-basedon__locations">
-								for _, location := range ref.Locations {
-									<li>
-										@sourceLocation(ref.RelPath, "", location)
-									</li>
-								}
-							</ul>
-						}
-					}
-				</li>
-			}
-		</ul>
-	</nav>
-}
-
-// sourceLocation keeps missing-place information visible at the point of choice.
-templ sourceLocation(relPath, prefix string, location render.SourceLocation) {
-	<a class={ "ui-navitem", templ.KV("wikilink-broken wikilink-degraded", location.Reason != "") } href={ templ.URL(sourceLocationHref(relPath, location.Fragment)) } title={ location.Reason }>
-		<span>
-			{ prefix + location.Label }
-			if location.Reason != "" {
-				<span class="y-basedon__reason">{ location.Reason }</span>
-			}
-		</span>
-	</a>
-}
-
-// citedBy lists the notes whose text links to this one. A note nothing links
-// to draws no block: the end shows what stands beside the note, and an empty
-// list there is a line the reader reads to learn nothing.
-templ citedBy(v NoteView, lang wording.Lang) {
-	if v.citedByShown() {
-		<nav class="y-citedby" aria-label={ wording.CitedByNav.In(lang) }>
-			<div class="ui-side__label">
-				{ wording.CitedBy.In(lang) }
-				<span class="ui-navitem__count">{ strconv.Itoa(len(v.CitedBy)) }</span>
-			</div>
-			<ul class="y-related__list" role="list">
-				for _, ref := range v.CitedBy {
-					<li><a class="ui-navitem" href={ templ.URL(notesHref(ref.RelPath)) }>{ ref.Name }</a></li>
-				}
-			</ul>
-		</nav>
 	}
 }
 
@@ -754,9 +588,7 @@ templ stepOn(class, href, rel, word string, to nav.NoteRef) {
 // nothing here either, and both copies inherit the same page language the
 // article does.
 //
-// The last row, where the note has an end block, leads down to it. It is named
-// with the end block's own first heading, so the row and what it leads to say
-// the same words.
+// The last row, where the note has an end block, leads down to it.
 templ tocList(v NoteView, lang wording.Lang) {
 	<div class="y-toc__list" { authoredLanguageAttrs(v.Language)... }>
 		for _, h := range v.TOC {
@@ -792,29 +624,6 @@ templ inlineAids(v NoteView, lang wording.Lang) {
 					</nav>
 				</div>
 			</details>
-		</div>
-	}
-}
-
-// relatedAids is what stands beside the note, between its last words and its
-// colophon: the note to read beside it, the notes to know first, the sources it
-// declared, the notes declared on it, the notes whose text links here, and last
-// what the check found in it, nearest the foot that opens the file where a
-// repair is made. Each is a quiet label beside its list, and a list with nothing
-// in it is not drawn, so a note with none of them goes from its text straight to
-// its colophon. Nothing in the block writes anywhere.
-//
-// The block is the target of the sidebar's last contents row, so it can be
-// focused without being a stop of its own.
-templ relatedAids(v NoteView, lang wording.Lang) {
-	if v.endShown() {
-		<div class="y-related" { v.endAttrs()... } lang={ lang.Tag() }>
-			@pairOffer(v, lang)
-			@prerequisites(v, lang)
-			@basedOn(v, lang)
-			@declaredByBlock(v, lang)
-			@citedBy(v, lang)
-			@diagnostics(v, lang)
 		</div>
 	}
 }

@@ -4,15 +4,9 @@ package wording
 // either of them, what the page is called, and the words around the two
 // columns.
 
-// CompareOffer is the quiet link a note carries when one other note belongs
-// beside it. It says what following it does rather than naming a relation,
-// because the same words are shown whether the pair was declared by one of the
-// two notes or read off a shared filename and two declared languages — a reader
-// is being offered a way to read, not told how it was found.
-var (
-	CompareOffer    = both("對照閱讀", "Read side by side")
-	CompareOfferNav = both("和這篇並排的筆記", "The note that belongs beside this one")
-)
+// CompareOffer is the link beside the one related note that is offered to be
+// read next to this one.
+var CompareOffer = both("對照閱讀", "Read side by side")
 
 // CompareTitleFmt names the page after the two notes on it, in the order the
 // address names them.

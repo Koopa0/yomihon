@@ -289,7 +289,6 @@ func TestAFolderThatCannotBeWrittenToOffersNoButtonToWriteInIt(t *testing.T) {
 	h, _ := keepingMarks(t, from, t.TempDir())
 	body := page(t, h, "/notes/Marked.md")
 	lacks(t, "the page", body, "data-section-thought")
-	holds(t, "the page", body, `<a class="y-margin__act" href="/thought/Marked.md?section=first"`)
 }
 
 func TestALessonTheReaderFinishedSaysSo(t *testing.T) {

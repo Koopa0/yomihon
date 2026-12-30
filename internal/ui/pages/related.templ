@@ -1,0 +1,102 @@
+package pages
+
+import (
+	"fmt"
+
+	"github.com/koopa0/yomihon/internal/nav"
+	"github.com/koopa0/yomihon/internal/wording"
+)
+
+// RelatedGroup is the notes that stand to a note in one relation, under the
+// word for it.
+type RelatedGroup struct {
+	Relation string
+	// Sources is set on the note's own sources, whose text a link previews.
+	Sources bool
+	Notes   []RelatedNote
+}
+
+// RelatedNote is one of them. A name the vault could not place has no path and
+// stays the author's own text.
+type RelatedNote struct {
+	nav.NoteRef
+	// Places are the sections the relation names: of a source, the ones this
+	// note rests on; of a note resting on this one, the ones here it names.
+	Places []RelatedPlace
+	// Beside is set on the one note offered to be read side by side with this.
+	Beside bool
+}
+
+// RelatedPlace is one section. Missing says why a source has no such section;
+// Href is then the nearest there is, and what the check found says it in full.
+type RelatedPlace struct {
+	Label   string
+	Href    string
+	Missing string
+}
+
+// relatedShown is how many notes a relation shows before the rest wait behind
+// a press.
+const relatedShown = 6
+
+// split is the notes shown at once and the ones behind the press, which is not
+// offered for a single one.
+func (g *RelatedGroup) split() (shown, more []RelatedNote) {
+	if len(g.Notes) <= relatedShown+1 {
+		return g.Notes, nil
+	}
+	return g.Notes[:relatedShown], g.Notes[relatedShown:]
+}
+
+// relatedAids is what stands between a note's last words and its colophon: the
+// notes related to it, each once, and what the check found in it, nearest the
+// foot that opens the file where a repair is made. With neither, the text runs
+// straight on to the colophon. The sidebar's last contents row leads here.
+templ relatedAids(v NoteView, lang wording.Lang) {
+	if v.endShown() {
+		<div class="y-related" id={ v.endID() } tabindex="-1" lang={ lang.Tag() }>
+			for _, group := range v.Related {
+				<div>
+					<div class="ui-side__label">{ group.Relation }</div>
+					<div>
+						{{ shown, more := group.split() }}
+						@relatedList(v.RelPath, group, shown, lang)
+						if len(more) > 0 {
+							<details class="y-related__more">
+								<summary>{ fmt.Sprintf(wording.RelatedMoreFmt.In(lang), len(more)) }</summary>
+								@relatedList(v.RelPath, group, more, lang)
+							</details>
+						}
+					</div>
+				</div>
+			}
+			@diagnostics(v, lang)
+		</div>
+	}
+}
+
+templ relatedList(from string, group RelatedGroup, notes []RelatedNote, lang wording.Lang) {
+	<ul class="y-related__list" role="list" aria-label={ group.Relation } data-preview-sources?={ group.Sources }>
+		for _, n := range notes {
+			<li>
+				if n.RelPath == "" {
+					<span class="y-related__name">{ n.Name }</span>
+				} else {
+					<a class="y-related__name" href={ templ.URL(notesHref(n.RelPath)) } { authoredLanguageAttrs(n.Language)... }>{ n.Name }</a>
+				}
+				for _, place := range n.Places {
+					if place.Href != "" {
+						<a class={ "y-related__place", templ.KV("wikilink-broken wikilink-degraded", place.Missing != "") } href={ templ.URL(place.Href) } if place.Missing != "" {
+ title={ place.Missing }
+}>{ place.Label }</a>
+					} else {
+						<span class="y-related__place">{ place.Label }</span>
+					}
+				}
+				if n.Beside {
+					<a class="y-related__beside" href={ templ.URL(compareHref(from, n.RelPath)) }>{ wording.CompareOffer.In(lang) }</a>
+				}
+			</li>
+		}
+	</ul>
+}

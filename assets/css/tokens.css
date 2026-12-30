@@ -39,7 +39,6 @@
   --reader: light-dark(#244e82, #86b5eb);
   --reader-wash: light-dark(rgb(36 78 130 / 0.125), rgb(134 181 235 / 0.14));
   --reader-wash-strong: light-dark(rgb(36 78 130 / 0.21), rgb(134 181 235 / 0.25));
-  --reader-line: light-dark(rgb(36 78 130 / 0.42), rgb(134 181 235 / 0.44));
   --reader-ribbon: light-dark(#29558b, #5d92ce);
   /* The two threads woven along the ribbon's edges. */
   --reader-ribbon-edge: rgb(255 255 255 / 0.18);

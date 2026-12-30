@@ -107,7 +107,7 @@ const HEIGHTS_KEPT = 128;
 
 function rememberHeights(blocks) {
   const root = document.documentElement;
-  const layout = [innerWidth, root.dataset.textsize, root.dataset.font, root.dataset.rail, root.dataset.sectionbuttons].join('|');
+  const layout = [innerWidth, root.dataset.textsize, root.dataset.font, root.dataset.rail].join('|');
   try {
     let kept = JSON.parse(sessionStorage.getItem(HEIGHTS_KEY) || 'null');
     if (kept?.layout !== layout) kept = { layout, heights: {} };

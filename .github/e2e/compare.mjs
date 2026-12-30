@@ -20,10 +20,12 @@ assert.ok(boxes[0].right <= boxes[1].left + 1 && boxes[0].top === boxes[1].top, 
 await toLastHeading();
 let [a, b] = await tops();
 assert.ok(a > 100 && b === 0, `moving one column alone left them at ${a} and ${b}`);
+await page.evaluate(() => { document.getElementById('compare-b').scrollTop = 1e6; });
 await page.waitForTimeout(200);
 const marked = await page.locator('[data-note-column]').evaluateAll((columns) => columns.map((column) => [...column.querySelectorAll('.y-toc__list a[aria-current="location"]')]
   .map((link) => document.getElementById(decodeURIComponent(link.getAttribute('href').slice(1)))?.closest('[data-note-column]') === column)));
 assert.deepEqual(marked, [[true], [true]], 'each contents list marks one heading, of its own note');
+await toLastHeading();
 
 const align = page.locator('[data-compare-align]');
 await align.click();

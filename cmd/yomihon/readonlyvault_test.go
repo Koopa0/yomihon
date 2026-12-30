@@ -121,7 +121,7 @@ func (v *exampleVault) readEverything(t *testing.T) {
 		"/search?q=channel", "/search?q=draft%3Atrue", "/search/results?q=channel",
 		mark.BookmarkPath,
 		address("/notes/", exLesson), address("/notes/", exDraft), address("/notes/", exThought),
-		address("/thought/", exDraft), address("/courses/", exCourse), address("/listen/", exCourse),
+		address("/courses/", exCourse), address("/listen/", exCourse),
 		address("/compare/", exDraft) + "?" + url.Values{pages.CompareWithParam: {exThought}}.Encode(),
 		address("/raw/", exLesson), address("/preview/", exLesson),
 		address("/freshness/", exLesson) + "?identity=" + strings.Repeat("a", 64),

@@ -186,7 +186,6 @@ var choices = []choice{
 		group:  wording.PrefGroupPaper,
 		cookie: "yomihon_theme",
 		legend: wording.PrefAppearance,
-		note:   wording.PrefAppearanceNote,
 		labels: map[string]wording.Phrase{
 			systemTheme: wording.PrefAppearanceSystem,
 			"light":     wording.PrefAppearanceLight,
@@ -200,7 +199,6 @@ var choices = []choice{
 		group:  wording.PrefGroupPaper,
 		cookie: "yomihon_paper",
 		legend: wording.PrefPaper,
-		note:   wording.PrefPaperNote,
 		labels: map[string]wording.Phrase{
 			"stone": wording.PrefPaperStone,
 			"washi": wording.PrefPaperWashi,
@@ -213,7 +211,6 @@ var choices = []choice{
 		group:  wording.PrefGroupPaper,
 		cookie: "yomihon_textsize",
 		legend: wording.PrefTextSize,
-		note:   wording.PrefTextSizeNote,
 		// The legend carries the group's name, so the choices say only what
 		// tells them apart.
 		labels: map[string]wording.Phrase{
@@ -228,7 +225,6 @@ var choices = []choice{
 		group:  wording.PrefGroupPaper,
 		cookie: "yomihon_font",
 		legend: wording.PrefTypeface,
-		note:   wording.PrefTypefaceNote,
 		labels: map[string]wording.Phrase{
 			unchosenTypeface: wording.PrefTypefaceSerif,
 			"sans":           wording.PrefTypefaceSans,
@@ -236,44 +232,6 @@ var choices = []choice{
 		},
 		whenUnset: unchosenTypeface,
 		inForce:   func(c *layouts.Chrome) string { return c.Font },
-	},
-	{
-		name:   "ruby",
-		group:  wording.PrefGroupReading,
-		cookie: "yomihon_ruby",
-		legend: wording.PrefFurigana,
-		note:   wording.PrefFuriganaNote,
-		labels: map[string]wording.Phrase{
-			stateOn:  wording.PrefOn,
-			stateOff: wording.PrefOff,
-		},
-		inForce: func(c *layouts.Chrome) string { return c.Ruby },
-	},
-	{
-		name:   "rail",
-		group:  wording.PrefGroupReading,
-		cookie: "yomihon_rail",
-		legend: wording.PrefRail,
-		note:   wording.PrefRailNote,
-		labels: map[string]wording.Phrase{
-			"open":      wording.PrefRailOpen,
-			"collapsed": wording.PrefRailCollapsed,
-		},
-		inForce: func(c *layouts.Chrome) string { return c.Rail },
-	},
-	{
-		// The row names itself and carries no sentence under it: the two
-		// options say what each does, and a sentence for it is wording no one
-		// has approved.
-		name:   "sectionbuttons",
-		group:  wording.PrefGroupReading,
-		cookie: "yomihon_sectionbuttons",
-		legend: wording.PrefSectionButtons,
-		labels: map[string]wording.Phrase{
-			"always": wording.PrefSectionButtonsAlways,
-			"hover":  wording.PrefSectionButtonsHover,
-		},
-		inForce: func(c *layouts.Chrome) string { return c.SectionButtons },
 	},
 	{
 		name:   "position",
@@ -297,6 +255,18 @@ var choices = []choice{
 			"hide": wording.PrefMarksHide,
 		},
 		inForce: func(c *layouts.Chrome) string { return c.Marks },
+	},
+	{
+		name:   "ruby",
+		group:  wording.PrefGroupReading,
+		cookie: "yomihon_ruby",
+		legend: wording.PrefFurigana,
+		note:   wording.PrefFuriganaNote,
+		labels: map[string]wording.Phrase{
+			stateOn:  wording.PrefOn,
+			stateOff: wording.PrefOff,
+		},
+		inForce: func(c *layouts.Chrome) string { return c.Ruby },
 	},
 	{
 		name:   "shortcuts",

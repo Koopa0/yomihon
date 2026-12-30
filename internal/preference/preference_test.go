@@ -12,7 +12,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/koopa0/yomihon/internal/preference"
-	"github.com/koopa0/yomihon/internal/ui/layouts"
 )
 
 // choice is one setting: the values offered, in order, and the one in force
@@ -26,17 +25,15 @@ type choice struct {
 // Each is kept in the cookie yomihon_ and its name, which is how the page's own
 // script finds it.
 var choices = map[string]choice{
-	"lang":           {values: []string{"zh-Hant", "en"}, unset: "zh-Hant"},
-	"theme":          {values: []string{"(system)", "light", "dark"}, unset: "system"},
-	"paper":          {values: []string{"stone", "washi", "white"}, unset: "stone"},
-	"textsize":       {values: []string{"m", "l", "xl"}, unset: "m"},
-	"font":           {values: []string{"serif", "sans", "kai"}, unset: "serif"},
-	"ruby":           {values: []string{"on", "off"}, unset: "on"},
-	"rail":           {values: []string{"open", "collapsed"}, unset: "collapsed"},
-	"sectionbuttons": {values: []string{"always", "hover"}, unset: "hover"},
-	"position":       {values: []string{"on", "off"}, unset: "on"},
-	"marks":          {values: []string{"show", "hide"}, unset: "show"},
-	"shortcuts":      {values: []string{"on", "off"}, unset: "on"},
+	"lang":      {values: []string{"zh-Hant", "en"}, unset: "zh-Hant"},
+	"theme":     {values: []string{"(system)", "light", "dark"}, unset: "system"},
+	"paper":     {values: []string{"stone", "washi", "white"}, unset: "stone"},
+	"textsize":  {values: []string{"m", "l", "xl"}, unset: "m"},
+	"font":      {values: []string{"serif", "sans", "kai"}, unset: "serif"},
+	"ruby":      {values: []string{"on", "off"}, unset: "on"},
+	"position":  {values: []string{"on", "off"}, unset: "on"},
+	"marks":     {values: []string{"show", "hide"}, unset: "show"},
+	"shortcuts": {values: []string{"on", "off"}, unset: "on"},
 }
 
 func answer(t *testing.T, r *http.Request) *httptest.ResponseRecorder {
@@ -201,7 +198,7 @@ func TestTheReaderIsSentBackWhereTheyCameFrom(t *testing.T) {
 		if !strings.Contains(own, `data-prefs-settings="`+tt.settings+`"`) {
 			t.Errorf("from %q, a change of language does not come back to %s", tt.from, tt.settings)
 		}
-		if got := strings.Contains(own, `class="y-prefs__return"`); got != (tt.back != "") || !strings.Contains(own, `class="y-prefs__return" href="`+tt.back+`"`) && got {
+		if got := strings.Contains(own, `y-prefs__return"`); got != (tt.back != "") || !strings.Contains(own, `y-prefs__return" href="`+tt.back+`"`) && got {
 			t.Errorf("from %q, the way back is drawn = %v, want one to %q", tt.from, got, tt.back)
 		}
 		if tt.from == "" {
@@ -209,20 +206,6 @@ func TestTheReaderIsSentBackWhereTheyCameFrom(t *testing.T) {
 		}
 		if _, location, _ := submit(t, url.Values{"lang": {"en"}, "next": {tt.from}}.Encode()); location != tt.next {
 			t.Errorf("a form naming %q sends the reader to %q, want %q", tt.from, location, tt.next)
-		}
-	}
-}
-
-// The page tells the reader what this browser keeps, in one written sentence.
-func TestTheSentenceAboutCookiesCountsThemAll(t *testing.T) {
-	kept := len(layouts.Preferences()) + 1
-	for lang, sentence := range map[string]*regexp.Regexp{"en": regexp.MustCompile(`<li>Cookies: ([^<]*)</li>`), "zh-Hant": regexp.MustCompile(`<li>cookie 記著：([^<]*)</li>`)} {
-		m := sentence.FindStringSubmatch(page(t, "/preferences", map[string]string{"lang": lang}))
-		if m == nil {
-			t.Fatalf("%s: the page does not say which cookies it keeps", lang)
-		}
-		if got := len(regexp.MustCompile(`, |、`).Split(m[1], -1)); got != kept {
-			t.Errorf("%s: the page names %d cookies and keeps %d: %s", lang, got, kept, m[1])
 		}
 	}
 }

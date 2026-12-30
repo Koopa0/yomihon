@@ -28,12 +28,10 @@ type SectionPlan struct {
 	IDPrefix string
 	// Marks is whether a section can be marked as a question from this page.
 	Marks bool
-	// Door is whether a thought can be started from this note. It gates the
-	// link beside each section and the line above a question fold.
-	Door bool
 	// Own is whether the reader's marks are drawn and written on this page: a
-	// question about a section is then a note beside it, and a thought on one is
-	// written in a field there.
+	// question about a section is then a note beside it, a thought on one is
+	// written in a field there, and a closed question is preceded by the offer
+	// to write one.
 	Own bool
 	// Sections holds the sections to draw, by the id each heading carries.
 	Sections map[string]SectionMargin
@@ -52,8 +50,8 @@ type SectionPlan struct {
 
 // SectionMargin is what the reader already left at one section.
 type SectionMargin struct {
-	// Text is the heading's own words, which name the link that starts a thought
-	// about it.
+	// Text is the heading's own words, which name the button that writes a
+	// thought about it.
 	Text string
 	// Marked is whether the reader has an open question about the section, and
 	// MarkedOn the day they marked it.
@@ -81,11 +79,11 @@ type ThoughtLine struct {
 }
 
 // drawn reports whether a section gets a margin of its own. Where the page
-// offers neither the mark nor the link, only a section that holds something the
-// reader left, the place they left off at, or the line of the file it stands on,
-// which copying the path reads, has anything to carry.
+// can keep no mark, only a section that holds something the reader left, the
+// place they left off at, or the line of the file it stands on, which copying
+// the path reads, has anything to carry.
 func (p *SectionPlan) drawn(id string, m *SectionMargin) bool {
-	return p.Marks || p.Door || m.Line > 0 || len(m.Thoughts) > 0 || len(m.Notes) > 0 || (id != "" && id == p.place)
+	return p.Marks || m.Line > 0 || len(m.Thoughts) > 0 || len(m.Notes) > 0 || (id != "" && id == p.place)
 }
 
 // bare reports whether the plan draws nothing at all, so the body can be handed
@@ -103,7 +101,7 @@ func (p *SectionPlan) bare() bool {
 			return false
 		}
 	}
-	return !p.Door
+	return !p.Own
 }
 
 // InjectSections lays the plan over a rendered body. Each heading the plan names
@@ -184,7 +182,7 @@ func (w *weave) start(ctx context.Context, token html.Token, raw []byte) bool {
 			}
 		}
 	}
-	if (w.plan.Door || w.plan.Own) && closedQuestion(&token) {
+	if w.plan.Own && closedQuestion(&token) {
 		w.draw(ctx, predictPrompt(trimID(w.section, w.plan.IDPrefix), w.plan.Sections[w.section].Text, w.plan))
 	}
 	return false
@@ -249,53 +247,6 @@ func holdingSection(body string, plan *SectionPlan) string {
 			return section
 		}
 	}
-}
-
-// HoldsClosedQuestion reports whether a section of a rendered note holds a
-// question fold that starts closed: the section named by the heading id, with
-// every section under it, or the whole note where the id is empty. It reads the
-// same markup the page lays its prompt over, so the line a thought draft opens
-// with and the line the page shows above the fold are never decided apart.
-func HoldsClosedQuestion(body, section string) bool {
-	tokens := html.NewTokenizer(strings.NewReader(body))
-	scope := questionScope{section: section, inside: section == ""}
-	for {
-		kind := tokens.Next()
-		if kind == html.ErrorToken {
-			return false
-		}
-		if kind != html.StartTagToken {
-			continue
-		}
-		if verdict, decided := scope.see(tokens.Token()); decided {
-			return verdict
-		}
-	}
-}
-
-// questionScope follows which section the cursor is in while a body is read for
-// a closed question: inside from the heading it names until the next heading of
-// the same or a higher level.
-type questionScope struct {
-	section string
-	inside  bool
-	level   int
-}
-
-// see takes one opening tag and says whether the answer is decided and what it is.
-func (q *questionScope) see(token html.Token) (verdict, decided bool) {
-	if _, authored := headingFacts(&token); isHeadingTag(token.Data) && authored != 0 {
-		id := idOf(&token)
-		switch {
-		case q.section != "" && id == q.section:
-			q.inside, q.level = true, authored
-		case q.section != "" && q.inside && authored <= q.level:
-			return false, true
-		}
-		return false, false
-	}
-	found := q.inside && closedQuestion(&token)
-	return found, found
 }
 
 // isHeadingTag reports whether a tag name is one of the six heading elements.

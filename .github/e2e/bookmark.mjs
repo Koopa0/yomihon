@@ -127,9 +127,12 @@ for (const { width, late } of [{ width: 1440, late: 0 }, { width: 390, late: 150
   await reader.waitForURL('**/Reading%20flow.md**');
   await arrived(reader);
   await reader.waitForTimeout(500);
-  const place = await reader.evaluate(([id, below]) => document.getElementById(id).getBoundingClientRect().top + scrollY + below, [anchor, offset]);
+  const at = await reader.evaluate(async () => (await import('/static/place.js')).placeAtReadingLine());
+  assert.equal(at.anchor, anchor);
+  assert.ok(Math.abs(at.offset - offset) <= 2, `the bookmark is ${offset} below its heading and the note opened at ${at.offset}`);
+  const place = await reader.evaluate(() => scrollY);
   const frames = await reader.evaluate(() => window.frames_);
-  const wrong = frames.filter((at) => Math.abs(at - place) > 4);
+  const wrong = frames.filter((top) => Math.abs(top - place) > 4);
   assert.ok(frames.length > 0 && wrong.length === 0, `at ${width}px the note was seen at ${wrong} on the way to ${place}`);
   assert.equal(new URL(reader.url()).searchParams.has('at'), false, 'a reload would jump back to the bookmark');
 

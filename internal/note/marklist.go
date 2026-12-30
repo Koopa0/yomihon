@@ -265,7 +265,7 @@ func (d *markDrawer) group(source string) pages.MarkGroup {
 		return pages.MarkGroup{Note: source}
 	}
 	return pages.MarkGroup{
-		Note: cmp.Or(resolved.reading.Title, source), Href: pages.ResumeHref(source, "", 0), Language: resolved.reading.Language,
+		Note: cmp.Or(resolved.reading.Title, source), Href: pages.PlaceHref(source, ""), Language: resolved.reading.Language,
 	}
 }
 
@@ -282,7 +282,7 @@ func (d *markDrawer) item(l *listedMark) pages.MarkItem {
 func (d *markDrawer) draft(reading *snapshot.Reading) pages.MarkItem {
 	item := pages.MarkItem{
 		Kind: pages.MarkThought, Draft: true,
-		Title: cmp.Or(reading.Title, reading.RelPath), Href: pages.ResumeHref(reading.RelPath, "", 0), Language: reading.Language,
+		Title: cmp.Or(reading.Title, reading.RelPath), Href: pages.PlaceHref(reading.RelPath, ""), Language: reading.Language,
 		Opening: render.OpeningSentence(reading.Body), Sources: markSources(d.snap, reading.RelPath, d.lang),
 		Copyable: d.copyable(reading.RelPath),
 	}
@@ -312,20 +312,20 @@ func (d *markDrawer) mark(m *machinemarks.Mark) pages.MarkItem {
 	}
 	if m.Quote != "" {
 		if mark.Locate(d.places.text(m.Path), nil, m).Status == mark.Found {
-			item.Href = pages.ResumeHref(m.Path, pages.MarkPassageID(m.ID), 0)
+			item.Href = pages.PlaceHref(m.Path, pages.MarkPassageID(m.ID))
 			return item
 		}
 		// The page draws a mark whose passage has changed as a note of its own.
-		item.Lost, item.Href = wording.MarksChanged.In(d.lang), pages.ResumeHref(m.Path, pages.MarkNoteID(m.ID), 0)
+		item.Lost, item.Href = wording.MarksChanged.In(d.lang), pages.PlaceHref(m.Path, pages.MarkNoteID(m.ID))
 		return item
 	}
 	if !there {
 		// The anchor is all that tells two lost marks in one note apart.
-		item.Lost, item.Href = wording.MarkPlaceNotFound.In(d.lang), pages.ResumeHref(m.Path, "", 0)
+		item.Lost, item.Href = wording.MarkPlaceNotFound.In(d.lang), pages.PlaceHref(m.Path, "")
 		item.Place = pages.RowPlace{Text: "#" + m.Anchor, Language: resolved.reading.Language}
 		return item
 	}
-	item.Href, item.Opening = pages.ResumeHref(m.Path, m.Anchor, 0), d.places.opening(m.Path, m.Anchor)
+	item.Href, item.Opening = pages.PlaceHref(m.Path, m.Anchor), d.places.opening(m.Path, m.Anchor)
 	return item
 }
 
@@ -345,12 +345,12 @@ func markSources(snap *snapshot.Generation, rel string, lang wording.Lang) []pag
 			continue
 		}
 		if group.WholeFile || len(group.Locations) == 0 {
-			sources = append(sources, pages.MarkSource{Text: group.Name, Href: pages.ResumeHref(group.RelPath, "", 0), Language: language})
+			sources = append(sources, pages.MarkSource{Text: group.Name, Href: pages.PlaceHref(group.RelPath, ""), Language: language})
 		}
 		for _, location := range group.Locations {
 			sources = append(sources, pages.MarkSource{
 				Text:     group.Name + " › " + location.Label,
-				Href:     pages.ResumeHref(group.RelPath, location.Fragment, 0),
+				Href:     pages.PlaceHref(group.RelPath, location.Fragment),
 				Language: language,
 			})
 		}

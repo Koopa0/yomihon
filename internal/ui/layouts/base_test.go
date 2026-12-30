@@ -1,11 +1,9 @@
 package layouts_test
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -96,61 +94,14 @@ func TestEveryScriptCarriesTheResponsesNonce(t *testing.T) {
 			kinds = append(kinds, attrs["type"])
 		}
 		// The import map has to come before the module it answers for.
-		if diff := cmp.Diff([]string{"", "", "", "speculationrules", "importmap", "module"}, kinds); diff != "" {
+		if diff := cmp.Diff([]string{"", "", "", "importmap", "module"}, kinds); diff != "" {
 			t.Errorf("the page's scripts by type (-want +got):\n%s", diff)
 		}
 	}
 	plain := render(t, layouts.Base(layouts.Chrome{}))
-	for _, only := range []string{"yomihon.positions", "yomihon.diagramHeights", "data-note-path", "y-readline"} {
+	for _, only := range []string{"yomihon.positions", "yomihon.diagramHeights", "data-note-path"} {
 		if strings.Contains(plain, only) {
 			t.Errorf("a page that is no note and draws no diagram still carries %s", only)
-		}
-	}
-}
-
-// Reading ahead asks this server for the page a reader is about to open. It
-// must not run that page, and must leave alone the addresses that are not
-// reading.
-func TestOnlyReadingPagesAreFetchedAhead(t *testing.T) {
-	t.Parallel()
-	_, script, _ := strings.Cut(render(t, layouts.Base(layouts.Chrome{})), `<script type="speculationrules"`)
-	_, script, _ = strings.Cut(script, ">")
-	script, _, _ = strings.Cut(script, "</script>")
-	var rules map[string][]struct {
-		Where     json.RawMessage
-		Eagerness string
-	}
-	if err := json.Unmarshal([]byte(script), &rules); err != nil {
-		t.Fatalf("the rules are not JSON a browser reads: %v\n%s", err, script)
-	}
-	if len(rules) != 1 || len(rules["prefetch"]) == 0 {
-		t.Fatalf("the rules ask for more than fetching: %s", script)
-	}
-	for _, rule := range rules["prefetch"] {
-		// Without waiting for the pointer, only the next page and the one before.
-		if steps := strings.Contains(string(rule.Where), "a[rel~=prev], a[rel~=next]"); steps != (rule.Eagerness == "immediate") {
-			t.Errorf("a rule of %s eagerness applies to %s", rule.Eagerness, rule.Where)
-		}
-		var patterns []string
-		for _, m := range regexp.MustCompile(`"href_matches":"([^"]+)"`).FindAllSubmatch(rule.Where, -1) {
-			patterns = append(patterns, string(m[1]))
-		}
-		for address, want := range map[string]bool{
-			"/notes/a.md": true, "/courses/a.md": true, "/folders": true, "/folders/a": true, "/reports": true, "/courses": true, "/indexes": true, "/journal": true,
-			"/": false, "/health": false, "/search": false, "/raw/a.md": false, "/freshness/a.md": false, "/preview/a.md": false,
-			"/thought/a.md": false, "/marks": false, "/preferences": false, "/bookmark": false, "/static/app.css": false,
-		} {
-			got := false
-			for _, pattern := range patterns {
-				matched, err := path.Match(pattern, address)
-				if err != nil {
-					t.Fatal(err)
-				}
-				got = got || matched
-			}
-			if got != want {
-				t.Errorf("%s is fetched ahead = %v, want %v", address, got, want)
-			}
 		}
 	}
 }
@@ -170,7 +121,6 @@ func TestEveryStoredChoiceReachesThePage(t *testing.T) {
 		{"yomihon_shortcuts", "data-single-key-shortcuts", []string{"on", "off"}, "on"},
 		{"yomihon_font", "data-font", []string{"serif", "sans", "kai"}, ""},
 		{"yomihon_rail", "data-rail", []string{"open", "collapsed"}, "collapsed"},
-		{"yomihon_sectionbuttons", "data-sectionbuttons", []string{"always", "hover"}, "hover"},
 		{"yomihon_position", "data-position", []string{"on", "off"}, "on"},
 		{"yomihon_paper", "data-paper", []string{"stone", "washi", "white"}, "stone"},
 		{"yomihon_marks", "data-marks", []string{"show", "hide"}, "show"},
@@ -226,7 +176,8 @@ func TestTheChromeIsBuiltFromTheRequest(t *testing.T) {
 	if !strings.Contains(other, `<html lang="en"`) || !strings.Contains(other, `>Ctrl K</span>`) || strings.Contains(other, "y-brand__vault") {
 		t.Error("an English page of a vault with no name does not say so, or draws a name")
 	}
-	settings := tags(other, "data-carry-position")[0]
+	_, link, _ := strings.Cut(other, `class="y-prefslink"`)
+	settings := tag(t, `<a class="y-prefslink"`+link, "href")
 	if settings["href"] != "/preferences" || settings["aria-current"] != "page" {
 		t.Errorf("on the settings page the way to it is %v, want it marked as where the reader is and leading nowhere back", settings)
 	}
@@ -255,40 +206,6 @@ func TestTheHeaderBookmarkSaysWhatAPressDoes(t *testing.T) {
 	}
 	if page := render(t, layouts.Base(layouts.Chrome{})); strings.Contains(page, "data-mark-control") {
 		t.Error("a page with nothing to bookmark draws the control")
-	}
-}
-
-func TestThePaperSwitchStoresOneGroundAndPressesTheStoredOne(t *testing.T) {
-	t.Parallel()
-	fields := regexp.MustCompile(`<input type="hidden" name="([a-z]+)" value="([^"]*)">`)
-	for stored, want := range map[[2]string]string{
-		{"light", "washi"}: "washi",
-		{"dark", "washi"}:  "dark",
-		{"", "stone"}:      "",
-	} {
-		page := render(t, layouts.Base(layouts.Chrome{Theme: stored[0], Paper: stored[1], ReturnTo: "/notes/A.md"}))
-		var pressed []string
-		posts := map[string]string{}
-		for _, form := range strings.Split(page, `<form class="y-paperswitch__form" method="post" action="/preferences">`)[1:] {
-			button := tag(t, form, "data-paper-option")
-			if button["aria-pressed"] == "true" {
-				pressed = append(pressed, button["data-paper-option"])
-			}
-			for _, field := range fields.FindAllStringSubmatch(form, -1) {
-				posts[button["data-paper-option"]] += field[1] + "=" + field[2] + " "
-			}
-		}
-		if got := strings.Join(pressed, " "); got != want {
-			t.Errorf("with %v stored the switch presses %q, want %q", stored, got, want)
-		}
-		if diff := cmp.Diff(map[string]string{
-			"stone": "theme=light paper=stone next=/notes/A.md ",
-			"washi": "theme=light paper=washi next=/notes/A.md ",
-			"white": "theme=light paper=white next=/notes/A.md ",
-			"dark":  "theme=dark next=/notes/A.md ",
-		}, posts); diff != "" {
-			t.Errorf("what each ground posts (-want +got):\n%s", diff)
-		}
 	}
 }
 

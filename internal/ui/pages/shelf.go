@@ -25,9 +25,6 @@ import "slices"
 // Anything a width needs to say about a row it says in its own markup.
 type Shelf struct {
 	Title string
-	// Lede is the one sentence. Any figure beyond Count belongs inside it,
-	// already written out, for the same reason Count is a string.
-	Lede string
 	// Count is the one measure, formatted by the owner. It is a string because
 	// how a number reads is a matter of language, and language is the owner's:
 	// a shelf that formatted its own count would need the wording table and the

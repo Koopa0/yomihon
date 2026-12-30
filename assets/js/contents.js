@@ -5,17 +5,7 @@
 // place in its headings. And what a reader selects and copies across a ruby (see
 // initRubySelection).
 
-// The line a heading has to cross to count as the one being read. It sits where
-// a jump to a heading actually parks it — the same clearance the anchor spends
-// — so clicking an entry marks that entry and not the next one that happens to
-// fit above an arbitrary fraction of the viewport. Reading the clearance out of
-// the stylesheet rather than repeating it here keeps the two in step if the
-// offset ever changes, and reading it once keeps a scroll handler from forcing
-// a style recalculation on every call: the value is a fixed length in the
-// stylesheet and cannot move between renders.
-function readingLineOf(heading) {
-  return (Number.parseFloat(getComputedStyle(heading).scrollMarginTop) || 0) + 8;
-}
+import { lastRead, scrollerOf, topFor } from './place.js';
 
 // onMark, where given, is told each time the mark moves, after it has; the
 // running head in the header names whichever entry of its own list is marked.
@@ -35,18 +25,17 @@ export function initContents(onMark) {
     if (!scoped.has(column)) scoped.set(column, []);
     scoped.get(column).push(list);
   }
-  for (const own of scoped.values()) trackReading(own, onMark);
+  for (const [column, own] of scoped) trackReading(column, own, onMark);
 }
 
 // trackReading marks which entry of one note's contents list is the one being
-// read, and holds that mark still while a jump it started is travelling.
+// read, none above the first.
 //
 // The lists need not name the same headings. The left column's names every
 // heading, and the running head's only the sections, so each list marks the
 // last of its own entries at or above the heading being read: a list of
 // sections marks the section a subheading stands in.
-function trackReading(lists, onMark) {
-  const root = document.documentElement;
+function trackReading(column, lists, onMark) {
   const owned = lists.map((list) => [...list.querySelectorAll('a[href^="#"]')]);
   const links = owned.flat();
   if (links.length === 0) return;
@@ -58,10 +47,6 @@ function trackReading(lists, onMark) {
     .sort((one, two) => (one.compareDocumentPosition(two) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
   if (headings.length === 0) return;
   const order = new Map(headings.map((heading, i) => [heading.id, i]));
-
-  let locked = null;
-  let settleTimer = null;
-  const readingLine = readingLineOf(headings[0]);
 
   function mark(id) {
     const at = order.get(id) ?? -1;
@@ -80,54 +65,13 @@ function trackReading(lists, onMark) {
     onMark?.();
   }
 
-  function recompute() {
-    if (locked) return;
-    // A heading's own viewport coordinate answers directly, whether the
-    // document scrolls or the column around it does; measuring against the
-    // article box made the comparison move with the page, which is why the
-    // mark used to stay on the first entry.
-    let current = headings[0].id;
-    for (const heading of headings) {
-      if (heading.getBoundingClientRect().top <= readingLine) current = heading.id;
-      else break;
-    }
-    mark(current);
-  }
+  const recompute = () => mark(lastRead(headings, scrollerOf(column))?.id);
 
-  const observer = new IntersectionObserver(recompute, { rootMargin: '0px 0px -75% 0px' });
-  headings.forEach((heading) => { observer.observe(heading); });
+  for (const scroller of new Set([document, column])) scroller.addEventListener('scroll', recompute, { passive: true });
+  window.addEventListener('resize', recompute, { passive: true });
+  // A jump within the last screen may move nothing.
+  window.addEventListener('hashchange', recompute);
   recompute();
-
-  // One travel can end two ways — the scroll reports itself finished, or the
-  // wait runs out — and whichever arrives first has to take the other down.
-  // The timer was already cleared; the listener was not, so a travel that
-  // ended on the timer left it registered and an unrelated scroll later in the
-  // page ran the settle it had already run. Holding both under one signal
-  // makes the pair explicit rather than accidental.
-  let travel = null;
-
-  function settle() {
-    clearTimeout(settleTimer);
-    settleTimer = null;
-    travel?.abort();
-    travel = null;
-    locked = null;
-    delete root.dataset.traveling;
-    recompute();
-  }
-
-  links.forEach((link) => {
-    link.addEventListener('click', () => {
-      travel?.abort();
-      travel = new AbortController();
-      locked = targetID(link);
-      mark(locked);
-      root.dataset.traveling = 'on';
-      clearTimeout(settleTimer);
-      document.addEventListener('scrollend', settle, { once: true, signal: travel.signal });
-      settleTimer = setTimeout(settle, 900);
-    });
-  });
 }
 
 // initCompareAlign offers the other way of reading two notes at once. On their
@@ -163,18 +107,11 @@ export function initCompareAlign() {
   // words in two languages and never the same length.
   function follow(ordinal) {
     const moving = columns[ordinal];
-    const leading = headings[1 - ordinal];
-    const line = readingLineOf(headings[ordinal][0]);
-    let at = -1;
-    for (let i = 0; i < shared; i += 1) {
-      if (leading[i].getBoundingClientRect().top <= line) at = i;
-      else break;
-    }
+    const leading = headings[1 - ordinal].slice(0, shared);
+    const at = leading.indexOf(lastRead(leading, columns[1 - ordinal]));
     if (at < 0) return;
-    const delta = headings[ordinal][at].getBoundingClientRect().top - line;
-    if (Math.abs(delta) < 1) return;
     const before = moving.scrollTop;
-    moving.scrollTop = before + delta;
+    moving.scrollTop = topFor(headings[ordinal][at], 0, moving);
     driven = moving.scrollTop === before ? null : moving;
   }
 

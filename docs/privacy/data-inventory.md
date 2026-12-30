@@ -28,7 +28,6 @@ this document.
 | The ledger — `ledger.jsonl` and `set-aside.jsonl`, in each per-vault directory. The first is exactly the lines this computer's file of marks in the vault should hold, the reader's words among them, replaced whole before that file is. The second is only added to: the lines a write was about to take out of the two files, which are a value that differed from the newest one and lost, a value another computer's hid and a change replaced, and a line that could not be read. The marks git took out of this computer's file are put back from the first, without a word to the reader | The platform's configuration directory, never the vault | Until the files are deleted; no expiry. `ledger.jsonl` holds up to 16 MiB; `set-aside.jsonl` has no cap, and past 16 MiB is added to and not read | The same OS account. Read and written by the reading server; `yomihon marks` reads them, and `--adopt` reads the earlier path's and writes this one's. They hold the reader's words, as the file in the vault does, and are not in the vault, so git neither carries nor removes them |
 | The machine id — `machine-id` in each per-vault directory: 8 random hexadecimal digits, made at a vault's first mark. It is the name of this computer's file of marks in the vault. It is not derived from the host, the user or a path, and it names none of them | The per-vault directory of the configuration directory, and, as a file name, the vault | Until the file is deleted, when the next write makes a new one. A second computer that was given a copy of the configuration directory writes under the same id: nothing is lost, and where both changed one mark the older value is set aside | The same OS account for the file; whatever can read the vault for the name |
 | `instance.json`, in the same directory — a running yomihon's record of itself: its process id, the starting port it holds and when it started | The platform's configuration directory | Until the process ends, which removes it; one a crash leaves names a process that is gone, and is ignored | The same OS account. Written by the running yomihon, read by `yomihon <dir>` to find it |
-| A proposed thought note's frontmatter and `based_on` link | The response's read-only text field; the OS clipboard when the reader copies it; the `obsidian://new` URI when the reader chooses that handoff | The page lifetime; clipboard and external-editor policies own their copies | The local browser, clipboard, and selected editor |
 
 - **The hover card sends a link's own fragment to the server.** A browser never puts a
   URL fragment in a request; the preview endpoint takes it as a `?section=` query so the
@@ -254,10 +253,6 @@ jq -c -n -R '[inputs | fromjson? | select(type == "object" and .v == 1)]
   Obsidian application. Pressing the control writes the path, with the line of
   the section being read, to the OS clipboard, or shows it for copying by hand
   where the browser refuses. No network request is made.
-- **The optional thought handoff belongs to the external editor.** Copying the
-  proposed Markdown or choosing `obsidian://new` passes frontmatter and a source
-  link, not a copy of the source body. The editor owns any note it creates;
-  yomihon does not create or complete a vault note through this handoff.
 - **Downstream copies belong to the caller.** A pipeline that consumes stdout
   owns what it keeps, and local deletion cannot recall it. Real-vault
   evaluation artifacts and agent reports stay vault-sensitive whoever created
@@ -267,36 +262,6 @@ jq -c -n -R '[inputs | fromjson? | select(type == "object" and .v == 1)]
   `.github/SECURITY.md`.
 
 The withholding applies to the agent-facing commands only: the HTTP reading room serves the owner every note, including those under `never_egress_dirs` (2026-09-04, #149; details in the threat model).
-
-## Optional thought notes
-
-The "Leave a thought" handoff requires an explicit role in the vault's own
-`System/schemas/vault-schema.toml`. Give one of its note types the `thought`
-role, and list `based_on` among that type's fields, which the role requires.
-For a vault that declares a type named `thought`, the table is:
-
-```toml
-[types.thought]
-role = "thought"
-fields = ["based_on"]
-```
-
-This setting is optional and has no default. A contract that gives no type the
-role, or one that cannot be used, keeps the handoff unavailable; an ordinary
-document and a lesson use the same mechanism. Installing yomihon does not
-modify the reader's private contract or add a new note type. The vault owner
-makes this opt-in edit.
-
-The proposed Markdown is frontmatter of three fields and nothing else: `type`,
-the type that holds the role; `draft: true`; and a `based_on:
-"[[source#section]]"` link when opened for a section, or a source-only link for
-a whole document. It carries no title, because a note's title is its first
-heading and the file name it is saved under. The thought stays on the My marks page
-until they remove `draft: true` in their editor. A
-field the contract also requires of the type is not proposed; `yomihon check`
-reports it missing after the reader saves the note. There are no prompt
-excerpts, before/after templates, or required-field pickers. The reader's
-editor owns the template, words, remaining fields, and save operation.
 
 ## Read-aloud
 
@@ -313,12 +278,13 @@ the browser or operating system's speech service.
 
 Cookies, session storage and local storage hold the reading choices, where the
 reader had the left rail, how tall the diagrams on a page came out, and where
-the reader last stopped in each note. Eleven cookies carry the choices, and the
-server writes every one of them at `/preferences`. Every one but the interface language is
-also written by the page's own script when a choice is picked, under the same
-name and for the same year, so a choice made with script and one made without
-expire together. The language is the exception: its words are the server's,
-and nothing but the server writes it. Three `sessionStorage` keys carry the
+the reader last stopped in each note. Ten cookies carry the choices, and the
+server writes every one but `yomihon_rail` at `/preferences`. Every one but the
+interface language is also written by the page's own script when a choice is
+picked, under the same name and for the same year, so a choice made with script
+and one made without expire together. The language's words are the server's, and
+nothing but the server writes it; the rail is folded and opened by its own
+button, and nothing but the script writes that. Three `sessionStorage` keys carry the
 rail, one carries the diagram heights, and one for each note read in the tab
 carries how far down it was left.
 
@@ -331,7 +297,6 @@ carries how far down it was left.
 | `yomihon_ruby` | Whether furigana show, `on` or `off` | A year from the last write |
 | `yomihon_paper` | The light theme's paper, `stone`, `washi` or `white`; no value is stone, and dark ignores it | A year from the last write |
 | `yomihon_rail` | Whether the left column stands beside the text or is folded away on wide windows, `open` or `collapsed`; no value folds it. Where the column is a drawer, whether the drawer is open is never written here | A year from the last write |
-| `yomihon_sectionbuttons` | When the buttons beside each section are drawn, `always` or `hover`; no value shows them on hover | A year from the last write |
 | `yomihon_marks` | Whether the reader's own marks are drawn in the text and beside it, `show` or `hide`; no value shows them | A year from the last write |
 | `yomihon_shortcuts` | Whether single-key shortcuts answer, `on` or `off` | A year from the last write |
 | `yomihon_position` | Whether a note opens where the reader last stopped in it, `on` or `off`; no value leaves it on | A year from the last write |
@@ -389,8 +354,8 @@ carries how far down it was left.
   there. The vault names it keeps are the paths that say which course or folder a
   rail's open or scrolled state belongs to, and in `yomihon.positions` the paths
   and heading ids of the notes most recently read. All of it clears — the
-  settings page's return to defaults drops the cookies, and the browser's
-  own controls drop everything in the table.
+  settings page's return to defaults drops every cookie but the rail's, and the
+  browser's own controls drop everything in the table.
 
 No hosted reader exists for a user's own vault; a vault stays on the machine
 that reads it. One public instance exists over this repository's own sample

@@ -5,7 +5,6 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 
 	"github.com/a-h/templ"
@@ -63,10 +62,6 @@ type Chrome struct {
 	// the first paint is already the column the reader left; it has no effect
 	// where the column is a drawer, whose open state is never stored.
 	Rail string
-	// SectionButtons is when the buttons beside a section are drawn: "always"
-	// or "hover". The root carries it, so a stylesheet answering it needs no
-	// script and the first paint is already as the reader left it.
-	SectionButtons string
 	// Apple is whether the reader's computer is one whose shortcuts are held
 	// with ⌘ rather than Ctrl, so that a key is named as it is on their keyboard.
 	Apple bool
@@ -236,22 +231,6 @@ func headLanguage(tag string) templ.Attributes {
 	return templ.Attributes{"lang": tag}
 }
 
-// paperPressed answers whether the header's paper switch draws an option as
-// chosen, as far as the server can tell. A stored dark theme is the night
-// lamp; a stored light theme is the stored paper. A reader following the
-// system is answered false for all three, because only the browser knows the
-// system's answer; the script sets the one it is before anyone can press, and
-// the stylesheet lights it without one.
-func paperPressed(theme, paper, option string) string {
-	switch theme {
-	case "dark":
-		return strconv.FormatBool(option == "dark")
-	case "light":
-		return strconv.FormatBool(option == paper)
-	}
-	return "false"
-}
-
 // ChromeFromRequest builds the page chrome from the request: the page title
 // plus the reading choices the browser carries, so the root element renders
 // the correct state on the first byte (no FOUC). Every one of those choices is
@@ -279,7 +258,6 @@ func ChromeFromRequest(r *http.Request, title string) Chrome {
 		TextSize:                  read(r, textSizeChoice),
 		Font:                      read(r, fontChoice),
 		Rail:                      read(r, railChoice),
-		SectionButtons:            read(r, sectionButtonsChoice),
 		Position:                  read(r, positionChoice),
 		Marks:                     read(r, marksChoice),
 		Paper:                     read(r, paperChoice),

@@ -12,7 +12,7 @@ try {
   for (const size of ['m', 'xl']) {
     for (const rail of ['collapsed', 'open']) {
       const context = await browser.newContext({ reducedMotion: 'reduce' });
-      await context.addCookies([['rail', rail], ['textsize', size], ['sectionbuttons', 'always']].map(([name, value]) => ({ name: `yomihon_${name}`, value, url: BASE })));
+      await context.addCookies([['rail', rail], ['textsize', size]].map(([name, value]) => ({ name: `yomihon_${name}`, value, url: BASE })));
       const page = await context.newPage();
       let widened = 0;
       for (const path of ['wide-code.md', 'wide-code-latin.md', 'tables-plates.md']) {

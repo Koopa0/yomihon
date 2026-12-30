@@ -133,7 +133,6 @@ type JournalView struct {
 	Sidebar Sidebar
 	Count   string
 	Title   string
-	Lede    string
 	Fault   Fault
 	Grid    MonthGrid
 	Entries Shelf
@@ -167,7 +166,6 @@ func NewJournalIndex(entries []nav.JournalEntry, month Month, closure nav.Closur
 	view := JournalView{
 		Count: plural(len(entries), wording.JournalCountOne, wording.JournalCountMany, lang),
 		Title: wording.Journal.In(lang),
-		Lede:  wording.JournalIndexLede.In(lang),
 		Grid:  newMonthGrid(inMonth, entries, month, lang, articleLang),
 		Entries: Shelf{
 			Empty: monthEmptySentence(entries, lang),

@@ -181,13 +181,10 @@ export function initPreview() {
   const links = [...root.querySelectorAll('.y-prose a.wikilink:not(.concept-link)')].filter(eligible);
 
   // The sources a claim declares sit in the block that ends the note, after
-  // the prose and not in it, so they are asked for by their own block rather
-  // than by widening the root. The outline, the course navigation, the list of
-  // notes citing this one and the list of notes that declare this one as their
-  // source are not this note's declared sources and are never asked. The last
-  // shares the block's class, so it is excluded by the attribute the renderer
-  // puts on it.
-  const sources = [...document.querySelectorAll('.y-basedon:not([data-declared-by]) a.ui-navitem')].filter(eligible);
+  // the prose and not in it, so they are asked for by their own list rather
+  // than by widening the root. The outline, the course navigation and the notes
+  // related in any other way are never asked.
+  const sources = [...document.querySelectorAll('[data-preview-sources] a')].filter(eligible);
   links.push(...sources);
 
   for (const link of links) {

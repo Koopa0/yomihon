@@ -7,15 +7,15 @@ import { baseUrl as BASE } from './support/base.mjs';
 
 const NOTE = '/notes/Writing/lessons/japanese/L01.md';
 const SETTINGS = `/preferences?from=${encodeURIComponent(NOTE)}`;
-const CHOSEN = { theme: 'light', paper: 'washi', textsize: 'xl', font: 'sans', ruby: 'off', shortcuts: 'off', sectionbuttons: 'always' };
-const DEFAULTS = { theme: 'system', paper: 'stone', textsize: 'm', font: 'serif', ruby: 'on', shortcuts: 'on', sectionbuttons: 'hover' };
+const CHOSEN = { theme: 'light', paper: 'washi', textsize: 'xl', font: 'sans', ruby: 'off', shortcuts: 'off' };
+const DEFAULTS = { theme: 'system', paper: 'stone', textsize: 'm', font: 'serif', ruby: 'on', shortcuts: 'on' };
 
 const pick = (page, field, value) => page.click(`[data-pref-field="${field}"] input[value="${value}"]`);
 
 // The root attributes the stylesheet reads, by the name of the choice.
 const root = (page) => page.evaluate(() => {
-  const { theme, paper, textsize, font, ruby, singleKeyShortcuts: shortcuts, sectionbuttons } = document.documentElement.dataset;
-  return { theme, paper, textsize, font, ruby, shortcuts, sectionbuttons };
+  const { theme, paper, textsize, font, ruby, singleKeyShortcuts: shortcuts } = document.documentElement.dataset;
+  return { theme, paper, textsize, font, ruby, shortcuts };
 });
 const shown = (page) => page.evaluate((names) => Object.fromEntries(
   names.map((name) => [name, document.querySelector(`[data-pref-field="${name}"] input:checked`)?.value]),
@@ -49,7 +49,7 @@ try {
   assert.deepEqual(await shown(page), CHOSEN);
   const revive = () => page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
   const setCookies = (choices) => context.addCookies(Object.entries(choices).map(([name, value]) => ({ name: `yomihon_${name}`, value, url: BASE })));
-  const later = { theme: 'dark', paper: 'white', textsize: 'l', font: 'kai', ruby: 'on', shortcuts: 'on', sectionbuttons: 'hover' };
+  const later = { theme: 'dark', paper: 'white', textsize: 'l', font: 'kai', ruby: 'on', shortcuts: 'on' };
   await setCookies(later);
   await revive();
   assert.deepEqual(await root(page), later);
@@ -59,7 +59,7 @@ try {
   await revive();
   assert.equal(await page.getAttribute('[data-ruby-toggle]', 'aria-pressed'), 'false');
   // A value the server would not honour is no choice.
-  await setCookies({ paper: 'parchment', textsize: 'huge', ruby: 'maybe', shortcuts: 'no', sectionbuttons: 'sometimes' });
+  await setCookies({ paper: 'parchment', textsize: 'huge', ruby: 'maybe', shortcuts: 'no' });
   await revive();
   assert.deepEqual(await root(page), { ...DEFAULTS, theme: 'dark', font: 'kai' });
   await context.close();
@@ -82,33 +82,6 @@ try {
   await pick(refusing, 'theme', 'dark');
   assert.equal(await status.textContent(), '');
   await refusing.close();
-
-  // The browser fetches the next page ahead, and a theme chosen after that is
-  // not undone by the copy it holds.
-  for (const choose of [false, true]) {
-    const reading = await browser.newContext();
-    const note = await reading.newPage();
-    const cdp = await reading.newCDPSession(note);
-    const ready = new Promise((resolve) => {
-      cdp.on('Preload.prefetchStatusUpdated', ({ status: at }) => at === 'Ready' && resolve());
-    });
-    await cdp.send('Preload.enable');
-    await note.goto(BASE + NOTE);
-    await Promise.race([ready, note.waitForTimeout(5000)]);
-    if (choose) {
-      const settings = await reading.newPage();
-      await settings.goto(BASE + SETTINGS);
-      await pick(settings, 'theme', 'dark');
-      await settings.close();
-      await note.waitForTimeout(300);
-    }
-    await note.locator('a[rel="next"]').first().click();
-    await note.waitForURL((url) => url.href !== BASE + NOTE);
-    const arrival = await note.evaluate(() => ({ theme: document.documentElement.dataset.theme, delivery: performance.getEntriesByType('navigation')[0].deliveryType }));
-    if (choose) assert.equal(arrival.theme, 'dark', 'the next page undid the theme');
-    else assert.equal(arrival.delivery, 'navigational-prefetch');
-    await reading.close();
-  }
 } finally {
   await browser.close();
 }

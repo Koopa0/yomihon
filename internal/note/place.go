@@ -230,7 +230,7 @@ func locateMark(places *placeResolver, rel, anchor string) MarkedLocation {
 		return MarkedLocation{Lost: LostLocation}
 	}
 	var located MarkedLocation
-	cites := thoughtSourceAvailable(places.snap, rel)
+	cites := citable(places.snap, rel)
 	whole := ""
 	if cites {
 		whole = wikilinkTo(rel, "")
@@ -262,14 +262,50 @@ func locateMark(places *placeResolver, rel, anchor string) MarkedLocation {
 // NoteWikilink is the vault's own link to the whole of rel, brackets
 // included, or empty when a link cannot spell its path back to it.
 func NoteWikilink(snap *snapshot.Generation, rel string) string {
-	if !thoughtSourceAvailable(snap, rel) {
+	if !citable(snap, rel) {
 		return ""
 	}
 	return wikilinkTo(rel, "")
 }
 
+// citable reports whether a link that spells rel's path reaches rel and no
+// other file.
+func citable(snap *snapshot.Generation, rel string) bool {
+	target := strings.TrimSuffix(rel, ".md")
+	if strings.ContainsAny(target, "#^|[]") {
+		return false
+	}
+	parsed, valid := graph.ParseWikilink(target)
+	if !valid {
+		return false
+	}
+	resolved := snap.Graph().Resolve(parsed.Target)
+	return resolved.Kind == graph.KindUnique && resolved.RelPath == rel
+}
+
+// wikilinkTo is the vault's own link to rel and the section whose heading reads
+// sectionText: the path without its .md, then the heading as Obsidian matches
+// it. An empty section names the whole note. Any other extension is written
+// out: Obsidian finds a file by its bare name only when it ends in .md.
 func wikilinkTo(rel, sectionText string) string {
-	return "[[" + thoughtCitation(rel, sectionText) + "]]"
+	target := strings.TrimSuffix(rel, ".md")
+	if heading := headingLinkText(sectionText); heading != "" {
+		target += "#" + heading
+	}
+	return "[[" + target + "]]"
+}
+
+// headingLinkText makes heading text safe inside a wikilink. Characters that
+// end or split a link target are written as spaces, as Obsidian does when it
+// composes a heading link itself.
+func headingLinkText(text string) string {
+	cleaned := strings.Map(func(r rune) rune {
+		if strings.ContainsRune("#|[]^:", r) {
+			return ' '
+		}
+		return r
+	}, text)
+	return strings.Join(strings.Fields(cleaned), " ")
 }
 
 // headingLinkKey is the heading as a link names it, folded the way two

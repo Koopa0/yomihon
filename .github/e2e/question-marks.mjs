@@ -14,9 +14,8 @@ const places = async () => (await openQuestions()).map(({ path, anchor, body }) 
 const pressed = (page, button, state) => button.and(page.locator(`[aria-pressed="${state}"]:enabled:not([aria-disabled="true"])`)).waitFor({ timeout: 4000 });
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
-const open = async (path, { sections = 'hover', ...options } = {}) => {
+const open = async (path, options = {}) => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 800 }, ...options });
-  await context.addCookies([{ name: 'yomihon_sectionbuttons', value: sections, url: BASE }]);
   const page = await context.newPage();
   await page.goto(BASE + path);
   return page;
@@ -75,7 +74,7 @@ try {
   await takeAway(({ path }) => path === CONCEPT);
 
   // The buttons beside a section wait for the pointer to rest or the keyboard
-  // to arrive, unless the reader asks for them to be always there.
+  // to arrive; on a touch screen they are always there.
   const note = await open(`/notes/${encodeURI(NOTE)}`);
   const section = note.locator('.y-prose .y-sect').nth(1);
   const button = section.locator('[data-section-mark]');
@@ -97,8 +96,10 @@ try {
   await note.waitForTimeout(600);
   await drawn('1');
   await takeAway(({ path }) => path === NOTE);
-  const always = await open(`/notes/${encodeURI(NOTE)}`, { sections: 'always' });
-  assert.equal(await always.locator('[data-section-mark]').first().evaluate((element) => getComputedStyle(element).opacity), '1');
+  const touch = await open(`/notes/${encodeURI(NOTE)}`, { hasTouch: true, isMobile: true });
+  const { opacity, pointerEvents } = await touch.locator('[data-section-mark]').first().evaluate((element) => ({ ...getComputedStyle(element) }));
+  assert.equal(opacity, '1');
+  assert.notEqual(pointerEvents, 'none');
 } finally {
   await browser.close();
   await takeAway(({ path }) => [LESSON, CONCEPT, NOTE].includes(path));

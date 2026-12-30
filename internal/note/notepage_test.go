@@ -29,7 +29,7 @@ func TestAPageAsksOnceForTheFolderAndForItsRules(t *testing.T) {
 	h := handlerOf(from)
 	for _, target := range []string{
 		"/", "/notes/Notes/A.md", "/notes/a.txt", "/notes/Gone.md", "/notes/gone.txt", "/folders", "/folders/Notes",
-		"/folders/Gone", "/indexes", "/journal", "/health", "/marks", "/thought/Notes/A.md", "/compare/Notes/A.md?with=Notes/B.md", "/gone",
+		"/folders/Gone", "/indexes", "/journal", "/health", "/marks", "/compare/Notes/A.md?with=Notes/B.md", "/gone",
 	} {
 		folders, authorities = 0, 0
 		serve(t, h, target)
@@ -149,12 +149,12 @@ func TestTheFactsAreTheAuthorsOwn(t *testing.T) {
 	lacks(t, "the note", body, "2026-07-01")
 	lacks(t, "a note nobody checked", page(t, h, "/notes/Writing/Basics.md"), "<time")
 	var needs []string
-	for _, m := range regexp.MustCompile(`<li>(.*?)</li>`).FindAllStringSubmatch(between(t, body, ">先備知識</div>", "</ul>"), -1) {
+	for _, m := range regexp.MustCompile(`<li>(.*?) </li>`).FindAllStringSubmatch(between(t, body, `aria-label="先備知識"`, "</ul>"), -1) {
 		needs = append(needs, html.UnescapeString(m[1]))
 	}
 	want := []string{
-		`<a class="ui-navitem" href="/notes/Writing/Basics.md">Basics</a>`, `<span class="ui-navitem">in the author's words</span>`,
-		`<span class="ui-navitem">Twin</span>`, `<span class="ui-navitem">plain words</span>`,
+		`<a class="y-related__name" href="/notes/Writing/Basics.md">Basics</a>`, `<span class="y-related__name">in the author's words</span>`,
+		`<span class="y-related__name">Twin</span>`, `<span class="y-related__name">plain words</span>`,
 	}
 	if diff := cmp.Diff(want, needs); diff != "" {
 		t.Errorf("what to read first (-want +got):\n%s", diff)
@@ -172,14 +172,14 @@ func TestDeclaredSourcesLinkToThePlacesTheyName(t *testing.T) {
 			" - \"[[Source#^quote-1]]\"\n - \"[[Source]]\"\n - \"[[Source#Missing]]\"\n - \"[[Source#^absent]]\"\n - \"[[Twin]]\"\n - \"[[paper.pdf#page=3]]\"\n---\nThe claim.\n",
 	}), rules(t))
 	body := page(t, h, "/notes/Claim.md")
-	declared := between(t, body, `<nav class="y-basedon"`, "</nav>")
+	declared := between(t, body, " data-preview-sources", "</ul>")
 	var got []string
 	for _, m := range regexp.MustCompile(`href="([^"]*)"`).FindAllStringSubmatch(declared, -1) {
 		got = append(got, m[1])
 	}
 	want := []string{
 		"/notes/Source.md", "/notes/Source.md#limits", "/notes/Source.md#methods", "/notes/Source.md#%5Equote-1", "/notes/Source.md#missing", "/notes/Source.md",
-		"/notes/Other.md#observation", "/notes/paper.pdf",
+		"/notes/Other.md", "/notes/Other.md#observation", "/notes/paper.pdf",
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("the declared sources link to (-want +got):\n%s\n%s", diff, declared)
@@ -195,14 +195,14 @@ func TestASourceSaysWhichOfItsPlacesANoteRestsOn(t *testing.T) {
 		"Book.md":    "# Book\n\n## First & second\n\nWords. ^Q-1\n\n`code ^inline`\n",
 		"Thought.md": "---\nbased_on: ['[[Book#First & second]]', '[[Book#^q-1]]', '[[Book]]', '[[Book#Missing]]', '[[Book#^inline]]']\n---\nMine.\n",
 	}), nil)
-	links := regexp.MustCompile(`<(?:a[^>]*href="(#[^"]*)"[^>]*|span[^>]*)>(#[^<]*|整篇[^<]*)</`)
+	links := regexp.MustCompile(`<(?:a[^>]*href="(#[^"]*)"[^>]*|span[^>]*)>(#[^<]*)</`)
 	for _, tt := range []struct{ target, prefix string }{{"/notes/Book.md", "#"}, {"/compare/Thought.md?with=Book.md", "#b-"}} {
 		got := map[string]string{}
-		for _, m := range links.FindAllStringSubmatch(between(t, page(t, h, tt.target), " data-declared-by>", "</nav>"), -1) {
+		for _, m := range links.FindAllStringSubmatch(between(t, page(t, h, tt.target), `aria-label="出自這篇"`, "</ul>"), -1) {
 			got[html.UnescapeString(m[2])] = m[1]
 		}
 		want := map[string]string{
-			"#First & second": tt.prefix + "first-second", "#^q-1": tt.prefix + "%5Eq-1", wording.WholeSource.In(wording.ZhHant): tt.prefix + "book",
+			"#First & second": tt.prefix + "first-second", "#^q-1": tt.prefix + "%5Eq-1",
 			"#Missing": "", "#^inline": "",
 		}
 		if diff := cmp.Diff(want, got); diff != "" {

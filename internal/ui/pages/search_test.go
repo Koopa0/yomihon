@@ -99,20 +99,19 @@ func TestAPathIsWrittenIntoAnAddressWhole(t *testing.T) {
 	const escaped = "A%20b/C%231%3F&%E6%97%A5%252F.md"
 	for want, got := range map[string]string{
 		"/notes/" + escaped:           notesHref(rel),
-		"/notes/a.md":                 ResumeHref("a.md", "", 0),
+		"/notes/a.md":                 PlaceHref("a.md", ""),
 		"/notes/a.md?at=12#%E6%97%A5": ResumeHref("a.md", "日", 12),
-		"/thought/a.md?section=a%26b": thoughtHref("a.md", "a&b"),
+		"/notes/a.md?at=0#b":          ResumeHref("a.md", "b", 0),
 		"/courses/c.md":               courseHrefFrom("c.md", ""),
 		"/search?in=Notes&kind=unit&q=a%26b&shown=40&sort=recent": SearchState{Query: "a&b", Sort: "recent", Kind: "unit", In: "Notes", Shown: 40}.Address(),
 		"/search?q=a": SearchState{Query: "a", Shown: SearchStep}.Address(),
 		"obsidian://open?path=/v%20a/A%20b/C%231%3F%26%E6%97%A5%252F.md": ObsidianHref("/v a", rel),
-		"obsidian://new?content=a%0A%2B%26&name=T%201&vault=my%20vault":  ObsidianNewHref("/home/my vault", "T 1", "a\n+&"),
 	} {
 		if got != want {
 			t.Errorf("got  %s\nwant %s", got, want)
 		}
 	}
-	if got := ObsidianHref("", "a.md") + ObsidianHref("/v", "") + ObsidianNewHref("/", "T", "") + ObsidianNewHref("/v", "", ""); got != "" {
+	if got := ObsidianHref("", "a.md") + ObsidianHref("/v", ""); got != "" {
 		t.Errorf("an address of half a place: %s", got)
 	}
 	if strings.Contains(searchHref("a b&c"), " ") {

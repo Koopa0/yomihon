@@ -27,11 +27,10 @@ var now = time.Date(2026, time.November, 18, 12, 0, 0, 0, time.UTC)
 
 func fullNote(model *nav.Model) NoteView {
 	return NoteView{
-		Title: "L01", RelPath: lessonPath, Language: "ja", Type: "lesson", Draft: true, Kind: KindTemplate,
+		Title: "L01", RelPath: lessonPath, Language: "ja", Draft: true, Kind: KindTemplate,
 		ObsidianHref: ObsidianHref("/vault", lessonPath), VerifiedOn: "2026-07-10", VerifiedAt: "2026-07-10",
-		BodyHTML:      `<h2 id="first" data-level="2">First</h2><p><ruby>a<rt>b</rt></ruby></p><div class="y-reading"><button data-tts="a" aria-label="read"></button></div>`,
-		TOC:           []render.TOCEntry{{ID: "first", Level: 2, Text: "First"}},
-		Prerequisites: []nav.NoteRef{{Name: "L00", RelPath: "Writing/lessons/go/L00.md", Language: "ja"}, {Name: "not written yet"}},
+		BodyHTML: `<h2 id="first" data-level="2">First</h2><p><ruby>a<rt>b</rt></ruby></p><div class="y-reading"><button data-tts="a" aria-label="read"></button></div>`,
+		TOC:      []render.TOCEntry{{ID: "first", Level: 2, Text: "First"}},
 		RenderDiagnostics: []render.Diagnostic{
 			{Kind: render.DiagWikilinkBroken, Target: "Ghost", Section: "Part"},
 			{Kind: render.DiagRenderFailed, Message: "boom"},
@@ -40,11 +39,15 @@ func fullNote(model *nav.Model) NoteView {
 		Stale:      true, FrontmatterUnclosed: true,
 		Prev: nav.NoteRef{Name: "L00", RelPath: "Writing/lessons/go/L00.md"}, Next: nav.NoteRef{Name: "L02", RelPath: "Writing/lessons/go/L02.md"},
 		StepsLabel: "Go path", StepsCourse: true, StepsPath: nav.NoteRef{Name: "Go path", RelPath: coursePath},
-		CitedBy: []nav.NoteRef{{Name: "C01", RelPath: "Concepts/go/C01.md"}},
-		BasedOn: []snapshot.DeclaredSource{{Name: "Book", RelPath: "Book.md", WholeFile: true, Locations: []render.SourceLocation{{Label: "Methods", Fragment: "methods"}}}},
-		Pair:    nav.NoteRef{Name: "Other half", RelPath: "Notes/Other.md"},
+		Related: []RelatedGroup{
+			{Relation: "Sources", Sources: true, Notes: []RelatedNote{
+				{Name: "Book", RelPath: "Book.md", Language: "ja", Beside: true, Places: []RelatedPlace{{Label: "Methods", Href: "/notes/Book.md#methods"}, {Label: "gone", Href: "/notes/Book.md", Missing: "no such heading"}}},
+				{Name: "not written yet"},
+			}},
+			{Relation: "Links here", Notes: []RelatedNote{{Name: "C01", RelPath: "Concepts/go/C01.md", Places: []RelatedPlace{{Label: "#here"}}}}},
+		},
 		Sidebar: NewNoteSidebar(shellOf(model), lessonPath, "golang"), VaultID: "v1",
-		ContentIdentity: "abc123", TranscludedIdentity: "def456", MarkAddress: "/bookmark", FinishedAddress: "/finished", ThoughtDoor: true,
+		ContentIdentity: "abc123", TranscludedIdentity: "def456", MarkAddress: "/bookmark", FinishedAddress: "/finished",
 		MarksOn: true, MarkRoutes: "/mark", Copyable: true,
 		SchemaNotices: []SchemaNotice{{Says: []wording.SchemaPart{{Text: "type", Code: true}}, Field: "type", Known: []string{"concept"}}},
 		Concepts:      []drill.ConceptDoc{{ID: "c1", Title: "Particle", HTML: "<p>concept</p>"}},
@@ -107,7 +110,7 @@ func everyPage(t *testing.T, settings *layouts.Chrome) []page {
 	lang, shell := chrome.Lang, shellOf(model)
 	closure := nav.Close(schema.Rejected("the contract could not be read"))
 	column := func(prefix string) NoteView {
-		return NoteView{Title: "Cutover", RelPath: prefix + ".md", IDPrefix: prefix, BodyHTML: `<h2 id="` + prefix + `ledger">Ledger</h2>`, TOC: []render.TOCEntry{{Level: 1, Text: "Ledger", ID: prefix + "ledger"}}, CitedBy: []nav.NoteRef{{Name: "C", RelPath: "C.md"}}}
+		return NoteView{Title: "Cutover", RelPath: prefix + ".md", IDPrefix: prefix, BodyHTML: `<h2 id="` + prefix + `ledger">Ledger</h2>`, TOC: []render.TOCEntry{{Level: 1, Text: "Ledger", ID: prefix + "ledger"}}, Diagnostic: "x"}
 	}
 	report := NewReportIndex(model.Reports(), lang, nil)
 	report.Sidebar = NewDrawerSidebar(shell, LibraryReports)
@@ -321,13 +324,13 @@ func TestWhatTheVaultSaysIsWrittenAsText(t *testing.T) {
 	ref := nav.NoteRef{Name: hostile, RelPath: hostile, Language: hostile}
 	runs := []SnippetRun{{Text: hostile, Hit: true}, {Text: hostile}}
 	note := NoteView{
-		Title: hostile, RelPath: hostile, Language: hostile, Type: hostile, FilePath: hostile, Diagnostic: hostile, ParsePanic: true, ParseReason: hostile,
-		VerifiedOn: hostile, VerifiedAt: hostile, Prerequisites: []nav.NoteRef{ref, {Name: hostile}}, TitleThoughts: []ThoughtLine{{Href: "/x", Opening: hostile, Language: hostile}},
+		Title: hostile, RelPath: hostile, Language: hostile, FilePath: hostile, Diagnostic: hostile, ParsePanic: true, ParseReason: hostile,
+		VerifiedOn: hostile, VerifiedAt: hostile, TitleThoughts: []ThoughtLine{{Href: "/x", Opening: hostile, Language: hostile}},
 		TitleAnchor: hostile, RenderDiagnostics: []render.Diagnostic{{Kind: hostile, Target: hostile, Section: hostile, Message: hostile}},
-		Prev: ref, Next: ref, StepsLabel: hostile, StepsCourse: true, StepsPath: ref, StepsAsides: []nav.NoteRef{ref}, CitedBy: []nav.NoteRef{ref},
-		BasedOn:    []snapshot.DeclaredSource{{Name: hostile}, {Name: hostile, RelPath: hostile, WholeFile: true, Locations: []render.SourceLocation{{Label: hostile, Fragment: hostile, Reason: hostile}}}},
-		DeclaredBy: []DeclaringNoteView{{Note: ref}}, Pair: ref, TOC: []render.TOCEntry{{Level: 2, Text: hostile, ID: hostile}},
-		ContentIdentity: hostile, MarkAddress: "/bookmark", VaultID: hostile, ThoughtDoor: true, MarksOn: true, MarkRoutes: "/mark",
+		Prev: ref, Next: ref, StepsLabel: hostile, StepsCourse: true, StepsPath: ref, StepsAsides: []nav.NoteRef{ref},
+		Related:         []RelatedGroup{{Relation: hostile, Notes: []RelatedNote{{Name: hostile}, {NoteRef: ref, Beside: true, Places: []RelatedPlace{{Label: hostile, Href: "/x", Missing: hostile}, {Label: hostile}}}}}},
+		TOC:             []render.TOCEntry{{Level: 2, Text: hostile, ID: hostile}},
+		ContentIdentity: hostile, MarkAddress: "/bookmark", VaultID: hostile, MarksOn: true, MarkRoutes: "/mark",
 		SchemaNotices: []SchemaNotice{{Says: []wording.SchemaPart{{Text: hostile}, {Text: hostile, Code: true}}, Field: hostile, Known: []string{hostile}}},
 		Concepts:      []drill.ConceptDoc{{ID: hostile, Title: hostile}},
 	}
@@ -364,7 +367,6 @@ func TestWhatTheVaultSaysIsWrittenAsText(t *testing.T) {
 		"scanning":    Scanning(ScanningView{VaultName: hostile, VaultPath: hostile, Folder: hostile}, chrome),
 		"refused":     RequestRefused(RequestRefusedView{Title: hostile, Lede: hostile}, chrome),
 		"closed":      CoursesClosed(fault, chrome),
-		"thought":     Thought(ThoughtView{SourceTitle: hostile, SourceHref: hostile, Markdown: hostile, EditorHref: hostile}, chrome),
 		"preview":     PreviewFragment(PreviewView{RelPath: hostile, Language: hostile, Title: hostile, Section: hostile, Notice: hostile}),
 		"listen":      Listen(ListenView{Title: hostile, PathHref: hostile, Lessons: []ListenLesson{{Title: hostile, Href: hostile}}}, chrome),
 		"slot":        SlotMachine(slot, hostile, wording.En),

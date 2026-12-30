@@ -36,15 +36,10 @@ var (
 	Report   = both("報告", "Report")
 )
 
-// NoteLanguage labels the facts' language row: the BCP 47 tag a note declares
-// for its own authored content, distinct from PrefLanguage, which names the
-// interface's own language preference.
-var NoteLanguage = both("語言", "Language")
-
 // VerifiedOn labels the day the note's author wrote down as the one they last
 // checked it. It is their statement, said as theirs, and nothing here confirms
 // it.
-var VerifiedOn = both("作者寫的查證日", "Checked on, as the author wrote it")
+var VerifiedOn = both("作者查證於", "Author checked")
 
 // Prerequisites labels the notes the author named as ones to know before this
 // one.
@@ -68,18 +63,25 @@ var NoteParseStale = both(
 	"The file opened, but its current note content could not be parsed. What follows is the last readable version. Check the note's content against the parser's message, save a correction, and reload.",
 )
 
-// The contents in the sidebar and the blocks that end the text. CitedBy names
-// links in a body only; BasedOn is the author's based_on declaration, a
-// different claim, so the two labels stay visibly different rather than one
-// number that mixes them.
+// The contents in the sidebar and what stands after the text.
 var (
-	OnThisPage = both("本頁內容", "On this page")
-	NoteHealth = both("筆記狀況", "Note health")
-	CitedBy    = both("正文連到這篇", "Cited in the text")
-	CitedByNav = both("正文連到這篇的筆記", "Notes that cite this one in the text")
-	BasedOn    = both("出自", "Sources")
-	BasedOnNav = both("這篇出自", "Sources of this note")
+	OnThisPage   = both("本頁內容", "On this page")
+	RelatedNotes = both("相關的筆記", "Related notes")
+	NoteHealth   = both("筆記狀況", "Note health")
 )
+
+// How a note after the text relates to this one, each standing beside the note
+// it is said of. BasedOn and DeclaredBy are the two ways round of an author's
+// based_on, a different claim from CitedBy, which is a link in a text.
+var (
+	BasedOn       = both("出自", "Sources")
+	DeclaredBy    = both("出自這篇", "Based on this")
+	OtherLanguage = both("另一種語言", "In another language")
+	CitedBy       = both("連到這篇", "Links here")
+)
+
+// RelatedMoreFmt opens the rest of a long list of related notes.
+var RelatedMoreFmt = both("其餘 %d 篇", "%d more")
 
 // FrontmatterNotYAML is the summary for a frontmatter block that is not valid
 // YAML.

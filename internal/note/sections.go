@@ -43,7 +43,6 @@ func (h *Handler) sectionsIn(ctx context.Context, snap *snapshot.Generation, n *
 		RelPath:  n.RelPath,
 		IDPrefix: idPrefix,
 		Marks:    keeps,
-		Door:     record.door,
 		Own:      keeps && idPrefix == "",
 		Sections: make(map[string]pages.SectionMargin),
 		Cards:    make(map[string][]string),
@@ -88,8 +87,6 @@ func (h *Handler) sectionsIn(ctx context.Context, snap *snapshot.Generation, n *
 // draw it.
 type sectionRecord struct {
 	idPrefix string
-	// door is whether a note of the reader's own can be started from this one.
-	door bool
 	// place is the bookmark, nil where it is in another note.
 	place *mark.Bookmark
 	// notes are the marks of whole places as markup, by the anchor each names,
@@ -140,7 +137,7 @@ func (h *Handler) thoughtsAbout(snap *snapshot.Generation, n *snapshot.Reading, 
 			continue
 		}
 		line := pages.ThoughtLine{
-			Href:     pages.ResumeHref(thought.RelPath, "", 0),
+			Href:     pages.PlaceHref(thought.RelPath, ""),
 			Opening:  cmp.Or(thoughtOpening(thought.Body), thought.Title),
 			Language: thought.Language,
 			On:       thought.Created,
@@ -176,16 +173,12 @@ func newestFirst(lines []pages.ThoughtLine) {
 }
 
 // thoughtOpening is the first sentence of what the reader wrote in a thought,
-// read from its current text: the line a draft opens with to say a guess was
-// written before the answer is skipped, being the page's words and not theirs.
-// A thought with nothing written yet has no opening.
+// read from its current text. A thought with nothing written yet has none.
 func thoughtOpening(body string) string {
 	for line := range strings.SplitSeq(render.PlainText(body), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || wording.ThoughtBeforeAnswer.Says(line) {
-			continue
+		if line = strings.TrimSpace(line); line != "" {
+			return firstSentence(line)
 		}
-		return firstSentence(line)
 	}
 	return ""
 }

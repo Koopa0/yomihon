@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"fmt"
 	"html"
 	"net/http/httptest"
 	"os"
@@ -11,7 +12,6 @@ import (
 	"github.com/koopa0/yomihon/internal/drill"
 	"github.com/koopa0/yomihon/internal/nav"
 	"github.com/koopa0/yomihon/internal/render"
-	"github.com/koopa0/yomihon/internal/snapshot"
 	"github.com/koopa0/yomihon/internal/ui/layouts"
 	"github.com/koopa0/yomihon/internal/wording"
 )
@@ -26,16 +26,15 @@ func drawNote(t *testing.T, view *NoteView) string {
 func TestANoteIsLaidOutInReadingOrder(t *testing.T) {
 	t.Parallel()
 	view := fullNote(library(t))
-	view.DeclaredBy = []DeclaringNoteView{{Note: nav.NoteRef{Name: "D", RelPath: "D.md"}, Locations: []DeclaredPlaceView{{Label: "Part", Href: "/notes/D.md#part"}, {Label: "gone"}}}}
 	page := drawNote(t, &view)
 	inOrder(t, page, `<article class="y-article" lang="ja"`, `class="y-notewhere"`, `href="/courses/Maps/Go%20path.md?from=Writing%2Flessons%2Fgo%2FL01.md"`, `<h1 class="y-title">L01</h1>`,
 		`data-note-stale`, `data-frontmatter-unclosed`, `data-schema-notice`, `<code>concept</code>`,
 		`data-readaloud-play`, `data-ruby-toggle`, `<h2 id="first"`,
-		`id="_y-end" tabindex="-1"`, `href="/compare/Writing/lessons/go/L01.md?with=Notes%2FOther.md"`,
-		`href="/notes/Writing/lessons/go/L00.md" lang="ja"`, `<span class="ui-navitem">not written yet</span>`,
-		`href="/notes/Book.md"`, `href="/notes/Book.md#methods"`, `href="/notes/D.md"`, `href="/notes/D.md#part"`, `<span class="ui-navitem">gone</span>`, `href="/notes/Concepts/go/C01.md"`,
+		`id="_y-end" tabindex="-1"`, `aria-label="Sources" data-preview-sources`, `href="/notes/Book.md" lang="ja">Book<`, `href="/notes/Book.md#methods"`,
+		`wikilink-degraded" href="/notes/Book.md" title="no such heading">gone<`, `href="/compare/Writing/lessons/go/L01.md?with=Book.md"`, `<span class="y-related__name">not written yet</span>`,
+		`aria-label="Links here">`, `href="/notes/Concepts/go/C01.md"`, `<span class="y-related__place">#here</span>`,
 		`<code class="y-diag__target">Ghost#Part</code>`, `<code lang="en">boom</code>`,
-		`rel="prev"`, `rel="next"`, `href="/raw/Writing/lessons/go/L01.md"`, `<time datetime="2026-07-10">`, `href="obsidian://`, `data-section-thought`, `href="/thought/Writing/lessons/go/L01.md"`)
+		`rel="prev"`, `rel="next"`, `href="/raw/Writing/lessons/go/L01.md"`, `<time datetime="2026-07-10">`, `href="obsidian://`, `data-section-thought`)
 	contains(t, page, `<template id="_y-concept-c1" data-title="Particle">`)
 	// What the reader is told is said in the interface's language, not the note's.
 	for _, class := range []string{"y-notewhere", "y-headnotes", "y-notetools", "y-related", "y-colophon"} {
@@ -48,21 +47,15 @@ func TestABareNoteDrawsNoEmptyParts(t *testing.T) {
 	t.Parallel()
 	page := drawNote(t, &NoteView{Title: "T", BodyHTML: "<p>x</p>"})
 	contains(t, page, `<article class="y-article">`)
-	lacks(t, page, "y-headnotes", "y-notetools", "y-related", "y-colophon", "_y-end", "y-ribbon", "data-freshness-", "data-readaloud-", "data-marks-", "data-question-", "data-nothing", "_y-concept", "obsidian:", "/thought/")
+	lacks(t, page, "y-headnotes", "y-notetools", "y-related", "y-colophon", "_y-end", "y-ribbon", "data-freshness-", "data-readaloud-", "data-marks-", "data-question-", "data-nothing", "_y-concept", "obsidian:")
 }
 
-// The contents name the end of the text by the first thing that stands there.
 func TestTheContentsLeadToWhatFollowsTheText(t *testing.T) {
 	t.Parallel()
-	ref := []nav.NoteRef{{Name: "N", RelPath: "N.md"}}
 	shell := shellOf(library(t))
 	for want, view := range map[string]NoteView{
-		wording.CompareOffer.In(wording.En):  {Pair: ref[0], CitedBy: ref},
-		wording.Prerequisites.In(wording.En): {Prerequisites: ref, BasedOn: []snapshot.DeclaredSource{{Name: "B"}}},
-		wording.BasedOn.In(wording.En):       {BasedOn: []snapshot.DeclaredSource{{Name: "B"}}, DeclaredBy: []DeclaringNoteView{{}}},
-		wording.DeclaredBy.In(wording.En):    {DeclaredBy: []DeclaringNoteView{{}}, CitedBy: ref},
-		wording.CitedBy.In(wording.En):       {CitedBy: ref, Diagnostic: "x"},
-		wording.NoteHealth.In(wording.En):    {Diagnostic: "x"},
+		wording.RelatedNotes.In(wording.En): {Related: []RelatedGroup{{}}, Diagnostic: "x"},
+		wording.NoteHealth.In(wording.En):   {Diagnostic: "x"},
 	} {
 		view.Sidebar = NewNoteSidebar(shell, "Concepts/go/C01.md", "")
 		view.TOC = []render.TOCEntry{{ID: "a", Level: 2, Text: "A"}}
@@ -126,23 +119,6 @@ func TestTheHeadLeadsBackThroughTheFolders(t *testing.T) {
 	inOrder(t, drawNote(t, &NoteView{RelPath: "A b/C/n.md"}), `<a href="/">V</a>`, `<a href="/folders/A%20b">A b</a>`, `<a href="/folders/A%20b/C">C</a>`)
 }
 
-// The page numbers the sections of a note whose author has not.
-func TestSectionsAreNumberedOnlyWhenTheAuthorDidNot(t *testing.T) {
-	t.Parallel()
-	for heading, want := range map[string]bool{
-		"Methods": true, "一般情形": true, "Install": true, "": true,
-		"1. Methods": false, "§2": false, "第三章": false, "二、方法": false, "IV. Methods": false,
-	} {
-		view := NoteView{TOC: []render.TOCEntry{{Level: 2, Text: "Opening"}, {Level: 3, Text: "1 deeper"}, {Level: 2, Text: heading}}}
-		if got := view.numbersSections(); got != want {
-			t.Errorf("a note with a section %q is numbered: %v, want %v", heading, got, want)
-		}
-	}
-	if (&NoteView{TOC: []render.TOCEntry{{Level: 3, Text: "x"}}}).numbersSections() {
-		t.Error("a note without sections is numbered")
-	}
-}
-
 // A finding the page has no words for shows the program's own name for it.
 func TestEveryDiagnosticIsExplained(t *testing.T) {
 	t.Parallel()
@@ -179,16 +155,20 @@ func TestADiagnosticNamesTheAddressThatWasWritten(t *testing.T) {
 	}
 }
 
-// A source that could not be followed is still named, with the reason, and
-// leads as far as it can.
-func TestADeclaredSourceKeepsWhatCouldNotBeFound(t *testing.T) {
+// A long list keeps its rest behind a press, and never a single name.
+func TestALongListOfRelatedNotesFoldsItsRest(t *testing.T) {
 	t.Parallel()
-	page := drawNote(t, &NoteView{BasedOn: []snapshot.DeclaredSource{
-		{Name: "Unwritten"},
-		{Name: "One", RelPath: "One.md", Locations: []render.SourceLocation{{Label: "part", Fragment: "a b"}}},
-		{Name: "Two", RelPath: "Two.md", Locations: []render.SourceLocation{{Label: "x", Fragment: "x"}, {Label: "gone", Reason: "no such heading"}}},
-	}})
-	inOrder(t, page, `<span class="ui-navitem">Unwritten</span>`, `href="/notes/One.md#a%20b"`, "One › part", `href="/notes/Two.md"`, `href="/notes/Two.md#x"`, `wikilink-broken wikilink-degraded" href="/notes/Two.md" title="no such heading"`, "no such heading")
+	for total, more := range map[int]int{relatedShown + 1: 0, relatedShown + 2: 2} {
+		notes := make([]RelatedNote, total)
+		for i := range notes {
+			notes[i].RelPath = fmt.Sprintf("n%d.md", i)
+		}
+		page := drawNote(t, &NoteView{Related: []RelatedGroup{{Notes: notes}}})
+		_, folded, _ := strings.Cut(page, `<details class="y-related__more">`)
+		if all, behind := strings.Count(page, `class="y-related__name"`), strings.Count(folded, `class="y-related__name"`); all != total || behind != more {
+			t.Errorf("of %d notes the page draws %d and folds %d, want %d folded", total, all, behind, more)
+		}
+	}
 }
 
 func TestTheStepsAtTheFootOfANote(t *testing.T) {
@@ -218,7 +198,7 @@ func TestAComparisonIsTwoWholeNotes(t *testing.T) {
 	t.Parallel()
 	column := func(prefix string) NoteView {
 		return NoteView{Title: "T " + prefix, RelPath: prefix + ".md", Language: "ja", IDPrefix: prefix, MarkRoutes: "/mark", FinishedAddress: "/finished", ContentIdentity: "i", MarkAddress: "/bookmark",
-			BodyHTML: `<h2 id="` + prefix + `h">H</h2><button data-tts="x">`, TOC: []render.TOCEntry{{Level: 2, Text: "H", ID: prefix + "h"}}, CitedBy: []nav.NoteRef{{Name: "C", RelPath: "C.md"}}}
+			BodyHTML: `<h2 id="` + prefix + `h">H</h2><button data-tts="x">`, TOC: []render.TOCEntry{{Level: 2, Text: "H", ID: prefix + "h"}}, Diagnostic: "x"}
 	}
 	page := draw(t, Compare(CompareView{A: column("a-"), B: column("b-")}, layouts.Chrome{Lang: wording.En}))
 	for _, p := range []string{"a-", "b-"} {
@@ -226,7 +206,7 @@ func TestAComparisonIsTwoWholeNotes(t *testing.T) {
 			`<a href="#`+p+`h"`, `<a href="#`+p+`_y-end"`, `<h3 id="`+p+`h"`, `id="`+p+`_y-end"`)
 	}
 	contains(t, page, "data-readaloud-stop=")
-	lacks(t, page, "data-readaloud-play ", "data-finish-control", "y-ribbon", "data-running-head", "data-section-numbers")
+	lacks(t, page, "data-readaloud-play ", "data-finish-control", "y-ribbon", "data-running-head")
 }
 
 func TestAPageThatIsNotThereSaysWhichWay(t *testing.T) {

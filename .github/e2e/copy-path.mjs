@@ -28,7 +28,7 @@ const copy = async (page) => {
   await page.goto(`${baseUrl}/notes/Notes/Glass%20Tide.md`);
   const lines = await page.locator('.y-article .y-sect[data-source-line]').evaluateAll((all) => all.map((sect) => sect.dataset.sourceLine));
   const named = [];
-  for (let top = 0, end = false; !end; top += 60) {
+  for (let top = 0, end = false; !end; top += 20) {
     end = await page.evaluate((to) => {
       scrollTo({ top: to, behavior: 'instant' });
       return scrollY + innerHeight >= document.documentElement.scrollHeight - 1;

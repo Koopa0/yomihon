@@ -15,7 +15,7 @@ templ ListIndex(v ListIndexView, c layouts.Chrome) {
 			@sidebar(v.Sidebar, c)
 			<main id="_y-main" tabindex="-1" class="y-main" data-index={ v.Mode }>
 				<div class="y-home">
-					@indexHead(v.Count, v.Shelf.Title, v.Shelf.Lede, c.Lang)
+					@indexHead(v.Count, v.Shelf.Title, "")
 					if v.Fault.Stated() {
 						@indexFault(v.Fault, c)
 					} else if len(v.Shelf.Rows) == 0 && v.Shelf.Empty != "" {
@@ -51,23 +51,21 @@ templ FolderIndex(v FolderIndexView, c layouts.Chrome) {
 	}
 }
 
-// indexHead is the head every mode index carries: the mode's name, then — when
-// the listing needs one — the sentence saying what a reader is looking at, then
-// one quiet line with how much of it there is and the way back to the desk at
-// its far end. The head is a threshold, so it closes on the double rule. A
-// withheld page has no count to print, and an empty count is not written.
-templ indexHead(count, title, lede string, lang wording.Lang) {
+// indexHead is the head every mode index carries: the mode's name, a sentence
+// where the name leaves something to say, and how much of it there is. The head
+// is a threshold, so it closes on the double rule. A withheld page has no count
+// to print.
+templ indexHead(count, title, lede string) {
 	<header class="y-home__head y-home__head--index">
 		<h1 class="y-title">{ title }</h1>
 		if lede != "" {
 			<p>{ lede }</p>
 		}
-		<div class="y-countline">
-			if count != "" {
+		if count != "" {
+			<div class="y-countline">
 				<p class="y-indexcount">{ count }</p>
-			}
-			<a class="y-back" href="/">{ wording.BackHome.In(lang) }</a>
-		</div>
+			</div>
+		}
 	</header>
 }
 

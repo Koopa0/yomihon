@@ -66,7 +66,7 @@ func NewPathIndex(paths []nav.Course, roles schema.NavigationRoles, closure nav.
 	}
 	view := listIndex(courseMode, wording.Courses.In(lang),
 		plural(len(paths), wording.PathCountOne, wording.PathCountMany, lang),
-		"", emptySentence(contract, declarationSentence(roles.PathTypes(), lang), lang), rows)
+		emptySentence(contract, declarationSentence(roles.PathTypes(), lang), lang), rows)
 	view.Fault = FaultOf(lang, closure.Claim())
 	withholdListing(&view, closure)
 	return view
@@ -152,13 +152,12 @@ func declarationSentence(declaredTypes []string, lang wording.Lang) string {
 // the model with nothing of that kind to hand over, so a second refusal here
 // would be a guard over a case that cannot arrive, in a third place. What a
 // page owes the reader is the reason, and that is what it carries.
-func listIndex(mode, title, count, lede, empty string, rows []Row) ListIndexView {
+func listIndex(mode, title, count, empty string, rows []Row) ListIndexView {
 	return ListIndexView{
 		Mode:  mode,
 		Count: count,
 		Shelf: Shelf{
 			Title: title,
-			Lede:  lede,
 			Count: count,
 			Empty: empty,
 			Rows:  rows,
@@ -182,7 +181,7 @@ func NewMapIndex(maps []nav.Map, roles schema.NavigationRoles, closure nav.Closu
 	}
 	view := listIndex(mapMode, wording.Maps.In(lang),
 		plural(len(maps), wording.MapCountOne, wording.MapCountMany, lang),
-		"", emptySentence(contract, declarationSentence(roles.MapTypes(), lang), lang), rows)
+		emptySentence(contract, declarationSentence(roles.MapTypes(), lang), lang), rows)
 	view.Fault = FaultOf(lang, closure.Claim())
 	withholdListing(&view, closure)
 	return view
@@ -216,7 +215,7 @@ func NewReportIndex(reports []nav.Report, lang wording.Lang, articleLang Article
 	}
 	return listIndex(reportMode, wording.Reports.In(lang),
 		plural(len(reports), wording.ReportCountOne, wording.ReportCountMany, lang),
-		wording.ReportIndexLede.In(lang), wording.ReportIndexEmpty.In(lang), rows)
+		wording.ReportIndexEmpty.In(lang), rows)
 }
 
 // reportLabel is what a report is called where its title stands with nothing
@@ -293,7 +292,6 @@ func NewFolderIndex(model *nav.Model, contract ContractState, lang wording.Lang,
 	}
 	return listIndex(folderMode, wording.Folders.In(lang),
 		plural(countNotes(rootNotes, folders), wording.FolderNoteCountOne, wording.FolderNoteCountMany, lang),
-		wording.FolderIndexLede.In(lang),
 		empty,
 		folderRows(rootNotes, folders, lang, true, articleLang))
 }

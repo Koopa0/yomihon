@@ -112,7 +112,6 @@ func buildRegistry() map[string]entry {
 		"contents.js",
 		"finished.js",
 		"freshness.js",
-		"langform.js",
 		"search.js",
 		"shortcuts.js",
 		"shown.js",
@@ -127,9 +126,9 @@ func buildRegistry() map[string]entry {
 		"marks-send.js",
 		"marks-status.js",
 		"marks-text.js",
+		"place.js",
 		"positions.js",
 		"preview.js",
-		"thought.js",
 		"question.js",
 	} {
 		embedFile(reg, name, "js/"+name, jsContentType)

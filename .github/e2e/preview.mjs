@@ -130,7 +130,7 @@ try {
   // The sources a claim declares, beside the note and in the last block on a phone.
   for (const width of [1600, 390]) {
     const claim = await visit(CLAIM, { viewport: { width, height: 900 } });
-    const sources = claim.page.locator('.y-basedon:not([data-declared-by]):visible');
+    const sources = claim.page.locator('[data-preview-sources]:visible');
     const methods = sources.getByRole('link', { name: 'Method evidence' });
     await rest(claim.page, methods);
     const text = await opened(claim.page);
@@ -144,7 +144,7 @@ try {
     await claim.close();
   }
   const cited = await visit(SOURCE);
-  await opensNothing(cited.page, cited.asked, cited.page.locator('.y-citedby a[href^="/notes/"]:visible').first());
+  await opensNothing(cited.page, cited.asked, cited.page.locator('.y-related__list:not([data-preview-sources]) a[href^="/notes/"]:visible').first());
   await cited.close();
   // A concept opens its own sheet, so it has no card.
   const lesson = await visit(LESSON);

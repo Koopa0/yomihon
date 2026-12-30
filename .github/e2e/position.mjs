@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 
 import { baseUrl as BASE } from './support/base.mjs';
-import { frames, KEY, openNote, scrollTop, storedPlaces, waitForPlace } from './support/position.mjs';
+import { arrived } from './support/arrival.mjs';
+import { frames, KEY, openNote, scrollTop, settled, storedPlaces, waitForPlace } from './support/position.mjs';
 
 const NOTE = '/notes/Notes/Back%20restore.md';
 const PATH = 'Notes/Back restore.md';
@@ -168,6 +169,25 @@ try {
     const kept = (await storedPlaces(page)).map((place) => place.path);
     assert.ok(kept.length > 20 && kept.length < 1000, `${kept.length} places are kept`);
     assert.deepEqual(kept, [...seeded.slice(1 - kept.length).map((place) => place.path), PATH]);
+    await context.close();
+  }
+
+  // A walk to the settings and back finds the same words, in another language or
+  // at another size.
+  for (const [field, value, how] of [['lang', 'en', 'the language'], ['textsize', 'xl', 'the text size']]) {
+    const { context, page } = await open();
+    await openNote(page, BASE, NOTE);
+    await stopAt(page, 'the-fourth-section', -50);
+    await page.click('.y-prefslink');
+    const shown = field === 'lang' ? page.waitForNavigation() : null;
+    await page.click(`[data-pref-field="${field}"] input[value="${value}"]`);
+    await shown;
+    await page.click('.y-prefs__return');
+    await page.waitForURL(BASE + NOTE);
+    await arrived(page);
+    await settled(page);
+    const top = await page.evaluate(() => document.getElementById('the-fourth-section').getBoundingClientRect().top);
+    near(top, 50, `with ${how} changed on the way, the section`);
     await context.close();
   }
 

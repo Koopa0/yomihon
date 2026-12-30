@@ -22,7 +22,6 @@ templ Base(c Chrome) {
 		data-ruby={ c.Ruby }
 		data-textsize={ c.TextSize }
 		data-rail={ c.Rail }
-		data-sectionbuttons={ c.SectionButtons }
 		data-position={ c.Position }
 		data-marks={ c.Marks }
 		data-paper={ c.Paper }
@@ -115,7 +114,7 @@ templ Base(c Chrome) {
 						try {
 							const d = document.documentElement;
 							const kept = JSON.parse(sessionStorage.getItem("yomihon.diagramHeights") || "null");
-							const layout = [innerWidth, d.dataset.textsize, d.dataset.font, d.dataset.rail, d.dataset.sectionbuttons].join("|");
+							const layout = [innerWidth, d.dataset.textsize, d.dataset.font, d.dataset.rail].join("|");
 							if (kept && kept.layout === layout) {
 								const rules = Object.entries(kept.heights)
 									.filter(([key, px]) => /^[0-9a-f]+$/.test(key) && Number.isFinite(px))
@@ -132,15 +131,6 @@ templ Base(c Chrome) {
 					}
 				</script>
 			}
-			// Every page change is a whole new document, so the wait between a
-			// press and the page is the server's render time plus the trip. These
-			// rules let the browser spend that time before the press: it fetches
-			// the pages a reader is likely to open next, and the response waits
-			// until a navigation asks for exactly that address. The rules are
-			// data, not script, but a page that forbids inline code still wants
-			// them signed. A browser that does not know the type ignores the
-			// element.
-			@speculationScript(c.Nonce)
 			// Every page change is a whole new document, and a browser may paint
 			// the header and the rail before the column they frame has arrived,
 			// which reads as an empty column for a frame. This holds the first
@@ -171,12 +161,10 @@ templ Base(c Chrome) {
 }
 
 // header is the shared top chrome, and it carries only what reading needs: the
-// wordmark and the folder's name, the control for keeping a reading place on a note that offers one,
-// the ⌘K search entry, the way to the reading choices, and the button that
-// opens and folds the left column. The theme, the text size, the language and
-// the single-key shortcuts are set on that page, beside the sentence that says
-// what each one does; the whole-folder view is reached from the desk; the
-// keyboard help is opened by its own key.
+// wordmark and the folder's name, the controls for a bookmark and the file's
+// path on a note that offers them, the ⌘K search entry, the ways to the
+// reader's marks and to the reading choices, and the button that opens and
+// folds the left column.
 //
 // The two controls a page may or may not draw stand next to the spacer, so the
 // search entry and the way to the choices hold the same place on every page and
@@ -273,36 +261,29 @@ templ header(c Chrome) {
 		if c.FilePath != "" {
 			@headerPath(c.FilePath, c.Lang)
 		}
-		@paperSwitch(c)
 		// The page of what the reader has left in the notes, by its name, as
 		// the settings link beside it is.
 		<a class="y-headerlink" href="/marks" { destinationAttrs(c.Path, "/marks")... }>{ wording.MarksTitle.In(c.Lang) }</a>
 		// The way to the reading choices. It carries the page the reader is on,
 		// so applying a choice returns them to it. Where the row is narrow the
 		// word gives way to a mark of three sliders — not a gear, which promises
-		// a machine, where what is behind this is seven sentences — and the
+		// a machine, where what is behind this is how a page reads — and the
 		// link keeps the word as its name.
-		<a class="y-prefslink" href={ templ.URL(preferencesHref(c.ReturnTo)) } aria-label={ wording.PreferencesLink.In(c.Lang) } data-carry-position { destinationAttrs(c.Path, "/preferences")... }>
+		<a class="y-prefslink" href={ templ.URL(preferencesHref(c.ReturnTo)) } aria-label={ wording.PreferencesLink.In(c.Lang) } { destinationAttrs(c.Path, "/preferences")... }>
 			<svg class="y-prefslink__mark" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"></path><circle cx="16" cy="7" r="2"></circle><circle cx="10" cy="17" r="2"></circle></svg>
 			<span class="y-prefslink__label" aria-hidden="true">{ wording.PreferencesLink.In(c.Lang) }</span>
 		</a>
-		// How far through the note the reader is, along the row's bottom edge.
-		// Only a page reading a note draws it: a list or a form has no start
-		// and end to be part way through.
-		if c.Reading != nil {
-			<span class="y-readline" aria-hidden="true"></span>
-		}
 	</header>
 }
 
 // runningHead is the head a book prints over each page: the section the reader
-// is in, its number where the page counts the sections, and a press that opens
-// the note's contents under it, to go to another. It is drawn only once the
-// reader is in the note's first section: over the note's own head, and over
-// whatever the note says before its first section, there is no section to
-// name. And only where the row has room left beside its other controls,
-// which the stylesheet asks of the room itself rather than of the window,
-// since the words of the row are wider in one language than in the other.
+// is in, and a press that opens the note's contents under it, to go to another.
+// It is drawn only once the reader is in the note's first section: over the
+// note's own head, and over whatever the note says before its first section,
+// there is no section to name. And only where the row has room left beside its
+// other controls, which the stylesheet asks of the room itself rather than of
+// the window, since the words of the row are wider in one language than in the
+// other.
 //
 // It is a press that names a native popover and leaves the opening, the
 // dismissal by Escape or a press outside, and the return of focus to the
@@ -310,11 +291,9 @@ templ header(c Chrome) {
 // is being read, so the stylesheet draws none of it until the script says it
 // is ready; the page reads exactly as it always did without it.
 //
-// The press is named by the section's own words, which are what it shows; the
-// number beside them is the picture of the count in the margin, which a screen
-// reader is not given there either. Its tooltip, which is also its
-// description, says what it opens. The list is the contents' anatomy, so the
-// entry being read is marked by the same script, in the same way, as the
+// The press is named by the section's own words, which are what it shows. Its
+// tooltip, which is also its description, says what it opens. The list is the
+// contents' anatomy, so the entry being read is marked by the same script, in the same way, as the
 // contents in the left column.
 templ runningHead(head *RunningHead, lang wording.Lang) {
 	<button
@@ -325,7 +304,6 @@ templ runningHead(head *RunningHead, lang wording.Lang) {
 		title={ wording.OnThisPage.In(lang) }
 		data-running-head
 	>
-		<span class="y-runhead__num" aria-hidden="true" data-running-head-num></span>
 		<span class="y-runhead__title" { headLanguage(head.Language)... } data-running-head-title></span>
 		<svg class="y-runhead__mark" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
 	</button>
@@ -334,7 +312,7 @@ templ runningHead(head *RunningHead, lang wording.Lang) {
 		<div class="y-toc__list" { headLanguage(head.Language)... } data-running-contents>
 			for _, section := range head.Sections {
 				<div class="y-toc__row">
-					<a href={ templ.URL("#" + section.ID) } data-level="2"><span class="y-contentspop__num" aria-hidden="true"></span><span class="y-contentspop__title">{ section.Text }</span></a>
+					<a href={ templ.URL("#" + section.ID) } data-level="2">{ section.Text }</a>
 				</div>
 			}
 		</div>
@@ -424,7 +402,7 @@ templ keyboardHelp(c Chrome) {
 		// A reader who opened this panel came looking for how the interface
 		// behaves, and the rest of that answer, the switch for the single keys
 		// included, is one page away.
-		<a class="y-kbdhelp__prefs" href={ templ.URL(preferencesHref(c.ReturnTo)) } data-carry-position>{ wording.PreferencesLink.In(c.Lang) }</a>
+		<a class="y-kbdhelp__prefs" href={ templ.URL(preferencesHref(c.ReturnTo)) }>{ wording.PreferencesLink.In(c.Lang) }</a>
 	</div>
 }
 
@@ -504,38 +482,4 @@ templ searchDialog(lang wording.Lang) {
 		@LiveSearchStatus(lang)
 		<div class="y-searchsurface__panel" data-live-search-panel></div>
 	</dialog>
-}
-
-// paperSwitch is the row's grounds: the three light papers and the night
-// lamp. Each is its own small form posting what it sets to the page that
-// stores reading choices, so it works with no script: a paper sets the light
-// theme and itself together, the night lamp sets dark and
-// leaves the paper kept for the day. Following the system is chosen on the
-// settings page.
-//
-// Which option is lit is the stylesheet's to draw, from the root's theme and
-// paper and, for a reader following the system, from the system's own
-// preference, so the row is never left with none lit and follows the system
-// as it changes without a script. The script keeps aria-pressed saying the
-// same thing to a screen reader.
-templ paperSwitch(c Chrome) {
-	<div class="y-paperswitch" role="group" aria-label={ wording.PrefAppearance.In(c.Lang) }>
-		@paperOption(c, "stone", wording.PrefPaperStone.In(c.Lang))
-		@paperOption(c, "washi", wording.PrefPaperWashi.In(c.Lang))
-		@paperOption(c, "white", wording.PrefPaperWhite.In(c.Lang))
-		@paperOption(c, "dark", wording.PrefAppearanceDark.In(c.Lang))
-	</div>
-}
-
-templ paperOption(c Chrome, option, label string) {
-	<form class="y-paperswitch__form" method="post" action="/preferences">
-		if option == "dark" {
-			<input type="hidden" name="theme" value="dark"/>
-		} else {
-			<input type="hidden" name="theme" value="light"/>
-			<input type="hidden" name="paper" value={ option }/>
-		}
-		<input type="hidden" name="next" value={ c.ReturnTo }/>
-		<button class="y-paperswitch__option" type="submit" data-paper-option={ option } aria-pressed={ paperPressed(c.Theme, c.Paper, option) }>{ label }</button>
-	</form>
 }

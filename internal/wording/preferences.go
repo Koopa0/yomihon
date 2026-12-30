@@ -1,9 +1,7 @@
 package wording
 
-// The page a reader sets the reading on: one heading per choice, one sentence
-// under each saying what it does and — where a reader would reasonably guess
-// wider — what it leaves alone. The sentences are the point of the page. A
-// list of switches with no words is a list a reader has to try one by one.
+// The page a reader sets the reading on: a name for each choice, and a sentence
+// under the ones whose name and options leave something to guess.
 
 // PreferencesTitle names the page. PreferencesLink is the same word on the
 // control that leads to it, kept separate because a heading and a link are
@@ -13,17 +11,17 @@ var (
 	PreferencesLink  = both("設定", "Settings")
 )
 
-// PreferencesLede says how far a choice made here reaches: another browser has
-// its own.
-var PreferencesLede = both("設定存在這個瀏覽器裡。", "Settings are kept in this browser.")
+// PreferencesLede says what is kept, and how far a choice made here reaches:
+// another browser has its own.
+var PreferencesLede = both("設定、閱讀位置與最近的搜尋，都只存在這個瀏覽器裡。", "Settings, reading positions and recent searches are kept in this browser only.")
 
 // The interface language, and the boundary a reader would otherwise have to
 // discover: the words yomihon writes change, the words an author wrote do not.
 var (
 	PrefLanguage     = both("介面語言", "Language")
 	PrefLanguageNote = both(
-		"只換介面的字；筆記保留作者寫的語言。",
-		"Switches the interface only; a note keeps the language it was written in.",
+		"筆記保留作者寫的語言。",
+		"Notes keep the language they were written in.",
 	)
 )
 
@@ -37,56 +35,29 @@ var (
 
 // The light and dark grounds, and what choosing neither means.
 var (
-	PrefAppearance     = both("主題", "Theme")
-	PrefAppearanceNote = both(
-		"跟隨系統時，深淺由作業系統決定。",
-		"Following the system leaves light and dark to the operating system.",
-	)
+	PrefAppearance       = both("主題", "Theme")
 	PrefAppearanceSystem = both("跟隨系統", "Follow the system")
 	PrefAppearanceLight  = both("淺色", "Light")
 	PrefAppearanceDark   = both("夜燈", "Dark")
 )
 
-// The paper the light theme is set on. The dark theme is one paper of its
-// own, which the note says so a reader in dark who picks one and sees nothing
-// change knows why.
+// The paper the light theme is set on. The dark theme is one paper of its own,
+// and the row is not drawn in it.
 var (
 	PrefPaper      = both("紙色", "Paper")
-	PrefPaperNote  = both("淺色主題使用。", "Used by the light theme.")
 	PrefPaperStone = both("石紙", "Stone")
 	PrefPaperWashi = both("和紙", "Washi")
 	PrefPaperWhite = both("白", "White")
 )
 
-// The reading column's measure. The note draws the line the control does not:
-// the article grows, the header and rails around it hold still.
+// The size the reading is set at. The interface around it keeps its own.
 var (
 	PrefTextSize           = both("字級", "Text size")
 	PrefTextSizeMedium     = both("中", "Medium")
 	PrefTextSizeLarge      = both("大", "Large")
 	PrefTextSizeExtraLarge = both("特大", "Extra large")
-	PrefTextSizeNote       = both(
-		"只放大內文，介面不變。",
-		"Enlarges the text only; the interface keeps its size.",
-	)
 )
 
-// The left navigation column above the drawer width. Below it the column is a
-// drawer and this choice has nothing to fold, which the note says so a reader
-// on a narrow window who sets it and sees nothing knows why.
-var (
-	PrefRail     = both("側欄", "Sidebar")
-	PrefRailNote = both(
-		"只影響寬視窗；窄視窗的側欄一向是抽屜。",
-		"Applies to wide windows only; on a narrow window the sidebar is always a drawer.",
-	)
-	PrefRailOpen      = both("展開", "Shown")
-	PrefRailCollapsed = both("收合", "Collapsed")
-)
-
-// The buttons beside each section of a note: drawn all the time, quietly, or
-// only while the reader is at that section's heading. The row has no sentence
-// of its own; its two options say what each does.
 // Whether the reader's own marks are drawn in the text, which is one choice of
 // two, shown or hidden.
 var (
@@ -95,21 +66,12 @@ var (
 	PrefMarksHide = both("隱藏", "Hide")
 )
 
-var (
-	PrefSectionButtons       = both("小節旁的按鈕", "Buttons beside sections")
-	PrefSectionButtonsAlways = both("一直顯示", "Always show")
-	PrefSectionButtonsHover  = both("滑鼠停留時顯示", "Show on hover")
-)
-
-// Whether a note opens where the reader last stopped in it. The row's one
-// sentence says where that place is kept, because a reader who turns it on is
-// being told a note remembers something about them: in this browser, for this
-// address, and nowhere else.
+// Whether a note opens where the reader last stopped in it.
 var (
 	PrefPosition     = both("自動記閱讀位置", "Reading position")
 	PrefPositionNote = both(
-		"每篇重新打開時，回到上次讀到的地方；不影響書籤。只存在這個瀏覽器、這個位址上；關閉時一併清除。",
-		"Each note reopens where you last stopped reading; your bookmark is not affected. Kept only in this browser, for this address; turning it off clears it.",
+		"筆記會從上次讀到的地方打開。關閉時，已記下的位置會清除。",
+		"A note opens where you last stopped. Turning this off clears the positions kept.",
 	)
 )
 
@@ -117,23 +79,18 @@ var (
 // names them as its own readers know them: the Chinese page by the characters,
 // the English page by the names those faces carry in English.
 var (
-	PrefTypeface     = both("字體", "Typeface")
-	PrefTypefaceNote = both(
-		"換內文、內文裡的小標題與句型練習的字體；篇名、介面與程式碼不變。",
-		"Changes the text, the headings in it, and the drills; the note's title, the interface, and code keep theirs.",
-	)
+	PrefTypeface      = both("字體", "Typeface")
 	PrefTypefaceSerif = both("明體", "Serif")
 	PrefTypefaceSans  = both("黑體", "Sans serif")
 	PrefTypefaceKai   = both("楷體", "Kaiti")
 )
 
-// The reading aids over Japanese text. The note says the switch is inert
-// everywhere else, so a reader who turns it on and sees nothing knows why.
+// The reading aids over Japanese text.
 var (
 	PrefFurigana     = both("顯示讀音", "Readings")
 	PrefFuriganaNote = both(
-		"只影響日文上方標了讀音的頁面。",
-		"Applies to the pages that carry readings above the Japanese text.",
+		"日文上方的小字讀音。",
+		"The small readings above Japanese text.",
 	)
 )
 
@@ -143,8 +100,8 @@ var (
 var (
 	PrefShortcuts     = both("單鍵快捷鍵", "Single-key shortcuts")
 	PrefShortcutsNote = both(
-		"關掉所有單獨按下的鍵；組合鍵與 Esc 不受影響。",
-		"Turns off every key pressed on its own; key combinations and Esc keep working.",
+		"關閉後，組合鍵與 Esc 仍然有效。",
+		"Key combinations and Esc work either way.",
 	)
 )
 
@@ -163,15 +120,13 @@ var (
 	PrefOff = both("關閉", "Off")
 )
 
-// The one control that is not a choice between values. Its sentence has to
-// name the whole of what it clears, including the consequence a reader would
-// not predict: the interface comes back speaking the language the browser asks
-// for.
+// The one control that is not a choice between values. Its sentence names the
+// consequence a reader would not predict.
 var (
 	PrefReset     = both("回到預設", "Back to the defaults")
 	PrefResetNote = both(
-		"清掉這一頁的每一項設定（含介面語言，所以套用後介面語言跟著瀏覽器）；這個分頁的側欄狀態與篩選字不受影響。",
-		"Clears every setting on this page — including the interface language, so the page comes back in the browser's language; this tab's sidebar state and filter text are untouched.",
+		"回到預設會清除這一頁的設定，介面語言改回瀏覽器的語言。",
+		"Back to the defaults clears every setting on this page, and the interface goes back to the browser's language.",
 	)
 )
 
@@ -214,28 +169,6 @@ var (
 var PrefSaveRefused = both(
 	"這個選擇沒有存下來，已經放回原本的值。這個瀏覽器可能不讓這個位址存 cookie。",
 	"That choice was not stored, and has been put back. This browser may be refusing cookies for this address.",
-)
-
-// What this browser is holding, said plainly and completely. A page that
-// stores things on a reader's machine should be the page that lists them.
-var (
-	PrefStorageTitle = both("這個瀏覽器記著什麼", "What this browser remembers")
-	PrefStorageNote  = both(
-		"設定存成這個位址上的 cookie，每篇的閱讀位置與最近的搜尋留在這個瀏覽器，側欄各區的展開狀態與篩選字在分頁關閉時清掉；沒有任何一項離開這台機器。",
-		"Settings are cookies on this address. Where you stopped in each note and recent searches stay in this browser. Which sidebar sections are open and the filter text last until the tab closes. None of it leaves this machine.",
-	)
-	PrefStorageCookies = both(
-		"cookie 記著：介面語言、主題、紙色、字級、字體、顯示讀音、單鍵快捷鍵、側欄、小節旁的按鈕、自動記閱讀位置、文中的標記",
-		"Cookies: language, theme, paper, text size, typeface, readings, single-key shortcuts, sidebar, buttons beside sections, reading position, marks in the text",
-	)
-	PrefStorageLocal = both(
-		"留在這個瀏覽器的：每篇的閱讀位置、最近的搜尋",
-		"Kept in this browser: where you stopped in each note, recent searches",
-	)
-	PrefStorageSession = both(
-		"只留到分頁關閉的：側欄各區的展開狀態、側欄篩選字",
-		"Kept until the tab closes: which sidebar sections are open, sidebar filter text",
-	)
 )
 
 // What the page says to a request the rendered forms could not have sent. The

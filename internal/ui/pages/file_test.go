@@ -88,10 +88,5 @@ func TestPagesThatStandInForAnother(t *testing.T) {
 	}
 	contains(t, response.Body.String(), "line 24")
 
-	thought := ThoughtView{SourceTitle: "S", SourceHref: "/notes/s.md", Markdown: "# T\n<x>", EditorHref: "obsidian://new?a=b"}
-	contains(t, draw(t, Thought(thought, chrome)), `href="/notes/s.md"`, "<code data-thought-markdown># T\n&lt;x&gt;</code>", `href="obsidian://new?a=b"`, "data-thought-copy>")
-	thought.EditorHref = ""
-	lacks(t, draw(t, Thought(thought, chrome)), "obsidian:")
-
 	contains(t, draw(t, PreviewFragment(PreviewView{RelPath: "a.md", Title: "A", Section: "S", Language: "ja", BodyHTML: "<p>x</p>", Notice: "cut"})), `lang="ja"`, `href="/notes/a.md"`, ">S</span>", "<p>x</p>", "cut")
 }
