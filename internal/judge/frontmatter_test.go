@@ -47,7 +47,7 @@ func TestFrontmatter(t *testing.T) {
 			"type: note\nslug: x\n":                     {"schema.unknown_key slug"},
 			"slug: x\n":                                 {"schema.required type", "schema.unknown_key slug"},
 			"type: ''\n":                                {"schema.required type"},
-			"type: [Lesson]\nslug: x\n":                 {"schema.unknown_key slug"},
+			"type: [Lesson]\nslug: x\n":                 {"schema.enum type [Lesson]", "schema.type_dependent type [Lesson]"},
 			"type: lesson\n":                            {"schema.required slug"},
 			"type: lesson\nslug: Not Kebab\nlevel: x\n": {"schema.slug slug Not Kebab", "schema.enum level x"},
 			// Where a concept came from.

@@ -189,7 +189,7 @@ needs only its name.
 | Key | What it does |
 |---|---|
 | `role` | what the type does in the reader: `lesson`, `course`, `map` or `thought`. A type with no role is a plain note |
-| `fields` | the further fields only this type may carry. This is permission, not obligation. While a non-empty scalar `type` is undeclared, these keys are left unjudged and reported once as `schema.type_dependent` until the type is valid |
+| `fields` | the further fields only this type may carry. This is permission, not obligation. While a non-empty `type` is undeclared, these keys are left unjudged and reported once as `schema.type_dependent` until the type is valid |
 | `required` | the fields every note of this type must carry, beside the vault-wide `required`. Each must be one the type may carry |
 | `slug_pattern` | a regular expression a slug must match, for a type that lists `slug`. Optional; a note that breaks it is `schema.slug` |
 

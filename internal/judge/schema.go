@@ -139,6 +139,10 @@ func (r *lintRun) note(n *note) []Finding {
 
 	var out []Finding
 	ty, hasType := fmScalar(n.frontmatter, "type")
+	// A note has one type, so a list of them is a value no rules file allows.
+	if v := n.frontmatter["type"]; v.isList && v.present() {
+		ty, hasType = "["+strings.Join(v.list, ", ")+"]", true
+	}
 	if hasType && !slices.Contains(r.contract.EnumValues("type"), schema.NormalizeWord(ty)) {
 		out = append(out, schemaFinding(n, RuleSchemaEnum, "type", ty, "is not an allowed type"))
 	}
