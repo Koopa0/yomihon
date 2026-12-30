@@ -43,8 +43,8 @@ The first lines it logs name the counts, and the maps are listed at
 `/indexes` at the address it prints:
 
 ```
-level=INFO msg="vault snapshot built" files=53 ... paths=4 maps=3 ...
 level=INFO msg="yomihon serving" addr=127.0.0.1:9610 vault=…
+level=INFO msg="vault snapshot built" files=53 ... paths=4 maps=3 ...
 ```
 
 Take both `role` lines out and the same command logs `paths=0 maps=0`: with no
@@ -136,9 +136,9 @@ yomihon check --root "$maplab" --format json "Maps/Map counting.md"
 ```
 
 prints one line about none of them: the broken link. **So `check` is quiet
-about a map that projects nothing.** The Health page at `/health` lists each
-such heading under "Index branches with no notes", and the index at `/indexes`
-shows the map with *0 branches*.
+about a map that projects nothing.** The Health page at `/health` lists the
+first two headings under "Index branches with no notes", and the Indexes page
+at `/indexes` shows a map with no entry at all as *0 branches*.
 
 ## What listing a note on a map does change
 

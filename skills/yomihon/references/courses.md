@@ -143,10 +143,10 @@ reported — and a child that declares itself `primary` or `local` there is
 ## What the states produce
 
 - **The course count takes `primary` only.** Every place the extent is shown —
-  the paths index, the reading rail, the syllabus header — reads that one
+  the Courses page, the course's own page, the sidebar — reads that one
   number.
-- **A `local` group carries its own order and its own count beside it.** It
-  numbers from one.
+- **A `local` group carries its own order.** It numbers from one, and its
+  lessons are counted beside the course's, as *3 in a branch*.
 - **A `none` group leaves the course entirely** — the count, prev/next, and the
   note's own sense of which course it belongs to. Its prose still reads on the
   note page.
@@ -178,8 +178,8 @@ Those last two are reported — `course.role_nested_primary` and
 `course.nesting_too_deep` — **when the outer side branch is a nested list row**.
 Declared with headings instead, the same shapes pass `check` in silence and
 project badly: a path whose H2 is `{sequence=local}` and whose H3 inside it is
-also `{sequence=local}` reports nothing, shows a count beside each branch, and
-reads **0 lessons** overall, because nothing in it is on the main line.
+also `{sequence=local}` reports nothing and reads **0 units**, because nothing
+in it is on the main line.
 
 So the working rule is not "the check will tell me". It is: **a course has
 one main line declared with `primary`, and a side branch is one level deep,
@@ -213,10 +213,10 @@ stays out of navigation:
 - [[沖煮記錄]]:每天沖一杯,把參數記下來
 ```
 
-The course reads 8 lessons. The side branch shows as three, hanging under L03.
+The course reads **8 units**. The side branch shows as three, hanging under L03.
 L04 follows L03, because the container is L03's child and L04 is its sibling.
 L07 has no next lesson, because L08 is unwritten. The routine block is out of
-the course — no count, no prev/next, not in the rail — and reads normally on
+the course — no count, no prev/next, not in the sidebar — and reads normally on
 its own page; the course's page lists its rows after the last part, under the
 block's own heading, each with the words written after its link.
 

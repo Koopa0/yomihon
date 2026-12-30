@@ -18,7 +18,7 @@ The rules file carries no version line: it starts at its first table. A key
 this yomihon does not read, `schema_version` included, refuses the whole file,
 and so does a rules file written for an earlier format. `check` says only that
 it could not use the rules file, and `yomihon serve` states the cause on the
-desk and logs it:
+reading desk and logs it:
 
 ```
 level=WARN msg="rules file unavailable"
@@ -248,7 +248,7 @@ The behaviour to know before you debug anything: **this section is fail-closed
 and it is not optional in practice.** A rules file with no `[privacy]` section has
 granted no permission, so `check`, `coverage`, `exists` and `marks` all refuse to
 run at all, and exit 2, naming the table to add. Every other way a rules file can fail
-to load prints one line that does not say what is wrong. The startup log names
+to load prints that it could not be used and not why. The startup log names
 this one too:
 
 ```

@@ -128,8 +128,9 @@ jq -c -n -R '[inputs | fromjson? | select(type == "object" and .v == 1)]
   heading or drill card it names, the note's title, a wikilink,
   and the time the mark was made, in UTC — and each thought that still
   declares `draft: true`, with its path, title and the day its `created` field
-  declares. A title is the note's first `#` heading, and is left out when there
-  is none. No body text is included beyond the words of a heading or
+  declares. A title is the note's first `#` heading, else the `title` its
+  frontmatter writes, and is left out when there is neither. No body text is
+  included beyond the words of a heading or
   drill card and the title. The vault is scanned whole, withheld
   ground included, as every command scans it; an item whose path is under the
   contract's `never_egress_dirs` is left out before anything about it is

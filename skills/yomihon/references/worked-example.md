@@ -262,6 +262,8 @@ line — the step-5 filter names two files and would report nothing about it:
 yomihon check --root /tmp/lab --format json "Notes/Wikilinks in this dialect.md"
 ```
 
+Beside the two findings that note always has, it prints
+
 ```json
 {"rule_id":"link.title_not_alias","severity":"warn","path":"Notes/Wikilinks in this dialect.md","line":35,"message":"[[Say which language a note is in]] resolves to no filename or alias","evidence":"the target is the title of Lessons/L04 Say which language a note is in.md but not one of its aliases", ...}
 ```

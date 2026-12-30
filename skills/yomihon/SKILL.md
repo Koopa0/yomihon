@@ -126,8 +126,8 @@ lines it logs there are worth knowing anyway, because a course or a map that
 projects nothing shows up in them as a number, and in `check` not at all:
 
 ```
-level=INFO msg="vault snapshot built" files=56 ... paths=4 maps=3 ...
 level=INFO msg="yomihon serving" addr=127.0.0.1:9610 vault=…
+level=INFO msg="vault snapshot built" files=53 ... paths=4 maps=3 ...
 ```
 
 Every rule, flag and refusal of `check`, `coverage` and `exists` is in
@@ -380,7 +380,7 @@ collide. Beyond that:
 | `[[Note#^id]]` | a link to that block | the fragment is **withdrawn**, the link leads to the whole note, `link.block_missing` |
 | `![[Note]]` | the note's body, inline | one level deep only: an embed inside an embed is not expanded |
 | `![[Note#Heading]]` | an excerpt | nothing is shown; the block names the address that failed and links the note |
-| `> [!warning] Title` | a tinted callout | a type outside the list below → a neutral note-style callout with its authored title, or its type name when untitled. The note page names it under the page's own diagnostics; `check` has no rule for it |
+| `> [!warning] Title` | a callout | a type outside the list below → a neutral note-style callout with its authored title, or its type name when untitled. The note page names it under the page's own diagnostics; `check` has no rule for it |
 | `> [!tip]-` / `> [!tip]+` | a native `<details>`, closed / open | — |
 | `text. ^my-id` | a block address a link can reach | works on a heading, an ordinary paragraph, a callout's body line and an unknown callout's opening line; refused on a recognised callout's opening line and on a table row; the caret stays in the rendered id; the id after the caret uses `[A-Za-z0-9-]`, as in Obsidian; anything else stays text, and a link to it reports `link.block_missing` |
 | `==text==` | a highlight | exactly two `=` on each side. A single `=` is literal; surplus `=` also stay literal, outside the mark on the left and inside it on the right, so `===x===` gives `=<mark>x=</mark>` |
@@ -404,17 +404,20 @@ For example, this fenced code block keeps every TeX backslash:
 a\,b\;c\{d\}e\\f
 ```
 
-Recognised built-in callout types; each group separated by · shares a tint
-and icon. Without an authored title, the callout uses its own type name with
+A callout opens with one word, in the language of the interface, that its type
+decides. Without an authored title, the callout uses its own type name with
 an initial capital (Tip, Bug, Faq). Titles are plain text. Markdown and
 wikilinks work in a callout body. Other type identifiers, including names
 with digits, hyphens or underscores, raise a diagnostic and use the neutral
 note-style shell. Their titles stay literal, their opening block addresses
 remain reachable, and the same type-derived default title applies.
 
-`info` `note` `tip` `important` `hint` `abstract` `tldr` `summary` `todo`
-· `success` `check` `done` · `question` `help` `faq` · `example` · `quote` `cite`
-· `warning` `caution` `attention` · `danger` `error` `bug` `fail` `failure` `missing`
+| Opens with | Types |
+|---|---|
+| Note | `info` `note` `tip` `important` `hint` `abstract` `tldr` `summary` `todo` `success` `check` `done` `example` |
+| Quote | `quote` `cite` |
+| Warning | `warning` `caution` `attention` `danger` `error` `bug` `fail` `failure` `missing` |
+| its title alone | `question` `help` `faq` |
 
 ### Figures
 
@@ -615,8 +618,8 @@ after, and the verbatim output of each way of getting it wrong.
 
 One mistake dominates, in four shapes: **yomihon could not place written content
 in a course.** In descending order of how often it was hit in the vault this was
-written against — a vault whose courses declare a `domain`, which is what
-let the fourth fire there at all — `course.role_missing`,
+written against — a vault whose courses sit in a folder that gives them a
+domain, which is what let the fourth fire there at all — `course.role_missing`,
 `course.entry_noncanonical`, `course.entry_multi_target`, `course.disk_unlisted`. Each
 is explained in `references/diagnostics.md`.
 

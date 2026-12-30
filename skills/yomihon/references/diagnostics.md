@@ -5,10 +5,7 @@ telling me, whose rule is it, and what is the repair?
 
 There is one authority for this and it is the command, not this page. Where the
 two disagree, believe the command. What this page adds is the whole set in one
-place: a finding you can look up is a finding you can fix. A rule id the
-command emits that you cannot find here should be impossible — a test in the
-repository holds this folder's ids to the emitted set in both directions — so
-if it happens, this page is stale and the test is not running.
+place: a finding you can look up is a finding you can fix.
 
 ## Running it
 
@@ -78,12 +75,13 @@ commonest, is told what is missing and the table to add. Any other prints
 
 ```
 yomihon: privacy authority unavailable; agent-facing output disabled
+  The rules file is at System/schemas/vault-schema.toml and yomihon could not use it.
+  The reason is not printed here, since it would quote the rules to a program.
 ```
 
 for **any** fault: a `[fields] required` naming a key that `[fields] common`
-does not list reads exactly like a table that is not TOML. It deliberately says
-no more, because the reason would quote the rules file back out under the very policy that is
-missing. One command tells you which:
+does not list reads exactly like a table that is not TOML. One command tells
+you which:
 
 ```bash
 yomihon serve --root <vault>
@@ -164,18 +162,15 @@ so silence there is not a verdict.
 | `schema.language` | `lang` is not a valid BCP 47 tag | rules file |
 | `schema.slug` | the slug does not match the `slug_pattern` of the note's type | `#types` |
 | `schema.provenance` | a note of the `concept` type carries none of the provenance fields `[rules] concept_requires_provenance` names. The message names those fields; one of them is enough. The list may name fields beside the ones yomihon defines, but not a built-in or derived one (`type`, `draft`, `tags`, `aliases`, `cssclasses`, `title`, `domain`): the rules file is refused at load | `#rules` |
-| `schema.reference_nested_sequence` | an item in a recognized reference list is itself a YAML list, including an alias to a list. One finding names each affected `field` | `yomihon` |
+| `schema.reference_nested_sequence` | an item in a `based_on` list is itself a YAML list, including an alias to a list. One finding names each affected `field` | `yomihon` |
 | `schema.navigation_unavailable` | a type role in the rules file could not be used (a role that is none of `lesson`, `course`, `map`, `thought`, or a second type holding the `lesson` or the `thought` role), so no note type is a course or a map and the course and map rules, including every `course.*` rule, skipped every note. Its `path` is the rules file, and it does not quote it; denying any of the rules it silenced fails the gate through it | rules file |
 | `schema.unmatched_knowledge_dir` | `[folders] checked` names a directory this vault does not have, so the frontmatter rules reach nothing there. The fault is in the rules file, not in a note | `#folders` |
 
 For `schema.reference_nested_sequence`, quote the reference: write
 `based_on: ["[[Note]]"]` or `based_on: ["Note"]`. YAML reads the unquoted
-`based_on: [[Note]]` as nested lists. The rule shares reference selection with
-`provenance.unresolved`: the reference field is `based_on`, and a `related`
-key is read the same way even though it is not on the closed field list.
-`source_locator` and additional provenance requirements do not declare
-reference fields. The reading page explains the same finding; neither surface
-rewrites the note.
+`based_on: [[Note]]` as nested lists. A `related` key is read the same way even
+though it is not on the closed field list. The reading page explains the same
+finding.
 
 ## The link and name rules
 
@@ -229,7 +224,7 @@ explains the words. All `warn`.
 |---|---|---|
 | `scan.skipped` | warn | the scan saw a path and read nothing from it, so it holds no note, answers no link, and appears in no listing. A symbolic link is the usual cause, since a note is read only out of a regular file. A name that is not UTF-8 is another: rename it, reading the `%XX` in the path as its bytes. So is a name that differs from another in the same folder only in Unicode normalization: the evidence spells both, and one has to be deleted or renamed |
 | `scan.unreadable` | error | the scan saw the file and the read could not open it — a permission taken away is the usual cause — so nothing was judged from it. The rest of the vault is still judged, but the five rules that conclude something is *nowhere* say nothing for that run: see below. Restore read access and judge again. A file under a `[privacy] never_egress_dirs` directory carries no path here and one fixed sentence in place of the reason, because both would describe ground the rules file closed |
-| `callout.title_markup` | info | a recognised callout's title carries markup — a wikilink, an HTML tag, emphasis, a code span, a markdown link or an image. Titles are escaped, not parsed, so it would render as visible text. Move it into the body |
+| `callout.title_markup` | info | a callout's title carries markup — a wikilink, an HTML tag, emphasis, a code span, a markdown link or an image. Titles are escaped, not parsed, so it would render as visible text. Move it into the body |
 
 ### What a file nobody could read takes with it
 
