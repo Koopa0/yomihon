@@ -157,13 +157,12 @@ func finishedFor(t *testing.T, store *mark.Store) []mark.Finished {
 	return held
 }
 
-// finishedAtFor is when note was finished, failing the test when it is not or
-// the file cannot be read.
+// finishedAtFor is when note was finished, failing the test when it is not.
 func finishedAtFor(t *testing.T, store *mark.Store, note string) time.Time {
 	t.Helper()
-	at, found, err := store.FinishedAt(note)
-	if err != nil || !found {
-		t.Fatalf("FinishedAt(%q) = %v, %v, %v", note, at, found, err)
+	at, found := finishedAt(t, store, note)
+	if !found {
+		t.Fatalf("%q is not finished", note)
 	}
 	return at
 }

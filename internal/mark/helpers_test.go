@@ -172,9 +172,7 @@ func (n notes) Reading(rel string, _ wording.Lang) (mark.Page, bool) {
 	return mark.Page{Text: text, Identity: anIdentity}, ok
 }
 
-func (notes) Units(string) (mainLine, branches []string, ok bool) { return nil, nil, false }
-
-func (notes) Rows(string) (planned int, rows []string, ok bool) { return 0, nil, false }
+func (notes) Units(string) (units []string, ok bool) { return nil, false }
 
 // vaultPlaces is a vault that holds the places it names, at any anchor, and
 // whose notes have no words: the bookmark and question routes find none. A nil
@@ -187,9 +185,7 @@ func (p vaultPlaces) HasPlace(rel, anchor string) bool {
 
 func (vaultPlaces) Reading(string, wording.Lang) (mark.Page, bool) { return mark.Page{}, true }
 
-func (vaultPlaces) Units(string) (mainLine, branches []string, ok bool) { return nil, nil, false }
-
-func (vaultPlaces) Rows(string) (planned int, rows []string, ok bool) { return 0, nil, false }
+func (vaultPlaces) Units(string) (units []string, ok bool) { return nil, false }
 
 // aServer is the routes over a real folder serving as the vault: where it is,
 // the configuration directory its marks are kept beside, and the marks as the
@@ -240,4 +236,20 @@ func send(t *testing.T, handler http.Handler, method, target, contentType, body 
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	return response
+}
+
+// finishedAt is when the reader finished note as the store holds it, and
+// whether they have.
+func finishedAt(t *testing.T, store *mark.Store, note string) (time.Time, bool) {
+	t.Helper()
+	held, err := store.FinishedNotes()
+	if err != nil {
+		t.Fatalf("FinishedNotes: %v", err)
+	}
+	for i := range held {
+		if held[i].RelPath == note {
+			return held[i].At, true
+		}
+	}
+	return time.Time{}, false
 }

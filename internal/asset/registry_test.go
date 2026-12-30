@@ -49,6 +49,7 @@ func TestProductScriptRegistryIsExact(t *testing.T) {
 		"contents.js",
 		"diagrams.js",
 		"drawer.js",
+		"finished.js",
 		"freshness.js",
 		"langform.js",
 		"lesson.js",

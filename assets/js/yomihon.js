@@ -6,6 +6,7 @@ import { initCodeCopy } from './codecopy.js';
 import { initCompareAlign, initContents, initRubySelection } from './contents.js';
 import { initDiagrams } from './diagrams.js';
 import { initDrawer } from './drawer.js';
+import { initFinished } from './finished.js';
 import { initFreshness } from './freshness.js';
 import { initLangForm } from './langform.js';
 import { initLesson } from './lesson.js';
@@ -49,6 +50,7 @@ function init() {
   initLesson(enhanceCodeCopy);
   initList();
   initMark();
+  initFinished();
   initThought();
   initQuestion();
   initPreview();

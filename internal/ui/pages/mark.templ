@@ -1,6 +1,9 @@
 package pages
 
-import "github.com/koopa0/yomihon/internal/wording"
+import (
+	"github.com/koopa0/yomihon/internal/ui/layouts"
+	"github.com/koopa0/yomihon/internal/wording"
+)
 
 // continueRow is the desk's way back to the place the reader kept, and the
 // largest thing on it: the reader came back for this place, so it is set as a
@@ -63,4 +66,15 @@ templ keptPlace(lang wording.Lang) {
 		<span class="y-bookmark__ribbon" aria-hidden="true"></span>
 		<span class="y-offscreen">{ wording.BookmarkKeptHere.In(lang) }</span>
 	</span>
+}
+
+// finishedSign marks a unit the reader has finished, in a course's own list and
+// in the sidebar's. It is drawn hidden on a unit that is not, so that a press at
+// the end of the note, or a page shown again, changes the row in place. It
+// is named and carries no words, because the sidebar's filter reads a row's
+// words, and a hidden sign would answer for every row.
+templ finishedSign(rel string, finished bool, lang wording.Lang) {
+	<span class="y-finished" role="img" aria-label={ wording.FinishedSign.In(lang) } data-finished-note={ rel } hidden?={ !finished }>
+		@layouts.Icon("finished")
+	</span>{ " " }
 }

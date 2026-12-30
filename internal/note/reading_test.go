@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -104,8 +103,7 @@ func TestRulesThatCloseTheCoursesCloseWhatTheRoutesAskOfThem(t *testing.T) {
 		t.Fatal("the example vault has no course")
 	}
 	course := courses[0].RelPath
-	mainLine, _, _ := mustUnits(t, snap, course)
-	unit := mainLine[0]
+	unit := mustUnits(t, snap, course)[0].RelPath
 
 	for name, tt := range map[string]struct {
 		authority func() schema.Authority
@@ -117,11 +115,8 @@ func TestRulesThatCloseTheCoursesCloseWhatTheRoutesAskOfThem(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			handler, _ := readingLibraryUnder(t, tt.authority)
-			if _, _, ok := handler.Units(course); ok != (tt.want == http.StatusOK) {
+			if _, ok := handler.Units(course); ok != (tt.want == http.StatusOK) {
 				t.Errorf("Units(%q) ok = %v under %s", course, ok, name)
-			}
-			if _, _, ok := handler.Rows(course); ok != (tt.want == http.StatusOK) {
-				t.Errorf("Rows(%q) ok = %v under %s", course, ok, name)
 			}
 			configDir := t.TempDir()
 			// Neither route here keeps a mark, so nothing is written into the
@@ -131,17 +126,12 @@ func TestRulesThatCloseTheCoursesCloseWhatTheRoutesAskOfThem(t *testing.T) {
 			mark.NewHandler(marks, kept, handler, slog.New(slog.DiscardHandler)).Register(mux)
 
 			body := `{"course":` + jsonString(course) + `,"path":` + jsonString(unit) + `,"anchor":"","offset":0,"identity":"` + strings.Repeat("a", 64) + `"}`
-			for _, request := range []struct{ method, target, body string }{
-				{http.MethodPut, "/bookmark", body},
-				{http.MethodPut, "/finished/" + (&url.URL{Path: unit}).EscapedPath() + "?course=" + url.QueryEscape(course), ""},
-			} {
-				got := httptest.NewRecorder()
-				req := httptest.NewRequestWithContext(t.Context(), request.method, request.target, strings.NewReader(request.body))
-				req.Header.Set("Content-Type", "application/json")
-				mux.ServeHTTP(got, req)
-				if got.Code != tt.want {
-					t.Errorf("%s %s under %s = %d %q, want %d", request.method, request.target, name, got.Code, got.Body.String(), tt.want)
-				}
+			got := httptest.NewRecorder()
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/bookmark", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			mux.ServeHTTP(got, req)
+			if got.Code != tt.want {
+				t.Errorf("PUT /bookmark under %s = %d %q, want %d", name, got.Code, got.Body.String(), tt.want)
 			}
 			_, found, err := marks.Bookmark(course)
 			if err != nil || found != (tt.want == http.StatusOK) {
@@ -156,19 +146,13 @@ func TestRulesThatCloseTheCoursesCloseWhatTheRoutesAskOfThem(t *testing.T) {
 	}
 }
 
-func mustUnits(t *testing.T, snap *snapshot.Generation, course string) (mainLine, branches []string, ok bool) {
+func mustUnits(t *testing.T, snap *snapshot.Generation, course string) []nav.NoteRef {
 	t.Helper()
-	main, side, ok := snap.Navigation().CourseUnits(course)
-	if !ok || len(main) == 0 {
+	units, ok := snap.Navigation().CourseUnits(course)
+	if !ok || len(units) == 0 {
 		t.Fatalf("the course %q has no unit to read", course)
 	}
-	for _, ref := range main {
-		mainLine = append(mainLine, ref.RelPath)
-	}
-	for _, ref := range side {
-		branches = append(branches, ref.RelPath)
-	}
-	return mainLine, branches, ok
+	return units
 }
 
 func jsonString(s string) string {
@@ -179,8 +163,8 @@ func jsonString(s string) string {
 	return string(data)
 }
 
-// TestUnitsAreWhatTheCoursesOfTheExampleVaultWalk holds the list the finished
-// count and a bookmark's course are judged by against the navigation model the
+// TestUnitsAreWhatTheCoursesOfTheExampleVaultWalk holds the list a
+// bookmark's course is judged by against the navigation model the
 // course page and the sidebar read: every course answers, each unit it names is a
 // note a reader can open, a course that walks a note is one the navigation says
 // walks it, and a note that is no course answers none.
@@ -195,27 +179,15 @@ func TestUnitsAreWhatTheCoursesOfTheExampleVaultWalk(t *testing.T) {
 	}
 	walked := 0
 	for i := range courses {
-		mainLine, branches, ok := handler.Units(courses[i].RelPath)
+		units, ok := handler.Units(courses[i].RelPath)
 		if !ok {
 			t.Errorf("Units(%q) = not a course, want the course the navigation holds", courses[i].RelPath)
 			continue
 		}
-		if len(mainLine) == 0 {
-			t.Errorf("Units(%q) has an empty main line", courses[i].RelPath)
+		if len(units) == 0 {
+			t.Errorf("Units(%q) is empty", courses[i].RelPath)
 		}
-		planned, rows, rowsOK := handler.Rows(courses[i].RelPath)
-		if !rowsOK || planned != courses[i].Planned {
-			t.Errorf("Rows(%q) = %d planned, %v; want the %d the course page prints", courses[i].RelPath, planned, rowsOK, courses[i].Planned)
-		}
-		if planned < len(rows) {
-			t.Errorf("Rows(%q) names %d rows of %d planned", courses[i].RelPath, len(rows), planned)
-		}
-		for _, row := range rows {
-			if !slices.Contains(mainLine, row) {
-				t.Errorf("%q is a row of %q and not a unit of its main line", row, courses[i].RelPath)
-			}
-		}
-		for _, rel := range slices.Concat(mainLine, branches) {
+		for _, rel := range units {
 			walked++
 			if !handler.HasPlace(rel, "") {
 				t.Errorf("%q is a unit of %q and is not a note a reader can open", rel, courses[i].RelPath)
@@ -240,8 +212,8 @@ func TestUnitsAreWhatTheCoursesOfTheExampleVaultWalk(t *testing.T) {
 		}
 		rel = filepath.ToSlash(rel)
 		for _, step := range model.PathNeighbors(rel) {
-			mainLine, branches, _ := handler.Units(step.PathRelPath)
-			if !slices.Contains(mainLine, rel) && !slices.Contains(branches, rel) {
+			units, _ := handler.Units(step.PathRelPath)
+			if !slices.Contains(units, rel) {
 				t.Errorf("the navigation says %q walks %q and Units does not name it", step.PathRelPath, rel)
 			}
 		}
@@ -250,9 +222,9 @@ func TestUnitsAreWhatTheCoursesOfTheExampleVaultWalk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	firstUnit, _, _ := handler.Units(courses[0].RelPath)
-	for _, rel := range []string{"README.md", firstUnit[0], "Missing.md", ""} {
-		if _, _, ok := handler.Units(rel); ok {
+	units, _ := handler.Units(courses[0].RelPath)
+	for _, rel := range []string{"README.md", units[0], "Missing.md", ""} {
+		if _, ok := handler.Units(rel); ok {
 			t.Errorf("Units(%q) answered as a course", rel)
 		}
 	}

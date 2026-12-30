@@ -21,7 +21,7 @@ templ Syllabus(v PathView, c layouts.Chrome) {
 		<div class="y-nav-scrim" data-nav-close></div>
 		<div class="y-shell2">
 			@sidebar(v.Sidebar, c)
-			<main id="_y-main" tabindex="-1" class="y-main">
+			<main id="_y-main" tabindex="-1" class="y-main" { finishedAttrs(v.FinishedAddress)... }>
 				<div class="y-syl">
 					@syllabusHead(v, c.Ruby == "on", c.Lang)
 					if len(v.Branches) == 0 {
@@ -291,10 +291,11 @@ templ moduleHeadingContent(sec PathBranchView, lang wording.Lang) {
 // point on the line, and to a reader who is listening as the current location —
 // the location and not the page, because the page is the whole course. The
 // words beside the point are unchanged by it; where the reader stands is not a
-// claim about what they have finished.
+// claim about what they have finished, which has a sign of its own that takes
+// the point's place.
 //
-// The draft label at the row's far end is the exception: a finished lesson
-// prints none. The bookmark beside it is the reader's own, and marks the
+// The draft label at the row's far end is the exception: a lesson its author has
+// finished prints none. The bookmark beside it is the reader's own, and marks the
 // one lesson they left off in.
 templ entryRow(l PathEntryView, lang wording.Lang) {
 	if l.Kind == nav.EntryResolved {
@@ -304,6 +305,7 @@ templ entryRow(l PathEntryView, lang wording.Lang) {
 				<span class="y-lesson__title" { authoredLanguageAttrs(l.Language)... }>{ l.Name }</span>
 				@glossRunIn(l)
 			</span>
+			@finishedSign(l.RelPath, l.Finished, lang)
 			if l.Kept || l.Draft {
 				<span class="y-lesson__aside">
 					if l.Kept {

@@ -67,6 +67,9 @@ type Sidebar struct {
 	// where they kept none. The course marks the row of that unit, and a place
 	// kept in a note the course does not teach marks nothing.
 	KeptNote string
+	// Finished is the notes the reader has finished, by path, whose rows in the
+	// course carry the sign for it.
+	Finished map[string]bool
 
 	// note is the page this sidebar is drawn beside, which the row that is the
 	// note opens into the contents of. It is nil beside no note.
@@ -405,14 +408,14 @@ func (r *PathRunView) railRows() []railRow {
 // course page both learn which row that is from the one comparison, and neither
 // keeps a second answer that could disagree with the other.
 //
-// Nothing else of the cover reaches here beyond the reader's kept place: the
+// Nothing else of the cover reaches here beyond what the reader left: the
 // sidebar is the course beside the note being read, and the opening and the verb
 // that opens a course belong to the page that is the course.
 func (s *Sidebar) bookView() PathView {
 	if s.book == nil {
 		return PathView{}
 	}
-	return BuildPathView(s.book, &CourseCover{Here: s.CurrentPath, KeptNote: s.KeptNote})
+	return BuildPathView(s.book, &CourseCover{Here: s.CurrentPath, KeptNote: s.KeptNote, Finished: s.Finished})
 }
 
 // currentAttr marks the entry the reader is on with aria-current="page" and

@@ -138,6 +138,7 @@ probes=(
   "reading-scale.mjs|/notes/Notes/reading-scale.md"
   "ruby-selection.mjs|/notes/Notes/ruby-selection.md"
   "a11y-audit.mjs|/notes/Notes/reading-fidelity.md"
+  "finished.mjs|/notes/Course/C02.md"
   # Last, and they have to stay last: these keep a reading place, and from then
   # on every desk the run draws carries a row offering it back, and the course
   # holding the marked lesson offers to go back to it. A probe that reads

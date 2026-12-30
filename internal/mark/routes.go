@@ -90,27 +90,6 @@ type movedBookmark struct {
 	Previous *Bookmark `json:"previous"`
 }
 
-// finishedNote is what finishing or reopening a note answers. At is the time
-// the reader first said it was finished and is absent where it is not. Course
-// is the course the request named, as it stands now, and is absent where it
-// named none.
-type finishedNote struct {
-	Path     string        `json:"path"`
-	Finished bool          `json:"finished"`
-	At       *time.Time    `json:"at,omitempty"`
-	Course   *courseCounts `json:"course,omitempty"`
-}
-
-// courseCounts is the rows on a course's main line, those not yet written
-// included, and how many of the rows the reader has finished. A note a course
-// lists twice is two rows. A side branch is in neither: it is not part of what
-// the course plans.
-type courseCounts struct {
-	Path     string `json:"path"`
-	Units    int    `json:"units"`
-	Finished int    `json:"finished"`
-}
-
 // putBookmark sets the bookmark of a course, or of reading outside any, and
 // answers it with the one it replaced. A bookmark set over another in the same
 // course is the move, and putting the answered one back is the undo: it is sent
@@ -173,82 +152,62 @@ func (h *Handler) removeBookmark(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// finish says a note is finished, or says it is not, and answers how the course
-// it is read in stands. Saying again what is so is not a refusal and changes
-// nothing: a note finished twice keeps the time of the first.
+// finish says a note is finished, or says it is not. Saying again what is so
+// is not a refusal and changes nothing: a note finished twice keeps the time of
+// the first. It answers no content: the page that asked knows what it asked for.
+//
+// Saying a note is not finished asks only for the shape of the path: the note
+// may have been deleted or renamed since, and the entry is the reader's to take
+// back.
 func (h *Handler) finish(finished bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		lang := origin.Language(r)
 		rel := r.PathValue("path")
-		course, ok := courseOf(r)
-		switch {
-		case !ok || validatePath(rel) != nil:
-			h.refuseFinished(w, r, ErrInvalid, finished, "name a note")
+		if err := validatePath(rel); err != nil {
+			h.refuseFinished(w, r, err, finished)
 			return
-		case !finished:
-			// Saying a note is not finished asks only for the shape of what is
-			// named: the note may have been deleted or renamed since, and the
-			// entry is the reader's to take back. Saying it again changes nothing.
-			if course != NoCourse && validatePath(course) != nil {
-				h.refuseFinished(w, r, ErrInvalid, finished, "name a course")
-				return
-			}
-		case !h.places.HasPlace(rel, ""):
-			http.Error(w, wording.NoteNotFound.In(lang), http.StatusNotFound)
-			return
-		case course != NoCourse && !h.walks(course, rel):
-			h.refuseFinished(w, r, ErrInvalid, finished, "name a course that walks the note")
+		}
+		if finished && !h.places.HasPlace(rel, "") {
+			http.Error(w, wording.NoteNotFound.In(origin.Language(r)), http.StatusNotFound)
 			return
 		}
 		if err := h.store.SetFinished(rel, finished); err != nil {
-			h.refuseFinished(w, r, err, finished, "finish a note")
+			h.refuseFinished(w, r, err, finished)
 			return
 		}
-		held, err := h.store.FinishedNotes()
-		if err != nil {
-			h.refuseFinished(w, r, err, finished, "read the finished notes")
-			return
-		}
-		answer := h.standing(rel, course, held)
-		h.reply(w, r, &answer, "send the finished note")
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
 
-// standing is how a note and the course it is read in stand, given the notes
-// the reader has finished: whether the note is, and when, and for a course the
-// rows on its main line and how many of those are.
-func (h *Handler) standing(rel, course string, held []Finished) finishedNote {
-	answer := finishedNote{Path: rel}
+// getFinished answers the path of every note the reader has finished, for a
+// page that was drawn before one of them was. A page restored from the
+// browser's cache is the page of the visit before, and what it draws is that
+// visit's. The browser is told not to keep the answer, which would be the
+// staleness this exists to remove.
+//
+// A file that cannot be read answers no content, and is logged: the page asked
+// on the reader's behalf, and keeps what it was drawn with.
+func (h *Handler) getFinished(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	held, err := h.store.FinishedNotes()
+	if err != nil {
+		h.log.Warn("read the finished notes", "directory", h.store.Dir(), "error", err)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	paths := make([]string, len(held))
 	for i := range held {
-		if held[i].RelPath == rel {
-			answer.Finished, answer.At = true, &held[i].At
-		}
+		paths[i] = held[i].RelPath
 	}
-	if course == NoCourse {
-		return answer
-	}
-	planned, rows, _ := h.places.Rows(course)
-	answer.Course = &courseCounts{Path: course, Units: planned}
-	done := make(map[string]bool, len(held))
-	for i := range held {
-		done[held[i].RelPath] = true
-	}
-	for _, row := range rows {
-		if done[row] {
-			answer.Course.Finished++
-		}
-	}
-	return answer
+	h.reply(w, r, paths, "send the finished notes")
 }
 
-// refuseFinished answers for a note whose being finished could not be said or
-// read. A file that cannot be read is the same answer as one that cannot be
-// written: the reader is told it was not saved, and the file is left for them.
-func (h *Handler) refuseFinished(w http.ResponseWriter, r *http.Request, err error, finished bool, doing string) {
+// refuseFinished answers for a note whose being finished could not be said. A
+// file that cannot be read is the same answer as one that cannot be written: the
+// reader is told it was not saved, and the file is left for them.
+func (h *Handler) refuseFinished(w http.ResponseWriter, r *http.Request, err error, finished bool) {
 	lang := origin.Language(r)
 	if errors.Is(err, ErrInvalid) {
-		h.log.Warn("a finished note was refused", "doing", doing, "error", err)
+		h.log.Warn("a finished note was refused", "finished", finished, "error", err)
 		refused := wording.FinishedRefused
 		if !finished {
 			refused = wording.FinishedUndoRefused
@@ -256,7 +215,7 @@ func (h *Handler) refuseFinished(w http.ResponseWriter, r *http.Request, err err
 		http.Error(w, refused.In(lang), http.StatusUnprocessableEntity)
 		return
 	}
-	h.log.Error("write the finished notes", "doing", doing, "directory", h.store.Dir(), "error", err)
+	h.log.Error("write the finished notes", "directory", h.store.Dir(), "error", err)
 	http.Error(w, wording.FinishedNotStored.In(lang), http.StatusInternalServerError)
 }
 

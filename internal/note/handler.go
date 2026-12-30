@@ -77,6 +77,9 @@ type Sources struct {
 	// keep something that has nowhere to go.
 	MarkAddress     string
 	QuestionAddress string
+	// Finished reads the notes the reader has finished, by path. Nil means this
+	// process has nowhere to keep them, and no page offers to finish one.
+	Finished func() map[string]bool
 	// Kept is where the reader's highlights, thoughts and questions are kept, in
 	// the vault. Nil means this process has nowhere to keep any.
 	Kept *mark.VaultMarks
@@ -502,6 +505,11 @@ func (h *Handler) reading(
 	if marked {
 		sidebar.KeptNote = kept.RelPath
 	}
+	finishedAddress := ""
+	if h.sources.Finished != nil {
+		finishedAddress = mark.FinishedPath
+		sidebar.Finished = h.sources.Finished()
+	}
 	foot := pages.FooterSequence(&sidebar, lang)
 	verifiedOn, verifiedAt := verifiedDay(n)
 	contract := h.enumContract(authority)
@@ -545,6 +553,8 @@ func (h *Handler) reading(
 		MarkAddress:       h.sources.MarkAddress,
 		VaultID:           h.vaultID,
 		PlaceKept:         marked && kept.RelPath == n.RelPath,
+		FinishedAddress:   finishedAddress,
+		Finished:          sidebar.Finished[n.RelPath],
 		QuestionAddress:   questionAddress,
 		Writable:          writable,
 		ThoughtDoor:       door,

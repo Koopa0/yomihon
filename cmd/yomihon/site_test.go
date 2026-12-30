@@ -521,7 +521,7 @@ func TestTheSiteRefusesAWriteToTheReadersFilesFromAnotherSiteOrAnotherName(t *te
 		{http.MethodDelete, "/mark/" + id, `{` + base + `}`},
 		{http.MethodPut, "/bookmark", bookmark},
 		{http.MethodDelete, "/bookmark?course=" + course, ""},
-		{http.MethodPut, "/finished/Plain.md?course=" + course, ""},
+		{http.MethodPut, "/finished/Plain.md", ""},
 		{http.MethodDelete, "/finished/Plain.md", ""},
 		// The question button's form changes what the reader has and is as closed
 		// to another site as the routes above.
@@ -604,10 +604,10 @@ func TestTheSiteRefusesAWriteToTheReadersFilesFromAnotherSiteOrAnotherName(t *te
 		// A course the vault holds is one the routes can ask about, through the same
 		// navigation the sidebar reads.
 		{http.MethodPut, "/bookmark", bookmark, http.StatusOK},
-		{http.MethodPut, "/finished/Plain.md?course=" + course, "", http.StatusOK},
-		{http.MethodDelete, "/finished/Plain.md", "", http.StatusOK},
+		{http.MethodPut, "/finished/Plain.md", "", http.StatusNoContent},
+		{http.MethodDelete, "/finished/Plain.md", "", http.StatusNoContent},
 		{http.MethodDelete, "/bookmark?course=" + course, "", http.StatusOK},
-		{http.MethodPut, "/finished/Plain.md?course=Maps/study.md", "", http.StatusUnprocessableEntity},
+		{http.MethodPut, "/finished/Nowhere.md", "", http.StatusNotFound},
 		{http.MethodPost, "/questions", "path=Plain.md&anchor=", http.StatusOK},
 	} {
 		if got := send(tt.method, tt.target, tt.body, "same-origin", "").Code; got != tt.want {

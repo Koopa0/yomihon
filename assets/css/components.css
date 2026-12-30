@@ -6487,6 +6487,31 @@ button.y-freshness__action {
   height: 11px;
   width: 11px;
 }
+/* A lesson the reader has finished carries the sign in the point's place, on the
+   line. The disc under it is the paper, so the line does not show through the
+   cut of the check. */
+.y-finished {
+  --icon-size: 14px;
+  background: var(--bg);
+  border-radius: 50%;
+  color: var(--reader);
+  display: flex;
+  position: absolute;
+  translate: -50% -50%;
+}
+
+.y-lesson > .y-finished {
+  left: calc(var(--lesson-inset) + var(--lesson-gutter) / 2);
+  top: 50%;
+}
+
+/* In the sidebar it stands on the rule the rows hang from, at the height of the
+   name's first line, so a name wraps the same whether or not it is there. */
+.ui-navitem > .y-finished {
+  left: 0;
+  top: calc(var(--sp-1) + 0.75rem);
+}
+
 /* A row's words are one run of text: the lesson's name, then the sentence its
    author wrote after the link, which carries on from it as a sentence does and
    wraps with it. A phone row used to hide the words that decide which lesson
@@ -7581,6 +7606,7 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
   .y-preview,
   .y-compare__tabs,
   .y-tts,
+  .y-finish,
   .y-ttsbar,
   .y-cellspeak,
   .y-slotcontrols,
@@ -9270,6 +9296,61 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
   background: var(--line-strong);
   block-size: 1px;
   inline-size: var(--sp-6);
+}
+
+/* Where the reader says the note is finished: one quiet button in the middle of
+   the column, between the seal and the way on. Pressed, the ring closes into the
+   reader's own colour and the word takes the full ink. Its press is a request
+   only the script can make, so the script is the condition for it. */
+.y-finish {
+  display: none;
+  margin-bottom: var(--sp-5);
+  text-align: center;
+}
+
+[data-js] .y-finish {
+  display: block;
+}
+
+.y-finish__button {
+  --icon-size: 16px;
+  align-items: center;
+  display: inline-flex;
+  gap: var(--sp-2);
+}
+
+.y-finish__button .y-icon[data-icon='finished'],
+.y-finish__button[aria-pressed='true'] .y-icon[data-icon='finished-off'] {
+  display: none;
+}
+
+.y-finish__button[aria-pressed='true'] {
+  color: var(--fg);
+}
+
+.y-finish__button[aria-pressed='true'] .y-icon[data-icon='finished'] {
+  background-color: var(--reader);
+  display: inline-block;
+}
+
+/* Both signs are fills, which forced colours takes away, so they are drawn in
+   the reader's chosen highlight there. */
+@media (forced-colors: active) {
+  .y-finished .y-icon,
+  .y-finish__button[aria-pressed] .y-icon[data-icon] {
+    background-color: Highlight;
+    forced-color-adjust: none;
+  }
+}
+
+.y-finish__said {
+  margin: var(--sp-2) 0 0;
+}
+
+@media (max-width: 720px) {
+  .y-finish__button {
+    height: 44px;
+  }
 }
 
 /* The way on: the note before on the left and the note after on the right,

@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -31,52 +30,30 @@ func asJSON(t *testing.T, v any) string {
 	return string(data)
 }
 
-// aSchool is notes with courses: each course path and what it walks.
+// aSchool is notes with courses: each course path and the notes it walks, those
+// of its side branches included.
 type aSchool struct {
 	notes
 
-	courses map[string]aCourse
+	courses map[string][]string
 }
 
-// aCourse is a course as the navigation model holds it: how many rows its main
-// line plans, the notes of those a reader can open (a note listed twice is two
-// rows) and the notes of its side branches.
-type aCourse struct {
-	planned  int
-	rows     []string
-	branches []string
+func (s aSchool) Units(course string) (units []string, ok bool) {
+	units, ok = s.courses[course]
+	return units, ok
 }
 
-// Units is each note the course walks once, the main line apart from the side
-// branches.
-func (s aSchool) Units(course string) (mainLine, branches []string, ok bool) {
-	walked, ok := s.courses[course]
-	for _, row := range walked.rows {
-		if !slices.Contains(mainLine, row) {
-			mainLine = append(mainLine, row)
-		}
-	}
-	return mainLine, walked.branches, ok
-}
-
-func (s aSchool) Rows(course string) (planned int, rows []string, ok bool) {
-	walked, ok := s.courses[course]
-	return walked.planned, walked.rows, ok
-}
-
-// theSchool is one vault with two courses, a note in neither, a note one course
-// has on a side branch, and a course that plans a row it has not written.
+// theSchool is one vault with two courses, a note in neither, and a note one
+// course has on a side branch.
 func theSchool() aSchool {
 	return aSchool{
 		notes: notes{
 			"Notes/a.md": "a", "Notes/b.md": "b", "Notes/c.md": "c", "Notes/side.md": "s",
 			"Notes/loose.md": "l", "Notes/other.md": "o",
 		},
-		courses: map[string]aCourse{
-			// Four rows are planned and one of them is not written yet, so three
-			// can be opened, and b is listed twice.
-			goCourse:   {planned: 5, rows: []string{"Notes/a.md", "Notes/b.md", "Notes/c.md", "Notes/b.md"}, branches: []string{"Notes/side.md"}},
-			rustCourse: {planned: 1, rows: []string{"Notes/other.md"}},
+		courses: map[string][]string{
+			goCourse:   {"Notes/a.md", "Notes/b.md", "Notes/c.md", "Notes/side.md"},
+			rustCourse: {"Notes/other.md"},
 		},
 	}
 }
@@ -293,32 +270,10 @@ func TestBookmarkRoutesRefuseACourseThatIsMalformedOrNamedTwiceWithoutReadingAny
 	}
 }
 
-// finishedAnswer is what finishing or reopening a note answers.
-type finishedAnswer struct {
-	Path     string     `json:"path"`
-	Finished bool       `json:"finished"`
-	At       *time.Time `json:"at"`
-	Course   *struct {
-		Path     string `json:"path"`
-		Units    int    `json:"units"`
-		Finished int    `json:"finished"`
-	} `json:"course"`
-}
-
-func finishing(t *testing.T, handler http.Handler, method, note, query string) (finishedAnswer, *httptest.ResponseRecorder) {
+// finishing says a note is finished, or is not, as a page does.
+func finishing(t *testing.T, handler http.Handler, method, note string) *httptest.ResponseRecorder {
 	t.Helper()
-	target := mark.FinishedPath + "/" + note
-	if query != "" {
-		target += "?" + query
-	}
-	response := send(t, handler, method, target, jsonBody, "")
-	var got finishedAnswer
-	if response.Code == http.StatusOK {
-		if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
-			t.Fatalf("the answer %q is not a finished note: %v", response.Body.String(), err)
-		}
-	}
-	return got, response
+	return send(t, handler, method, mark.FinishedPath+"/"+note, jsonBody, "")
 }
 
 func TestFinishedRoutesSayANoteIsFinishedAndKeepTheFirstTime(t *testing.T) {
@@ -326,136 +281,88 @@ func TestFinishedRoutesSayANoteIsFinishedAndKeepTheFirstTime(t *testing.T) {
 
 	srv := newServer(t, theSchool())
 	store, routes := srv.store, srv.handler
-	first, response := finishing(t, routes, http.MethodPut, "Notes/a.md", "")
-	if response.Code != http.StatusOK || !first.Finished || first.Path != "Notes/a.md" || first.At == nil || time.Since(*first.At) > time.Minute {
-		t.Fatalf("PUT = %d %q, want finished at about now", response.Code, response.Body.String())
+	if response := finishing(t, routes, http.MethodPut, "Notes/a.md"); response.Code != http.StatusNoContent {
+		t.Fatalf("PUT = %d %q, want 204", response.Code, response.Body.String())
 	}
-	if got, want := response.Header().Get("Cache-Control"), "no-store"; got != want {
-		t.Errorf("Cache-Control = %q, want %q", got, want)
-	}
-	if strings.Contains(response.Body.String(), `"course"`) {
-		t.Errorf("an answer to a request that named no course holds a course: %s", response.Body.String())
-	}
-	if at, finished, err := store.FinishedAt("Notes/a.md"); err != nil || !finished || !at.Equal(*first.At) {
-		t.Errorf("the store says finished = %v at %v, %v; want the time answered", finished, at, err)
+	if at, finished := finishedAt(t, store, "Notes/a.md"); !finished || time.Since(at) > time.Minute {
+		t.Errorf("the store says finished = %v at %v, want finished at about now", finished, at)
 	}
 	before := contents(t, progressPath(store))
-
-	again, _ := finishing(t, routes, http.MethodPut, "Notes/a.md", "")
-	if again.At == nil || !again.At.Equal(*first.At) {
-		t.Errorf("finishing a finished note answered at %v, want the first time %v", again.At, first.At)
+	if response := finishing(t, routes, http.MethodPut, "Notes/a.md"); response.Code != http.StatusNoContent {
+		t.Errorf("finishing a finished note = %d %q, want 204", response.Code, response.Body.String())
 	}
 	if got := contents(t, progressPath(store)); got != before {
 		t.Errorf("saying again what is so changed the file:\nbefore %s\nafter  %s", before, got)
 	}
-
-	reopened, response := finishing(t, routes, http.MethodDelete, "Notes/a.md", "")
-	if response.Code != http.StatusOK || reopened.Finished || reopened.At != nil || reopened.Path != "Notes/a.md" {
-		t.Fatalf("DELETE = %d %q, want not finished and no time", response.Code, response.Body.String())
-	}
-	if strings.Contains(response.Body.String(), `"at"`) {
-		t.Errorf("a note that is not finished answered a time: %s", response.Body.String())
-	}
-	if _, finished, err := store.FinishedAt("Notes/a.md"); err != nil || finished {
-		t.Errorf("after reopening, finished = %v, %v", finished, err)
-	}
-	again, response = finishing(t, routes, http.MethodDelete, "Notes/a.md", "")
-	if response.Code != http.StatusOK || again.Finished {
-		t.Errorf("reopening a note that is not finished = %d %q, want the same answer", response.Code, response.Body.String())
+	for _, again := range []string{"once", "twice"} {
+		if response := finishing(t, routes, http.MethodDelete, "Notes/a.md"); response.Code != http.StatusNoContent {
+			t.Errorf("DELETE %s = %d %q, want 204", again, response.Code, response.Body.String())
+		}
+		if _, finished := finishedAt(t, store, "Notes/a.md"); finished {
+			t.Errorf("the note is still finished after DELETE %s", again)
+		}
 	}
 }
 
-// A note that is deleted or renamed can still be said not to be finished, in
-// the course it was read in or out of any: the entry the reader made is theirs
-// to take back, and the vault is not asked.
+// A page shown again asks which notes are finished now, and is never answered
+// from a cache.
+func TestTheFinishedRouteAnswersEveryFinishedNote(t *testing.T) {
+	t.Parallel()
+
+	routes := newServer(t, theSchool()).handler
+	for _, step := range []struct {
+		method, note, want string
+	}{
+		{want: `[]`},
+		{http.MethodPut, "Notes/b.md", `["Notes/b.md"]`},
+		{http.MethodPut, "Notes/a.md", `["Notes/b.md","Notes/a.md"]`},
+		{http.MethodDelete, "Notes/b.md", `["Notes/a.md"]`},
+	} {
+		if step.method != "" {
+			finishing(t, routes, step.method, step.note)
+		}
+		got := send(t, routes, http.MethodGet, mark.FinishedPath, "", "")
+		if got.Code != http.StatusOK || strings.TrimSpace(got.Body.String()) != step.want {
+			t.Errorf("GET after %s %s = %d %s, want 200 %s", step.method, step.note, got.Code, got.Body.String(), step.want)
+		}
+		if cached := got.Header().Get("Cache-Control"); cached != "no-store" {
+			t.Errorf("Cache-Control = %q, want no-store", cached)
+		}
+	}
+}
+
+// A note that is deleted or renamed can still be said not to be finished: the
+// entry the reader made is theirs to take back, and the vault is not asked.
 func TestAFinishedNoteWhoseFileIsGoneCanStillBeReopened(t *testing.T) {
 	t.Parallel()
 
-	for name, query := range map[string]string{
-		"read outside any course": "",
-		"read in a course":        "course=" + goCourse,
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			school := theSchool()
-			srv := newServer(t, school)
-			store, mux := srv.store, srv.handler
-			if _, response := finishing(t, mux, http.MethodPut, "Notes/a.md", query); response.Code != http.StatusOK {
-				t.Fatalf("PUT = %d %q, want 200", response.Code, response.Body.String())
-			}
-			// The file is deleted, and the course no longer lists it.
-			delete(school.notes, "Notes/a.md")
-			course := school.courses[goCourse]
-			course.rows = slices.DeleteFunc(slices.Clone(course.rows), func(row string) bool { return row == "Notes/a.md" })
-			school.courses[goCourse] = course
-
-			reopened, response := finishing(t, mux, http.MethodDelete, "Notes/a.md", query)
-			if response.Code != http.StatusOK || reopened.Finished || reopened.Path != "Notes/a.md" {
-				t.Fatalf("DELETE = %d %q, want 200 and not finished", response.Code, response.Body.String())
-			}
-			if _, finished, err := store.FinishedAt("Notes/a.md"); err != nil || finished {
-				t.Errorf("after reopening, finished = %v, %v; want the entry gone", finished, err)
-			}
-			if strings.Contains(contents(t, progressPath(store)), "Notes/a.md") {
-				t.Errorf("the file still holds the note: %s", contents(t, progressPath(store)))
-			}
-		})
+	school := theSchool()
+	srv := newServer(t, school)
+	store, routes := srv.store, srv.handler
+	if response := finishing(t, routes, http.MethodPut, "Notes/a.md"); response.Code != http.StatusNoContent {
+		t.Fatalf("PUT = %d %q, want 204", response.Code, response.Body.String())
+	}
+	delete(school.notes, "Notes/a.md")
+	if response := finishing(t, routes, http.MethodDelete, "Notes/a.md"); response.Code != http.StatusNoContent {
+		t.Fatalf("DELETE = %d %q, want 204", response.Code, response.Body.String())
+	}
+	if strings.Contains(contents(t, progressPath(store)), "Notes/a.md") {
+		t.Errorf("the file still holds the note: %s", contents(t, progressPath(store)))
 	}
 }
 
-// The count a course answers is of the rows on its main line, those not written
-// yet included, and of the rows the reader has finished: a note listed twice is
-// two rows, a note on a side branch is not one, and a note of another course is
-// not either.
-func TestFinishedRoutesAnswerTheCountsOfTheCourseTheRequestNames(t *testing.T) {
-	t.Parallel()
-
-	srv := newServer(t, theSchool())
-	_, routes := srv.store, srv.handler
-	query := "course=" + url.QueryEscape(goCourse)
-	for _, step := range []struct {
-		method, note    string
-		units, finished int
-	}{
-		{http.MethodPut, "Notes/a.md", 5, 1},
-		{http.MethodPut, "Notes/b.md", 5, 3},
-		{http.MethodPut, "Notes/side.md", 5, 3},
-		{http.MethodDelete, "Notes/a.md", 5, 2},
-		{http.MethodDelete, "Notes/side.md", 5, 2},
-	} {
-		got, response := finishing(t, routes, step.method, step.note, query)
-		if response.Code != http.StatusOK || got.Course == nil {
-			t.Fatalf("%s %s = %d %q, want 200 and a course", step.method, step.note, response.Code, response.Body.String())
-		}
-		if got.Course.Path != goCourse || got.Course.Units != step.units || got.Course.Finished != step.finished {
-			t.Errorf("after %s %s the course = %+v, want %d units and %d finished", step.method, step.note, *got.Course, step.units, step.finished)
-		}
-	}
-	// A note finished in one course is finished in the other that walks it,
-	// and the other course counts what is on its own main line.
-	got, _ := finishing(t, routes, http.MethodPut, "Notes/other.md", "course="+url.QueryEscape(rustCourse))
-	if got.Course == nil || got.Course.Units != 1 || got.Course.Finished != 1 {
-		t.Errorf("the other course = %+v, want one unit and one finished", got.Course)
-	}
-}
-
-// Saying a note is not finished asks only for the shape of what is named, so
-// what is refused for PUT because the vault or the course does not answer to it
-// is answered for DELETE, and writes nothing.
+// Saying a note is not finished asks only for the shape of its path, so a note
+// the vault does not hold is refused for PUT and answered for DELETE, and
+// neither writes anything.
 func TestFinishedRoutesRefuseWhatTheyWillNotSayAndWriteNothing(t *testing.T) {
 	t.Parallel()
 
 	for name, tt := range map[string]struct {
-		note, query string
-		put, del    int
+		note     string
+		put, del int
 	}{
-		"a note the course does not walk":     {"Notes/other.md", "course=" + goCourse, http.StatusUnprocessableEntity, http.StatusOK},
-		"a note no course walks, in a course": {"Notes/loose.md", "course=" + goCourse, http.StatusUnprocessableEntity, http.StatusOK},
-		"a course nothing answers to":         {"Notes/a.md", "course=Courses/nope.md", http.StatusUnprocessableEntity, http.StatusOK},
-		"a course that climbs out":            {"Notes/a.md", "course=../escape.md", http.StatusUnprocessableEntity, http.StatusUnprocessableEntity},
-		"two courses":                         {"Notes/a.md", "course=" + goCourse + "&course=" + rustCourse, http.StatusUnprocessableEntity, http.StatusUnprocessableEntity},
-		"a note the vault does not hold":      {"Notes/gone.md", "", http.StatusNotFound, http.StatusOK},
-		"a path with a line break in it":      {"Notes/a%0A.md", "", http.StatusUnprocessableEntity, http.StatusUnprocessableEntity},
+		"a note the vault does not hold": {"Notes/gone.md", http.StatusNotFound, http.StatusNoContent},
+		"a path with a line break in it": {"Notes/a%0A.md", http.StatusUnprocessableEntity, http.StatusUnprocessableEntity},
 	} {
 		for method, want := range map[string]int{http.MethodPut: tt.put, http.MethodDelete: tt.del} {
 			t.Run(name+" "+method, func(t *testing.T) {
@@ -463,8 +370,7 @@ func TestFinishedRoutesRefuseWhatTheyWillNotSayAndWriteNothing(t *testing.T) {
 				srv := newServer(t, theSchool())
 				store, routes := srv.store, srv.handler
 				before := contents(t, progressPath(store))
-				_, response := finishing(t, routes, method, tt.note, tt.query)
-				if response.Code != want {
+				if response := finishing(t, routes, method, tt.note); response.Code != want {
 					t.Errorf("%s = %d %q, want %d", method, response.Code, response.Body.String(), want)
 				}
 				if after := contents(t, progressPath(store)); after != before {
@@ -491,8 +397,8 @@ func TestProgressRoutesLeaveADamagedFileAsItIsAndSayItWasNotSaved(t *testing.T) 
 	}{
 		{"setting a bookmark", putBookmark(t, routes, aBookmarkBody(goCourse, "Notes/a.md"))},
 		{"clearing a bookmark", send(t, routes, http.MethodDelete, goBookmark, jsonBody, "")},
-		{"finishing a note", mustFinish(t, routes, http.MethodPut)},
-		{"reopening a note", mustFinish(t, routes, http.MethodDelete)},
+		{"finishing a note", finishing(t, routes, http.MethodPut, "Notes/a.md")},
+		{"reopening a note", finishing(t, routes, http.MethodDelete, "Notes/a.md")},
 	} {
 		if tt.answer.Code != http.StatusInternalServerError {
 			t.Errorf("%s over a damaged file = %d %q, want 500", tt.name, tt.answer.Code, tt.answer.Body.String())
@@ -501,15 +407,12 @@ func TestProgressRoutesLeaveADamagedFileAsItIsAndSayItWasNotSaved(t *testing.T) 
 	if got := send(t, routes, http.MethodGet, goBookmark, jsonBody, ""); got.Code != http.StatusNoContent {
 		t.Errorf("GET over a damaged file = %d, want 204 (there is nowhere to continue from)", got.Code)
 	}
+	if got := send(t, routes, http.MethodGet, mark.FinishedPath, "", ""); got.Code != http.StatusNoContent {
+		t.Errorf("GET of the finished notes over a damaged file = %d, want 204 (the page keeps what it drew)", got.Code)
+	}
 	if got := contents(t, progressPath(store)); got != damaged {
 		t.Errorf("the damaged file was changed to %q", got)
 	}
-}
-
-func mustFinish(t *testing.T, routes http.Handler, method string) *httptest.ResponseRecorder {
-	t.Helper()
-	_, response := finishing(t, routes, method, "Notes/a.md", "")
-	return response
 }
 
 // Promise 1: the routes write progress under the configuration directory and
@@ -526,9 +429,9 @@ func TestProgressRoutesWriteNothingIntoTheFolderBeingRead(t *testing.T) {
 	putBookmark(t, mux, aBookmarkBody(goCourse, "Notes/b.md"))
 	send(t, mux, http.MethodDelete, goBookmark, jsonBody, "")
 	putBookmark(t, mux, asRequest(&first))
-	finishing(t, mux, http.MethodPut, "Notes/a.md", "course="+url.QueryEscape(goCourse))
-	finishing(t, mux, http.MethodDelete, "Notes/a.md", "")
-	finishing(t, mux, http.MethodPut, "Notes/b.md", "")
+	finishing(t, mux, http.MethodPut, "Notes/a.md")
+	finishing(t, mux, http.MethodDelete, "Notes/a.md")
+	finishing(t, mux, http.MethodPut, "Notes/b.md")
 
 	if diff := cmp.Diff(before, tree(t, vaultRoot)); diff != "" {
 		t.Errorf("the routes changed the folder being read (-before +after):\n%s", diff)
@@ -673,9 +576,9 @@ func TestABookmarkIsStampedInUTCToTheMillisecond(t *testing.T) {
 	if !regexp.MustCompile(`"at": "[^".]*(\.\d{1,3})?Z"`).MatchString(contents(t, progressPath(store))) {
 		t.Errorf("the file holds %s, want a UTC time with at most three decimals", contents(t, progressPath(store)))
 	}
-	finished, _ := finishing(t, routes, http.MethodPut, "Notes/a.md", "")
-	if finished.At == nil || finished.At.Location() != time.UTC || !finished.At.Equal(finished.At.Truncate(time.Millisecond)) {
-		t.Errorf("the note was finished at %v, want UTC and to the millisecond", finished.At)
+	finishing(t, routes, http.MethodPut, "Notes/a.md")
+	if at, finished := finishedAt(t, store, "Notes/a.md"); !finished || at.Location() != time.UTC || !at.Equal(at.Truncate(time.Millisecond)) {
+		t.Errorf("the note was finished at %v, want UTC and to the millisecond", at)
 	}
 }
 

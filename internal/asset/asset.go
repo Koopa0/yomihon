@@ -111,6 +111,7 @@ func buildRegistry() map[string]entry {
 		"sidebar.js",
 		"rail-filter.js",
 		"contents.js",
+		"finished.js",
 		"freshness.js",
 		"langform.js",
 		"search.js",

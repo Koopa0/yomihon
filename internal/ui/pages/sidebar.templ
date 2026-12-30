@@ -158,8 +158,9 @@ templ bookRailItems(rr Sidebar, c layouts.Chrome, pathRel string, chain []string
 // reads the answer rather than working it out a second time from the address.
 // The row the reader is on does not show its draft chip, which the page states
 // itself, but where it would print one it still draws the chip hidden so its
-// name wraps where it does on the rows beside it. A finished lesson prints
-// none, and the bookmark marks the one lesson the reader left off in.
+// name wraps where it does on the rows beside it. A lesson its author has
+// finished prints none, the bookmark marks the one lesson the reader left off
+// in, and the finished sign the ones they said they have read.
 //
 // The row that is the note carries the note's contents beneath it, as the list
 // the row opens into.
@@ -171,6 +172,7 @@ templ bookRailEntry(c layouts.Chrome, entry PathEntryView, note *NoteView) {
 			{ currentAttr(entry.Here)... }
 		>
 			<span { authoredLanguageAttrs(entry.Language)... }>{ entry.Name }</span>
+			@finishedSign(entry.RelPath, entry.Finished, c.Lang)
 			if entry.Kept {
 				@keptPlace(c.Lang)
 			}

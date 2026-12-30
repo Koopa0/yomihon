@@ -36,8 +36,8 @@ func TestImportMapVersionsTheCompleteModuleSet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("walk embedded modules: %v", err)
 	}
-	if len(want) != 29 {
-		t.Fatalf("embedded native modules and Mermaid facade = %d, want 29", len(want))
+	if len(want) != 30 {
+		t.Fatalf("embedded native modules and Mermaid facade = %d, want 30", len(want))
 	}
 	if diff := cmp.Diff(want, decodedModuleImports(t, (Versions{}).ImportMap())); diff != "" {
 		t.Errorf("caught: complete module addresses (-want +got):\n%s", diff)

@@ -59,16 +59,12 @@ const (
 // about the anchor; the bookmark route holds its anchor to a shape only.
 // Reading is what a quote is found in, in the language the page is drawn in,
 // because a page's own words (a callout's title, a footnote's label) are part
-// of what a reader selects. Units is what a course walks: the notes of its main
-// line and, apart from them, those of its side branches; ok is false for a
-// course there is none of. Rows is what it counts: the rows its main line plans,
-// those not yet written included, and the notes of those a reader can open, one
-// for each row.
+// of what a reader selects. Units is the notes a course walks, its side branches
+// included; ok is false for a course there is none of.
 type Places interface {
 	HasPlace(rel, anchor string) bool
 	Reading(rel string, lang wording.Lang) (Page, bool)
-	Units(course string) (mainLine, branches []string, ok bool)
-	Rows(course string) (planned int, rows []string, ok bool)
+	Units(course string) (units []string, ok bool)
 }
 
 // Handler serves the routes a mark reaches the process through, and the ones a
@@ -129,6 +125,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("PUT "+MarkPath+"/{id}", h.putBack)
 	mux.HandleFunc("PATCH "+MarkPath+"/{id}", h.reviseMark)
 	mux.HandleFunc("DELETE "+MarkPath+"/{id}", h.removeMark)
+	mux.HandleFunc("GET "+FinishedPath, h.getFinished)
 	mux.HandleFunc("PUT "+FinishedPath+"/{path...}", h.finish(true))
 	mux.HandleFunc("DELETE "+FinishedPath+"/{path...}", h.finish(false))
 }
@@ -263,8 +260,8 @@ func (h *Handler) setBookmark(course string, b *Bookmark, expect *Expectation) (
 // walks says whether the course walks rel, on its main line or on a side
 // branch.
 func (h *Handler) walks(course, rel string) bool {
-	mainLine, branches, ok := h.places.Units(course)
-	return ok && (slices.Contains(mainLine, rel) || slices.Contains(branches, rel))
+	units, ok := h.places.Units(course)
+	return ok && slices.Contains(units, rel)
 }
 
 // courseOf reads the course a request names in its query: none, for reading

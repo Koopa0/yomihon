@@ -131,16 +131,16 @@ func TestAFinishedNoteComesBackWithWhenItWasFinished(t *testing.T) {
 	if err := store.SetFinished("Notes/a.md", true); err != nil {
 		t.Fatal(err)
 	}
-	at, finished, err := store.FinishedAt("Notes/a.md")
-	if err != nil || !finished || at.Before(before) || at.After(time.Now().Add(time.Second)) {
-		t.Errorf("FinishedAt = %v, %v, %v; want finished a moment ago", at, finished, err)
+	at, finished := finishedAt(t, store, "Notes/a.md")
+	if !finished || at.Before(before) || at.After(time.Now().Add(time.Second)) {
+		t.Errorf("finished = %v at %v; want finished a moment ago", finished, at)
 	}
-	if _, finished, err = store.FinishedAt("Notes/b.md"); err != nil || finished {
-		t.Errorf("a note nobody finished = %v, %v", finished, err)
+	if _, finished = finishedAt(t, store, "Notes/b.md"); finished {
+		t.Error("a note nobody finished is finished")
 	}
 	reopened := newStoreFor(t, config, "/vaults/notes")
-	if _, finished, err = reopened.FinishedAt("Notes/a.md"); err != nil || !finished {
-		t.Errorf("after a restart FinishedAt = %v, %v", finished, err)
+	if _, finished = finishedAt(t, reopened, "Notes/a.md"); !finished {
+		t.Error("after a restart the note is not finished")
 	}
 }
 
@@ -158,22 +158,19 @@ func TestFinishedIsSaidOnceAndUndoneByNotFinished(t *testing.T) {
 	if err := store.SetFinished("Notes/a.md", true); err != nil {
 		t.Fatal(err)
 	}
-	first, _, err := store.FinishedAt("Notes/a.md")
-	if err != nil {
-		t.Fatal(err)
-	}
+	first, _ := finishedAt(t, store, "Notes/a.md")
 	time.Sleep(5 * time.Millisecond)
-	if err = store.SetFinished("Notes/a.md", true); err != nil {
+	if err := store.SetFinished("Notes/a.md", true); err != nil {
 		t.Fatal(err)
 	}
-	if again, _, readErr := store.FinishedAt("Notes/a.md"); readErr != nil || !again.Equal(first) {
-		t.Errorf("finishing a finished note moved its time from %v to %v (%v)", first, again, readErr)
+	if again, _ := finishedAt(t, store, "Notes/a.md"); !again.Equal(first) {
+		t.Errorf("finishing a finished note moved its time from %v to %v", first, again)
 	}
 	if err := store.SetFinished("Notes/a.md", false); err != nil {
 		t.Fatal(err)
 	}
-	if _, finished, err := store.FinishedAt("Notes/a.md"); err != nil || finished {
-		t.Errorf("after not finished, FinishedAt = %v, %v", finished, err)
+	if _, finished := finishedAt(t, store, "Notes/a.md"); finished {
+		t.Error("a note said not to be finished is still finished")
 	}
 }
 
@@ -231,14 +228,14 @@ func TestFinishedAndBookmarksShareAFileAndKeepEachOther(t *testing.T) {
 	if got, found, err := store.Bookmark("Courses/go.md"); err != nil || !found || got.RelPath != "Notes/z.md" {
 		t.Errorf("the bookmark = %v, %v, %v", got, found, err)
 	}
-	if _, finished, err := store.FinishedAt("Notes/a.md"); err != nil || !finished {
-		t.Errorf("setting a bookmark undid a finished note: %v, %v", finished, err)
+	if _, finished := finishedAt(t, store, "Notes/a.md"); !finished {
+		t.Error("setting a bookmark undid a finished note")
 	}
 	if _, _, err := store.ClearBookmark("Courses/go.md"); err != nil {
 		t.Fatal(err)
 	}
-	if _, finished, err := store.FinishedAt("Notes/a.md"); err != nil || !finished {
-		t.Errorf("clearing a bookmark undid a finished note: %v, %v", finished, err)
+	if _, finished := finishedAt(t, store, "Notes/a.md"); !finished {
+		t.Error("clearing a bookmark undid a finished note")
 	}
 }
 

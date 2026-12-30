@@ -310,6 +310,22 @@ func (v *NoteView) markOffer() *layouts.MarkOffer {
 	}
 }
 
+// offersFinish reports whether the page ends on the control that says the note
+// is finished: an ordinary note on a page of its own. An index, a course and a
+// report are ways to other notes, and a template is not read.
+func (v *NoteView) offersFinish() bool {
+	return v.RelPath != "" && v.FinishedAddress != "" && !v.NestedTitle && v.Kind == KindNote
+}
+
+// finishedAttrs names where the page writes and reads the finished notes, which
+// the script needs both to press the control and to draw every sign again.
+func finishedAttrs(address string) templ.Attributes {
+	if address == "" {
+		return nil
+	}
+	return templ.Attributes{"data-finished-endpoint": address}
+}
+
 // carriesRibbon reports whether the note's head hangs the bookmark's ribbon.
 // It is the picture of the header's control, so it is drawn where that control
 // is, and only on a note's own page: a page holding two notes has one header

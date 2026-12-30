@@ -830,23 +830,25 @@ func TestBuildPathViewMarksTheLessonTheReaderArrivedFrom(t *testing.T) {
 }
 
 // finishedInWords is how the interface says a thing is over. A course page says
-// how long a course is and where the reader is standing in it; the words beside
-// a lesson are the contract's own, and the reviewed status is the author's
-// judgement of the material rather than a reader's progress through it, so
-// none of these belongs on this page in either language. The English ones are
-// matched whole, so a status spelling "archived" is not read as the word inside
-// it.
+// how long a course is and where the reader is standing in it, and signs the
+// lessons the reader said they finished; it says nothing of the kind on its own
+// account, in either language. The English ones are matched whole, so a status
+// spelling "archived" is not read as the word inside it.
 var finishedInWords = regexp.MustCompile(`(?i)完成|完畢|讀完|學完|進度|\b(?:complete|completed|completion|finish|finished|done|mastered|progress)\b`)
 
-// TestSyllabusSaysNothingIsOver reads the whole course page in both languages
-// and finds none of those words on it.
+// hiddenFinishedSign is the sign of a finished lesson on a row that is not one.
+var hiddenFinishedSign = regexp.MustCompile(`<span class="y-finished"[^>]* hidden>.*?</span></span>`)
+
+// TestSyllabusSaysNothingIsOverThatTheReaderDidNot reads the whole course page of
+// a reader who has finished nothing, in both languages, and finds none of those
+// words shown on it.
 //
 // The vocabulary is calibrated first against phrases yomihon really does say
 // elsewhere, named by the variables that hold them: a vocabulary that had
 // drifted until it recognised none of the interface's own completion words
 // would walk past the same words on a page, and this scan would pass by
 // finding nothing rather than by there being nothing.
-func TestSyllabusSaysNothingIsOver(t *testing.T) {
+func TestSyllabusSaysNothingIsOverThatTheReaderDidNot(t *testing.T) {
 	t.Parallel()
 
 	for _, claim := range []struct {
@@ -885,7 +887,11 @@ func TestSyllabusSaysNothingIsOver(t *testing.T) {
 		if !strings.Contains(html, "y-lesson--here") {
 			t.Fatalf("the %s page carries no mark for where the reader is, so the words around one were never rendered; html = %q", lang, html)
 		}
-		if found := finishedInWords.FindAllString(html, -1); found != nil {
+		// The head names the scripts, and the sign of a finished lesson waits
+		// hidden on every row; neither is shown.
+		_, shown, _ := strings.Cut(html, "<body")
+		shown = hiddenFinishedSign.ReplaceAllString(shown, "")
+		if found := finishedInWords.FindAllString(shown, -1); found != nil {
 			t.Errorf("the %s course page says %q, which reads as a claim that a lesson is behind the reader; html = %q", lang, found, html)
 		}
 	}

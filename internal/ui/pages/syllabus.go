@@ -39,6 +39,10 @@ type PathView struct {
 	Branched int
 	Drafts   int
 
+	// FinishedAddress is where the page reads the finished notes again when it
+	// is shown a second time, empty where this process keeps none.
+	FinishedAddress string
+
 	// Sidebar is the column beside the course page, the library with the
 	// courses marked. The sidebar builds one of these views for its own course
 	// and states the folder from its own value, so this one is filled where the
@@ -87,6 +91,9 @@ type CourseCover struct {
 	// KeptHref is where that place is, already built. The course decides
 	// whether to offer it, never where it leads.
 	KeptHref string
+	// Finished is the notes the reader has finished, by path. A row whose note
+	// is among them carries the sign for it, and nothing counts them.
+	Finished map[string]bool
 	// Listenable is whether anything in the course is marked to be read aloud,
 	// which is the one thing that decides whether the cover offers the page
 	// that plays it.
@@ -219,16 +226,16 @@ type PathEntryView struct {
 	// prints a label, so what a reader sees on a row is the exception.
 	Draft bool
 	// Here marks the lesson the reader is at. It says where they are standing,
-	// never how far they have come: the words beside the row stay the
-	// author's, and a course carries no reading of its own about which
-	// lessons are behind the reader.
+	// never how far they have come.
 	Here bool
 	// Kept marks the lesson holding the place the reader deliberately left off
 	// at. Like Here it says where they are, and never how much of the course is
 	// behind them.
-	Kept   bool
-	Kind   nav.EntryKind
-	Number int
+	Kept bool
+	// Finished marks a lesson the reader said they have read to the end.
+	Finished bool
+	Kind     nav.EntryKind
+	Number   int
 	// Language is the tag the note this row reached declared, carried so a
 	// surface can stamp the title it prints rather than leaving it to inherit
 	// the page. It is that note's own answer or empty, never a guess: a row
@@ -565,6 +572,7 @@ func buildPathEntry(entry *nav.PathEntry, cover *CourseCover) PathEntryView {
 	v.Draft = entry.Draft
 	v.Here = cover.Here != "" && entry.RelPath == cover.Here
 	v.Kept = cover.KeptNote != "" && entry.RelPath == cover.KeptNote
+	v.Finished = cover.Finished[entry.RelPath]
 	return v
 }
 

@@ -39,6 +39,9 @@ type RequestSnapshot struct {
 	// nothing about the page.
 	Kept   mark.Bookmark
 	Marked bool
+	// Finished is the notes the reader has finished, by path, and nil where this
+	// process has nowhere to keep them.
+	Finished map[string]bool
 
 	// Authority answers which note type this vault files its course members
 	// as. It may be absent, and the listening page then teaches nothing rather
@@ -136,7 +139,10 @@ func (h *Handler) show(w http.ResponseWriter, r *http.Request) {
 	// is compared against the rows this course already lists, so a note the
 	// course does not teach — and a reader who arrived from the desk carrying
 	// nothing — marks no row.
-	cover := pages.CourseCover{Here: vault.NormalizeNFC(r.URL.Query().Get(pages.CourseFromParam))}
+	cover := pages.CourseCover{
+		Here:     vault.NormalizeNFC(r.URL.Query().Get(pages.CourseFromParam)),
+		Finished: request.Finished,
+	}
 	cover.OpeningHTML, cover.OpeningLanguage = h.opening(request.Generation, rel, lang)
 	// The page that plays the course is offered only where it has something to
 	// play, which is asked of the same reading of each lesson that page makes.
@@ -147,6 +153,9 @@ func (h *Handler) show(w http.ResponseWriter, r *http.Request) {
 	}
 
 	view := pages.BuildPathView(current, &cover)
+	if request.Finished != nil {
+		view.FinishedAddress = mark.FinishedPath
+	}
 	view.Sidebar = pages.NewLibrarySidebar(shell, pages.LibraryCourses, "")
 	if err := pages.Syllabus(view, layouts.ChromeFromRequest(r, current.Title)).Render(r.Context(), w); err != nil {
 		h.log.Log(r.Context(), origin.WriteFailureLevel(r, err), "write course page", "path", rel, "error", err)

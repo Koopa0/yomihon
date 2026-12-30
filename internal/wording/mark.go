@@ -59,13 +59,22 @@ var BookmarkNotFound = both("這裡沒有書籤。", "There is no bookmark here.
 // the undo is not applied.
 var BookmarkMovedElsewhere = both("書籤已在別處改過，沒有復原。", "The bookmark was changed elsewhere, so it was not put back.")
 
+// FinishedControl names the control at the end of a note that says the reader
+// has read it to the end. It keeps its name while it is pressed: whether the
+// note is finished is the pressed state, and pressing again takes it back.
+var FinishedControl = both("讀完", "Mark finished")
+
+// FinishedSign is said, to a reader who cannot see the sign drawn beside it, of
+// a unit the reader has finished. It follows the title it belongs to in a link.
+var FinishedSign = both("已讀完", "Finished")
+
 // FinishedRefused is what a route answers when it will not say a note is
-// finished: a course that does not walk it, or more finished notes than the
-// file holds. The page wrote every field, and a reader cannot act on which.
+// finished: a path no note could carry, or more finished notes than the file
+// holds. The page wrote every field, and a reader cannot act on which.
 var FinishedRefused = both("這篇筆記無法標成讀完。", "That note could not be marked finished.")
 
 // FinishedUndoRefused is what a route answers when it will not say a note is
-// not finished: a course that does not walk it.
+// not finished: a path no note could carry.
 var FinishedUndoRefused = both("這篇筆記無法取消讀完。", "That note could not be marked unfinished.")
 
 // FinishedNotStored is what it answers when the shape was fine and the file

@@ -15,7 +15,7 @@ A vault's own words belong to that vault, not to this page: the note types and d
 | A Japanese sentence-pattern exercise | drill | 句型練習 | | the `lesson` package | `internal/drill` |
 | A note that lists notes by subject | index | 索引 | The page is at `/indexes`; the retired `/maps` answers with a permanent redirect. | map, moc, 地圖 | |
 | The optional rule file | rules | 規則 | `System/schemas/vault-schema.toml`. A vault needs none to be read. | contract, 契約 | `schema.Contract` and `Contract*` still carry the old word in code. |
-| A note its author says is unfinished | draft | 草稿 | A note whose frontmatter says `draft: true`. A finished note carries no word at all. | | `draft`, `schema.DraftField`, `wording.Draft` |
+| A note its author says is unfinished | draft | 草稿 | A note whose frontmatter says `draft: true`. A note without it carries no word at all. | | `draft`, `schema.DraftField`, `wording.Draft` |
 | Notes by date | journal | 日記 | | 日誌 | `Journal*` |
 | The page that lists findings | Health page | 整體狀況 | The page at `/health`. | health report, 健康報告, 健康頁 | `Health` |
 | A note `based_on` points at | source | 出自 | | based on, 來源 | `BasedOn` |
@@ -25,6 +25,7 @@ A vault's own words belong to that vault, not to this page: the note types and d
 | A question the reader no longer has | resolved | 已解決 | The control is 標為已解決. | | |
 | The reader's own writing | thought | 想法 | The control is "Write a note", 寫想法. A note of the reader's own that cites a source. | 留下自己的想法 | `thought`, `/thought/…` |
 | Where the reader stopped | bookmark | 書籤 | The control is "Add bookmark", 加書籤. One for each course and one for reading outside any course, kept on this device. The Home block that returns to it is "Continue reading", 繼續閱讀. | continuation, kept place, 待續位置 | `mark.Bookmark`, `/bookmark` (the retired `POST /marks` answers with a permanent redirect that keeps the method) |
+| A note the reader has read to the end | finished | 讀完 | The control at the end of a note is "Mark finished", 讀完, and pressing it again takes it back. A finished unit carries a sign, 已讀完, in its course and in the sidebar. Only the reader says it, nothing is counted from it, and it is kept on this device. | | `mark.Finished`, `/finished` |
 | Where the reader last was in a note | reading position | 閱讀位置 | Kept for each note without the reader pressing anything, in this browser's storage for this address; a note opens at it. The setting is "Reading position", 自動記閱讀位置. It is not the bookmark, which the reader adds and the server keeps. | place, resume, kept place, 記位置 | `yomihon_position`, `yomihon.positions`, `positions.js` |
 | The ground the light theme is set on | paper | 紙色 | One of three, stone (石紙), washi (和紙) or white (白); a daytime choice, since the dark theme is one paper of its own, the night lamp (夜燈). | background, 底色 | `yomihon_paper`, `data-paper` |
 | One problem the check reports | finding | 發現 | A problem that `yomihon check` and the Health page report about a note or the vault. | diagnostic, 診斷 | `judge.Finding` |

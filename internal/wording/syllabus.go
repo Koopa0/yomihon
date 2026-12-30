@@ -33,9 +33,8 @@ var ReadTheGuide = both("整篇筆記 ", "The whole note ")
 
 // The one verb a course offers: open the first unit, or go back to the
 // unit the reader added a bookmark in. They are the same act said two ways, and
-// which is true is decided by the place, never by anything the course knows
-// about what the reader has finished — a course has no such reading and says
-// no word about completion.
+// which is true is decided by the place, never by which units the reader has
+// finished: a unit can be finished and gone back to.
 //
 // The desk's own heading over the way back is ContinueReading, and this is
 // deliberately not it: that titles a row, this is pressed.

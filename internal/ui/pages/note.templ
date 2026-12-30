@@ -139,7 +139,12 @@ type NoteView struct {
 	// PlaceKept is whether the place the reader left off at is in this note.
 	// The control for keeping one then says so, so a reader who comes back to
 	// the note is told it already holds their place and not asked to guess.
-	PlaceKept       bool
+	PlaceKept bool
+	// FinishedAddress is where the page says the note is finished or is not,
+	// empty where this process keeps no such thing, and Finished whether the
+	// reader has said so.
+	FinishedAddress string
+	Finished        bool
 	QuestionAddress string
 	// Writable is why the reader's folder in the vault cannot be written to: empty
 	// when it can, else "link", "not_a_folder" or "read_only". Where it is not
@@ -203,7 +208,7 @@ templ Note(v NoteView, c layouts.Chrome) {
 		<div class="y-nav-scrim" data-nav-close></div>
 		<div class="y-shell">
 			@sidebar(v.sidebarWithContents(), c)
-			<main id="_y-main" tabindex="-1" class="y-main" { freshnessAttrs(&v, lang)... } { readAloudAttrs(v.BodyHTML, lang)... } data-preview-endpoint="/preview/">
+			<main id="_y-main" tabindex="-1" class="y-main" { finishedAttrs(v.FinishedAddress)... } { freshnessAttrs(&v, lang)... } { readAloudAttrs(v.BodyHTML, lang)... } data-preview-endpoint="/preview/">
 				@noteArticle(v, lang)
 			</main>
 		</div>
@@ -443,9 +448,28 @@ templ colophon(v NoteView, lang wording.Lang) {
 				@layouts.Icon("bookmark")
 				<span class="y-colophon__rule"></span>
 			</span>
+			@finishControl(v, lang)
 			@sequenceSteps(v, lang)
 			@colophonFoot(v, lang)
 		</footer>
+	}
+}
+
+// finishControl is where the reader says they have read the note to the end,
+// between the note's seal and the way on to the next. It is one button that
+// keeps its name and says by its pressed state whether the note is finished.
+// Its press is a request a form cannot make, so the page hides it until the
+// script has marked the document.
+templ finishControl(v NoteView, lang wording.Lang) {
+	if v.offersFinish() {
+		<div class="y-finish" data-finish-control={ v.RelPath } data-finish-failed={ wording.FinishedNotStored.In(lang) }>
+			<button class="y-xbtn y-finish__button" type="button" aria-pressed={ strconv.FormatBool(v.Finished) }>
+				@layouts.Icon("finished-off")
+				@layouts.Icon("finished")
+				{ wording.FinishedControl.In(lang) }
+			</button>
+			@layouts.Reply("y-finish__said", nil)
+		</div>
 	}
 }
 

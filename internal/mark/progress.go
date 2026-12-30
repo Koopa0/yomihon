@@ -257,20 +257,6 @@ func (s *Store) SetFinished(note string, finished bool) error {
 	})
 }
 
-// FinishedAt reports when the reader finished note, and whether they have.
-func (s *Store) FinishedAt(note string) (time.Time, bool, error) {
-	held, err := s.loadProgress()
-	if err != nil {
-		return time.Time{}, false, err
-	}
-	for i := range held.finished {
-		if held.finished[i].RelPath == note {
-			return held.finished[i].At, true, nil
-		}
-	}
-	return time.Time{}, false, nil
-}
-
 // FinishedNotes lists every note the reader has finished, the first they
 // finished first.
 func (s *Store) FinishedNotes() ([]Finished, error) {

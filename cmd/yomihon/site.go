@@ -158,6 +158,7 @@ func composeReadingSite(ctx context.Context, source *vault.Reader, configDir con
 	markAddress := ""
 	questionAddress := ""
 	var allMarks func() ([]machinemarks.Mark, error)
+	var finished func() map[string]bool
 	var figureApproved func(string, [sha256.Size]byte) (render.Approval, error)
 	var marks *mark.Store
 	var kept *mark.VaultMarks
@@ -184,6 +185,7 @@ func composeReadingSite(ctx context.Context, source *vault.Reader, configDir con
 		markAddress = mark.BookmarkPath
 		questionAddress = mark.QuestionPath
 		allMarks = kept.All
+		finished = finishedFrom(marks, log)
 		// Approvals are read, never written, by the reading server: only the
 		// approval command at a terminal writes them. A page and a frame ask
 		// on every request, so an approval or a revocation needs no restart.
@@ -214,12 +216,17 @@ func composeReadingSite(ctx context.Context, source *vault.Reader, configDir con
 		snap := store.Current().Capture()
 		captured := authority()
 		kept, marked := keptPlace()
+		var done map[string]bool
+		if finished != nil {
+			done = finished()
+		}
 		return course.RequestSnapshot{
 			Shell:      libraryShell(captured, snap),
 			Generation: snap,
 			Authority:  captured,
 			Kept:       kept,
 			Marked:     marked,
+			Finished:   done,
 		}
 	}
 
@@ -234,6 +241,7 @@ func composeReadingSite(ctx context.Context, source *vault.Reader, configDir con
 		MarkAddress:     markAddress,
 		QuestionAddress: questionAddress,
 		Marks:           allMarks,
+		Finished:        finished,
 		Kept:            kept,
 		FigureApproved:  figureApproved,
 		Log:             log,
@@ -279,6 +287,22 @@ func bookmarkFrom(marks *mark.Store, log *slog.Logger) func() (mark.Bookmark, bo
 			return mark.Bookmark{}, false
 		}
 		return kept, found
+	}
+}
+
+// finishedFrom reads the notes the reader has finished. A file that cannot be
+// read is logged and answers none, as the bookmark's does.
+func finishedFrom(marks *mark.Store, log *slog.Logger) func() map[string]bool {
+	return func() map[string]bool {
+		held, err := marks.FinishedNotes()
+		if err != nil {
+			log.Warn("read the finished notes", "directory", marks.Dir(), "error", err)
+		}
+		finished := make(map[string]bool, len(held))
+		for i := range held {
+			finished[held[i].RelPath] = true
+		}
+		return finished
 	}
 }
 
