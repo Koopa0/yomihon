@@ -48,7 +48,9 @@ explicit ruling from the maintainer on the issue.
    platform's configuration directory, outside the vault. `internal/mark` is the
    only package allowed to write at all, and inside a vault only through
    `internal/mark/machinefile`; a test in `internal/archlock` reads every
-   shipped file and fails on a write anywhere else.
+   shipped package and fails on a use of a name of the standard library or of
+   `golang.org/x/sys` that changes a file anywhere else, and on code it cannot
+   read.
 2. **Loopback only, no network call.** The listener binds `127.0.0.1` and only
    the port varies, through `YOMIHON_PORT`. The home directory, which
    `os.UserHomeDir` takes from `HOME` (`USERPROFILE` on Windows), is read in
@@ -58,12 +60,15 @@ explicit ruling from the maintainer on the issue.
    in logs. When no home directory can be found, the full path is shown.
    `os.UserConfigDir` already reads the same variable indirectly to find the
    configuration directory. Adding another variable, or another use of these
-   two, needs a ruling. A test in `cmd/yomihon` parses
-   every file the binary is built from, on each supported platform, and fails on
-   any other reach for the environment. The process opens no outbound
-   connection of any kind. A figure the owner approved runs scripts in the
-   browser that can reach the network; that is the one browser-side exception,
-   decided on 2026-11-12, and the threat model bounds it.
+   two, needs a ruling. A test in `internal/archlock` reads every shipped
+   package, on each system the release is built for, and fails on any other
+   read of the environment through `os`, `syscall` or `os/user`. The process
+   opens no outbound connection of any kind; the same test holds `net`,
+   `net/http` and `crypto/tls` to the names the server is built from, and
+   refuses a package that dials on its own. A figure the owner approved runs
+   scripts in the browser that can reach the network; that is the one
+   browser-side exception, decided on 2026-11-12, and the threat model bounds
+   it.
 3. **Withheld ground stays withheld.** What a rules file's `[privacy]` section
    withholds never reaches the output of a command an AI reads: `check`,
    `coverage`, `exists` and `marks`.
@@ -74,7 +79,7 @@ The interface speaks Traditional Chinese and English, and a reader chooses
 between them with one cookie. A sentence a reader sees is therefore not written
 where it is used: it lives in `internal/wording`, built from both languages at
 once with `both(zhHant, en)`, and resolved with `In` by the surface that knows
-who is reading. Three tests in `internal/archlock` hold that shape. One turns
+who is reading. Three checks in `internal/archlock` hold that shape. One turns
 red when a response carries a sentence written in its own source rather than
 taken from `internal/wording`; one when a phrase picks its language before the
 request says which; and one when a script carries Chinese or Japanese text of
@@ -343,10 +348,10 @@ When you want to write a list of note types, domains, or marks, it is already
 declared somewhere. `internal/schema` is the only package that reads
 `System/schemas/vault-schema.toml`, and the only importer of a TOML decoder; do
 not copy its enums or field lists anywhere else. A test in `internal/archlock`
-fails when a word the rules file owns — `lesson`, `concept`, `inbox`, `draft`,
-`ready`, `published` — stands as a whole string literal in the Go or templates
-this repository ships, outside `internal/schema`. When you feel the urge to
-write `if noteType == "lesson"`, the answer is already in `internal/schema`.
+fails when a word the rules file owns — `lesson`, `concept`, `draft` — stands
+as a whole string literal in the Go or templates this repository ships, outside
+`internal/schema`. When you feel the urge to write `if noteType == "lesson"`,
+the answer is already in `internal/schema`.
 
 ### Delete what your change made dead
 
