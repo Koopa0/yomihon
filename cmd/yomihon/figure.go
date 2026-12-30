@@ -90,10 +90,11 @@ func (stdio *figureIO) sayf(format string, args ...any) {
 	}
 }
 
-// faultf reports on errOut. A command that is already failing has no second
-// channel to report a failure of this one on.
+// faultf reports on errOut, as one line whatever name or tag it quotes. A
+// command that is already failing has no second channel to report a failure of
+// this one on.
 func (stdio *figureIO) faultf(format string, args ...any) {
-	_, _ = fmt.Fprintf(stdio.errOut, "yomihon: "+format+"\n", args...) //nolint:errcheck // an already-failing command has no second channel for a stderr failure
+	_, _ = fmt.Fprintf(stdio.errOut, "yomihon: %s\n", visibleLine(fmt.Sprintf(format, args...))) //nolint:errcheck // an already-failing command has no second channel for a stderr failure
 }
 
 // runFigureCommand answers approve-figure and revoke-figure. It exits 0 when
@@ -197,12 +198,12 @@ func approveFigure(ctx context.Context, source *vault.Reader, approvals *approva
 		return 1
 	}
 	if !inspection.Scripted() {
-		stdio.sayf(figureNoScriptFmt+"\n", rel)
+		stdio.sayf(figureNoScriptFmt+"\n", visibleLine(rel))
 		return 1
 	}
 	digest := hex.EncodeToString(inspection.Sum[:])
 	report := figure.Describe(data, &inspection)
-	stdio.sayf(figureReportFmt, rel, report.Size, digest, report.Scripts)
+	stdio.sayf(figureReportFmt, visibleLine(rel), report.Size, digest, report.Scripts)
 	stdio.list(figureReportAddresses, report.Addresses)
 	stdio.list(figureReportNames, report.Names)
 	stdio.sayf("%s\n\n", figureReportDisclaimer)
@@ -225,7 +226,7 @@ func approveFigure(ctx context.Context, source *vault.Reader, approvals *approva
 		stdio.faultf("%v", err)
 		return 2
 	}
-	stdio.sayf(figureApprovedFmt+"\n", rel, digest[:confirmDigits])
+	stdio.sayf(figureApprovedFmt+"\n", visibleLine(rel), digest[:confirmDigits])
 	return 0
 }
 
@@ -236,9 +237,9 @@ func revokeFigure(approvals *approval.Store, rel string, stdio *figureIO) int {
 		return 2
 	}
 	if revoked {
-		stdio.sayf(figureRevokedFmt+"\n", rel)
+		stdio.sayf(figureRevokedFmt+"\n", visibleLine(rel))
 	} else {
-		stdio.sayf(figureNothingToRevoke+"\n", rel)
+		stdio.sayf(figureNothingToRevoke+"\n", visibleLine(rel))
 	}
 	return 0
 }
@@ -314,6 +315,20 @@ func visibleScript(script string) string {
 	return b.String()
 }
 
+// visibleLine writes a name, an address or a tag as one line that shows every
+// character visibleScript escapes, a tab and a line break included.
+func visibleLine(text string) string {
+	var b strings.Builder
+	for _, r := range text {
+		if unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) {
+			b.WriteString(escapedRune(r))
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 // escapedRune writes a character as the JavaScript escape that names it.
 func escapedRune(r rune) string {
 	if r <= 0xFF {
@@ -333,6 +348,6 @@ func (stdio *figureIO) list(heading string, items []string) {
 		return
 	}
 	for _, item := range items {
-		stdio.sayf("    %s\n", item)
+		stdio.sayf("    %s\n", visibleLine(item))
 	}
 }

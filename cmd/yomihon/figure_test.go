@@ -176,6 +176,40 @@ func TestTheReportShowsEveryScriptAsItRuns(t *testing.T) {
 	}
 }
 
+// TestApprovalWritesNoNameTheTerminalActsOn: a figure's own name, the addresses
+// in it and the tag that refuses it are the file's words too, and one that moved
+// the cursor could redraw the lines above the prompt.
+func TestApprovalWritesNoNameTheTerminalActsOn(t *testing.T) {
+	t.Parallel()
+	root, configDir := approvalVault(t)
+	for name, content := range map[string]string{
+		"addressed.html":       "<p>x</p><script>go(\"https://evil.test/\x1b[2K\x1b[1A\u202e\")</script>",
+		"turned\u202elmth.html": approvalFigure,
+		"plain\u202e.html":      "<p>x</p>",
+		"refused.html":         "<meta http-equiv=\"re\x1b[2Kfresh\u202e\" content=\"0\"><p>x</p>",
+	} {
+		if err := os.WriteFile(filepath.Join(root, "Figures", name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ command, path, say string }{
+		{approveFigureCommand, "Figures/addressed.html", "\n    https://evil.test/\\x1b[2K\\x1b[1A\\u202e"},
+		{approveFigureCommand, "Figures/turned\u202elmth.html", "Path     Figures/turned\\u202elmth.html\n"},
+		{approveFigureCommand, "Figures/plain\u202e.html", "Figures/plain\\u202e.html has no inline script"},
+		{approveFigureCommand, "Figures/refused.html", "\\x1b[2kfresh\\u202e"},
+		{approveFigureCommand, "Figures/none\x1b[2K\n.html", "Figures/none\\x1b[2K\\x0a.html is not a file"},
+		{revokeFigureCommand, "Figures/none\x1b[2K.html", "Figures/none\\x1b[2K.html had no approval"},
+	} {
+		_, out, errOut := runApproval(t, root, configDir, true, "no\n", tc.command, tc.path)
+		if !strings.Contains(out+errOut, tc.say) {
+			t.Errorf("%s %q does not say %q:\n%q", tc.command, tc.path, tc.say, out+errOut)
+		}
+		if strings.ContainsAny(out+errOut, "\x1b\u202e") {
+			t.Errorf("%s %q hands the terminal a control or direction character:\n%q", tc.command, tc.path, out+errOut)
+		}
+	}
+}
+
 // TestTheReportBreaksLinesWhereScriptDoes: JavaScript ends a line at U+2028
 // and U+2029 as well as at a line feed, so a comment followed by one of them
 // ends there and the rest runs. The report shows the separator and starts a
