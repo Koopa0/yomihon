@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -1315,6 +1316,115 @@ func TestAVaultJustAddedWhosePortIsHeldIsNotKeptInTheList(t *testing.T) {
 	}
 	if r.mountOf(again.ID) == nil {
 		t.Errorf("%s is listed and not served", again.Path)
+	}
+}
+
+// A folder's name is the reader's to choose: whatever it is, the folder is
+// served at the address printed for it.
+func TestAFolderWhoseNameHoldsDoubledSpacesIsServedAtTheAddressPrinted(t *testing.T) {
+	t.Parallel()
+	root := filepath.Join(t.TempDir(), "My  Notes")
+	if err := os.Mkdir(root, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	writeRecoverySiteFixture(t, root)
+	r := startRunning(t, t.TempDir(), root, someFreePort(t))
+	address := r.address(t)
+	eventually(t, "the vault to be read", func() bool {
+		status, body, _ := httpGet(t, address, "/")
+		return status == http.StatusOK && !strings.Contains(body, "data-scanning")
+	})
+}
+
+// blockConfiguration puts a file where yomihon's own directory would be made, so
+// that nothing can be written there, whoever runs the test.
+func blockConfiguration(t *testing.T, configDir string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(configDir, "yomihon"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Reading is the product, so a folder is read where nothing can be kept, on the
+// port asked for.
+func TestAFolderIsReadWhenItCannotBeAddedToTheList(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name  string
+		block func(t *testing.T, configDir string) (root string)
+	}{
+		{"nothing can be written under the configuration directory", func(t *testing.T, configDir string) string {
+			t.Helper()
+			blockConfiguration(t, configDir)
+			return newVaultFolder(t)
+		}},
+		{"the folder's name is not text the list can hold", func(t *testing.T, _ string) string {
+			t.Helper()
+			if runtime.GOOS == "windows" {
+				t.Skip("Windows writes the name down as valid text")
+			}
+			root := t.TempDir() + string(filepath.Separator) + "caf\xe9"
+			if err := os.Mkdir(root, 0o750); err != nil {
+				t.Skipf("this filesystem does not keep a name that is not UTF-8: %v", err)
+			}
+			writeRecoverySiteFixture(t, root)
+			return root
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			configDir := t.TempDir()
+			root := test.block(t, configDir)
+			start := someFreePort(t)
+			r := startRunning(t, configDir, root, start)
+			address := r.address(t)
+			if want := addressOf(start); address != want {
+				t.Errorf("the folder is at %s, want the port asked for, %s", address, want)
+			}
+			eventually(t, "the vault to be read", func() bool {
+				status, body, _ := httpGet(t, address, "/")
+				return status == http.StatusOK && !strings.Contains(body, "data-scanning")
+			})
+			if !strings.Contains(r.log.String(), "level=WARN") {
+				t.Errorf("nothing says that the folder is not in the list:\n%s", r.log.String())
+			}
+			if err := r.stop(t); err != nil {
+				t.Errorf("stopping = %v, want a clean end", err)
+			}
+		})
+	}
+}
+
+// A list that can be read and no longer written still says where each vault is,
+// and the reader's address for the folder stays good.
+func TestAListedVaultKeepsItsAddressWhenTheListCannotBeWritten(t *testing.T) {
+	t.Parallel()
+	configDir := t.TempDir()
+	start := someFreePort(t)
+	store := listOf(t, configDir)
+	folders := []string{newVaultFolder(t), newVaultFolder(t)}
+	for _, root := range folders {
+		if _, _, err := store.Add(root, start, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A directory in the lock's place cannot be opened as the lock is, whoever
+	// runs the test.
+	lock := filepath.Join(configDir, "yomihon", "vaults.lock")
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(lock, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	r := startRunning(t, configDir, folders[1], start)
+	entry := idOf(t, store, folders[1])
+	if got, want := r.address(t), addressOfEntry(&entry); got != want {
+		t.Errorf("the folder is at %s, want where the list has it, %s", got, want)
+	}
+	if other := idOf(t, store, folders[0]); r.mountOf(other.ID) == nil {
+		t.Errorf("%s is listed and not served", other.Path)
 	}
 }
 

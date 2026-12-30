@@ -450,9 +450,15 @@ func (h *host) serveOne(ctx context.Context, stop func(), cfg *config, out io.Wr
 	if err != nil {
 		return err
 	}
-	_, resolved, err := vault.ResolveRoot(cfg.root)
+	return h.serveAlone(ctx, stop, cfg.root, listener, out)
+}
+
+// serveAlone serves the one vault on a port already held, with no list.
+func (h *host) serveAlone(ctx context.Context, stop func(), root string, listener net.Listener, out io.Writer) error {
+	h.store = nil
+	_, resolved, err := vault.ResolveRoot(root)
 	if err != nil {
-		return errors.Join(err, listener.Close())
+		return errors.Join(rootRefusal(root, err), listener.Close())
 	}
 	entry := vaults.Entry{ID: confdir.VaultID(resolved), Path: resolved, Name: shell.VaultName(resolved)}
 	if tcp, ok := listener.Addr().(*net.TCPAddr); ok {
@@ -496,13 +502,19 @@ func (h *host) serveListed(ctx context.Context, stop func(), cfg *config, out io
 	// so that recording the folder does not take our own listener for another
 	// program's.
 	h.store.Hold(start)
+	typed, added, err := h.record(cfg.root, start)
+	if operatorFault(err) != nil {
+		return errors.Join(err, listener.Close())
+	}
+	if err != nil {
+		// Reading is the product and the list is a convenience on top of it, so a
+		// folder the list cannot take is read all the same, on the port in hand.
+		h.log.Warn("could not add the folder to the list of vaults; reading this folder alone", "error", err)
+		return h.serveAlone(ctx, stop, cfg.root, listener, out)
+	}
 	serveCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	typed, added, err := h.record(cfg.root, start)
-	if err != nil {
-		return errors.Join(err, listener.Close())
-	}
 	if err = h.store.WriteInstance(vaults.Instance{PID: os.Getpid(), Port: start, Started: time.Now().UTC()}); err != nil {
 		h.log.Warn("could not record that yomihon is running; a second yomihon will not find this one", "error", err)
 	}
@@ -515,7 +527,11 @@ func (h *host) serveListed(ctx context.Context, stop func(), cfg *config, out io
 	list, err := h.store.List()
 	if err != nil {
 		h.log.Warn("could not read the list of vaults; serving the one just given", "error", err)
-		list = []vaults.Entry{typed}
+	}
+	// The vault just given is served whatever the list says of it by now: another
+	// process may have taken it out, or the list may not have been readable.
+	if !slices.ContainsFunc(list, func(e vaults.Entry) bool { return e.ID == typed.ID }) {
+		list = append(list, typed)
 	}
 	held, err := h.mountAll(serveCtx, list, typed.ID, start, listener)
 	if err != nil {
@@ -574,26 +590,31 @@ func (h *host) mountAll(ctx context.Context, list []vaults.Entry, typedID string
 
 // record puts the folder in the list and answers its entry. A vault already
 // listed keeps its port; a new one is given the starting port if no vault is on
-// it, and the next free one if one is.
+// it, and the next free one if one is. Where the list can be read and not
+// written, a vault it already holds is answered from it, so that the address the
+// reader has for it stays good. A folder that cannot be found, or that overlaps
+// the configuration directory, is a refusal; any other error means only that the
+// folder is not in the list.
 func (h *host) record(root string, start int) (entry vaults.Entry, added bool, err error) {
 	_, resolved, err := vault.ResolveRoot(root)
 	if err != nil {
-		return vaults.Entry{}, false, err
+		return vaults.Entry{}, false, rootRefusal(root, err)
 	}
 	typed, added, err := h.store.Add(resolved, start, time.Now())
-	if err != nil {
-		return vaults.Entry{}, false, addError(err)
+	if err == nil {
+		return typed, added, nil
 	}
-	return typed, added, nil
-}
-
-// addError is what a folder the list would not take is answered with: a refusal
-// the reader can act on when the folder overlaps the configuration directory.
-func addError(err error) error {
 	if _, overlaps := errors.AsType[*confdir.OverlapError](err); overlaps {
-		return &refusal{cause: err, msg: err.Error()}
+		return vaults.Entry{}, false, &refusal{cause: err, msg: err.Error()}
 	}
-	return fmt.Errorf("add the folder to the list of vaults: %w", err)
+	if list, listErr := h.store.List(); listErr == nil {
+		id := confdir.VaultID(resolved)
+		if i := slices.IndexFunc(list, func(e vaults.Entry) bool { return e.ID == id }); i >= 0 {
+			h.log.Warn("could not record the read in the list of vaults", "vault", resolved, "error", err)
+			return list[i], false, nil
+		}
+	}
+	return vaults.Entry{}, false, err
 }
 
 // unlistIfNew takes the vault just given out of the list when err says its first
@@ -671,13 +692,13 @@ func (h *host) giveFolder(ctx context.Context, cfg *config, running vaults.Insta
 		return &refusal{msg: fmt.Sprintf("yomihon is already running on port %d (process %d) and serves every vault in the list, so YOMIHON_PORT=%d cannot start a second one; "+
 			"open the folder without YOMIHON_PORT to give it to that one, or stop it first", running.Port, running.PID, cfg.startPort())}
 	}
-	_, resolved, err := vault.ResolveRoot(cfg.root)
-	if err != nil {
+	entry, added, err := h.record(cfg.root, running.Port)
+	if operatorFault(err) != nil {
 		return err
 	}
-	entry, added, err := h.store.Add(resolved, running.Port, time.Now())
 	if err != nil {
-		return addError(err)
+		return &refusal{cause: err, msg: fmt.Sprintf("yomihon is already running on port %d (process %d), and the folder could not be added to the list of vaults it serves (%v); "+
+			"set YOMIHON_PORT=0 to read the folder on its own", running.Port, running.PID, err)}
 	}
 	err = h.handOff(ctx, entry.ID, out)
 	if !errors.Is(err, errNotTaken) {
@@ -685,7 +706,7 @@ func (h *host) giveFolder(ctx context.Context, cfg *config, running vaults.Insta
 	}
 	if added {
 		if _, rmErr := h.store.Remove(entry.ID); rmErr != nil {
-			h.log.Warn("could not take the folder out of the list again", "folder", resolved, "error", rmErr)
+			h.log.Warn("could not take the folder out of the list again", "folder", entry.Path, "error", rmErr)
 		}
 	}
 	return &refusal{msg: fmt.Sprintf("%s says yomihon is running (process %d, port %d) but it did not take the folder within %s, and the folder was not added to the list; "+

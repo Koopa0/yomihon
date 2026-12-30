@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"os"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/koopa0/yomihon/internal/mark/confdir"
 	"github.com/koopa0/yomihon/internal/mark/vaults"
+	"github.com/koopa0/yomihon/internal/vault"
 )
 
 func main() {
@@ -252,6 +254,20 @@ func operatorFault(err error) error {
 	return nil
 }
 
+// rootRefusal is what a reader is told of a folder that cannot be opened to be
+// read: that there is none, or why it could not be looked at.
+func rootRefusal(root string, err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return notAFolder(root)
+	}
+	if fault, ok := errors.AsType[*fs.PathError](err); ok {
+		return &refusal{cause: err, msg: fmt.Sprintf("%q could not be read: %v", root, fault.Err)}
+	}
+	return &refusal{cause: err, msg: fmt.Sprintf("%q could not be read: %v", root, err)}
+}
+
+func notAFolder(root string) error { return &refusal{msg: fmt.Sprintf("%q is not a folder", root)} }
+
 func loadConfig(root string) (config, error) {
 	cfg := config{root: root, port: os.Getenv("YOMIHON_PORT")}
 	cfg.portSet = cfg.port != ""
@@ -265,10 +281,19 @@ func loadConfig(root string) (config, error) {
 	}
 	info, err := os.Stat(cfg.root) // #nosec G703 -- root is the operator's own vault path from local config
 	if err != nil {
-		return config{}, fmt.Errorf("vault root: %w", err)
+		return config{}, rootRefusal(cfg.root, err)
 	}
 	if !info.IsDir() {
-		return config{}, fmt.Errorf("vault root %q is not a directory", cfg.root)
+		return config{}, notAFolder(cfg.root)
+	}
+	// Opened once here, so that a folder this user may not read is refused before
+	// it is listed and before an address is printed for it.
+	source, err := vault.Open(cfg.root)
+	if err != nil {
+		return config{}, rootRefusal(cfg.root, err)
+	}
+	if err = source.Close(); err != nil {
+		return config{}, fmt.Errorf("close vault source: %w", err)
 	}
 	port, err := strconv.Atoi(cfg.port)
 	if err != nil || port < 0 || port > 65535 {

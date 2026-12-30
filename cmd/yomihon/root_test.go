@@ -2,6 +2,9 @@ package main
 
 import (
 	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -180,5 +183,30 @@ func TestDispatch(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A folder that is not there, is a file or may not be read is a slip of the operator's, told
+// in a line that names it and not as a failure of the program.
+func TestAFolderThatCannotBeReadIsRefusedByName(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	note := filepath.Join(dir, "Q.md")
+	if err := os.WriteFile(note, []byte("# Q\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	refused := []string{filepath.Join(dir, "nowhere"), note}
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+		locked := filepath.Join(dir, "locked")
+		if err := os.Mkdir(locked, 0o000); err != nil {
+			t.Fatal(err)
+		}
+		refused = append(refused, locked)
+	}
+	for _, root := range refused {
+		_, err := loadConfig(root)
+		if fault := operatorFault(err); fault == nil || !strings.Contains(fault.Error(), strconv.Quote(root)) {
+			t.Errorf("loadConfig(%q) = %v, want a refusal that names the folder", root, err)
+		}
 	}
 }

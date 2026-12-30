@@ -34,6 +34,7 @@ var commandHelp = map[string]string{
 		"A folder you read joins the list of vaults, each on a port of its own, the\n" +
 		"first on the one above and the others above that. While a yomihon is\n" +
 		"running, yomihon <dir> gives it the folder and prints the folder's address.\n" +
+		"Where the list cannot be written the folder is read on its own.\n" +
 		"\n" +
 		"A file larger than 1 MiB is not read as characters: the page names the\n" +
 		"bytes. An in-place rewrite that keeps the same\n" +
