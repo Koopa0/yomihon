@@ -2005,6 +2005,9 @@ html[data-js][data-arrival='kept'] .y-main {
   font-size: var(--fs-ed-14);
   line-height: round(1.66em, 1px);
   margin: var(--sp-block) 0 0;
+
+  /* Only a run longer than a cell may be wide is broken. */
+  overflow-wrap: break-word;
   width: 100%;
 }
 
@@ -5544,8 +5547,7 @@ html {
 
 /* These scroll in a box of their own, so no break is made inside them. */
 .y-prose pre,
-.y-prose .mermaid-diagram,
-.y-prose table {
+.y-prose .mermaid-diagram {
   overflow-wrap: normal;
 }
 
@@ -6157,7 +6159,8 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
     overflow-x: visible;
   }
 
-  /* Paper prints no shadow, so a table's rules are lines. */
+  /* Paper prints no shadow, so a table's rules are lines, and it cannot be
+     scrolled, so a head wraps. */
   .y-prose .y-tablewrap {
     border-block: 1px solid var(--rule-double);
     box-shadow: none;
@@ -6166,6 +6169,7 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
   .y-prose th {
     border-bottom: 1px solid var(--line-strong);
     box-shadow: none;
+    white-space: normal;
   }
 
   .y-prose .figure-embed__print {
