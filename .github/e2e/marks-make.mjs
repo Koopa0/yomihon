@@ -90,6 +90,8 @@ await page.evaluate(() => {
   const last = [...document.querySelectorAll('.y-prose p')].find((element) => element.textContent.includes('Omicron passage'));
   scrollBy({ top: last.getBoundingClientRect().top - innerHeight + 40, behavior: 'instant' });
 });
+await choose(page, 'Omicron passage is the last');
+assert.ok(await page.evaluate(() => document.querySelector('[data-marks-toolbar]').getBoundingClientRect().bottom <= innerHeight), 'the toolbar is below the window');
 const omicron = await begin(page, 'Omicron passage is the last');
 assert.ok(await page.evaluate(() => document.querySelector('.y-mfield').getBoundingClientRect().bottom <= innerHeight), 'the field opens below the window');
 // Nor is it under a phone's keyboard, which comes up after it.

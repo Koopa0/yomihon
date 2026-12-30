@@ -1360,7 +1360,10 @@ export function initMarks() {
     const slot = slotFor(prose, range.endContainer);
     if (toolbar.parentNode !== slot.parent || toolbar.nextSibling !== slot.before) slot.parent.insertBefore(toolbar, slot.before);
     toolbar.hidden = false;
-    setBar(toolbar, last.right - toolbar.offsetWidth / 2, last.bottom + 8);
+    // Under the last line, or over it where the window ends there.
+    const under = last.bottom + 8;
+    const top = under + toolbar.offsetHeight <= innerHeight ? under : last.top - 8 - toolbar.offsetHeight;
+    setBar(toolbar, last.right - toolbar.offsetWidth / 2, top);
   }
 
   function readSelection() {
