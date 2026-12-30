@@ -130,26 +130,28 @@ var commandHelp = map[string]string{
 		"second note under a withheld note's own name.\n",
 	openCommand: "Usage: yomihon " + openCommand + " [--root <dir>] [--format json|human] [--adopt <earlier path>] [--export]\n" +
 		"\n" +
-		"Lists the marks in a vault: the questions you marked, and the notes of\n" +
-		"the rules' answer type that still declare draft: true — newest first,\n" +
-		"as My marks shows them. The old name, left-open, still works.\n" +
+		"Lists the marks in a vault: the questions you marked, and your thoughts that\n" +
+		"still declare draft: true — newest first, as My marks shows them. The old\n" +
+		"name, left-open, still works.\n" +
 		"\n" +
-		"Marks are kept on this machine, one set per folder, found by the folder's\n" +
-		"path as it is spelled: this reads the set that yomihon serve kept for the\n" +
-		"same folder. A mark whose note or heading is gone is still listed, with lost\n" +
-		"saying which and its anchor left empty; nothing here removes it. A mark in a\n" +
-		"folder the rules leave out of the scan is not listed.\n" +
+		"Marks are in the vault, under reader-notes/.yomihon/marks/, one file for each\n" +
+		"computer, and go where the vault goes. A mark whose note or heading is gone is\n" +
+		"still listed, with lost saying which and its anchor left empty; nothing here\n" +
+		"removes it. A mark in a folder the rules leave out of the scan is not listed.\n" +
 		"\n" +
 		"Writes one JSON object per line when the output is not a terminal, and a\n" +
 		"human list when it is; --format decides instead of the terminal.\n" +
 		"\n" +
-		"A folder that moved has no marks, because they are found by its path.\n" +
+		"Bookmarks and the notes finished are kept on this computer instead, found by\n" +
+		"the folder's path as it is spelled, so a folder that moved has none of them.\n" +
 		"--adopt takes the path it had, as an absolute path spelled as it was, and\n" +
-		"brings across what was kept for it before the list is made: the marks, the\n" +
-		"bookmarks and the notes finished, but only those on a note this folder holds\n" +
-		"and the rules let be read. What was kept for the earlier path is not changed\n" +
-		"or removed, and running it again brings across only what is not here yet.\n" +
-		"It is the one thing this command writes, and only under the reader's own\n" +
+		"brings them across before the list is made, together with any marks kept on\n" +
+		"this computer for that path, but only those on a note this folder holds and\n" +
+		"the rules let be read. Where a folder still stands at the earlier path, its\n" +
+		"rules are asked as well. What was kept for the earlier path is not changed or\n" +
+		"removed. Running it again brings back a bookmark or a finished note cleared\n" +
+		"here since, and not a mark removed here. It is the one thing this command\n" +
+		"writes: this computer's own file of marks in the vault, and the reader's own\n" +
 		"configuration directory.\n" +
 		"\n" +
 		"Nothing under a directory the rules withhold from agent-facing output\n" +
@@ -160,17 +162,18 @@ var commandHelp = map[string]string{
 		"script is not recognised. Plain words that only share a withheld note's\n" +
 		"file name are listed as written.\n" +
 		"Nothing says how much was left out. When no question is listed, one line\n" +
-		"on stderr says only whether a marks file was found. The rules have to\n" +
-		"declare [privacy] before anything is listed at all.\n" +
+		"on stderr says only whether a marks file was found. A folder with no rules\n" +
+		"file withholds nothing; a rules file has to declare [privacy] before anything\n" +
+		"is listed.\n" +
 		"\n" +
 		"A list that leaves out what could not be read would read as complete, so an\n" +
-		"unreadable marks file stops this command, and so does a note outside\n" +
-		"withheld ground that could not be read or whose frontmatter could not be.\n" +
-		"That is any such note, whatever its type: the command names it, and once\n" +
-		"it is mended the command runs again.\n" +
+		"unreadable marks file stops this command, and so does a note or a folder\n" +
+		"outside withheld ground that could not be read. A note there whose frontmatter\n" +
+		"could not be read, or one larger than 1 MiB, may be a thought still open: the\n" +
+		"list is given without it, and one line on stderr names it.\n" +
 		"\n" +
 		"Exits 0 with the list, an empty one included, and 2 when the command itself\n" +
-		"could not run, an unreadable marks file or note included.\n" +
+		"could not run, an unreadable marks file, note or folder included.\n" +
 		"\n" +
 		"--export is the one way this command prints what you wrote. It writes every\n" +
 		"highlight, thought and question as Markdown to standard output, for you to\n" +
