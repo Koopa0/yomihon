@@ -262,6 +262,11 @@ export function initMarksLayout(prose) {
   };
   new ResizeObserver(resized).observe(prose);
   addEventListener('resize', resized);
+  // A sheet of paper has no margin, so what stands there is printed in the text.
+  addEventListener('beforeprint', () => {
+    for (const item of prose.querySelectorAll(SET)) drop(item);
+  });
+  addEventListener('afterprint', schedule);
   document.fonts?.ready.then(() => relayout({ settle: true }));
   layout();
 

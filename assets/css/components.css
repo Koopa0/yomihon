@@ -6237,6 +6237,12 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
     display: none;
   }
 
+  /* A printer leaves grounds out, so a highlight is a line under its words. */
+  .y-prose .y-mark:is([data-state='highlight'], [data-state='thought']) {
+    text-decoration: underline 1px solid var(--outline);
+    text-underline-offset: 0.2em;
+  }
+
   .y-prose .mat {
     --mat-floor: 0%;
     background: none;
@@ -6291,6 +6297,12 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
   .y-slotactions,
   .y-pager,
   .y-months,
+  .y-notetools,
+  .y-slotcard [data-question-control],
+  .y-seg,
+  .y-listfilter,
+  .y-choices,
+  .y-mstatus,
   .y-ribbon {
     display: none !important;
   }
@@ -6388,10 +6400,16 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
   .y-prose .mermaid-diagram,
   .y-prose table,
   .y-prose tr,
+  .y-mnote,
+  .y-openitem,
   .y-slotcard,
   .y-steps,
   .y-findings tr {
     break-inside: avoid;
+  }
+
+  .y-mnote {
+    break-before: avoid;
   }
 
   .y-title,

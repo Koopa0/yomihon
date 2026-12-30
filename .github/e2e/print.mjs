@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 
 import { baseUrl as BASE } from './support/base.mjs';
+import { openMarks } from './support/marks.mjs';
+import { done } from './support/open.mjs';
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
@@ -23,6 +25,8 @@ try {
   for (const [path, selectors] of [
     ['/notes/Notes/Reading%20flow.md', ['.y-header', '.y-related', '.y-colophon__foot', '.y-margin__act', '.y-predict', 'nav.y-steps:not(.y-steps--course)']],
     ['/notes/Examples/code-copy.go', ['.y-crumbs', '.y-metarow']],
+    ['/notes/Writing/lessons/japanese/L01.md', ['.y-notetools']],
+    ['/marks', ['.y-choices']],
     ['/courses/Maps/listen.md', ['.y-cover__open', '.y-syl-read']],
   ]) {
     await on('screen', path);
@@ -50,4 +54,15 @@ try {
 } finally {
   await browser.close();
 }
-console.log('PASS print');
+
+// A sheet has no margin: a note beside its words is printed after them, and is
+// back beside them once the sheet is out.
+const { page: marked } = await openMarks({ marks: [{ kind: 'thought', quote: 'Delta passage', body: 'A thought beside it.' }] });
+await marked.locator('.y-mnote[data-lifted]').waitFor();
+await marked.evaluate(() => addEventListener('beforeprint', () => {
+  document.body.dataset.printed = String(document.querySelectorAll('.y-mnote[data-lifted]').length);
+}));
+await marked.pdf();
+assert.equal(await marked.locator('body').getAttribute('data-printed'), '0', 'a note is printed beyond the edge of the sheet');
+await marked.locator('.y-mnote[data-lifted]').waitFor();
+await done('print');
