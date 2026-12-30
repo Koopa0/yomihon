@@ -163,9 +163,9 @@ func TestVaultsRemoveTakesOneOutByNameOrByPathAndKeepsItsMarks(t *testing.T) {
 	}
 }
 
-// A yomihon that is running serves a vault taken out of the list until it ends,
+// A vault taken out of the list is served until the yomihon that serves it ends,
 // so removing one says so, and only while one is running.
-func TestVaultsRemoveSaysAYomihonThatIsRunningStillServesIt(t *testing.T) {
+func TestVaultsRemoveSaysTheVaultMayStillBeServedWhileAYomihonRuns(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name    string
@@ -189,7 +189,7 @@ func TestVaultsRemoveSaysAYomihonThatIsRunningStillServesIt(t *testing.T) {
 				t.Fatalf("exit %d, stdout %q, stderr %q", exit, stdout, stderr)
 			}
 			if said := strings.Contains(stdout, stillServed); said != tt.running {
-				t.Errorf("said that it is still served: %t, want %t\n%s", said, tt.running, stdout)
+				t.Errorf("said that it may still be served: %t, want %t\n%s", said, tt.running, stdout)
 			}
 		})
 	}

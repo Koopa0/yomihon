@@ -53,8 +53,8 @@ var commandHelp = map[string]string{
 		removeVerb + " takes one out of the list. Its marks stay where they are, and are there\n" +
 		"when the folder is read again. A folder is added by reading it: yomihon <dir>.\n" +
 		"\n" +
-		"Both work with or without a running yomihon. One that is running goes on\n" +
-		"serving a removed vault until it stops.\n",
+		"Both work with or without a running yomihon. One that serves a vault goes on\n" +
+		"serving it after it is removed, until you stop yomihon.\n",
 	versionCommand: "Usage: yomihon " + versionCommand + "\n" +
 		"\n" +
 		"Prints the version of this yomihon and the system it was built for, as\n" +

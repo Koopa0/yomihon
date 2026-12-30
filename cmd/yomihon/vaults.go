@@ -22,9 +22,10 @@ const vaultsCommand = "vaults"
 
 const removeVerb = "remove"
 
-// stillServed is said after a removal while a yomihon is running, which serves
-// every vault it started with or was given until it ends.
-const stillServed = "The yomihon that is running serves it until you stop it.\n"
+// stillServed is said after a removal while a yomihon is running: a vault it
+// serves is served until it ends. It may not serve this one, whose port was taken
+// or whose folder it refused, which is a reason to remove a vault.
+const stillServed = "If the yomihon that is running serves it, it does until you stop yomihon.\n"
 
 // vaultsLine is one vault as the command prints it as JSON.
 type vaultsLine struct {
