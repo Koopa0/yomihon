@@ -7,15 +7,13 @@ package wording
 var HealthTitle = both("整體狀況", "Health")
 
 // HealthAllClear lists what was checked, because a page reporting nothing is
-// otherwise indistinguishable from a page that checked nothing. It also names
-// what this page does not cover, and where that is checked instead.
+// otherwise indistinguishable from a page that checked nothing. What it says of
+// frontmatter has to hold in a folder with no rules file too, where only
+// whether the frontmatter can be read is checked.
 var HealthAllClear = both(
-	"這一頁檢查的項目目前都沒有問題：筆記之間的連結都有目標，每篇筆記都有別的筆記連過來，沒有名字被兩個檔案同時使用。frontmatter 少了必填欄位不歸這一頁管——那些請跑 ",
-	"Everything this page checks is clear: every link between notes has a target, another note links to every note, and no name is claimed by two files. Frontmatter missing a required field is not this page's business — for those, run ",
+	"這一頁檢查的項目目前都沒有問題：筆記之間的連結都有目標，每篇筆記都有別的筆記連過來，沒有名字被兩個檔案同時使用，frontmatter 也沒有檢查出問題。",
+	"Everything this page checks is clear: every link between notes has a target, another note links to every note, no name is claimed by two files, and nothing wrong was found in the notes' frontmatter.",
 )
-
-// HealthAllClearAfterCommand closes that sentence after the command it names.
-var HealthAllClearAfterCommand = both("。", ".")
 
 // The lede over unreadable files, which changes with whether a complete read
 // has ever happened. The reader needs to know how old the rest of the page is.

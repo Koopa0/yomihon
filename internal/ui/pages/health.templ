@@ -141,7 +141,7 @@ templ Health(v HealthView, c layouts.Chrome) {
 					<h1 class="y-title">{ wording.HealthTitle.In(c.Lang) }</h1>
 					if v.clean() {
 						@nothingToShow(nothingNotice{Kind: "health"}) {
-							<p>{ wording.HealthAllClear.In(c.Lang) }<code lang="en">yomihon check</code>{ wording.HealthAllClearAfterCommand.In(c.Lang) }</p>
+							<p>{ wording.HealthAllClear.In(c.Lang) }</p>
 						}
 						@healthCoverage(v, c)
 					} else {
