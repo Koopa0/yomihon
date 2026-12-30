@@ -287,7 +287,7 @@ func TestReadAloudTextDropsATrailingBlockAddress(t *testing.T) {
 		{
 			name: "the same paragraph, the address on a later line",
 			body: "<!-- read-aloud: ja -->\n" + spoken + "\nあしたは晴れです。 ^rain-1-1\n",
-			want: spokenPlain + "\nあしたは晴れです。",
+			want: spokenPlain + "あしたは晴れです。",
 			keep: []string{spoken, `<span id="^rain-1-1"></span>`},
 			drop: []string{`data-tts="` + spokenPlain + "\nあしたは晴れです。 ^rain-1-1"},
 		},

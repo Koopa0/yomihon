@@ -569,6 +569,7 @@ func (r *Pipeline) renderBody(input *bodyInput, allowEmbed embedPolicy, page *co
 	r.resolveMarkdownLinks(doc, input.path, col)
 	markHeadingNotes(doc)
 	pairFolds(doc, src, marks)
+	joinEastAsianLines(doc, src, marks)
 	doc.SetAttributeString(footnoteRegionAttr, []byte(region))
 	doc.SetAttributeString(footnoteLangAttr, []byte(page.lang))
 	attachHighlightReporter(doc, col)

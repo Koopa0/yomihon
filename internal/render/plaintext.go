@@ -104,6 +104,7 @@ func PlainBlocks(body string) (plain string, blocks []Block, fenceRanges [][2]in
 func plainSourceBlocks(body, source string, rewritten *rewrittenLines, emissions *[]sourceEmission, insertions *[]int) (plain string, blocks []Block, fenceRanges [][2]int) {
 	src := []byte(source)
 	doc := plainParser.Parse(text.NewReader(src))
+	joinEastAsianLines(doc, src, nil)
 
 	w := plainWalk{blockVerbatim: true, blockContext: true, rewritten: rewritten, emissions: emissions, insertions: insertions}
 	if err := ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
