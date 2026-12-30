@@ -27,45 +27,47 @@ var ErrOwnPath = errors.New("that path is this vault's own")
 // copied or renamed by hand is the one way the two can disagree.
 var ErrOtherVault = errors.New("what is kept for that path records another folder")
 
-// Adopt brings the bookmarks and the finished notes the reader kept for the
-// vault at old, the path it had before it moved, into this vault's own, with
-// the ledger of what this machine wrote there, and answers the marks kept
-// there, for this vault's marks to take in (VaultMarks.TakeIn): they belong in
-// the vault's machine files, which a Store does not write, and the earlier
-// files of marks are only ever read. A vault's directory under the
-// configuration directory is named from its path, so a vault that moved is a
-// vault with none of these until they are brought across.
+// ErrEarlierUnreadable is an ErrUnreadable about what is kept for the path Adopt
+// was given, and not about this vault's own files.
+var ErrEarlierUnreadable = fmt.Errorf("%w for the earlier path", ErrUnreadable)
+
+// Adopt brings the bookmarks, the finished notes and the marks kept on this
+// computer for the vault at old, the path it had before it moved, into this
+// vault's own. A vault's directory under the configuration directory is named
+// from its path, so a vault that moved has its marks, which are in the vault,
+// and none of the rest until it is brought across.
 //
 // admit is asked, for each note a thing names, whether this vault holds that
-// note and lets it be read. What it refuses stays where it was. That is the
-// whole of what is left behind: a mark on a note this vault has not got has
-// nowhere to be drawn, and a mark on ground this vault withholds must not
-// reach an output through a list that was never asked about it. A nil admit
-// refuses every mark, bookmark and finished note.
+// note and lets it be read. What it refuses stays where it was, whatever kind
+// of file it is kept in: a mark on a note this vault has not got has nowhere to
+// be drawn, and one on ground this vault withholds must not reach an output
+// through a list that was never asked about it. A nil admit refuses everything.
 //
-// The ledger is not a list and admit is not asked of it: it is this machine's
-// record of what it wrote into the vault's own files of marks, which moved
-// with the vault, and it is carried whole, byte for byte, so that this machine
-// goes on under the machine id it wrote them under (ledger.Carry). It is
-// carried only into a vault that has no ledger of its own; one that has keeps
-// it, and the earlier ledger stays where it was.
+// The ledger of the earlier path, with the machine id this computer wrote its
+// marks there under, is gone on with only in the vault it was kept for (see
+// machinemarks.Marks.Adopt); for any other folder it is read for its marks.
 //
 // The old directory is only read, never changed, so the same call can be made
-// again and brings across only what was not. Where this vault already has a
+// again and brings across only what is not here. Where this vault already has a
 // bookmark for the same course, or a finished note, its own stays. old has to
 // be absolute: the files record the path they were made for, and it is that
 // record Adopt checks old against, so a path as the record spells it is the
-// path to give. Bookmarks and finished notes that would pass their bound
-// refuse the whole call with ErrInvalid, and nothing is written.
-func (s *Store) Adopt(old string, admit func(relPath string) bool) ([]machinemarks.Mark, error) {
+// path to give. What would pass its bound refuses the whole call with
+// ErrInvalid, and nothing is written.
+func (vm *VaultMarks) Adopt(ctx context.Context, old string, admit func(relPath string) bool) error {
+	s := vm.store
 	theirs, err := s.earlier(old)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if admit == nil {
 		admit = func(string) bool { return false }
 	}
-	err = s.exclusive(func() error {
+	marks, err := vm.Marks()
+	if err != nil {
+		return err
+	}
+	return s.exclusive(func() error {
 		held, loadErr := s.loadProgress()
 		if loadErr != nil {
 			return loadErr
@@ -74,27 +76,15 @@ func (s *Store) Adopt(old string, admit func(relPath string) bool) ([]machinemar
 		if len(merged.bookmarks) > maxBookmarks || len(merged.finished) > maxFinished {
 			return fmt.Errorf("%w: what is kept for that path does not fit beside what is kept here", ErrInvalid)
 		}
-		if changed {
-			if saveErr := s.saveProgress(merged); saveErr != nil {
-				return saveErr
-			}
+		adoptErr := marks.Adopt(ctx, &theirs.marks, admit)
+		if errors.Is(adoptErr, machinemarks.ErrLimit) {
+			return fmt.Errorf("%w: the marks kept for that path do not fit beside those kept here: %w", ErrInvalid, adoptErr)
 		}
-		// The store's methods take no context, so the ledger's lock is waited
-		// for as long as confdir.LockWait, as the store's own is.
-		_, carryErr := s.ledger().Carry(context.Background(), theirs.dir)
-		return carryErr
+		if adoptErr != nil || !changed {
+			return adoptErr
+		}
+		return s.saveProgress(merged)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(theirs.marks, func(m machinemarks.Mark) bool { return !admit(m.Path) }), nil
-}
-
-// ledger is this vault's ledger. Nothing Adopt asks of it is said in a log: a
-// carry compacts nothing, and a temporary file a stopped compaction left that
-// it could not remove is said by the next process that records a line.
-func (s *Store) ledger() *ledger.Ledger {
-	return ledger.Open(s.dir, slog.New(slog.DiscardHandler))
 }
 
 // earlier is what was kept for the vault at old, or the reason there is none to
@@ -112,30 +102,31 @@ func (s *Store) earlier(old string) (earlierFiles, error) {
 	if err != nil {
 		return earlierFiles{}, err
 	}
-	earlierStore := &Store{dir: oldDir, vaultRoot: old}
-	theirs, found, err := earlierStore.read()
+	theirs, found, err := (&Store{dir: oldDir, vaultRoot: old}).read()
 	if err != nil {
+		if errors.Is(err, ErrUnreadable) {
+			err = fmt.Errorf("%w: %w", ErrEarlierUnreadable, err)
+		}
 		return earlierFiles{}, err
 	}
 	// A ledger is kept too: a vault whose marks are all in its machine files
 	// has nothing else for the earlier path. Reading it writes nothing.
-	lines, changed, err := earlierStore.ledger().Events()
+	lines, changed, err := ledger.Open(oldDir, slog.New(slog.DiscardHandler)).Events()
 	if err != nil {
-		return earlierFiles{}, fmt.Errorf("%w: the ledger: %w", ErrUnreadable, err)
+		return earlierFiles{}, fmt.Errorf("%w: the ledger: %w", ErrEarlierUnreadable, err)
 	}
 	if !found && len(lines) == 0 && changed == 0 {
 		return earlierFiles{}, ErrNothingKept
 	}
-	theirs.dir = oldDir
+	theirs.marks.Dir, theirs.marks.Events = oldDir, lines
 	return theirs, nil
 }
 
-// earlierFiles is everything the reader has for one vault, and the directory it
-// is in.
+// earlierFiles is everything the reader has for one vault under the
+// configuration directory.
 type earlierFiles struct {
-	marks    []machinemarks.Mark
+	marks    machinemarks.Earlier
 	progress progress
-	dir      confdir.Dir
 }
 
 // read is what this store's directory holds, converted where it is in a file an
@@ -145,7 +136,7 @@ type earlierFiles struct {
 // directory that has only those is taken by its name.
 func (s *Store) read() (held earlierFiles, found bool, err error) {
 	var recorded string
-	if held.marks, recorded, _, err = s.loadMarks(); err != nil {
+	if held.marks.Marks, recorded, _, err = s.loadMarks(); err != nil {
 		return earlierFiles{}, false, err
 	}
 	if held.progress, err = s.loadProgress(); err != nil {
@@ -156,7 +147,7 @@ func (s *Store) read() (held earlierFiles, found bool, err error) {
 			return earlierFiles{}, false, ErrOtherVault
 		}
 	}
-	found = len(held.marks) > 0 || len(held.progress.bookmarks) > 0 || len(held.progress.finished) > 0
+	found = len(held.marks.Marks) > 0 || len(held.progress.bookmarks) > 0 || len(held.progress.finished) > 0
 	return held, found, nil
 }
 

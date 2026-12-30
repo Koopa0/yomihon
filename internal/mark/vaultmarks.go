@@ -303,20 +303,14 @@ func (vm *VaultMarks) Close() error {
 	return err
 }
 
-// TakeIn takes into the vault's machine files the marks an adoption brought
-// from the vault's earlier path (Store.Adopt): those no machine file holds, a
-// deleted mark included, and that are not the same act as a mark there. Marks
-// that would pass the limit are refused whole with ErrInvalid. ctx bounds its
-// waits for the locks.
-func (vm *VaultMarks) TakeIn(ctx context.Context, adopted []machinemarks.Mark) error {
+// TakeIn takes the marks of this vault's earlier file into its machine files,
+// as the first write of any kind does. ctx bounds its waits for the locks.
+func (vm *VaultMarks) TakeIn(ctx context.Context) error {
 	marks, err := vm.Marks()
 	if err != nil {
 		return err
 	}
-	_, err = marks.TakeIn(ctx, adopted)
-	if errors.Is(err, machinemarks.ErrLimit) {
-		return fmt.Errorf("%w: the marks kept for that path do not fit beside those kept here: %w", ErrInvalid, err)
-	}
+	_, err = marks.Restore(ctx)
 	return err
 }
 

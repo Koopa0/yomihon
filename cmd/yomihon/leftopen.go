@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -116,12 +117,14 @@ var (
 // was given is the caller's own, and the directory it looked in spells the
 // home directory, so neither is repeated.
 var (
-	errOpenAdoptRelative = errors.New("--adopt takes the folder's earlier path, as an absolute path; nothing was adopted")
-	errOpenAdoptOwn      = errors.New("the path given to --adopt is this folder's own; nothing was adopted")
-	errOpenAdoptNothing  = errors.New("no marks are kept for the path given to --adopt; nothing was adopted")
-	errOpenAdoptOther    = errors.New("what is kept for the path given to --adopt records another folder; nothing was adopted")
-	errOpenAdoptFull     = errors.New("what is kept for the path given to --adopt does not fit beside the marks kept for this folder; nothing was adopted")
-	errOpenAdoptFailed   = errors.New("the marks for the path given to --adopt could not be adopted")
+	errOpenAdoptRelative   = errors.New("--adopt takes the folder's earlier path, as an absolute path; nothing was adopted")
+	errOpenAdoptOwn        = errors.New("the path given to --adopt is this folder's own; nothing was adopted")
+	errOpenAdoptNothing    = errors.New("no marks are kept for the path given to --adopt; nothing was adopted")
+	errOpenAdoptOther      = errors.New("what is kept for the path given to --adopt records another folder; nothing was adopted")
+	errOpenAdoptFull       = errors.New("what is kept for the path given to --adopt does not fit beside the marks kept for this folder; nothing was adopted")
+	errOpenAdoptUnreadable = errors.New("what is kept for the path given to --adopt cannot be read; nothing was adopted")
+	errOpenAdoptRules      = errors.New("the rules of the folder at the path given to --adopt cannot be read, so what they withhold is unknown; nothing was adopted")
+	errOpenAdoptFailed     = errors.New("the marks for the path given to --adopt could not be adopted")
 )
 
 // openAdoptedNotice is the one line said of an adoption that went through. It
@@ -421,21 +424,20 @@ func (r *openRequest) adoptEarlier(ctx context.Context, source *vault.Reader, sn
 	if notApart := r.configDir.Classify(r.root); notApart != nil {
 		return false, fmt.Errorf("%w; nothing was adopted", notApart)
 	}
+	allowedThere, err := earlierRules(ctx, r.adopt)
+	if err != nil {
+		return false, err
+	}
 	store, err := mark.Open(r.configDir, vaultRoot)
 	if err != nil {
 		return false, errOpenAdoptFailed
 	}
-	marks, err := store.Adopt(r.adopt, func(rel string) bool {
+	kept := mark.OpenVaultMarks(store, source, slog.New(slog.DiscardHandler))
+	adoptErr := kept.Adopt(ctx, r.adopt, func(rel string) bool {
 		_, held := snap.Note(rel)
-		return held && allowed(rel)
+		return held && allowed(rel) && allowedThere(rel)
 	})
-	if err == nil {
-		// The marks belong in the vault's own files, where they are read from, so
-		// they are taken in now, where the reader asked for the adoption.
-		reader := mark.OpenVaultMarks(store, source, slog.New(slog.DiscardHandler))
-		takeErr := reader.TakeIn(ctx, marks)
-		err = errors.Join(takeErr, reader.Close())
-	}
+	err = errors.Join(adoptErr, kept.Close())
 	switch {
 	case err == nil:
 		return true, nil
@@ -445,12 +447,42 @@ func (r *openRequest) adoptEarlier(ctx context.Context, source *vault.Reader, sn
 		return false, errOpenAdoptNothing
 	case errors.Is(err, mark.ErrOtherVault):
 		return false, errOpenAdoptOther
+	case errors.Is(err, mark.ErrEarlierUnreadable):
+		return false, errOpenAdoptUnreadable
 	case errors.Is(err, mark.ErrUnreadable):
 		return false, errOpenMarksUnreadable
 	case errors.Is(err, mark.ErrInvalid):
 		return false, errOpenAdoptFull
 	default:
 		return false, errOpenAdoptFailed
+	}
+}
+
+// earlierRules is what the rules file of the folder at the earlier path lets be
+// said, when one is still there: a folder that was copied rather than moved
+// keeps the rules its marks were made under, and what they withhold is not
+// brought into a folder that withholds nothing. With no folder there, or none
+// with rules of its own, there is nothing more to ask.
+func earlierRules(ctx context.Context, earlier string) (allowed func(rel string) bool, err error) {
+	everything := func(string) bool { return true }
+	source, err := vault.Open(earlier)
+	if errors.Is(err, fs.ErrNotExist) {
+		return everything, nil
+	}
+	if err != nil {
+		return nil, errOpenAdoptRules
+	}
+	defer closeRefused(source)
+	gate, err := egress.Open(ctx, source, judge.LinkTargets)
+	switch {
+	case err == nil:
+		return gate.Allows, nil
+	case ctx.Err() != nil:
+		return nil, ctx.Err()
+	case errors.Is(err, egress.ErrUnavailable):
+		return nil, errOpenAdoptRules
+	default:
+		return everything, nil
 	}
 }
 

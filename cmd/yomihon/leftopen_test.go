@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -1228,6 +1229,66 @@ func TestMarksAdoptBringsAcrossNothingThisFolderWithholdsOrHasNot(t *testing.T) 
 	}
 }
 
+// The marks a folder has in its own machine file come from it as the older
+// file's do, one by one under the rules: a path the reader gave may be another
+// folder's, and its ledger holds every mark of that folder, those on ground it
+// withholds among them.
+func TestMarksAdoptTakesNoWithheldMarkOutOfAnotherFoldersLedger(t *testing.T) {
+	t.Parallel()
+	const secret = "SECRET thought"
+	for _, tt := range []struct {
+		name string
+		make func(t *testing.T, root string)
+	}{
+		{"a folder without the notes and without rules", func(*testing.T, string) {}},
+		{"a folder that holds the note and withholds it", func(t *testing.T, root string) {
+			t.Helper()
+			putOpenThoughtFile(t, root, schema.ContractRelPath, leftOpenContract)
+			putOpenThoughtFile(t, root, "Private/Secret plan.md", "# Secret plan\n\n## Hidden heading\n\nwords\n")
+		}},
+		{"a folder that holds the note and has no rules", func(t *testing.T, root string) {
+			t.Helper()
+			putOpenThoughtFile(t, root, "Private/Secret plan.md", "# Secret plan\n\n## Hidden heading\n\nwords\n")
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			other, root, configDir := t.TempDir(), t.TempDir(), t.TempDir()
+			for _, dir := range []string{other, root} {
+				putOpenThoughtFile(t, dir, "Source.md", "# Source\n\n## Chapter\n\nwords\n")
+			}
+			putOpenThoughtFile(t, other, schema.ContractRelPath, leftOpenContract)
+			putOpenThoughtFile(t, other, "Private/Secret plan.md", "# Secret plan\n\n## Hidden heading\n\nwords\n")
+			putOpenThoughtFile(t, other, "NotHere.md", "# NotHere\n")
+			keptMarks{t: t, root: other, config: configDir}.keep(
+				machinemarks.Mark{Kind: machinemarks.Question, Path: "Source.md", Anchor: "chapter", At: leftOpenDay(1)},
+				machinemarks.Mark{Kind: machinemarks.Question, Path: "Private/Secret plan.md", Anchor: "hidden-heading", At: leftOpenDay(2)},
+				machinemarks.Mark{Kind: machinemarks.Thought, Path: "Private/Secret plan.md", Anchor: "hidden-heading", Quote: "words", Body: secret, At: leftOpenDay(3)},
+				machinemarks.Mark{Kind: machinemarks.Thought, Path: "NotHere.md", Quote: "NotHere", Body: secret, At: leftOpenDay(4)},
+			)
+			tt.make(t, root)
+
+			listed := leftOpen(t, root, configDir, "--adopt", vaultNameOf(t, other), "--format", "json")
+			exported := leftOpen(t, root, configDir, "--export")
+			if listed.exit != 0 || exported.exit != 0 {
+				t.Fatalf("exits %d and %d: %s%s", listed.exit, exported.exit, listed.stderr, exported.stderr)
+			}
+			if !strings.Contains(listed.stdout, `"path":"Source.md"`) {
+				t.Errorf("the question on a note both folders hold did not come across:\n%s", listed.stdout)
+			}
+			written := map[string]string{"the list": listed.stdout, "the export": exported.stdout}
+			maps.Copy(written, treeBytes(t, filepath.Join(root, "reader-notes")))
+			for where, text := range written {
+				for _, word := range []string{secret, "Secret plan", "hidden-heading", "NotHere"} {
+					if strings.Contains(text, word) {
+						t.Errorf("caught: %s holds %q, which did not belong to this folder:\n%s", where, word, text)
+					}
+				}
+			}
+		})
+	}
+}
+
 // Adopting takes the marks into the vault's own machine files, so the reader
 // folder is where it writes in the vault, and nowhere else: not a note, not the
 // rules, and not the earlier marks.
@@ -1304,11 +1365,24 @@ func TestMarksAdoptRefusesWhatItCannotAdoptWithoutNamingAPath(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	damagedRoot := filepath.Join(t.TempDir(), "damaged")
+	damagedDir := nameMarksDir(t, configDir, damagedRoot)
+	if err = os.MkdirAll(damagedDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(damagedDir, "progress.json"), []byte("not a file this wrote"), 0o600); err != nil { // #nosec G703 -- fixture path under t.TempDir
+		t.Fatal(err)
+	}
+	unruledRoot := vaultNameOf(t, t.TempDir())
+	putOpenThoughtFile(t, unruledRoot, schema.ContractRelPath, "not a rules file")
+
 	for _, tt := range []struct {
 		name string
 		path string
 		want error
 	}{
+		{"an earlier file that cannot be read", damagedRoot, errOpenAdoptUnreadable},
+		{"a folder whose rules cannot be read", unruledRoot, errOpenAdoptRules},
 		{"a relative path", filepath.Join("earlier", "vault"), errOpenAdoptRelative},
 		{"this folder's own path", own, errOpenAdoptOwn},
 		{"a path with no marks kept for it", filepath.Join(t.TempDir(), "never"), errOpenAdoptNothing},

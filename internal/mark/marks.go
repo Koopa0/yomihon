@@ -246,7 +246,7 @@ func (h *Handler) readable(w http.ResponseWriter, r *http.Request, write bool) (
 		// A change addressed to a mark that only the earlier file has takes the
 		// earlier marks in first, as the first write of any kind does, and is
 		// then made on what was taken in.
-		if err = h.vaultMarks.TakeIn(writeContext(r), nil); err != nil {
+		if err = h.vaultMarks.TakeIn(writeContext(r)); err != nil {
 			h.refuse(w, r, err, "take in the earlier marks")
 			return machinemarks.Entry{}, false
 		}

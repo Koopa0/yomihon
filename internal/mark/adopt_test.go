@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,8 +17,8 @@ import (
 
 	"github.com/koopa0/yomihon/internal/mark"
 	"github.com/koopa0/yomihon/internal/mark/confdir"
-	"github.com/koopa0/yomihon/internal/mark/ledger"
 	"github.com/koopa0/yomihon/internal/mark/machinemarks"
+	"github.com/koopa0/yomihon/internal/mark/marktest"
 	"github.com/koopa0/yomihon/internal/vault"
 )
 
@@ -47,16 +48,16 @@ func movedVault(t *testing.T) aMovedVault {
 	return v
 }
 
-// adopt is what the marks command does when it is asked to adopt: Adopt, and
-// the vault's marks taking in the marks it answers.
+// adopt is what the marks command does when it is asked to adopt.
 func (v aMovedVault) adopt(t *testing.T, admit func(string) bool) error {
 	t.Helper()
-	marks, err := v.now.Adopt(v.oldRoot, admit)
-	if err != nil {
-		return err
-	}
+	return v.adoptFrom(t, v.oldRoot, admit)
+}
+
+func (v aMovedVault) adoptFrom(t *testing.T, old string, admit func(string) bool) error {
+	t.Helper()
 	kept := v.kept(t)
-	return errors.Join(kept.TakeIn(t.Context(), marks), kept.Close())
+	return errors.Join(kept.Adopt(t.Context(), old, admit), kept.Close())
 }
 
 // kept is the marks of the vault at the path it has now.
@@ -121,8 +122,8 @@ func (v aMovedVault) keepEverything(t *testing.T) {
 }
 
 // directoryBytes is every file of dir by name, for telling that nothing in it
-// changed or appeared. The lock is left out: the first change makes it, empty,
-// and it stays whether the change writes anything or not.
+// changed or appeared. The locks are left out: the first change makes each,
+// empty, and it stays whether the change writes anything or not.
 func directoryBytes(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
@@ -134,7 +135,7 @@ func directoryBytes(t *testing.T, dir string) map[string]string {
 	}
 	held := map[string]string{}
 	for _, entry := range entries {
-		if entry.Name() == "marks.lock" {
+		if strings.HasSuffix(entry.Name(), ".lock") {
 			continue
 		}
 		data, err := os.ReadFile(filepath.Join(dir, entry.Name())) // #nosec G304 -- a file of this test's own temporary directory
@@ -361,9 +362,11 @@ func TestAdoptWithNoAdmitterBringsNothingAndWritesNothing(t *testing.T) {
 	t.Parallel()
 	v := movedVault(t)
 	v.keepEverything(t)
-	marks, err := v.now.Adopt(v.oldRoot, nil)
-	if err != nil || len(marks) != 0 {
-		t.Fatalf("Adopt = %v, %v; want no marks", marks, err)
+	if err := v.adopt(t, nil); err != nil {
+		t.Fatalf("Adopt: %v", err)
+	}
+	if held := v.inVault(t); len(held) != 0 {
+		t.Errorf("%d marks came across", len(held))
 	}
 	if held := directoryBytes(t, v.now.Dir()); len(held) != 0 {
 		t.Errorf("a refused adoption left %d files", len(held))
@@ -391,21 +394,20 @@ func TestAdoptRefusesWhatCannotBeAdoptedAndNamesNoPath(t *testing.T) {
 		`{"version":1,"vault":`+strconv.Quote(emptiedRoot)+`,"bookmarks":[]}`)
 
 	tests := []struct {
-		name  string
-		store *mark.Store
-		path  string
-		want  error
+		name string
+		path string
+		want error
 	}{
-		{"a relative path", v.now, filepath.Join("before", "notes"), mark.ErrInvalid},
-		{"this vault's own path", v.old, v.oldRoot, mark.ErrOwnPath},
-		{"a path nothing is kept for", v.now, filepath.Join(roots, "never"), mark.ErrNothingKept},
-		{"a directory that holds nothing", v.now, emptiedRoot, mark.ErrNothingKept},
-		{"a directory that records another folder", v.now, copiedRoot, mark.ErrOtherVault},
+		{"a relative path", filepath.Join("before", "notes"), mark.ErrInvalid},
+		{"this vault's own path", v.newRoot, mark.ErrOwnPath},
+		{"a path nothing is kept for", filepath.Join(roots, "never"), mark.ErrNothingKept},
+		{"a directory that holds nothing", emptiedRoot, mark.ErrNothingKept},
+		{"a directory that records another folder", copiedRoot, mark.ErrOtherVault},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := tt.store.Adopt(tt.path, admitEverything)
+			err := v.adoptFrom(t, tt.path, admitEverything)
 			if !errors.Is(err, tt.want) {
 				t.Fatalf("Adopt(%q) = %v, want %v", tt.path, err, tt.want)
 			}
@@ -424,8 +426,8 @@ func TestAdoptFindsTheDirectoryOfAnyCleanSpellingOfThePath(t *testing.T) {
 	v.keepEverything(t)
 	spelled := v.oldRoot + string(filepath.Separator)
 	spelled = filepath.Join(spelled, "..", filepath.Base(v.oldRoot)) + string(filepath.Separator)
-	if marks, err := v.now.Adopt(spelled, admitEverything); err != nil || len(marks) == 0 {
-		t.Fatalf("Adopt(%q) = %v, %v; want the marks kept there", spelled, marks, err)
+	if err := v.adoptFrom(t, spelled, admitEverything); err != nil || len(v.inVault(t)) == 0 {
+		t.Fatalf("Adopt(%q) = %v; want the marks kept there", spelled, err)
 	}
 }
 
@@ -474,6 +476,9 @@ func TestAdoptOfMarksThatWouldPassTheBoundTakesNoneIn(t *testing.T) {
 	if held := v.inVault(t); slices.ContainsFunc(held, func(m machinemarks.Mark) bool { return m.ID == question.ID }) {
 		t.Error("the mark that does not fit was taken in")
 	}
+	if _, found := bookmarkFor(t, v.now, mark.NoCourse); found {
+		t.Error("the bookmark came across from an adoption that was refused")
+	}
 }
 
 // A file that cannot be read is reported and left, on either side: a damaged
@@ -485,8 +490,8 @@ func TestAdoptWithAnUnreadableFileReportsItAndWritesNothing(t *testing.T) {
 		v := movedVault(t)
 		v.keepEverything(t)
 		writeFile(t, marksPath(v.old), `{"version":9,"vault":"x","marks":[]}`)
-		if _, err := v.now.Adopt(v.oldRoot, admitEverything); !errors.Is(err, mark.ErrUnreadable) {
-			t.Fatalf("Adopt = %v, want ErrUnreadable", err)
+		if err := v.adopt(t, admitEverything); !errors.Is(err, mark.ErrEarlierUnreadable) {
+			t.Fatalf("Adopt = %v, want ErrEarlierUnreadable", err)
 		}
 		if held := directoryBytes(t, v.now.Dir()); len(held) != 0 {
 			t.Errorf("%d files were written beside an unreadable one", len(held))
@@ -498,8 +503,8 @@ func TestAdoptWithAnUnreadableFileReportsItAndWritesNothing(t *testing.T) {
 		v.keepEverything(t)
 		writeFile(t, progressPath(v.now), `not a file this wrote`)
 		before := directoryBytes(t, v.now.Dir())
-		if _, err := v.now.Adopt(v.oldRoot, admitEverything); !errors.Is(err, mark.ErrUnreadable) {
-			t.Fatalf("Adopt = %v, want ErrUnreadable", err)
+		if err := v.adopt(t, admitEverything); !errors.Is(err, mark.ErrUnreadable) || errors.Is(err, mark.ErrEarlierUnreadable) {
+			t.Fatalf("Adopt = %v, want an ErrUnreadable that is not about the earlier path", err)
 		}
 		if diff := cmp.Diff(before, directoryBytes(t, v.now.Dir())); diff != "" {
 			t.Errorf("an unreadable file was built over (-before +after):\n%s", diff)
@@ -545,74 +550,130 @@ func TestAdoptWritesFilesThatNameThisVaultAndKeepTheirTimes(t *testing.T) {
 	}
 }
 
-// ledgerOf is the ledger of the vault at root in config.
-func ledgerOf(t *testing.T, config, root string) (l *ledger.Ledger, file string) {
+// ledgerOf is the file of the ledger of the vault at root in config.
+func ledgerOf(t *testing.T, config, root string) string {
 	t.Helper()
 	dir, err := confdir.VaultDir(confdir.At(config), root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ledger.Open(dir, slog.New(slog.DiscardHandler)), dir.Join("ledger.jsonl")
+	return dir.Join("ledger.jsonl")
 }
 
-// A vault that moved carries the ledger of what this machine wrote at the
-// earlier path, byte for byte, so this machine goes on under the machine id it
-// had there. A ledger is something kept: an earlier path that has only a
-// ledger is not one with nothing to adopt. Adopting again changes nothing, and
-// the earlier ledger is left as it was.
-func TestAdoptCarriesTheLedgerOfTheEarlierPath(t *testing.T) {
-	t.Parallel()
+// aVaultWithMarks is a vault at its old path with a machine file of its own: a
+// question on Notes/source.md, and a thought on Notes/private.md.
+func aVaultWithMarks(t *testing.T) aMovedVault {
+	t.Helper()
 	v := movedVault(t)
-	earlier, earlierFile := ledgerOf(t, v.config, v.oldRoot)
-	for _, e := range []*ledger.Event{
-		{Kind: "header", ID: "1f3a9c07", Process: "7a1f03d2"},
-		{Kind: ledger.KindMark, Machine: "1f3a9c07", Process: "7a1f03d2", Mark: "m1", Content: []byte(`{"mark":{"id":"m1","body":"words"}}`)},
-	} {
-		if _, err := earlier.Record(t.Context(), e); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.MkdirAll(v.oldRoot, 0o750); err != nil {
+		t.Fatal(err)
 	}
-	before := contents(t, earlierFile)
-	now, nowFile := ledgerOf(t, v.config, v.newRoot)
+	thought := aHighlight()
+	thought.Kind, thought.Body, thought.Path = machinemarks.Thought, "a private thought", "Notes/private.md"
+	marktest.Leave(t, v.oldRoot, confdir.At(v.config), *aQuestion(), *thought)
+	return v
+}
+
+// moveVault puts the old vault's folder where the new one is.
+func (v aMovedVault) moveVault(t *testing.T) {
+	t.Helper()
+	if err := os.Remove(v.newRoot); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(v.oldRoot, v.newRoot); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func notPrivate(rel string) bool { return rel != "Notes/private.md" }
+
+// A vault that moved goes on with the ledger of what this machine wrote at the
+// earlier path, byte for byte, so this machine keeps the machine id it had
+// there; a mark on withheld ground that is in the vault's file already is no
+// reason not to. Adopting again changes nothing, and the earlier ledger is left
+// as it was.
+func TestAdoptCarriesTheLedgerOfAVaultThatMoved(t *testing.T) {
+	t.Parallel()
+	v := aVaultWithMarks(t)
+	earlier, now := ledgerOf(t, v.config, v.oldRoot), ledgerOf(t, v.config, v.newRoot)
+	before := contents(t, earlier)
+	v.moveVault(t)
+	files := tree(t, v.newRoot)
 	for i := range 2 {
-		if _, err := v.now.Adopt(v.oldRoot, admitEverything); err != nil {
+		if err := v.adopt(t, notPrivate); err != nil {
 			t.Fatalf("Adopt %d of an earlier path with only a ledger: %v", i+1, err)
 		}
-		if got := contents(t, nowFile); got != before {
+		if got := contents(t, now); got != before {
 			t.Fatalf("after Adopt %d this vault's ledger is %q, want the earlier one byte for byte", i+1, got)
 		}
 	}
-	if carried, _, err := now.Events(); err != nil || len(carried) != 2 || carried[1].Mark != "m1" {
-		t.Errorf("the carried ledger reads %v, %v; want its two lines", carried, err)
+	if diff := cmp.Diff(files, tree(t, v.newRoot)); diff != "" {
+		t.Errorf("Adopt changed the file of marks the vault moved with (-before +after):\n%s", diff)
 	}
-	if got := contents(t, earlierFile); got != before {
+	if got := contents(t, earlier); got != before {
 		t.Error("Adopt changed the earlier ledger")
 	}
 }
 
-// A vault that has written a ledger of its own since it moved keeps it: the
-// earlier one is not merged into it, and stays where it was.
-func TestAdoptKeepsTheLedgerThisVaultHas(t *testing.T) {
+// A folder that is not the vault the ledger was kept for takes none of the
+// ledger, and of its marks only those that are admitted.
+func TestAdoptTakesOnlyAdmittedMarksOutOfALedgerThatIsNotThisVaults(t *testing.T) {
 	t.Parallel()
-	v := movedVault(t)
-	v.keepEverything(t)
-	earlier, _ := ledgerOf(t, v.config, v.oldRoot)
-	if _, err := earlier.Record(t.Context(), &ledger.Event{Kind: "header", ID: "1f3a9c07"}); err != nil {
-		t.Fatal(err)
-	}
-	now, nowFile := ledgerOf(t, v.config, v.newRoot)
-	if _, err := now.Record(t.Context(), &ledger.Event{Kind: "header", ID: "2b4d6f80"}); err != nil {
-		t.Fatal(err)
-	}
-	mine := contents(t, nowFile)
-	marks, err := v.now.Adopt(v.oldRoot, admitEverything)
-	if err != nil {
+	v := aVaultWithMarks(t)
+	if err := v.adopt(t, notPrivate); err != nil {
 		t.Fatalf("Adopt: %v", err)
 	}
-	if got := contents(t, nowFile); got != mine {
-		t.Errorf("Adopt changed the ledger this vault has to %q, want %q", got, mine)
+	if held := v.inVault(t); len(held) != 1 || held[0].Path != "Notes/source.md" {
+		t.Errorf("the marks that came across are %+v, want the one that is admitted", held)
 	}
-	if len(marks) != 3 {
-		t.Errorf("Adopt answered %d marks beside the kept ledger, want 3", len(marks))
+	files := directoryBytes(t, v.now.Dir())
+	maps.Copy(files, tree(t, v.newRoot))
+	for name, data := range files {
+		if strings.Contains(data, "private") {
+			t.Errorf("%s holds what was refused: %s", name, data)
+		}
+	}
+}
+
+// A copy of a vault is not the vault: what was marked in the vault since, where
+// the copy does not admit it, does not reach the copy's file of marks through
+// the ledger the two were copied from.
+func TestAdoptIntoACopyLeavesWhatWasMarkedInTheVaultSince(t *testing.T) {
+	t.Parallel()
+	v := aVaultWithMarks(t)
+	if err := os.CopyFS(v.newRoot, os.DirFS(v.oldRoot)); err != nil {
+		t.Fatal(err)
+	}
+	since := aHighlight()
+	since.ID, since.Kind, since.Path, since.Body = markID(20), machinemarks.Thought, "Notes/private.md", "written since"
+	marktest.Leave(t, v.oldRoot, confdir.At(v.config), *since)
+	if err := v.adopt(t, notPrivate); err != nil {
+		t.Fatalf("Adopt: %v", err)
+	}
+	for name, data := range tree(t, v.newRoot) {
+		if strings.Contains(data, "written since") {
+			t.Errorf("%s holds a mark that was refused", name)
+		}
+	}
+}
+
+// A vault that has written a ledger of its own since it moved keeps it, and has
+// the marks of the earlier one beside its own.
+func TestAdoptKeepsTheLedgerThisVaultHas(t *testing.T) {
+	t.Parallel()
+	v := aVaultWithMarks(t)
+	own := aQuestion()
+	own.ID, own.Anchor = markID(10), "section-two"
+	marktest.Leave(t, v.newRoot, confdir.At(v.config), *own)
+	now := ledgerOf(t, v.config, v.newRoot)
+	mine := contents(t, now)
+	if err := v.adopt(t, admitEverything); err != nil {
+		t.Fatalf("Adopt: %v", err)
+	}
+	if got := contents(t, now); !strings.HasPrefix(got, mine) {
+		t.Errorf("Adopt changed the ledger this vault has to %q, want what it adds after %q", got, mine)
+	}
+	if held := v.inVault(t); len(held) != 3 {
+		t.Errorf("%d marks are kept, want this vault's own and the two of the earlier path", len(held))
 	}
 }

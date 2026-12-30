@@ -118,7 +118,7 @@ func TestToggleRefusesAMarkInConflict(t *testing.T) {
 // An adoption takes in only the marks no machine has: a taken-in mark that was
 // then deleted stays deleted, a mark in the same place as the reader's own is
 // not taken for a second, and taking the same in again writes nothing.
-func TestTakeInTakesInOnlyWhatIsNew(t *testing.T) {
+func TestAdoptTakesInOnlyWhatIsNew(t *testing.T) {
 	t.Parallel()
 	a := newClone(t, "A")
 	old := []Mark{thought(1, "first"), thought(2, "second")}
@@ -130,8 +130,9 @@ func TestTakeInTakesInOnlyWhatIsNew(t *testing.T) {
 	a.put(here, nil)
 	same := here
 	same.ID = mid(6)
-	adopted := []Mark{thought(1, "first"), thought(4, "arrived with an adoption"), same}
-	if _, err := a.m.TakeIn(t.Context(), adopted); err != nil {
+	earlier := &Earlier{Marks: []Mark{thought(1, "first"), thought(4, "arrived with an adoption"), same}}
+	everywhere := func(string) bool { return true }
+	if err := a.m.Adopt(t.Context(), earlier, everywhere); err != nil {
 		t.Fatal(err)
 	}
 	if a.words(4) != "arrived with an adoption" {
@@ -144,7 +145,7 @@ func TestTakeInTakesInOnlyWhatIsNew(t *testing.T) {
 		t.Fatal("a mark in the same place as one there was taken in beside it")
 	}
 	before := string(a.ledgerBytes())
-	if _, err := a.m.TakeIn(t.Context(), adopted); err != nil {
+	if err := a.m.Adopt(t.Context(), earlier, everywhere); err != nil {
 		t.Fatal(err)
 	}
 	if string(a.ledgerBytes()) != before {

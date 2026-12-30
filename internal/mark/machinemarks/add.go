@@ -123,16 +123,6 @@ func sameMark(v *view, same func(*Mark) bool) []resolved {
 	return there
 }
 
-// TakeIn takes in the marks an adoption brings from the vault's earlier path,
-// those of them convert says, and writes this machine's file as the ledger and
-// the file say it is. A machine that has not taken in this vault's own earlier
-// file takes that in first, as any first write does.
-func (m *Marks) TakeIn(ctx context.Context, adopted []Mark) (Result, error) {
-	return m.run(ctx, adopted, func(*view) (*proposal, error) {
-		return &proposal{restore: true}, nil
-	})
-}
-
 // SameAct says a, a mark that is there, is the same act of the reader's as b:
 // one kind in one place, which for a passage is the words and the words around
 // them, with the same words of the reader's own, and not a question that was

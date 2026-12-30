@@ -264,14 +264,14 @@ func (m *Marks) change(ctx context.Context, plan func(*view) (*proposal, error))
 	return m.run(ctx, nil, plan)
 }
 
-// run is change, with the marks an adoption brings from the vault's earlier
-// path, which are taken in before plan is asked.
-func (m *Marks) run(ctx context.Context, adopted []Mark, plan func(*view) (*proposal, error)) (Result, error) {
+// run is change, with what an adoption brings from the vault's earlier path,
+// which is taken in before plan is asked; nil is no adoption.
+func (m *Marks) run(ctx context.Context, from *adoption, plan func(*view) (*proposal, error)) (Result, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var res Result
 	err := confdir.Exclusive(ctx, m.dir, lockName, confdir.LockWait, func() error {
-		return m.locked(ctx, adopted, plan, &res)
+		return m.locked(ctx, from, plan, &res)
 	})
 	if errors.Is(err, ErrNotInVault) {
 		// The change is in the ledger, which is the commit point: the caller is
@@ -285,7 +285,7 @@ func (m *Marks) run(ctx context.Context, adopted []Mark, plan func(*view) (*prop
 }
 
 // locked is change inside the lock.
-func (m *Marks) locked(ctx context.Context, adopted []Mark, plan func(*view) (*proposal, error), res *Result) error {
+func (m *Marks) locked(ctx context.Context, from *adoption, plan func(*view) (*proposal, error), res *Result) error {
 	record := func(e *ledger.Event) error {
 		_, err := m.ledger.Record(ctx, e)
 		return err
@@ -297,6 +297,16 @@ func (m *Marks) locked(ctx context.Context, adopted []Mark, plan func(*view) (*p
 	v, err := m.load()
 	if err != nil {
 		return err
+	}
+	var adopted []Mark
+	if from != nil {
+		var carried bool
+		if v, carried, err = m.carry(ctx, v, from); err != nil {
+			return err
+		}
+		if adopted = from.marks(); len(adopted) == 0 && !carried {
+			return nil
+		}
 	}
 	if v.ownUnreadable {
 		// A write replaces the whole file, so one that had not read it would
