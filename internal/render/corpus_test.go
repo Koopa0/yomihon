@@ -32,9 +32,9 @@ func TestTheCorpusIsWhatThePageShows(t *testing.T) {
 		"a comment":             {"seen %%unseen%% <!-- unseen -->again", "seen  again"},
 		"a block address":       {"A paragraph ^here\n", "A paragraph"},
 		"declared roles":        {"## Part {sequence=primary}\n\n- Row {sequence=local}\n", "Part\nRow"},
-		"readings":              {"<ruby>古池<rt>ふるいけ</rt></ruby>や<ruby>蛙<rp>(</rp><rt>かわず</rt><rp>)</rp></ruby>\n\nnext", "古池や蛙\nふるいけ かわず\nnext"},
-		"readings by character": {"<ruby>図<rt>と</rt>書<rt>しょ</rt>館<rt>かん</rt></ruby>で", "図書館で\nとしょかん"},
-		"readings unended":      {"<ruby>漢<rp>(<rt>かん<rp>)</ruby>字\n\nnext", "漢字\nかん\nnext"},
+		"readings":              {"<ruby>古池<rt>ふるいけ</rt></ruby>や<ruby>蛙<rp>(</rp><rt>かわず</rt><rp>)</rp></ruby>\n\nnext", "古池や蛙\nnext"},
+		"readings by character": {"<ruby>図<rt>と</rt>書<rt>しょ</rt>館<rt>かん</rt></ruby>で", "図書館で"},
+		"readings unended":      {"<ruby>漢<rp>(<rt>かん<rp>)</ruby>字\n\nnext", "漢字\nnext"},
 		"one form of a か゛":      {"が", "が"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -51,14 +51,15 @@ func TestTheCorpusSaysHowThePageShowsItsWords(t *testing.T) {
 	t.Parallel()
 	got := render.ReadCorpus("## A [[Path/To#Sec|b]] {sequence=none}\n\n~~cut~~ to[^1] ![[pic.png|300]]\n\n```\nx\n```\n\n<ruby>字<rt>じ</rt></ruby>\n\n[^1]: n\n")
 	want := render.Corpus{
-		Text: "A b\ncut to\nx\n字\nじ\nn",
+		Text: "A b\ncut to\nx\n字\nn",
 		Blocks: []render.Block{
 			{Start: 0, End: 3, Level: 2}, {Start: 4, End: 10}, {Start: 11, End: 12, Code: true},
-			{Start: 13, End: 16}, {Start: 17, End: 20, Readings: true}, {Start: 21, End: 22},
+			{Start: 13, End: 16}, {Start: 17, End: 18},
 		},
-		Deleted: [][2]int{{4, 7}},
-		Cuts:    []render.Cut{{At: 3, Joins: true}, {At: 10, Joins: true, Number: "1"}, {At: 10}, {At: 16, Joins: true}, {At: 22, Joins: true}},
-		Names:   []string{"Path/To#Sec b", "pic.png 300"},
+		Readings: []render.Reading{{Start: 13, End: 16, Text: "じ"}},
+		Deleted:  [][2]int{{4, 7}},
+		Cuts:     []render.Cut{{At: 3, Joins: true}, {At: 10, Joins: true, Number: "1"}, {At: 10}, {At: 16, Joins: true, Reading: true}, {At: 18, Joins: true}},
+		Names:    []string{"Path/To#Sec b", "pic.png 300"},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("ReadCorpus (-want +got):\n%s", diff)

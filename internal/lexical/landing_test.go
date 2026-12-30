@@ -13,6 +13,7 @@ func TestWhereAResultLands(t *testing.T) {
 		far    = "alpha\n\nbeta\n\ngamma opens.\n\ndelta\n\n<ruby>今日<rt>きょう</rt></ruby>は晴れ、cobaltine が続く。\n"
 		words  = "The ledger records molybdenum here.\n\nA read-aloud button.\n\n今日は晴れ、cobaltine が続く。\n"
 		single = "An opening about one topic.\n\n"
+		ruby   = "<ruby>今日<rt>きょう</rt></ruby>は雨模様、<ruby>窓<rt>まど</rt></ruby>を<ruby>開<rt>あ</rt></ruby>ける。\n"
 		thirty = "一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十"
 		column = "庭の隅にひっそりと咲いていたのは去年の梅雨に隣の家から分けてもらった紫陽花の株で、今年も。\n\n"
 	)
@@ -38,10 +39,15 @@ func TestWhereAResultLands(t *testing.T) {
 		{"nothing where a boundary stands before it", "零" + thirty + "。紫陽。\n", "紫陽", Landing{Start: "紫陽"}},
 		{"a katakana dot is no boundary", "カフェオレ・ミルクコーヒー・エスプレッソ・ラテマキアート・カプチーノ紫陽・花。\n", "紫陽", Landing{Prefix: "カフェオレ・ミルクコーヒー・エスプレッソ・ラテマキアート・カプチーノ", Start: "紫陽", Suffix: "・花"}},
 		{"a point inside a number is no boundary", "about 3.14 more\n", "3", Landing{Prefix: "about", Start: "3", Suffix: ".14"}},
-		{"after a reading", "<ruby>今日<rt>きょう</rt></ruby>は雨模様、窓。\n", "雨模", Landing{Start: "雨模", Suffix: "様"}},
 		{"beside a footnote's number", "The curlew[^1] called.\n\n[^1]: n\n", "curlew", Landing{Prefix: "The", Start: "curlew1"}},
 		{"across a footnote's number", "白鷺[^1]飛走了。\n\n[^1]: n\n", "白鷺飛走", Landing{Start: "白鷺"}},
 		{"after a callout's label", "> [!tip] 甲乙，丙丁搜尋\n", "搜尋", Landing{Prefix: "，丙丁", Start: "搜尋"}},
+
+		// Readings, which the page writes among the words and a reader may hide.
+		{"beside a reading", ruby, "雨模", Landing{Prefix: "今日は", Start: "雨模", Suffix: "様", Read: &Landing{Prefix: "今日きょうは", Start: "雨模", Suffix: "様"}}},
+		{"across readings", ruby, "窓を開け", Landing{Prefix: "今日は雨模様、", Start: "窓を開け", Suffix: "る", Read: &Landing{Prefix: "今日きょうは雨模様、", Start: "窓まどを開あけ", Suffix: "る"}}},
+		{"a word by its reading", ruby, "きょう", Landing{Start: "今日", Suffix: "は雨模様", Read: &Landing{Start: "今日きょう", Suffix: "は雨模様"}}},
+		{"a verb by its reading", ruby, "あける", Landing{Prefix: "今日は雨模様、窓を", Start: "開ける", Read: &Landing{Prefix: "今日きょうは雨模様、窓まどを", Start: "開あける"}}},
 
 		// Words standing together win over an earlier single word.
 		{"together later", single + "Here topic number 45 is.\n", "topic number 45", Landing{Prefix: "Here", Start: "topic number 45"}},
@@ -115,6 +121,7 @@ func TestALeadIsThePassageHoldingTheHit(t *testing.T) {
 		{name: "one list item", body: "- first\n- the cache item\n- third\n", query: "cache", lead: "the [cache] item"},
 		{name: "one line of code", body: "none\n\n```go\nx := 1\n\tfunc cache() {}\ny := 2\n```\n", query: "cache", lead: "func [cache]() {}", code: true},
 		{name: "a link's display", body: "See [[lru-cache|手寫 LRU cache]] for ~~the~~ details.\n", query: "cache", lead: "See 手寫 LRU [cache] for ~the~ details."},
+		{name: "words matched by their readings", body: "いい天気。<ruby>窓<rt>まど</rt></ruby>を<ruby>開<rt>あ</rt></ruby>ける。\n", query: "まどをあけ", lead: "…[窓を開け]る。"},
 		{name: "words under the heading they stand together in", body: "A topic.\n\n## Topic number 45\n\nUnder topic 45.\n", query: "topic number 45", lead: "Under [topic] [45]."},
 		{
 			name: "far into a sentence", body: "Every sentence like this one wanders before it reaches the cache, and ends.\n", query: "cache",

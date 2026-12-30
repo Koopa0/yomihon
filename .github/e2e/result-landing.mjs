@@ -33,6 +33,10 @@ const CASES = [
   { query: '山桜', note: 'Suffix landing', words: ['山桜'] },
   { query: '白い花', note: 'Suffix landing', words: ['白い花'], widths: [390, 1600] },
   { query: '白い花', note: 'Suffix landing', words: ['白い花'], ruby: 'off' },
+  // Over a ruby, by its words and by its reading.
+  { query: '木蓮の枝', note: 'Suffix landing', words: ['の枝のそば'] },
+  { query: 'もくれんの枝', note: 'Suffix landing', words: ['の枝のそば'] },
+  { query: 'もくれんの枝', note: 'Suffix landing', words: ['の枝のそば'], ruby: 'off' },
 ];
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true });

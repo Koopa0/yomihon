@@ -217,11 +217,13 @@ func aliasAnswering(e *entry, tokens []string) string {
 	return ""
 }
 
-// holds reports whether every token is in the note's words or in the names its
-// links point at, which the page need not show.
+// holds reports whether every token is in the note's words, in those words as
+// they are read, or in the names its links point at, which the page need not show.
 func (e *entry) holds(tokens []string) bool {
 	return !slices.ContainsFunc(tokens, func(t string) bool {
-		return !allContain(e.plainFold, []string{t}) && !allContain(e.namesFold, []string{t})
+		token := []string{t}
+		return !allContain(e.plainFold, token) && !allContain(e.namesFold, token) &&
+			!slices.ContainsFunc(e.blocks, func(b block) bool { return allContain(b.readFold, token) })
 	})
 }
 

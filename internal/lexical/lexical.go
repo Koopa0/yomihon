@@ -6,6 +6,7 @@
 package lexical
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -84,6 +85,10 @@ type block struct {
 	render.Block
 
 	foldStart, foldEnd int
+	// readings are the block's own, and readFold its words folded as they are
+	// read, empty where nothing says how.
+	readings []render.Reading
+	readFold string
 }
 
 // Index is the whole in-memory search index, entries kept in the vault's reading
@@ -154,7 +159,7 @@ func entryFromDocument(d *Document, policy schema.ArtifactPolicy) entry {
 		aliases[i] = vault.NormalizeNFC(a)
 		aliasFolds[i] = Fold(aliases[i])
 	}
-	return entry{
+	e := entry{
 		relPath:          d.RelPath,
 		pathFold:         Fold(vault.NormalizeNFC(d.RelPath)),
 		title:            title,
@@ -178,6 +183,12 @@ func entryFromDocument(d *Document, policy schema.ArtifactPolicy) entry {
 		metadataCapable: policy.Trustworthy() && !policy.IsNonInstance(d.RelPath),
 		language:        d.Language,
 	}
+	for i := range e.blocks {
+		if b := &e.blocks[i]; len(b.readings) > 0 {
+			b.readFold = Fold(e.spelt(b, false).text)
+		}
+	}
+	return e
 }
 
 // foldBlocks folds a note's words and says where each block stands in the folded
@@ -196,6 +207,14 @@ func foldBlocks(body *render.Corpus, title string) (string, []block) {
 			}
 		}
 		blocks[i] = block{Block: b}
+	}
+	for at := range body.Readings {
+		r := &body.Readings[at]
+		in, found := slices.BinarySearchFunc(body.Blocks, r.Start, func(b render.Block, off int) int { return cmp.Compare(b.Start, off) })
+		if !found {
+			in--
+		}
+		blocks[in].readings = append(blocks[in].readings, *r)
 	}
 	opened, closed := 0, 0
 	mark := func(at int) {

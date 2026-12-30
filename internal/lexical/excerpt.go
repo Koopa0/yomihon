@@ -3,8 +3,8 @@ package lexical
 import "unicode"
 
 // leadRuns writes the words from start to end as runs, white space as one
-// space, with an ellipsis where the passage is cut from a longer block.
-func (e *entry) leadRuns(start, end int, tokens []string, cutBefore, cutAfter bool) []Run {
+// space, with an ellipsis where the passage is cut from a longer block, which is b.
+func (e *entry) leadRuns(b *block, start, end int, tokens []string, cutBefore, cutAfter bool) []Run {
 	var runs []Run
 	add := func(text string, hit, deleted bool) {
 		if n := len(runs); n > 0 && runs[n-1].Hit == hit && runs[n-1].Deleted == deleted {
@@ -17,10 +17,10 @@ func (e *entry) leadRuns(start, end int, tokens []string, cutBefore, cutAfter bo
 		add("…", false, false)
 	}
 	text := e.plainText[start:end]
-	hits := hitBytes(text, tokens)
+	hits, read := hitBytes(text, tokens), e.readHits(b, tokens)
 	opened, spaced, spaceHit, spaceDeleted := false, false, false, true
 	for at, r := range text {
-		hit, deleted := at < len(hits) && hits[at], within(e.deleted, start+at)
+		hit, deleted := at < len(hits) && hits[at] || within(read, start+at), within(e.deleted, start+at)
 		if unicode.IsSpace(r) {
 			spaced, spaceHit, spaceDeleted = true, spaceHit || hit, spaceDeleted && deleted
 			continue

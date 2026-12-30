@@ -21,10 +21,27 @@ type Landing struct {
 	// Suffix is the run after the last stretch, up to a boundary every segmenter
 	// agrees on, which lets that stretch end inside a word.
 	Suffix string
+	// Read is the same place with its readings written after the words they are
+	// for, and nil where there are none.
+	Read *Landing
 }
 
-// Fragment is the landing written as the end of an address, or "".
+// Fragment is the landing written as the end of an address, or "". Of two
+// directives a browser goes to the first it finds.
 func (l Landing) Fragment() string {
+	bare := l.directive()
+	if bare == "" {
+		return ""
+	}
+	if l.Read != nil {
+		if read := l.Read.directive(); read != "" {
+			return "#:~:" + read + "&" + bare
+		}
+	}
+	return "#:~:" + bare
+}
+
+func (l Landing) directive() string {
 	if l.Start == "" {
 		// A prefix is read only beside a stretch from the same block.
 		l.Prefix, l.Start, l.End = "", l.End, ""
@@ -33,7 +50,7 @@ func (l Landing) Fragment() string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("#:~:text=")
+	b.WriteString("text=")
 	// The hyphens that mark a prefix and a suffix stand outside the escaping,
 	// which spends that character on the author's own words.
 	if l.Prefix != "" {

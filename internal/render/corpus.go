@@ -21,6 +21,9 @@ type Corpus struct {
 	// Text is the words, one block to a line, in NFC.
 	Text   string
 	Blocks []Block
+	// Readings are what stands over the words, in order. The page writes each one
+	// right after the words it is for, where Text has nothing.
+	Readings []Reading
 	// Deleted are the stretches the page strikes through.
 	Deleted [][2]int
 	Cuts    []Cut
@@ -40,6 +43,8 @@ type Cut struct {
 	Joins bool
 	// Number is the footnote's number, where that is what stands there.
 	Number string
+	// Reading reports that a reading is all that stands there.
+	Reading bool
 }
 
 // Block is one block of the page: a paragraph, a heading, a cell, a code block.
@@ -49,9 +54,12 @@ type Block struct {
 	Level int
 	// Code reports a code block or a diagram's source.
 	Code bool
-	// Readings reports the line of a block's readings, which follows it here and
-	// which the page shows among its words.
-	Readings bool
+}
+
+// Reading is how the words from Start to End are read, in NFC.
+type Reading struct {
+	Start, End int
+	Text       string
 }
 
 // corpusPipeline renders a body for its words alone. It resolves no link,
@@ -74,7 +82,7 @@ func ReadCorpus(body string) Corpus {
 	}
 	reader := corpusReader{open: -1, struck: -1}
 	reader.read(rendered)
-	return Corpus{Text: string(reader.text), Blocks: reader.blocks, Deleted: reader.deleted, Cuts: reader.cuts, Names: names}
+	return Corpus{Text: string(reader.text), Blocks: reader.blocks, Readings: reader.readings, Deleted: reader.deleted, Cuts: reader.cuts, Names: names}
 }
 
 // stripHeadingRoles takes a declared role off each heading, as a page does when
@@ -107,10 +115,11 @@ type corpusReader struct {
 	numbering bool
 	struck    int
 	// ruby names the annotation being read, rt or rp, and is empty in the text
-	// it annotates. Readings wait for their block to end, so the phrase a
-	// reader sees stays one run of words.
+	// it annotates, which begins at base. reading is the annotation so far.
 	ruby     string
-	readings []byte
+	base     int
+	reading  []byte
+	readings []Reading
 	broken   bool
 }
 
@@ -144,7 +153,7 @@ func (r *corpusReader) words(text []byte) {
 	case r.skipping != "" || r.ruby == "rp":
 		return
 	case r.ruby == "rt":
-		r.readings = append(r.readings, text...)
+		r.reading = append(r.reading, text...)
 		return
 	case r.open < 0:
 		text = bytes.TrimLeftFunc(text, func(c rune) bool { return c == '\n' || !r.block.Code && unicode.IsSpace(c) })
@@ -179,13 +188,12 @@ func (r *corpusReader) opens(tokens *html.Tokenizer) {
 	case "del":
 		r.struck = len(r.text)
 	case "ruby":
-		r.ruby = ""
-		if len(r.readings) > 0 {
-			r.readings = append(r.readings, ' ')
-		}
+		r.endReading()
+		r.ruby, r.base = "", len(r.text)
 	case "rt", "rp":
+		r.endReading()
 		r.ruby = name
-		r.cut(true)
+		r.cutForReading()
 	case "img":
 		r.cut(false)
 		r.words([]byte(tagAttribute(tokens, "alt")))
@@ -227,6 +235,7 @@ func (r *corpusReader) closes(name string) {
 	case "a":
 		r.cut(true)
 	case "rt", "rp", "ruby":
+		r.endReading()
 		r.ruby = ""
 	default:
 		if endsALine[name] {
@@ -241,31 +250,48 @@ func (r *corpusReader) cut(joins bool) {
 		at++ // the next block opens after a line break
 	}
 	if last := len(r.cuts) - 1; last >= 0 && r.cuts[last].At == at {
-		r.cuts[last].Joins = r.cuts[last].Joins && joins
+		r.cuts[last].Joins, r.cuts[last].Reading = r.cuts[last].Joins && joins, false
 		return
 	}
 	r.cuts = append(r.cuts, Cut{At: at, Joins: joins})
 }
 
-// endBlock closes the block being read, without the white space at its end,
-// and writes the readings it carried as a line of their own.
+// cutForReading cuts where a reading stands, unless something else does too.
+func (r *corpusReader) cutForReading() {
+	if last := len(r.cuts) - 1; last < 0 || r.cuts[last].At != len(r.text) {
+		r.cuts = append(r.cuts, Cut{At: len(r.text), Joins: true, Reading: true})
+	}
+}
+
+// endReading keeps the annotation just read, of the words since the last one.
+func (r *corpusReader) endReading() {
+	text := vault.NormalizeNFC(string(bytes.TrimSpace(r.reading)))
+	r.reading = nil
+	if text == "" || r.open < 0 {
+		return
+	}
+	if start := max(r.base, r.open); len(bytes.TrimSpace(r.text[start:])) > 0 {
+		r.readings = append(r.readings, Reading{Start: start, End: len(r.text), Text: text})
+	}
+	r.base = len(r.text)
+}
+
+// endBlock closes the block being read, without the white space at its end.
 func (r *corpusReader) endBlock() {
+	r.endReading()
 	if r.open >= 0 {
 		r.text = bytes.TrimRightFunc(r.text, unicode.IsSpace)
 		for i := len(r.cuts) - 1; i >= 0 && r.cuts[i].At > len(r.text); i-- {
 			r.cuts[i].At = len(r.text)
+		}
+		if last := len(r.readings) - 1; last >= 0 {
+			r.readings[last].End = min(r.readings[last].End, len(r.text))
 		}
 		r.block.Start, r.block.End = r.open, len(r.text)
 		r.blocks = append(r.blocks, r.block)
 		r.open = -1
 	}
 	r.block, r.ruby, r.broken = Block{}, "", false
-	if readings := bytes.TrimSpace(r.readings); len(readings) > 0 {
-		r.readings = nil
-		r.block.Readings = true
-		r.words(readings)
-		r.endBlock()
-	}
 }
 
 // ofTheInterface are the classes of an element whose words the page adds to

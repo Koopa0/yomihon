@@ -26,16 +26,26 @@ const (
 // the stretch the page marks as one.
 func (e *entry) landing(tokens []string) Landing {
 	foldStart, foldEnd := e.earliest(tokens)
+	in, read := e.earliestRead(tokens)
 	if foldStart < 0 {
-		return Landing{}
+		if in < 0 {
+			return Landing{}
+		}
+		return e.besideReadings(in, read[0], read[1])
 	}
 	first, last := e.blockAtFold(foldStart), e.blockAtFold(foldEnd-1)
 	start, end := e.source(first, foldStart, foldEnd)
+	if in >= 0 && (e.blocks[first].Code || read[0] < start) {
+		return e.besideReadings(in, read[0], read[1])
+	}
 	if first != last {
 		_, end = e.source(last, e.blocks[last].foldStart, foldEnd)
 	}
 	if first == last {
 		start, end = e.markedRunFrom(start, end, e.blocks[first].End, tokens)
+		if len(e.blocks[first].readings) > 0 {
+			return e.besideReadings(first, start, end)
+		}
 	}
 	return e.landingAt(first, last, start, end)
 }
@@ -82,8 +92,7 @@ func (e *entry) markedRunFrom(start, end, blockEnd int, tokens []string) (markSt
 // first and ends in block last.
 //
 // The run of words ahead of the match is cut at the start of its own block. It
-// is not named at all among readings, which the page shows between other words,
-// nor in code, whose lines the page breaks: it would match nothing there.
+// is not named in code, whose lines the page breaks: it would match nothing there.
 // A stretch is grown to whole words, inside its own block, wherever no run stands
 // beside it to release that edge.
 func (e *entry) landingAt(first, last, start, end int) Landing {
@@ -219,8 +228,8 @@ func (e *entry) interrupted(b *block) bool {
 }
 
 // written reports a block whose words the page shows side by side between its
-// cuts: neither readings nor code.
-func (b *block) written() bool { return !b.Readings && !b.Code }
+// cuts, as code is not.
+func (b *block) written() bool { return !b.Code }
 
 // prose is a written block that is no heading.
 func (b *block) prose() bool { return b.written() && b.Level == 0 }

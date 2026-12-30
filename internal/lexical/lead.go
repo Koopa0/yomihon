@@ -65,15 +65,15 @@ func (e *entry) lead(find, tokens []string) Lead {
 		case b.Level > 0:
 			find = tokens
 			if len(heading.Runs) == 0 {
-				heading = e.leadFrom(b.Start, text, 0, hitStart, hitEnd, tokens)
+				heading = e.leadFrom(b, b.Start, text, 0, hitStart, hitEnd, tokens)
 			}
 		case !b.Code:
-			return e.leadFrom(b.Start, text, sentenceOpening(text, hitStart), hitStart, hitEnd, tokens)
+			return e.leadFrom(b, b.Start, text, sentenceOpening(text, hitStart), hitStart, hitEnd, tokens)
 		case !code.Code:
 			from := strings.LastIndexByte(text[:hitStart], '\n') + 1
 			line, _, _ := strings.Cut(text[from:], "\n")
 			open := wholeWordStart(line, runesBefore(line, hitStart-from, leadSentenceBudget))
-			code = e.leadFrom(b.Start+from, line, open, hitStart-from, hitEnd-from, tokens)
+			code = e.leadFrom(b, b.Start+from, line, open, hitStart-from, hitEnd-from, tokens)
 			code.Code = true
 		}
 	}
@@ -83,8 +83,8 @@ func (e *entry) lead(find, tokens []string) Lead {
 	return heading
 }
 
-// firstHitIn is the earliest place any token occurs in a block, as offsets into
-// its text, or -1 when none does.
+// firstHitIn is the earliest place any token occurs in a block, as written or as
+// read, as offsets into its text, or -1 when none does.
 func (e *entry) firstHitIn(b *block, tokens []string) (start, end int) {
 	folded := e.plainFold[b.foldStart:b.foldEnd]
 	foldStart, foldEnd := -1, 0
@@ -93,24 +93,28 @@ func (e *entry) firstHitIn(b *block, tokens []string) (start, end int) {
 			foldStart, foldEnd = i, stop
 		}
 	}
-	if foldStart < 0 {
-		return -1, -1
+	start, end = -1, -1
+	if foldStart >= 0 {
+		start, end = sourceSpan(e.plainText[b.Start:b.End], foldStart, foldEnd)
 	}
-	return sourceSpan(e.plainText[b.Start:b.End], foldStart, foldEnd)
+	if read := e.readHits(b, tokens); len(read) > 0 && (start < 0 || read[0][0]-b.Start < start) {
+		start, end = read[0][0]-b.Start, read[0][1]-b.Start
+	}
+	return start, end
 }
 
-// leadFrom cuts the lead of one block or line, whose text begins at blockStart
-// in the note's plain text and holds the hit at [hitStart, hitEnd). It opens at
+// leadFrom cuts the lead of a block or of one line of it: text, which begins at
+// from in the note's words and holds the hit at [hitStart, hitEnd). It opens at
 // open.
-func (e *entry) leadFrom(blockStart int, text string, open, hitStart, hitEnd int, tokens []string) Lead {
+func (e *entry) leadFrom(b *block, from int, text string, open, hitStart, hitEnd int, tokens []string) Lead {
 	end := min(len(text), max(hitEnd, wholeWordEnd(text, runesAfter(text, open, leadReach))))
-	lead := Lead{Runs: e.leadRuns(blockStart+open, blockStart+end, tokens, open > 0, end < len(text))}
+	lead := Lead{Runs: e.leadRuns(b, from+open, from+end, tokens, open > 0, end < len(text))}
 	if utf8.RuneCountInString(text[open:hitStart]) <= leadFirstLine {
 		return lead
 	}
 	nearOpen := min(hitStart, wholeWordStart(text, runesBefore(text, hitStart, leadNearBefore)))
 	nearEnd := min(len(text), max(hitEnd, wholeWordEnd(text, runesAfter(text, nearOpen, leadNearReach))))
-	lead.Near = e.leadRuns(blockStart+nearOpen, blockStart+nearEnd, tokens, nearOpen > 0, nearEnd < len(text))
+	lead.Near = e.leadRuns(b, from+nearOpen, from+nearEnd, tokens, nearOpen > 0, nearEnd < len(text))
 	return lead
 }
 
