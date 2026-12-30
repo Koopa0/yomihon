@@ -82,7 +82,7 @@ try {
   await pressed(note, button, false);
   await section.scrollIntoViewIfNeeded();
   await drawn('0');
-  await section.locator('h3').hover();
+  await section.locator('h2').hover();
   await drawn('1');
   await note.mouse.move(5, 5);
   await drawn('0');

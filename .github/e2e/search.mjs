@@ -109,8 +109,17 @@ try {
   const second = new URL(await rows.nth(1).getAttribute('href'), BASE);
   await box.press('ArrowDown');
   assert.ok(await here(box));
+  assert.equal(await box.getAttribute('aria-activedescendant'), await rows.nth(1).getAttribute('id'));
   await box.press('Enter');
   await wide.waitForURL((url) => url.pathname === second.pathname);
+
+  // With the list put away, Enter searches for the words.
+  await arrived(wide);
+  await box.fill('beta');
+  await rows.nth(1).waitFor();
+  await box.press('Escape');
+  await box.press('Enter');
+  await wide.waitForURL('**/search?q=beta');
 
   // A phone: the glass, and the keys of a keyboard joined to it.
   const phone = await open(390, NOTE);
