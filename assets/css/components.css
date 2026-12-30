@@ -586,7 +586,7 @@ samp {
   font-size: var(--fs-14);
   height: var(--control-h);
   line-height: var(--control-h);
-  min-width: 4em;
+  min-width: 56px;
   overflow: hidden;
   padding: 0 var(--sp-2);
   text-decoration: none;
@@ -1447,7 +1447,7 @@ html[data-js][data-arrival='kept'] .y-main {
 }
 
 .y-frontis .y-title {
-  font-size: clamp(29px, 3.3vw, 37px);
+  font-size: clamp(1.8125rem, 3.3vw, 2.3125rem);
   font-weight: var(--fw-semibold);
   letter-spacing: -0.015em;
   line-height: round(1.32em, 1px);
@@ -3382,10 +3382,11 @@ button.y-freshness__action {
   margin: var(--sp-5) 0 var(--sp-2);
 }
 
-/* Never broken between two speeds. */
+/* Broken between two speeds only where one row cannot hold them. */
 .y-ttsbar__speed {
   align-items: center;
   display: inline-flex;
+  flex-wrap: wrap;
   white-space: nowrap;
 }
 
@@ -4336,7 +4337,10 @@ button.y-freshness__action {
 
 [data-js] .y-markscopy {
   display: block;
+  height: auto;
   margin-inline-start: auto;
+  min-height: 32px;
+  white-space: normal;
 }
 
 .y-openitem__acts button {
@@ -8001,6 +8005,16 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
     width: var(--control-h);
   }
 
+  .y-headermark__label {
+    display: none;
+  }
+}
+
+/* A reader who enlarged the browser's text has these words outgrow the row in
+   a window that is no phone's. */
+@media (min-width: 721px) and (max-width: 45em) {
+  .y-brand:has(.y-brand__vault) .y-brand__word,
+  .y-brand__rule,
   .y-headermark__label {
     display: none;
   }
