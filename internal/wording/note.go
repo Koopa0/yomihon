@@ -58,8 +58,8 @@ var NoteEmptyBody = both("這篇筆記還沒有內容。", "This note has no con
 // reader comparing them against what they just wrote would otherwise read as a
 // lost edit.
 var NoteStale = both(
-	"這個檔案這一次讀不進來，下面是上一次讀到的內容，可能不是檔案現在的樣子。排除之後，過幾秒重新整理就會讀到新的。",
-	"This file could not be read this time. What follows is the last version that could be, and may not be what the file says now. Once that clears, reloading in a few seconds picks up the newer one.",
+	"這個檔案這一次讀不進來，下面是上一次讀到的內容，可能不是檔案現在的樣子。等它又讀得到，過幾秒重新整理就會看到新的內容。",
+	"This file could not be read this time. What follows is the last version that could be, and may not be what the file says now. Once the file can be read again, reloading in a few seconds shows it as it is now.",
 )
 
 // NoteParseStale distinguishes content a parser rejected from a failed file read.
@@ -108,7 +108,7 @@ var FrontmatterNeverCloses = both(
 // The first is split around the two marked-up halves it names; the second
 // carries the note's name as a format, since nothing there is marked up.
 var (
-	LinkSplitBefore          = both("連結被讀成兩段：筆記目標 ", "The link was read in two parts: the note ")
+	LinkSplitBefore          = both("連結被讀成兩部分：筆記目標 ", "The link was read in two parts: the note ")
 	LinkSplitBetween         = both("、小節 ", ", and the section ")
 	LinkSplitAfter           = both("。", ".")
 	LinkMissingHalfIsTheNote = both(

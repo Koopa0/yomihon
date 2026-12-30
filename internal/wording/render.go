@@ -100,7 +100,7 @@ var TitleOnlyTargetFmt = both(
 // one who knows which they meant.
 var TitleOnlySeveralFmt = both(
 	"「%s」是 %d 篇筆記共同的 title，而 title 不是連結找得到的名字；旁邊的筆記狀況列出了是哪幾篇",
-	"%q is the title of %d notes, and a title is not a name a link finds; the note's findings beside the text name them")
+	"%q is the title of %d notes, and a title is not a name a link finds; Note health, beside the text, names them")
 
 // AmbiguousTargetFmt is said where a name places more than one file. It is not
 // the sentence a title-only citation gets: that name reaches a note under a

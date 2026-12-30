@@ -584,7 +584,7 @@ func TestTheArrowWalksTheCourseThatTeachesTheNote(t *testing.T) {
 	for _, want := range []string{
 		`href="/notes/Diary/2026-08-02%E8%AA%B2%E7%A8%8B%E7%AD%86%E8%A8%98.md" rel="next"`,
 		`aria-label="同資料夾的前後檔案"`,
-		`<span class="y-steps__role">下一份</span>`,
+		`<span class="y-steps__role">下一個檔案</span>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("an entry no course teaches lost its folder line: missing %q", want)

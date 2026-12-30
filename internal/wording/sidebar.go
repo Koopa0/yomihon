@@ -93,8 +93,8 @@ var (
 // arrived, because a path's declared order and a folder's can disagree
 // completely and the words are all a sighted reader has to tell them apart.
 var (
-	PreviousFile = both("上一份", "Previous file")
-	NextFile     = both("下一份", "Next file")
+	PreviousFile = both("上一個檔案", "Previous file")
+	NextFile     = both("下一個檔案", "Next file")
 )
 
 // What the rail says when its filter reached only what the rail was already

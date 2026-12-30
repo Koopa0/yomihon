@@ -99,7 +99,7 @@ func TestAWayOffASideBranchIsLabelledAndIsNeverAStep(t *testing.T) {
 				`<a class="y-steps__link y-steps__link--prev y-steps__link--back" href="/notes/Writing/C02.md"><span class="y-steps__role">回到</span> <span class="y-steps__name"><span class="y-steps__dir" aria-hidden="true">←</span> C02</span></a>`,
 				`<a class="y-steps__link y-steps__link--next y-steps__link--onward" href="/notes/Writing/C03.md"><span class="y-steps__role">回到主線：</span> <span class="y-steps__name">C03 <span class="y-steps__dir" aria-hidden="true">→</span></span></a>`,
 			},
-			absent: []string{`rel="prev"`, `rel="next"`, "y-steps__aside", "上一課", "下一課", "上一份"},
+			absent: []string{`rel="prev"`, `rel="next"`, "y-steps__aside", "上一課", "下一課", "上一個檔案"},
 		},
 		{
 			name:    "a branch of one lesson goes back and on, in English",

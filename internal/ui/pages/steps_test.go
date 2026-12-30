@@ -49,7 +49,7 @@ func TestTheFootNamesTheOrderItWalks(t *testing.T) {
 				`href="/notes/Writing/Setup.md" rel="prev"`,
 				`href="/notes/Writing/Basics.md" rel="next"`,
 			},
-			forbidden: []string{"上一份", "下一份"},
+			forbidden: []string{"上一個檔案", "下一個檔案"},
 		},
 		{
 			// A path of anything but lessons hands over items. The words are the
@@ -65,7 +65,7 @@ func TestTheFootNamesTheOrderItWalks(t *testing.T) {
 				`<span class="y-steps__role">上一單元</span>`,
 				`<span class="y-steps__role">下一單元</span>`,
 			},
-			forbidden: []string{"上一份", "下一份"},
+			forbidden: []string{"上一個檔案", "下一個檔案"},
 		},
 		{
 			name: "a folder hands over neighbouring files",
@@ -76,8 +76,8 @@ func TestTheFootNamesTheOrderItWalks(t *testing.T) {
 			},
 			want: []string{
 				`<nav class="y-steps" aria-label="同資料夾的前後檔案">`,
-				`<span class="y-steps__role">上一份</span>`,
-				`<span class="y-steps__role">下一份</span>`,
+				`<span class="y-steps__role">上一個檔案</span>`,
+				`<span class="y-steps__role">下一個檔案</span>`,
 				`rel="prev"`,
 				`rel="next"`,
 			},

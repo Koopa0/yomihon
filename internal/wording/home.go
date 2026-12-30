@@ -15,7 +15,7 @@ var HomeTitle = both("閱讀桌", "Reading desk")
 // contents alone would not say.
 var (
 	HomeFaultsTitle   = both("規則檔需要處理", "The rules file needs attention")
-	HomeFaultsLede    = both("有些內容因此沒有列出。", "Some content is not listed because of it.")
+	HomeFaultsLede    = both("依規則列出的內容可能不完整。", "What the rules list may be incomplete.")
 	HomeDegradedTitle = both("讀不進來的檔案", "Files that could not be read")
 )
 

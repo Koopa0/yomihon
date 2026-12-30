@@ -38,7 +38,7 @@ func TestMyMarksNamesShownPlacesInTheirOwnLanguage(t *testing.T) {
 	mux := http.NewServeMux()
 	handler.Register(mux)
 	for _, lang := range []string{"en", "zh-Hant"} {
-		fallback := `lang="en">practice card 2</span>`
+		fallback := `lang="en">drill card 2</span>`
 		if lang == "zh-Hant" {
 			fallback = `lang="zh-Hant">第 2 張練習卡</span>`
 		}
@@ -65,7 +65,7 @@ func TestMyMarksNamesShownPlacesInTheirOwnLanguage(t *testing.T) {
 			// A heading lends its sentence; a practice card lends none, because
 			// the sentence on a card is a combination made when the page opens.
 			for name, opening := range openingsOf(t, page) {
-				isCard := strings.HasSuffix(name, "› A") || strings.HasSuffix(name, "practice card 2") || strings.HasSuffix(name, "第 2 張練習卡")
+				isCard := strings.HasSuffix(name, "› A") || strings.HasSuffix(name, "drill card 2") || strings.HasSuffix(name, "第 2 張練習卡")
 				switch {
 				case isCard && opening != "":
 					t.Errorf("caught: the practice card row %q in %s prints the sentence %q", name, lang, opening)

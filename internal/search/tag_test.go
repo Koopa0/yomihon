@@ -25,7 +25,7 @@ func TestSearchShowsTheAnsweringFrontmatterTag(t *testing.T) {
 	}, slog.New(slog.DiscardHandler)).Register(mux)
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
-	for _, lang := range []struct{ code, label string }{{"en", "tag: "}, {"zh-Hant", "標籤： "}} {
+	for _, lang := range []struct{ code, label string }{{"en", "tag: "}, {"zh-Hant", "標籤："}} {
 		for _, route := range []string{"/search", "/search/results"} {
 			for _, tt := range []struct{ query, marked string }{
 				{"haiku", "<mark>Haiku</mark>"},

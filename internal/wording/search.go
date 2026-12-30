@@ -100,7 +100,7 @@ var ListSeparator = both("、", ", ")
 var ResultAliasLabel = both("又稱 ", "also called ")
 
 // ResultTagLabel names the frontmatter tag that explains a tag-only result.
-var ResultTagLabel = both("標籤： ", "tag: ")
+var ResultTagLabel = both("標籤：", "tag: ")
 
 // SearchHitUnlocated is the line a result carries when the index found a
 // match the opened page cannot locate — a phrase that spans two blocks, and
@@ -118,8 +118,8 @@ var SearchHitUnlocated = both(
 // number, because the two languages disagree about where a plural shows and
 // joining fragments would put the count in the wrong place in one of them.
 var (
-	LiveSearchCountOne  = both("「{query}」有 1 筆結果。", "1 result for \"{query}\".")
-	LiveSearchCountMany = both("「{query}」有 {count} 筆結果。", "{count} results for \"{query}\".")
+	LiveSearchCountOne  = both("「{query}」有 1 篇結果。", "1 result for \"{query}\".")
+	LiveSearchCountMany = both("「{query}」有 {count} 篇結果。", "{count} results for \"{query}\".")
 	LiveSearchOffline   = both(
 		"即時結果目前無法使用；按 Enter 執行完整搜尋。",
 		"Live results are unavailable right now; press Enter for the full search.")
@@ -143,7 +143,7 @@ var (
 	SearchKindCourse  = both("課程", "Course")
 	SearchKindIndex   = both("索引", "Index")
 	SearchKindNote    = both("筆記", "Note")
-	SearchKindDrill   = both("句型練習", "Sentence practice")
+	SearchKindDrill   = both("句型練習", "Drill")
 	SearchKindThought = both("想法", "Thought")
 )
 

@@ -120,7 +120,7 @@ func TestSearchResultMarkedRunsIntroduceNoSpacing(t *testing.T) {
 	html := buf.String()
 
 	for _, want := range []string{
-		`<span class="y-result__tag">標籤： safe &lt;<mark>yomihon</mark>&gt; &amp; text</span>`,
+		`<span class="y-result__tag">標籤：safe &lt;<mark>yomihon</mark>&gt; &amp; text</span>`,
 		`<span class="y-result__alias">又稱 building <mark>yomihon</mark> from source</span>`,
 		`<span class="y-found__lead">how to build <mark>yomihon</mark> from source</span>`,
 	} {

@@ -86,7 +86,7 @@ var (
 	)
 	DiagFigureScriptOutside     = both("圖解的腳本不在檔案內的 <script> 裡", "Figure script outside an inline <script>")
 	DiagFigureScriptOutsideNote = both(
-		"這個圖解有 %s。只有直接寫在檔案內 <script> 元素裡的腳本，才能依確切內容核可；外部腳本檔、事件屬性和 javascript 網址都無法釘住，所以整個圖解沒有顯示。請把腳本移進檔案內的 <script>，用 addEventListener 綁定事件。",
-		"This figure has %s. Only script written inside a <script> element in the file can be approved by its exact contents; a script file, an event attribute or a javascript: address cannot be pinned, so the figure is not shown. Move the script into a <script> element in the file and attach events with addEventListener.",
+		"這個圖解有 %s。只有直接寫在檔案內 <script> 元素裡的腳本，才能依確切內容核可；外部腳本檔、事件屬性和 javascript 網址都不行，所以整個圖解沒有顯示。請把腳本移進檔案內的 <script>，用 addEventListener 綁定事件。",
+		"This figure has %s. Only script written inside a <script> element in the file can be approved by its exact contents; a script file, an event attribute or a javascript: address cannot, so the figure is not shown. Move the script into a <script> element in the file and attach events with addEventListener.",
 	)
 )
