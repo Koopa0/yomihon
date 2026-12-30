@@ -55,10 +55,12 @@ func (p ArtifactPolicy) Diagnostic() string {
 
 // IsNonInstance reports whether rel is equal to or below a declared artifact
 // directory, read the way every declared directory list is read. An unclaimed
-// policy excludes nothing; an unresolved one also answers false, so callers
-// gate on Trustworthy first.
+// policy excludes nothing. A policy that is not trustworthy still excludes the
+// directories it is known to have declared, since a template does not become a
+// note of the reader's because the rules file was edited; a caller whose answer
+// needs the whole set gates on Trustworthy first.
 func (p ArtifactPolicy) IsNonInstance(rel string) bool {
-	if !p.Trustworthy() || p.state == nil {
+	if p.state == nil {
 		return false
 	}
 	in, _ := inDeclaredDir(rel, p.state.nonInstanceDirs)
@@ -77,7 +79,10 @@ func (p ArtifactPolicy) ValidateSource() ArtifactPolicy {
 	}
 	same, err := p.state.source.reread()
 	if err != nil {
-		return ArtifactPolicy{state: &artifactPolicyState{claim: unreadableClaim(err)}}
+		return ArtifactPolicy{state: &artifactPolicyState{
+			nonInstanceDirs: p.state.nonInstanceDirs,
+			claim:           unreadableClaim(err),
+		}}
 	}
 	if !same {
 		p.state.stale.Store(true)
@@ -109,22 +114,16 @@ func noRulesArtifactPolicy() ArtifactPolicy {
 
 func deriveArtifactPolicy(templates []string, source policySource) ArtifactPolicy {
 	dirs := make([]string, 0, len(templates))
+	claim := heldClaim()
 	for _, original := range templates {
 		normalized, ok := normalizeDeclaredDir(original)
 		if !ok {
-			return invalidArtifactPolicy(original)
+			if claim.held() {
+				claim = Rejected(fmt.Sprintf("invalid artifact policy: templates contains %q", original))
+			}
+			continue
 		}
 		dirs = append(dirs, normalized)
 	}
-	return ArtifactPolicy{state: &artifactPolicyState{
-		nonInstanceDirs: slices.Clone(dirs),
-		source:          source,
-		claim:           heldClaim(),
-	}}
-}
-
-func invalidArtifactPolicy(value string) ArtifactPolicy {
-	return ArtifactPolicy{state: &artifactPolicyState{
-		claim: Rejected(fmt.Sprintf("invalid artifact policy: templates contains %q", value)),
-	}}
+	return ArtifactPolicy{state: &artifactPolicyState{nonInstanceDirs: dirs, source: source, claim: claim}}
 }

@@ -582,8 +582,11 @@ func TestRescanRetainsStartupInstanceCapabilities(t *testing.T) {
 	if len(got.Navigation().Paths()) != 0 || got.Navigation().ArtifactClosure().Diagnostic() == "" || got.Navigation().NavigationClosure().Diagnostic() != "" {
 		t.Errorf("rescanned navigation = %+v, want artifact-dependent projection unavailable", got.Navigation())
 	}
-	if got.ArtifactPolicy().Available() || got.ArtifactPolicy().IsNonInstance("System/templates/Card.md") {
+	if got.ArtifactPolicy().Available() {
 		t.Error("rescanned snapshot retained source-stale artifact authority")
+	}
+	if !got.ArtifactPolicy().IsNonInstance("System/templates/Card.md") {
+		t.Error("the edit of the rules file made an ordinary note of a template")
 	}
 	if result := snapshotSearch(t, got.Search(), "Card"); len(result) != 1 || result[0].RelPath != "System/templates/Card.md" {
 		t.Errorf("plain lexical search after artifact drift = %+v, want locally readable template", result)

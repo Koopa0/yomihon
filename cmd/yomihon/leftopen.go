@@ -99,6 +99,14 @@ var (
 	// in withheld ground, so it is not repeated.
 	errOpenScan = errors.New("vault scan failed")
 
+	// errOpenTemplates is the whole answer about a rules file whose list of
+	// template folders cannot be honoured. Which notes are templates is then
+	// unknown, so one could be listed as a thought. The entry at fault is not
+	// repeated: what the rules file wrote stays in it.
+	errOpenTemplates = errors.New(
+		"the rules file names a template folder that cannot be used, so which notes are templates is unknown; nothing was listed. " +
+			"Correct templates in " + schema.ContractRelPath)
+
 	// errOpenRoot is the whole answer about a root that cannot be opened. The
 	// machine's own error spells the absolute path, or where a link points,
 	// so it is not repeated.
@@ -248,6 +256,10 @@ func (r *openRequest) list(ctx context.Context) (payload egress.Payload, notices
 			payload, notices, err = egress.Payload{}, nil, errOpenScan
 		}
 	}()
+	// A rules file that changed since it was read is the gate's to refuse.
+	if templates := snap.ArtifactPolicy().Claim(); !templates.Trustworthy() && templates.Reason() == schema.ReasonUnstated {
+		return egress.Payload{}, nil, errOpenTemplates
+	}
 	if missing := openUnreadable(snap, allowed); missing != nil {
 		return egress.Payload{}, nil, missing
 	}

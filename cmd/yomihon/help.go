@@ -177,7 +177,9 @@ var commandHelp = map[string]string{
 		"unreadable marks file stops this command, and so does a note or a folder\n" +
 		"outside withheld ground that could not be read. A note there whose frontmatter\n" +
 		"could not be read, or one larger than 1 MiB, may be a thought still open: the\n" +
-		"list is given without it, and one line on stderr names it.\n" +
+		"list is given without it, and one line on stderr names it. A templates entry\n" +
+		"in the rules file that cannot be used stops it too, since a template could\n" +
+		"then be listed as a thought.\n" +
 		"\n" +
 		"Exits 0 with the list, an empty one included, and 2 when the command itself\n" +
 		"could not run, an unreadable marks file, note or folder included.\n" +

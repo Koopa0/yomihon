@@ -206,6 +206,28 @@ func TestOpenThoughtsSkipsDeclaredNonInstances(t *testing.T) {
 	}
 }
 
+// An edit to the rules file closes what the declaration can still prove, and a
+// template does not become a thought of the reader's by it.
+func TestATemplateStaysOffTheMarksPageWhenTheRulesFileIsEdited(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	rules := strings.Replace(openThoughtContract, "templates = []", `templates = ["Templates"]`, 1)
+	putOpenThoughtFile(t, root, schema.ContractRelPath, rules)
+	putOpenThoughtFile(t, root, "Inside/Real.md", openThoughtNote("A real thought", "reflection", draftFlag, "2026-09-01"))
+	putOpenThoughtFile(t, root, "Templates/Template.md", openThoughtNote("A template row", "reflection", draftFlag, "2026-09-02"))
+	site, _ := openThoughtSite(t, root)
+	putOpenThoughtFile(t, root, schema.ContractRelPath, rules+"# a comment\n")
+	for _, address := range []string{"/", "/marks"} {
+		page := openThoughtPage(t, site, address, "en")
+		if !strings.Contains(page, "A real thought") {
+			t.Errorf("GET %s lost the real thought", address)
+		}
+		if strings.Contains(page, "A template row") {
+			t.Errorf("GET %s lists a template as an open thought", address)
+		}
+	}
+}
+
 // The #996 ruling explicitly reverses the former omission oracle: stored paths
 // remain visible as inert text even when this generation has no matching note.
 // Catches a list, or a desk, that drops a row it has no link for.

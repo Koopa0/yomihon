@@ -215,14 +215,7 @@ func TestEveryCapabilityAgreesAboutSilence(t *testing.T) {
 	if artifact.IsNonInstance("System/templates/Card.md") {
 		t.Error("an undeclared artifact policy excludes a directory: an exclusion nobody wrote excludes nothing")
 	}
-	// Silence alone cannot pin the artifact policy's gate: it also refuses
-	// when it holds no derived state, which is every unclaimed policy a
-	// contract can produce. The state where its gate is the only thing
-	// answering is a policy that was read cleanly and whose source then
-	// changed, and the staleness test is where that is held. What silence can
-	// say is the fail-closed direction, which is what is pinned here.
-	//
-	// The navigation roles are gated too, and that gate is unobservable
+	// The navigation roles are gated, and that gate is unobservable
 	// everywhere: the role sets are empty in every state but a clean reading,
 	// so the membership answer is already false before the gate is asked.
 	if withheld := (*schema.Contract)(nil).Capabilities(schema.Unreadable(errors.New("unparsable"))).Artifacts; withheld.IsNonInstance("System/templates/Card.md") {

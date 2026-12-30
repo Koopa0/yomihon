@@ -862,6 +862,20 @@ func TestLeftOpenRefusesARulesFileItCannotUse(t *testing.T) {
 	}
 }
 
+// Which notes are templates is unknown where the rules file names a folder that
+// cannot be used, and a template listed as a thought would be read as one. The
+// refusal says which key to correct and quotes nothing the file wrote.
+func TestLeftOpenRefusesTemplateFoldersItCannotUse(t *testing.T) {
+	t.Parallel()
+	root, configDir := t.TempDir(), t.TempDir()
+	putOpenThoughtFile(t, root, schema.ContractRelPath, strings.Replace(openThoughtContract, "templates = []", `templates = ["../Quoted"]`, 1))
+	putOpenThoughtFile(t, root, "Quoted/Template.md", openThoughtNote("A template row", "reflection", draftFlag, "2026-09-02"))
+	got := leftOpen(t, root, configDir, "--format", "json")
+	if got.exit != 2 || got.stdout != "" || !strings.Contains(got.stderr, "Correct templates in "+schema.ContractRelPath) || strings.Contains(got.stderr, "Quoted") {
+		t.Errorf("exit %d, stdout %q, stderr %q; want 2, nothing, and the key to correct", got.exit, got.stdout, got.stderr)
+	}
+}
+
 // A folder with no rules file is read: it declared nothing, so nothing is
 // withheld, and the list says so first where a person reads it. The machine
 // form is the list alone.

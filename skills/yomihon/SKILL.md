@@ -272,7 +272,9 @@ an unreadable marks file, a note or a folder outside withheld ground that could
 not be read, or no configuration directory to find the marks in. A note there
 whose frontmatter could not be read, or one larger than 1 MiB, may be a thought
 still open, so the list is given without it and one line on stderr names it.
-It refuses when a rules file exists and declares no `[privacy]`; a folder with no rules file at
+It refuses when a rules file exists and declares no `[privacy]`, and when one of
+its `[folders] templates` cannot be used, since a template would then be listed as
+a thought; a folder with no rules file at
 all is listed in full, and says so first outside the `json` format. With a rules
 file that declares `[privacy]`, nothing under a directory that
 declaration withholds is listed, counted or hinted at, including a thought

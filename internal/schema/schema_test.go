@@ -690,6 +690,20 @@ func TestJournalDirRejectsInvalidDirectory(t *testing.T) {
 	}
 }
 
+// One entry that cannot be used closes the policy, and the folders beside it
+// that can are still template folders.
+func TestABadTemplateFolderLeavesTheOthersExcluded(t *testing.T) {
+	t.Parallel()
+
+	policy := loadContractText(t, `templates = ["../outside", "System/templates"]`).ArtifactPolicy()
+	if policy.Trustworthy() || !strings.Contains(policy.Diagnostic(), "../outside") {
+		t.Errorf("trustworthy %t with diagnostic %q, want the policy closed over ../outside", policy.Trustworthy(), policy.Diagnostic())
+	}
+	if !policy.IsNonInstance("System/templates/card.md") {
+		t.Error("the bad entry made an ordinary note of a template in the folder beside it")
+	}
+}
+
 func TestArtifactPolicyRejectsEmptyDirectory(t *testing.T) {
 	t.Parallel()
 
