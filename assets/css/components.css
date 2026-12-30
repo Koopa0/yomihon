@@ -6054,7 +6054,7 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
   .y-order button[aria-pressed='true'],
   .y-compare__align[aria-pressed='true'],
   .y-toolbtn[aria-pressed='true'],
-  .y-seg a[aria-pressed='true'],
+  .y-seg a[aria-current],
   .y-preffield__options label:has(:checked) {
     outline: 1px solid CanvasText;
     outline-offset: -1px;
@@ -8370,7 +8370,7 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
   min-height: 30px;
 }
 
-.y-seg a[aria-pressed='true'] {
+.y-seg a[aria-current] {
   background: var(--selected);
   color: var(--on-selected);
   font-weight: var(--fw-semibold);

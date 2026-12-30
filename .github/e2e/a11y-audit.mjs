@@ -26,9 +26,7 @@ for (const [width, path] of [...PAGES.map((path) => [1600, path]), [390, '/'], [
   await page.waitForFunction(() => [...document.querySelectorAll('.mermaid-diagram')].every((block) => block.querySelector('svg')));
   // A figure runs no script, so axe cannot run inside one: the single pass
   // looks at the frame from outside and stops waiting for it.
-  // The links that order a search carry aria-pressed, which a link may not; they
-  // are left out until they say it another way.
-  const { violations } = await new AxeBuilder({ page }).exclude('[data-search-choice]').options({ frameWaitTime: 1000 }).withTags(TAGS).disableRules(['color-contrast']).setLegacyMode().analyze();
+  const { violations } = await new AxeBuilder({ page }).options({ frameWaitTime: 1000 }).withTags(TAGS).disableRules(['color-contrast']).setLegacyMode().analyze();
   assert.deepEqual(violations.map(({ id, nodes }) => [id, ...nodes.map(({ target }) => target.join(' '))]), [], `${path} at ${width}px`);
 }
 await done('a11y-audit');

@@ -81,6 +81,7 @@ func TestOpenings(t *testing.T) {
 		{body: "- a list\n- of rows", opening: "- a list\n- of rows", sentence: "a list"},
 		{body: "| a |\n|---|\n| b |\n\nx", opening: "| a |\n|---|\n| b |\n\nx", sentence: "a"},
 		{body: "![only](a.png)", opening: "![only](a.png)", sentence: "only"},
+		{body: "See [[Notes/Lease|the lease]] first. Then", opening: "See [[Notes/Lease|the lease]] first. Then", sentence: "See the lease first.", cover: "See [[Notes/Lease|the lease]] first. Then"},
 		{body: "Version 3.2 of `it`", opening: "Version 3.2 of `it`", sentence: "Version 3.2 of it", cover: "Version 3.2 of `it`"},
 		{body: long, opening: long, sentence: "", cover: strings.TrimSpace(long)},
 		{body: " \n"},

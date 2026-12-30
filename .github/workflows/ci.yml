@@ -309,15 +309,8 @@ jobs:
       - name: Smoke-run the benchmarks
         run: make performance-smoke
 
-  # Drives the runner's system Chrome with the locked playwright-core package
-  # (no downloaded browser and no pixel comparison) against the fixture vault
-  # and locks live reading
-  # behaviors that plain HTTP assertions cannot see: Home starts at the top and
-  # stays a plain GET form; /search and ⌘K debounce input without weakening
-  # native GET; the command palette opens centered and opaque; the sidebar filter is revealed
-  # by the document's own inline script rather than the deferred one, and stays
-  # hidden with JavaScript off; and content-derived Paths, Maps, and Journal
-  # preserve grouping and wayfinding.
+  # Drives the runner's own Chrome over the fixture vault, for behaviour only a
+  # browser shows.
   e2e-behavior:
     runs-on: ubuntu-latest
     # Measured 8 to 9 minutes on main on 2026-10-07, and three branches were

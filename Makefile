@@ -55,7 +55,7 @@ needed=$$(awk '$$1 == "go" { split($$2, v, "."); printf "%s.%s.%s\n", v[1], v[2]
 }
 endef
 
-.PHONY: convention-check deadcode-check screenshots build build-check run test test-real-vault real-vault-build-check coverage-report bench-baseline bench-compare performance-smoke lint fmt fmt-check templ-fmt-check templ-gen-check vet staticcheck gosec vuln tools workflow-check tracked-paths-check mod-check frontend-deps frontend-check stylelint-check check-fixtures e2e-http-check fuzz-smoke browser-check portable-build-check verify verify-ci verify-spec clean
+.PHONY: convention-check deadcode-check screenshots build build-check run test test-real-vault real-vault-build-check coverage-report bench-baseline bench-compare performance-smoke lint fmt fmt-check templ-fmt-check templ-gen-check vet staticcheck gosec vuln tools workflow-check tracked-paths-check mod-check frontend-deps frontend-check stylelint-check check-fixtures e2e-http-check fuzz-smoke browser-check portable-build-check verify verify-ci clean
 
 build: gen
 	go build -o bin/yomihon ./cmd/yomihon
@@ -101,7 +101,6 @@ test-real-vault:
 # action, but build-tagged tests cannot silently rot between those runs.
 real-vault-build-check:
 	@$(call owned-go-list,-tags=realvault); YOMIHON_ROOT= go test -run='^$$' -tags=realvault $$list
-
 
 coverage-report:
 	@$(call owned-go-list); \
@@ -377,34 +376,6 @@ verify: tracked-paths-check mod-check fmt-check vet lint staticcheck gosec test 
 verify-ci:
 	@sh tools/run-verify-ci.sh
 .NOTPARALLEL: verify-ci
-
-# The harness this target drives is a maintainer-local checkout that this
-# repository does not ship, so from a clean clone there is nothing here to run.
-# It says so and stops, rather than failing: an outsider who typed it has met a
-# target for a tool they cannot install, and a red gate would tell them their
-# clone is broken when it is not. The canonical gate is `make verify`.
-verify-spec:
-	@set -e; \
-	present=0; \
-	for script in tests/test-hooks.sh tests/test-skill-format.sh tests/test-consistency.sh; do \
-		[ -f "$$script" ] && present=$$((present + 1)); \
-	done; \
-	if [ "$$present" -eq 0 ]; then \
-		echo "verify-spec: the local harness is not installed; nothing to run. The gate this repository ships is: make verify"; \
-		exit 0; \
-	fi; \
-	if [ "$$present" -ne 3 ]; then \
-		echo "verify-spec: the local harness is half installed ($$present of 3 scripts); refresh it or remove it, because a partial run reports on ground it did not cover" >&2; \
-		exit 1; \
-	fi; \
-	echo "=== Hook Tests ==="; \
-	bash tests/test-hooks.sh; \
-	echo ""; \
-	echo "=== Skill/Agent Format Tests ==="; \
-	bash tests/test-skill-format.sh; \
-	echo ""; \
-	echo "=== Consistency Tests ==="; \
-	bash tests/test-consistency.sh
 
 clean:
 	rm -rf bin tmp

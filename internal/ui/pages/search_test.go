@@ -22,7 +22,7 @@ func TestSearchShowsWhatWasFound(t *testing.T) {
 	view.Results[1].Lead = []SnippetRun{{Text: "old", Deleted: true}, {Text: "conf", Hit: true, Deleted: true}}
 	page := draw(t, Search(view, layouts.Chrome{Lang: wording.En}))
 	inOrder(t, page, `<input type="search" name="q" value="kafka"`, `data-live-search-status`, `data-result-count="45"`, `<h1 `, "kafka", `data-live-search-stale="kafka" hidden`,
-		"45 notes", `aria-pressed="true">All</a>`, `<option value="/search?in=Notes&amp;q=kafka">`,
+		"45 notes", `aria-current="true">All</a>`, `<option value="/search?in=Notes&amp;q=kafka">`,
 		`href="/notes/Writing/lessons/go/L01.md#:~:text=kafka"`, `lang="ja">L01`, `y-found__wide">before <mark>kafka</mark></span>`, `y-found__narrow">near</span>`,
 		"Unit", ">go<", ">Draft<", "<mark>tagged</mark>", "alias",
 		`href="/notes/Notes/Config.md"`, `y-found__lead--code`, "<del>old</del><del><mark>conf</mark></del>", ">11-02<",

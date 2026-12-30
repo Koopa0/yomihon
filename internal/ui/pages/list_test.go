@@ -209,7 +209,7 @@ func TestAFolderListsWhatLiesInIt(t *testing.T) {
 	}
 	model = modelOf(t, long)
 	page := drawFolder(t, model, "Writing", ListQuery{Sort: SortByName})
-	contains(t, page, "data-list-filter", `<input type="hidden" name="sort" value="name">`, `href="/folders/Writing" data-list-link aria-pressed="false">`, `href="/folders/Writing?sort=name" data-list-link aria-pressed="true">`)
+	contains(t, page, "data-list-filter", `<input type="hidden" name="sort" value="name">`, `href="/folders/Writing" data-list-link>`, `href="/folders/Writing?sort=name" data-list-link aria-current="true">`)
 }
 
 // A list the rules withhold claims nothing: not that it is empty, nor how

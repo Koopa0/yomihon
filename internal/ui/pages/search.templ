@@ -247,7 +247,13 @@ templ SearchResults(v SearchView, lang wording.Lang) {
 					<p class="y-results__count">{ searchCount(&v, lang) }</p>
 					<span class="y-seg" role="group" aria-label={ wording.SearchSortLabel.In(lang) }>
 						for _, c := range v.Sort {
-							<a href={ templ.URL(c.Href) } data-search-choice aria-pressed={ strconv.FormatBool(c.Active) }>{ c.Label }</a>
+							<a
+								href={ templ.URL(c.Href) }
+								data-search-choice
+								if c.Active {
+									aria-current="true"
+								}
+							>{ c.Label }</a>
 						}
 					</span>
 					if len(v.Kinds) > 0 || len(v.Locations) > 0 {
