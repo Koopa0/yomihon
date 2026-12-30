@@ -195,16 +195,14 @@ func TestSharedReportTitlesStayOnTheShelf(t *testing.T) {
 }
 
 // TestOnlyMarkdownDirectlyInTheFolderIsAReport pins the shelf's whole
-// membership rule. An HTML file — one left in the daily-briefing folder a
-// generator once wrote to included — a file in any folder below, and a file of
-// any other kind stay in the folder tree and are not reports.
+// membership rule. An HTML file, a file in any folder below, and a file of any
+// other kind stay in the folder tree and are not reports.
 func TestOnlyMarkdownDirectlyInTheFolderIsAReport(t *testing.T) {
 	t.Parallel()
 
 	files := []capturedFile{
 		reportFile("System/reports/2026-09-22 review.md", "# Review\n"),
-		{path: "System/reports/daily-briefing/latest.html"},
-		{path: "System/reports/daily-briefing/2026-09-22.html"},
+		{path: "System/reports/archive/2026-09-22.html"},
 		{path: "System/reports/stray.html"},
 		reportFile("System/reports/archive/2026-01-01.md", "# Old\n"),
 		{path: "System/reports/notes.txt"},

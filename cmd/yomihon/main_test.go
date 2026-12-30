@@ -251,8 +251,8 @@ func TestReadFacesNeverWriteTheVault(t *testing.T) {
 		"/search/results?q=tortoise",
 		"/reports",
 		"/notes/System/reports/2026-09-02 review.md",
-		"/notes/System/reports/daily-briefing/latest.html",
-		"/raw/System/reports/daily-briefing/latest.html",
+		"/notes/System/reports/briefing.html",
+		"/raw/System/reports/briefing.html",
 		"/notes/Makefile",
 		"/raw/Makefile",
 		"/notes/Diagrams/pic.png",
@@ -275,9 +275,8 @@ func TestReadFacesNeverWriteTheVault(t *testing.T) {
 // writeSweepFixture lays down a vault that exercises each read face: a home
 // note, two linked notes, a study-path note (a syllabus), a written report, and
 // three files that are not notes — one text, carrying no extension so its kind
-// is decided by its bytes, an HTML file left where a retired generator wrote
-// its briefings, and one picture, whose few bytes only have to be enough for
-// the route to name and serve them.
+// is decided by its bytes, an HTML file, and one picture, whose few bytes
+// only have to be enough for the route to name and serve them.
 func writeSweepFixture(t *testing.T, root string) {
 	t.Helper()
 	files := map[string]string{
@@ -288,7 +287,7 @@ func writeSweepFixture(t *testing.T, root string) {
 		"Makefile":                            "build:\n\tgo build ./...\n",
 		"Diagrams/pic.png":                    "\x89PNG\r\n\x1a\n and a few bytes more",
 		"System/reports/2026-09-02 review.md": "# Review\n\nThe week in the vault.\n",
-		"System/reports/daily-briefing/latest.html": "<!doctype html><h1>Daily briefing</h1><p>body</p>\n",
+		"System/reports/briefing.html":        "<!doctype html><h1>Daily briefing</h1><p>body</p>\n",
 	}
 	for rel, content := range files {
 		p := filepath.Join(root, filepath.FromSlash(rel))

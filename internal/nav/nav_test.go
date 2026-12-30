@@ -2184,9 +2184,9 @@ func TestBuildReports(t *testing.T) {
 	files := []capturedFile{
 		{path: "Concepts/foo.md"},
 		{path: "System/reports/vault-check.md"},
-		{path: "System/reports/daily-briefing/README.md"},
+		{path: "System/reports/archive/README.md"},
 		{path: "System/reports/2026-07-02 audit.md"},
-		{path: "System/reports/daily-briefing/latest.html"},
+		{path: "System/reports/archive/latest.html"},
 		{path: "System/reports/Run-Report.md", note: titled},
 		{path: "System/reports/notes.txt"},
 	}

@@ -6,8 +6,7 @@ import (
 
 // TestNotesHrefIsTheVaultPath pins that every vault file, a written report and
 // an HTML file alike, is offered at its /notes/ address, escaped one segment
-// at a time. An HTML file left in the daily-briefing folder a generator once
-// wrote to has no address of its own either.
+// at a time.
 func TestNotesHrefIsTheVaultPath(t *testing.T) {
 	t.Parallel()
 
@@ -17,9 +16,9 @@ func TestNotesHrefIsTheVaultPath(t *testing.T) {
 		want string
 	}{
 		{
-			name: "html in the old briefing folder is a vault file",
-			path: "System/reports/daily-briefing/browser-boundary.html",
-			want: "/notes/System/reports/daily-briefing/browser-boundary.html",
+			name: "html below the reports folder is a vault file",
+			path: "System/reports/archive/browser-boundary.html",
+			want: "/notes/System/reports/archive/browser-boundary.html",
 		},
 		{
 			name: "a written markdown report stays a note",

@@ -17,16 +17,15 @@ import (
 
 // TestTheShelfListsTheWrittenReportsAndNothingElse pins what the shelf at
 // /reports offers: each Markdown report written directly in System/reports/,
-// at its reading address. An HTML file left in the folder a retired generator
-// wrote its briefings to is a vault file like any other, and the shelf neither
-// lists it nor offers an address of its own for it.
+// at its reading address. An HTML file is a vault file like any other, and the
+// shelf neither lists it nor offers an address of its own for it.
 func TestTheShelfListsTheWrittenReportsAndNothingElse(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
 	for rel, body := range map[string]string{
-		"System/reports/2026-09-22 review.md":       "# Weekly review\n\nThe week in the vault.\n",
-		"System/reports/daily-briefing/latest.html": "<!doctype html><title>Stray briefing</title>\n",
+		"System/reports/2026-09-22 review.md": "# Weekly review\n\nThe week in the vault.\n",
+		"System/reports/stray.html":           "<!doctype html><title>Stray page</title>\n",
 	} {
 		full := filepath.Join(root, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
@@ -78,7 +77,7 @@ func TestTheShelfListsTheWrittenReportsAndNothingElse(t *testing.T) {
 		if want := `href="/notes/System/reports/2026-09-22%20review.md"`; !strings.Contains(body, want) {
 			t.Errorf("the shelf does not offer the written report at %s; body = %q", want, body)
 		}
-		for _, stray := range []string{"Stray briefing", "latest.html", "daily-briefing"} {
+		for _, stray := range []string{"Stray page", "stray.html"} {
 			if strings.Contains(body, stray) {
 				t.Errorf("the shelf mentions %q, which is not a report", stray)
 			}
