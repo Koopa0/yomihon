@@ -454,6 +454,9 @@ export function initMarks() {
     refresh(coming);
     coming = false;
   });
+  // A page loaded again was asked for before the words being written in it were
+  // sent.
+  if (performance.getEntriesByType('navigation')[0]?.type === 'reload') refresh(false);
 
   // --- the line at the bottom and what can be taken back -------------------
 
@@ -1316,8 +1319,7 @@ export function initMarks() {
     leaveField(session);
   }
 
-  // What is typed and not yet sent goes when the page is hidden or left, and
-  // before the browser asks for the page it is left for, which may show it.
+  // What is typed and not yet sent goes when the page is hidden or left.
   document.addEventListener('visibilitychange', () => {
     if (field && document.visibilityState === 'hidden') flush(field, { keepalive: true, leaving: true });
   });
@@ -1327,7 +1329,6 @@ export function initMarks() {
   // A reader who closes the page with words that were not kept is told once.
   addEventListener('beforeunload', (event) => {
     if (field?.failed) event.preventDefault();
-    else if (field) flush(field, { keepalive: true, leaving: true });
   });
 
   // A phone's keyboard comes up after the field has the focus, over the end of the

@@ -314,5 +314,9 @@ const recordSends = (page) => page.addInitScript(() => {
   await shown('the first words');
   await page.context().request.patch(`${baseUrl}/mark/${about.id}`, { data: { seen: about.seen, kind: 'thought', body: 'the second words' } });
   await shown('the second words');
+  // A page loaded again in the middle of a thought draws what was typed.
+  const typed = await begin(page, 'Delta passage stands in', 'typed as the page went');
+  await page.reload();
+  await until(async () => (await drawn(page)).find((each) => each.id === typed)?.note === 'typed as the page went', 'the words typed before the reload are not drawn');
 }
 await done('marks-loss');
