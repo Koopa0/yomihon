@@ -50,7 +50,11 @@ const sentenceStops = "。！？；!?;"
 // and a table's separator rows and the like never reach the plain text, so the
 // blocks walked are the ones a reader reads as running text. Where the words
 // are only in a fenced block the lead is that line.
-func (e *entry) lead(tokens []string) Lead {
+//
+// find is what the lead is looked up by and tokens what it marks. They differ
+// where the landing is the whole query as one phrase: a heading holding that
+// phrase is where the link lands, so any of the words will do from there on.
+func (e *entry) lead(find, tokens []string) Lead {
 	if len(tokens) == 0 {
 		return Lead{}
 	}
@@ -65,7 +69,7 @@ func (e *entry) lead(tokens []string) Lead {
 	for _, b := range blocks {
 		start, end := prev, b.End
 		prev = b.End
-		if b.Heading || start >= end {
+		if start >= end {
 			continue
 		}
 		text := e.plainText[start:end]
@@ -74,8 +78,12 @@ func (e *entry) lead(tokens []string) Lead {
 			// and is the title's, not the excerpt's.
 			continue
 		}
-		hitStart, hitEnd := e.firstShownHit(start, text, tokens)
+		hitStart, hitEnd := e.firstShownHit(start, text, find)
 		if hitStart < 0 {
+			continue
+		}
+		if b.Heading {
+			find = tokens
 			continue
 		}
 		if inFenceRange(start+hitStart, e.fenceRanges) {

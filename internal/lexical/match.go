@@ -456,8 +456,7 @@ func (e *entry) result(tokens []string, bodyEvidence, metadataAvailable bool, al
 	var fromFence bool
 	var lead Lead
 	if bodyEvidence {
-		terms, fromFence = e.landing(tokens)
-		lead = e.lead(tokens)
+		terms, fromFence, lead = e.passage(tokens)
 	}
 	noteType := ""
 	if metadataAvailable && e.metadataCapable {
@@ -480,6 +479,24 @@ func (e *entry) result(tokens []string, bodyEvidence, metadataAvailable bool, al
 		FromFence:     fromFence,
 		Language:      e.language,
 	}
+}
+
+// passage is where a body match lands and what is shown of it. Words of a query
+// that stand side by side in one block are the place it asks for, so the
+// earliest of them alone is taken only where they never do.
+func (e *entry) passage(tokens []string) (terms landingTerms, fromFence bool, lead Lead) {
+	if len(tokens) > 1 {
+		phrase := []string{strings.Join(tokens, " ")}
+		terms, fromFence = e.landing(phrase)
+		if terms.first != "" && !terms.crossing {
+			if lead = e.lead(phrase, tokens); len(lead.Runs) > 0 {
+				return terms, fromFence, lead
+			}
+			return terms, fromFence, e.lead(tokens, tokens)
+		}
+	}
+	terms, fromFence = e.landing(tokens)
+	return terms, fromFence, e.lead(tokens, tokens)
 }
 
 // runesBefore returns the byte offset n characters back from off, and the start

@@ -129,3 +129,60 @@ func TestALeadShowsALinksDisplayAndNotTheNameOfItsTarget(t *testing.T) {
 		t.Errorf("lead = %q, want the display only", got)
 	}
 }
+
+func TestWordsThatStandTogetherAreWhereAResultLands(t *testing.T) {
+	t.Parallel()
+
+	const early = "An opening paragraph about one topic, and no more.\n\n"
+	for _, tt := range []struct {
+		name, body, query, landing, lead string
+	}{
+		{
+			name:    "together in a later paragraph",
+			body:    early + "Here the topic number 45 is settled.\n",
+			query:   "topic number 45",
+			landing: "topic number 45",
+			lead:    "Here the topic number 45 is settled.",
+		},
+		{
+			name:    "together only in a heading",
+			body:    early + "The number is not here.\n\n## Topic number 45\n\nThe passage under topic 45.\n",
+			query:   "topic number 45",
+			landing: "Topic number 45",
+			lead:    "The passage under topic 45.",
+		},
+		{
+			name:    "together only in code",
+			body:    early + "A number follows.\n\n```\ntopic number\n```\n",
+			query:   "topic number",
+			landing: "topic number",
+			lead:    "topic number",
+		},
+		{
+			name:    "never together",
+			body:    early + "The number is here.\n",
+			query:   "topic number",
+			landing: "topic",
+			lead:    "An opening paragraph about one topic, and no more.",
+		},
+		{
+			name:    "together only across two paragraphs",
+			body:    early + "It ends on topic\n\nnumber opens the next.\n",
+			query:   "topic number",
+			landing: "topic",
+			lead:    "An opening paragraph about one topic, and no more.",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			doc := DocumentFromNote(&vault.Note{RelPath: "Notes/q.md", Body: tt.body})
+			got := soleResult(t, NewIndex([]Document{doc}, schema.ArtifactPolicy{}), tt.query)
+			if got.Landing != tt.landing {
+				t.Errorf("Landing = %q, want %q", got.Landing, tt.landing)
+			}
+			if words := plain(got.Lead.Runs); words != tt.lead {
+				t.Errorf("Lead = %q, want %q", words, tt.lead)
+			}
+		})
+	}
+}
