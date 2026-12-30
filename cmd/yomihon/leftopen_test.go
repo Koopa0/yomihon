@@ -878,7 +878,7 @@ func TestLeftOpenTellsTheStatesOfTheMarksFileApart(t *testing.T) {
 		configDir string
 		want      leftOpenResult
 	}{
-		{name: "no marks file", root: missingRoot, configDir: missing, want: leftOpenResult{stderr: "yomihon: no question is listed; there is no marks file for this folder as spelled\n"}},
+		{name: "no marks file", root: missingRoot, configDir: missing, want: leftOpenResult{stderr: "yomihon: no question is listed; there is no marks file for this folder\n"}},
 		{name: "every mark cleared", root: clearedRoot, configDir: cleared, want: leftOpenResult{stderr: leftOpenNoLocationListed}},
 		{name: "only withheld marks", root: withheldRoot, configDir: withheld, want: leftOpenResult{stderr: leftOpenNoLocationListed}},
 		{name: "damaged marks file", root: damagedRoot, configDir: damaged, want: leftOpenResult{exit: 2, stderr: "yomihon: the marks for this folder cannot be read; nothing was listed\n"}},
@@ -1012,9 +1012,10 @@ func FuzzParseOpenArgs(f *testing.F) {
 }
 
 // A note in allowed ground whose frontmatter cannot be read might be a thought
-// still open, so the list is refused as it is for a note that cannot be read
-// at all. The same note in withheld ground changes nothing.
-func TestLeftOpenRefusesANoteWhoseFrontmatterCannotBeRead(t *testing.T) {
+// still open, so it is named beside the list; the reader's questions, which no
+// frontmatter decides, are listed all the same. The same note in withheld
+// ground changes nothing.
+func TestLeftOpenNamesANoteWhoseFrontmatterCannotBeRead(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name, content string
@@ -1030,20 +1031,62 @@ func TestLeftOpenRefusesANoteWhoseFrontmatterCannotBeRead(t *testing.T) {
 			t.Parallel()
 			root, configDir := leftOpenPrivateVault(t)
 			before := leftOpen(t, root, configDir, "--format", "json")
+			if before.exit != 0 || before.stdout == "" {
+				t.Fatalf("the fixture lists nothing: %+v", before)
+			}
 			putOpenThoughtFile(t, root, "Private/Broken.md", tt.content)
 			if got := leftOpen(t, root, configDir, "--format", "json"); !cmp.Equal(before, got, cmp.AllowUnexported(leftOpenResult{})) {
 				t.Errorf("caught: a withheld note changed the answer:\n%s", cmp.Diff(before, got, cmp.AllowUnexported(leftOpenResult{})))
 			}
 			putOpenThoughtFile(t, root, "Inside/Broken.md", tt.content)
 			got := leftOpen(t, root, configDir, "--format", "json")
-			want := leftOpenResult{
-				exit:   2,
-				stderr: "yomihon: Inside/Broken.md has frontmatter that could not be read, so whether it is a thought still open is unknown; nothing was listed\n",
-			}
+			want := before
+			want.stderr += "yomihon: " + openUnplacedFrontmatter + "Inside/Broken.md\n"
 			if diff := cmp.Diff(want, got, cmp.AllowUnexported(leftOpenResult{})); diff != "" {
 				t.Errorf("caught: %s (-want +got):\n%s", tt.name, diff)
 			}
 		})
+	}
+}
+
+// A note over the size that is read is named beside the list for the same
+// reason, and in withheld ground is not.
+func TestLeftOpenNamesANoteTooLargeToRead(t *testing.T) {
+	t.Parallel()
+	root, configDir := leftOpenPrivateVault(t)
+	before := leftOpen(t, root, configDir, "--format", "json")
+	oversize := openThoughtNote("Large", "reflection", draftFlag, "2026-09-09") + strings.Repeat("words\n", 200_000)
+	putOpenThoughtFile(t, root, "Private/Large.md", oversize)
+	if got := leftOpen(t, root, configDir, "--format", "json"); !cmp.Equal(before, got, cmp.AllowUnexported(leftOpenResult{})) {
+		t.Errorf("caught: a withheld note changed the answer:\n%s", cmp.Diff(before, got, cmp.AllowUnexported(leftOpenResult{})))
+	}
+	putOpenThoughtFile(t, root, "Inside/Large.md", oversize)
+	want := before
+	want.stderr += "yomihon: " + openUnplacedOversize + "Inside/Large.md\n"
+	if diff := cmp.Diff(want, leftOpen(t, root, configDir, "--format", "json"), cmp.AllowUnexported(leftOpenResult{})); diff != "" {
+		t.Errorf("caught: an oversize note is left out without a word (-want +got):\n%s", diff)
+	}
+}
+
+// A folder the scan could not enter may hold a thought, so the list is refused
+// and the folder named; in withheld ground it changes nothing.
+func TestLeftOpenRefusesAListMissingAFolder(t *testing.T) {
+	t.Parallel()
+	root, configDir := leftOpenPrivateVault(t)
+	before := leftOpen(t, root, configDir, "--format", "json")
+	putOpenThoughtFile(t, root, "Private/Locked/Thought.md", openThoughtNote("Locked", "reflection", draftFlag, "2026-09-09"))
+	lockDir(t, filepath.Join(root, "Private", "Locked"))
+	if got := leftOpen(t, root, configDir, "--format", "json"); !cmp.Equal(before, got, cmp.AllowUnexported(leftOpenResult{})) {
+		t.Errorf("caught: a withheld folder changed the answer:\n%s", cmp.Diff(before, got, cmp.AllowUnexported(leftOpenResult{})))
+	}
+	putOpenThoughtFile(t, root, "Inside/Locked/Thought.md", openThoughtNote("Locked", "reflection", draftFlag, "2026-09-09"))
+	lockDir(t, filepath.Join(root, "Inside", "Locked"))
+	want := leftOpenResult{
+		exit:   2,
+		stderr: "yomihon: Inside/Locked could not be listed, so whether it holds a thought still open is unknown; nothing was listed\n",
+	}
+	if diff := cmp.Diff(want, leftOpen(t, root, configDir, "--format", "json"), cmp.AllowUnexported(leftOpenResult{})); diff != "" {
+		t.Errorf("caught: a folder is left out without a word (-want +got):\n%s", diff)
 	}
 }
 
@@ -1067,7 +1110,7 @@ func TestLeftOpenHumanViewEscapesControlCharacters(t *testing.T) {
 		stdout: "2026-09-03  thought   Inside/b\\u0085c.md  Next line\n" +
 			"2026-09-02  thought   Inside/Loud.md  \\u001b]0;pwned\\u0007 \\u001b[2J\\u202eevil\\u200e\\u200f\\u061c\n" +
 			"2026-09-01  thought   Inside/a\\n2099-01-01  thought   Inside/Forged.md  Forged.md  Two lines\n",
-		stderr: "yomihon: no question is listed; there is no marks file for this folder as spelled\n",
+		stderr: "yomihon: no question is listed; there is no marks file for this folder\n",
 	}
 	if diff := cmp.Diff(want, got, cmp.AllowUnexported(leftOpenResult{})); diff != "" {
 		t.Errorf("caught: the terminal view wrote a control character as itself (-want +got):\n%s", diff)

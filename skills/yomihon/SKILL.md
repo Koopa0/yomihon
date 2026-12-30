@@ -265,14 +265,13 @@ declaration.
 
 Exit codes: `0` with the list, an empty one included · `2` the command could
 not run. stdout is the list alone. When no location is listed, stderr says
-only whether a marks file was found for the folder as its path was spelled; it
-does not say why a file that was found lists nothing. It refuses rather than
-hand over a partial list: an unreadable marks file, a note outside withheld
-ground that could not be read or whose frontmatter could not be read, or no
-configuration directory to find the marks in. Any note outside withheld ground
-whose frontmatter cannot be read stops it, whatever that note's type, and the
-refusal names the note; mend that note and run it again. It refuses when a
-rules file exists and declares no `[privacy]`; a folder with no rules file at
+only whether a marks file was found for the folder; it does not say why a file
+that was found lists nothing. It refuses rather than hand over a partial list:
+an unreadable marks file, a note or a folder outside withheld ground that could
+not be read, or no configuration directory to find the marks in. A note there
+whose frontmatter could not be read, or one larger than 1 MiB, may be a thought
+still open, so the list is given without it and one line on stderr names it.
+It refuses when a rules file exists and declares no `[privacy]`; a folder with no rules file at
 all is listed in full, and says so first outside the `json` format. With a rules
 file that declares `[privacy]`, nothing under a directory that
 declaration withholds is listed, counted or hinted at, including a thought

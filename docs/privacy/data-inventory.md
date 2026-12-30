@@ -181,9 +181,11 @@ installed.
   string recorded when the mark was made, which can name a note since renamed
   or one reached another way. Nothing says how much was left out: when no
   location is listed, stderr says only whether a marks file exists for the
-  folder as its path was spelled. There is no separate sensitivity level for marks:
-  the contract's privacy declaration is the whole of the filter, and without
-  one the command refuses. What it writes is handled by the program that
+  folder. A note or a folder that could not be read and that the rules let be
+  said is named on stderr. There is no separate sensitivity level for marks:
+  the contract's privacy declaration is the whole of the filter; a rules file
+  without one makes the command refuse, and a folder with no rules file
+  withholds nothing. What it writes is handled by the program that
   called it, usually an agent, and from there it can leave this machine
   through that agent's model provider — including when the reader was unsure
   of what. That is the caller's egress, not a request yomihon makes.

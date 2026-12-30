@@ -37,10 +37,9 @@ import (
 //
 // It is the one command that is about the reader rather than the vault. It
 // reads the reader's marks, which the vault's machine files hold, and writes
-// nothing anywhere, except when it is given --adopt, which writes the reader's
-// own files for this folder under the configuration directory and then takes
-// the earlier marks into this computer's machine file in the vault, and
-// nothing else.
+// nothing anywhere, except when it is given --adopt, which writes this
+// computer's machine file in the vault and the reader's own files for this
+// folder under the configuration directory, and nothing else.
 const (
 	openCommand = "marks"
 
@@ -134,12 +133,10 @@ const openAdoptedNotice = "adopted what was kept for the earlier path, where thi
 
 // The lines that say why the list holds no marked location. They go to
 // stderr, so stdout stays the data alone, and each says only what was
-// observed. The marks file is found by the folder's path as it was spelled,
-// so a missing file says nothing of marks kept under another spelling. A file
-// that lists nothing here has one line whatever the reason, so that marks all
-// in withheld ground read the same as marks all cleared.
+// observed. A file that lists nothing here has one line whatever the reason,
+// so that marks all in withheld ground read the same as marks all cleared.
 const (
-	openNoMarksFileNotice = `no question is listed; there is no marks file for this folder as spelled`
+	openNoMarksFileNotice = `no question is listed; there is no marks file for this folder`
 	openNoMarksNotice     = `no question is listed from the marks file for this folder`
 )
 
@@ -240,44 +237,37 @@ func (r *openRequest) produce(ctx context.Context) (payload egress.Payload, noti
 	if r.export {
 		return r.exportMarks(ctx)
 	}
-	payload, adopted, notice, err := r.list(ctx)
+	return r.list(ctx)
+}
+
+// list builds the payload under the privacy gate and seals it, which looks at
+// the rules file again once the payload exists. notices are the lines that say
+// the earlier path's marks were brought across before the list was made, why no
+// marked location is listed, and which notes the list could not place.
+func (r *openRequest) list(ctx context.Context) (payload egress.Payload, notices []string, err error) {
+	opened, err := r.openVault(ctx)
+	if err != nil {
+		return egress.Payload{}, nil, err
+	}
+	source, snap, gate, allowed := opened.source, opened.snap, opened.gate, opened.allowed
+	defer func() {
+		if closeErr := source.Close(); closeErr != nil && err == nil {
+			payload, notices, err = egress.Payload{}, nil, errOpenScan
+		}
+	}()
+	if missing := openUnreadable(snap, allowed); missing != nil {
+		return egress.Payload{}, nil, missing
+	}
+	adopted, err := r.adoptEarlier(ctx, source, snap, allowed)
 	if err != nil {
 		return egress.Payload{}, nil, err
 	}
 	if adopted {
 		notices = append(notices, openAdoptedNotice)
 	}
-	if notice != "" {
-		notices = append(notices, notice)
-	}
-	return payload, notices, nil
-}
-
-// list builds the payload under the privacy gate and seals it, which looks at
-// the rules file again once the payload exists. notice is the one line that
-// says why no marked location is listed, when that is so. adopted says that
-// the marks kept for the earlier path were brought across before the list was
-// made.
-func (r *openRequest) list(ctx context.Context) (payload egress.Payload, adopted bool, notice string, err error) {
-	opened, err := r.openVault(ctx)
-	if err != nil {
-		return egress.Payload{}, false, "", err
-	}
-	source, snap, gate, allowed := opened.source, opened.snap, opened.gate, opened.allowed
-	defer func() {
-		if closeErr := source.Close(); closeErr != nil && err == nil {
-			payload, adopted, notice, err = egress.Payload{}, false, "", errOpenScan
-		}
-	}()
-	if missing := openUnreadable(snap, allowed); missing != nil {
-		return egress.Payload{}, false, "", missing
-	}
-	if adopted, err = r.adoptEarlier(ctx, source, snap, allowed); err != nil {
-		return egress.Payload{}, false, "", err
-	}
 	kept, stored, err := r.marks(source, source.Name())
 	if err != nil {
-		return egress.Payload{}, false, "", err
+		return egress.Payload{}, nil, err
 	}
 	entries := openEntries(snap, gate, kept, allowed)
 	if r.afterAssemble != nil {
@@ -285,7 +275,7 @@ func (r *openRequest) list(ctx context.Context) (payload egress.Payload, adopted
 	}
 	data, err := encodeOpen(entries, r.format)
 	if err != nil {
-		return egress.Payload{}, false, "", err
+		return egress.Payload{}, nil, err
 	}
 	if gate.WithoutRules() && r.format != formatJSON {
 		data = append([]byte(egress.NoRulesFile+"\n"), data...)
@@ -295,9 +285,12 @@ func (r *openRequest) list(ctx context.Context) (payload egress.Payload, adopted
 	// is handed over only while that same source still stands.
 	payload, err = gate.Seal(data)
 	if err != nil {
-		return egress.Payload{}, false, "", openRefusal(err)
+		return egress.Payload{}, nil, openRefusal(err)
 	}
-	return payload, adopted, openNotice(entries, stored), nil
+	if notice := openNotice(entries, stored); notice != "" {
+		notices = append(notices, notice)
+	}
+	return payload, append(notices, openUnplaced(snap, allowed)...), nil
 }
 
 // openedVault is a vault read under the privacy gate: what both the list and
@@ -371,35 +364,82 @@ func openNotice(entries []openEntry, stored bool) string {
 	}
 }
 
-// openUnreadable refuses a list that could be missing a thought: a note the
-// scan saw and could not read may be one, and so may a note whose frontmatter
-// could not be read, since its type and draft flag are what would say. An empty
-// answer would read as nothing left open. A note in withheld ground is passed
-// over in silence, so whether it could be read changes neither the answer nor
-// the exit.
+// openUnreadable refuses a list that could be missing a thought it has no way
+// to tell the reader about: a note the scan saw and could not read, or a folder
+// it could not enter. An empty answer would read as nothing left open. What is
+// in withheld ground is passed over in silence, so whether it could be read
+// changes neither the answer nor the exit.
 func openUnreadable(snap *snapshot.Generation, allowed func(string) bool) error {
 	for _, blocked := range snap.Freshness().Blocked {
-		if vault.IsMarkdown(blocked.Path) && allowed(blocked.Path) {
-			return fmt.Errorf("%s could not be read, so whether it is a thought still open is unknown; nothing was listed", escapeTerminal(blocked.Path))
-		}
-	}
-	answerType := snap.NavigationRoles().AnswerType()
-	policy := snap.ArtifactPolicy()
-	for _, file := range snap.Files() {
-		rel := file.Path()
-		reading, ok := snap.Note(rel)
-		if !ok || !allowed(rel) || policy.IsNonInstance(rel) {
+		// A path the scan could not go into is the one it lists no file for.
+		_, isFile := snap.Entry(blocked.Path)
+		if (isFile && !vault.IsMarkdown(blocked.Path)) || !allowed(blocked.Path) {
 			continue
 		}
-		// A type that is not text leaves whether the note is a thought unknown;
-		// a draft flag that is not a boolean on a thought leaves whether it is
-		// open so.
-		unread := snap.NotText(rel, "type") || (schema.NormalizeWord(reading.Type) == answerType && snap.NotBoolean(rel, schema.DraftField))
-		if reading.FrontmatterDiagnostic != "" || reading.FrontmatterUnclosed || unread {
-			return fmt.Errorf("%s has frontmatter that could not be read, so whether it is a thought still open is unknown; nothing was listed", escapeTerminal(rel))
+		if !isFile {
+			return fmt.Errorf("%s could not be listed, so whether it holds a thought still open is unknown; nothing was listed", escapeTerminal(blocked.Path))
 		}
+		return fmt.Errorf("%s could not be read, so whether it is a thought still open is unknown; nothing was listed", escapeTerminal(blocked.Path))
 	}
 	return nil
+}
+
+// The lines that name the notes the list cannot place: the reader's questions
+// are listed whatever one note's frontmatter says, so a note that may be a
+// thought still open is named beside them.
+const (
+	openUnplacedFrontmatter = "frontmatter that could not be read, so not listed if a thought still open: "
+	openUnplacedOversize    = "larger than 1 MiB and not read, so not listed if a thought still open: "
+)
+
+// openUnplaced is a line for each reason a note outside withheld ground may be
+// a thought the list leaves out: its type and draft flag are what would say,
+// and they could not be read, or the note is over the size that is read.
+// Rules that give no type the thought role leave no thought to miss.
+func openUnplaced(snap *snapshot.Generation, allowed func(string) bool) []string {
+	if snap.NavigationRoles().AnswerType() == "" {
+		return nil
+	}
+	policy := snap.ArtifactPolicy()
+	asked := func(rel string) bool {
+		return vault.IsMarkdown(rel) && allowed(rel) && !policy.IsNonInstance(rel)
+	}
+	var unread, oversize []string
+	for _, skipped := range snap.Skipped() {
+		// A link the scan passed over is no note of this folder's.
+		if _, isFile := snap.Entry(skipped.Path); isFile && asked(skipped.Path) {
+			oversize = append(oversize, escapeTerminal(skipped.Path))
+		}
+	}
+	for _, file := range snap.Files() {
+		if rel := file.Path(); asked(rel) && unreadableThought(snap, rel) {
+			unread = append(unread, escapeTerminal(rel))
+		}
+	}
+	var lines []string
+	if len(unread) > 0 {
+		lines = append(lines, openUnplacedFrontmatter+strings.Join(unread, ", "))
+	}
+	if len(oversize) > 0 {
+		lines = append(lines, openUnplacedOversize+strings.Join(oversize, ", "))
+	}
+	return lines
+}
+
+// unreadableThought reports whether the note at rel may be a thought still open
+// that its frontmatter does not say. A type that is not text leaves whether it
+// is a thought unknown; a draft flag that is not a boolean on a thought leaves
+// whether it is open so.
+func unreadableThought(snap *snapshot.Generation, rel string) bool {
+	reading, ok := snap.Note(rel)
+	if !ok {
+		return false
+	}
+	if reading.FrontmatterDiagnostic != "" || reading.FrontmatterUnclosed || snap.NotText(rel, "type") {
+		return true
+	}
+	thought := schema.NormalizeWord(reading.Type) == snap.NavigationRoles().AnswerType()
+	return thought && snap.NotBoolean(rel, schema.DraftField)
 }
 
 // adoptEarlier brings the marks, bookmarks and finished notes kept for the
