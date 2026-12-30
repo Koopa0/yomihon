@@ -242,14 +242,15 @@ spell back. A location whose note or heading is gone is still listed, with
 is made from a heading's words, and with the heading gone nothing is left to
 check them against. A mark in a folder the rules file keeps out of the scan
 (`[folders] ignored`) is not listed. No note body is in the output beyond the
-words of a heading or practice card and the title; read the note through its
+words of a heading or drill card and the title; read the note through its
 path when you need it.
 
 Use it to pick up where the reader stopped understanding, not to decide for
 them: a marked location is a question the reader has not asked yet, and
 whether a thought is finished is theirs to say, by taking `draft: true` out of
-it. The command changes nothing unless it is given `--adopt`, which is the
-reader's to use. An empty list is not a finding either way: reading that left no mark is
+it. The command changes nothing unless it is given `--adopt`, which brings
+across the marks, the bookmark and the finished notes this computer kept for a
+folder that has moved, and is the reader's to use. An empty list is not a finding either way: reading that left no mark is
 complete reading, and a mark is a lead to investigate, not a verdict on the
 lesson it sits in (`references/writing-for-the-reader.md`).
 

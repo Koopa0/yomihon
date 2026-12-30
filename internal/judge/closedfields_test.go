@@ -116,6 +116,21 @@ func TestTheFieldListIsClosed(t *testing.T) {
 	}
 }
 
+// A concept that says nowhere where it came from is told the fields its own rules
+// file asks for, whatever they are.
+func TestAConceptWithNoSourceIsToldTheFieldsItsRulesName(t *testing.T) {
+	t.Parallel()
+	contract := lintContract(t, [2]string{
+		`concept_requires_provenance = ["based_on", "source_locator"]`,
+		`concept_requires_provenance = ["based_on", "page"]`,
+	})
+	got := lintFrontmatter("Concepts/golang/Probe.md", []byte("---\ntype: concept\ncreated: 2026-01-01\n---\n# Probe\n"), contract)
+	if len(got) != 1 || got[0].RuleID != RuleSchemaProvenance ||
+		!strings.Contains(got[0].Message, "based_on, page") || strings.Contains(got[0].Message, "source_locator") {
+		t.Errorf("findings %+v, want one that names based_on and page", got)
+	}
+}
+
 // TestTheDomainIsReadOffTheFolder holds the derived domain: the first folder
 // below any root folders.domain_from names, nothing for a file directly under a
 // root or outside every root. A note never writes it, and the vocabulary

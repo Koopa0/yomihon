@@ -154,12 +154,12 @@ installed.
   deleted.
 - **`yomihon marks` hands the reader's marks to whoever runs it.** It lists
   each marked location — the note's path, the anchor and the words of the
-  heading or practice card it names, the note's title, a wikilink,
+  heading or drill card it names, the note's title, a wikilink,
   and the time the mark was made, in UTC — and each thought that still
   declares `draft: true`, with its path, title and the day its `created` field
   declares. A title is the note's first `#` heading, and is left out when there
   is none. No body text is included beyond the words of a heading or
-  practice card and the title. The vault is scanned whole, withheld
+  drill card and the title. The vault is scanned whole, withheld
   ground included, as every command scans it; an item whose path is under the
   contract's `never_egress_dirs` is left out before anything about it is
   resolved into the output, and so is a location whose heading or note title,

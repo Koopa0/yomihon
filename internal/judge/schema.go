@@ -307,7 +307,11 @@ func (r *lintRun) structural(n *note) []Finding {
 	// nothing for this rule to be about.
 	if conceptType, declared := r.contract.ConceptType(); declared && n.noteType == conceptType &&
 		!hasProvenance(n.frontmatter, r.provenance) {
-		return []Finding{schemaFinding(n, RuleSchemaProvenance, "", "", "concept has neither based_on nor source_locator")}
+		asked := strings.Join(r.provenance, ", ")
+		f := schemaFinding(n, RuleSchemaProvenance, "", "",
+			"concept has none of the fields that say where it came from: "+asked)
+		f.Target = new(asked)
+		return []Finding{f}
 	}
 	return nil
 }

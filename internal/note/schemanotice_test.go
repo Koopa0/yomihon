@@ -59,6 +59,12 @@ func TestNotePageNamesTheFieldAtFault(t *testing.T) {
 			body:     "---\ntype: concept\nbased_on: \"[[x]]\"\n---\n\nbody\n",
 			wantSaid: []string{"<code>created</code>"},
 		},
+		{
+			name:     "a concept with no source is told the fields its rules name",
+			rel:      "Concepts/golang/Sourceless.md",
+			body:     "---\ntype: concept\ncreated: 2026-06-01\n---\n\nbody\n",
+			wantSaid: []string{"<code>based_on, source_locator</code>"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

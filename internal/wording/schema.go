@@ -19,7 +19,8 @@ type SchemaPart struct {
 // SchemaSentence is what a page says about one schema finding, given the rule
 // that fired and whatever that rule named: the frontmatter field at fault and
 // the value it carried. For schema.frontmatter, target is the captured parser
-// diagnostic; empty means the required frontmatter block is absent.
+// diagnostic; empty means the required frontmatter block is absent. For
+// schema.provenance it is the fields the rules file asks for.
 //
 // The finding carries a sentence of its own, and this is deliberately not it.
 // That one is written once, in one language, for a format other programs read;
@@ -59,10 +60,7 @@ func SchemaSentence(lang Lang, ruleID, field, target string) []SchemaPart {
 	case "schema.type_dependent":
 		return []SchemaPart{code(field), text(schemaWrittenAs), code(target), text(schemaTypeDependent)}
 	case "schema.provenance":
-		return []SchemaPart{
-			text(schemaProvenanceStart), code("based_on"),
-			text(schemaProvenanceMiddle), code("source_locator"), text(schemaProvenanceEnd),
-		}
+		return []SchemaPart{text(schemaProvenanceStart), code(target), text(schemaProvenanceEnd)}
 	}
 	return []SchemaPart{text(schemaUnknownRuleStart), code(ruleID), text(schemaUnknownRuleEnd)}
 }
@@ -137,9 +135,8 @@ var (
 		" 不是有效的類型；只屬於某些類型的欄位，要等 type 有效後才能判斷。",
 		", which is not valid; type-only fields cannot be judged until type is valid.")
 
-	schemaProvenanceStart  = both("這篇 concept 既沒寫 ", "This concept has neither ")
-	schemaProvenanceMiddle = both(" 也沒寫 ", " nor ")
-	schemaProvenanceEnd    = both("。", ".")
+	schemaProvenanceStart = both("這篇 concept 沒寫任何一個說明出處的欄位：", "This concept has none of the fields that say where it came from: ")
+	schemaProvenanceEnd   = both("。", ".")
 
 	schemaUnknownRuleStart = both("檢查對這篇報了一項 ", "The check reported ")
 	schemaUnknownRuleEnd   = both("，而這個頁面還沒有它的說法。", " about this note, and this page has no words for it yet.")

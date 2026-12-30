@@ -68,7 +68,7 @@ The command line speaks English only. These are the words `yomihon marks` writes
 | `kind` | `location` for a question the reader marked, `thought` for a thought that declares `draft: true`. | `listedKindLocation`, `listedKindThought` |
 | `path` | The item's path. | |
 | `anchor` | The id the page gives the location inside its note. Left out for a mark on the whole note. Present and empty when `lost` is set: the id is made from a heading's words, and with the heading gone they cannot be checked against withheld ground. | |
-| `anchor_text` | The words the page shows for that location: a heading, the title, or a practice card's pattern. | `MarkedLocation.AnchorText` |
+| `anchor_text` | The words the page shows for that location: a heading, the title, or a drill card's pattern. | `MarkedLocation.AnchorText` |
 | `title` | The note's first `#` heading, else the `title` its frontmatter writes. Left out when it has neither; the file name never stands in. | `DeclaredTitle` |
 | `wikilink` | The vault's own link to the item, brackets included, as a thought's `based_on` writes it. Left out where it could reach somewhere else. | `NoteWikilink`, `MarkedLocation.Wikilink` |
 | `lost` | What a location no longer finds: `note`, or `location` when the note is there and the location is not. | `note.Loss`, `listedLostNote`, `listedLostLocation` |

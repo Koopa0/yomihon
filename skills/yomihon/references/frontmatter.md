@@ -219,14 +219,13 @@ is called.
 
 | Key | What it checks |
 |---|---|
-| `concept_requires_provenance` | the fields a note of the `concept` type — an idea distilled from somewhere else — must have at least one of, so it says where it came from. A concept may write these fields without listing them, and the list may not be empty when a `concept` type exists. The finding's message is a frozen sentence naming two particular fields; the list actually demanded is whichever your rules file wrote here |
+| `concept_requires_provenance` | the fields a note of the `concept` type — an idea distilled from somewhere else — must have at least one of, so it says where it came from. A concept may write these fields without listing them, and the list may not be empty when a `concept` type exists. The finding's message names them |
 | `planned_gap_marks` | the heading words that mark a section as owed rather than missing; a word must begin the heading or follow a space or punctuation mark, and what comes after it does not matter (`## 缺口帳` matches, `## 產品化缺口與事故` does not) |
 | `planned_inline_marks` | the same for a single line |
 
 The list under `concept_requires_provenance` may name fields beside the ones
 yomihon defines, but not one that is built in or derived (`type`, `draft`,
-`tags`, `aliases`, `cssclasses`, `title`, `domain`) or that yomihon no longer
-defines: the rules file is refused at load, because a concept would be let write
+`tags`, `aliases`, `cssclasses`, `title`, `domain`): the rules file is refused at load, because a concept would be let write
 it with no finding.
 
 The last two keys are worth knowing exist, because a rules file that omits them is

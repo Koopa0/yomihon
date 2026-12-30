@@ -1,4 +1,4 @@
-// A practice card with no marked paragraph still owns speech feedback. Exercise
+// A drill card with no marked paragraph still owns speech feedback. Exercise
 // a missing local voice and the error callback of a captured real utterance.
 // This exercises browser callbacks, not audible output or screen-reader speech.
 import { chromium } from 'playwright-core';

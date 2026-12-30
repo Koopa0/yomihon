@@ -163,9 +163,9 @@ so silence there is not a verdict.
 | `schema.frontmatter` | the frontmatter is not valid YAML, or it opens on line 1 with a `key:` line and never closes (a lost closing `---`), or the rules file requires it and the note wrote none, or wrote TOML between `+++` lines. Everything else about the note is unjudgeable until this is fixed. It is the one `schema.` rule that runs in a folder with no rules file, where only what cannot be read is reported | rules file |
 | `schema.language` | `lang` is not a valid BCP 47 tag | rules file |
 | `schema.slug` | the slug does not match the `slug_pattern` of the note's type | `#types` |
-| `schema.provenance` | a note of the `concept` type carries none of the provenance fields `[rules] concept_requires_provenance` names. Its message is a frozen sentence, `frontmatter concept has neither based_on nor source_locator`, and those two words are in the message rather than in your rules file: the fields actually demanded are whichever your rules file lists, and `source_locator` is not even a legal key in the vault this repository ships. The list may name fields beside the ones yomihon defines, but not a built-in, derived or removed one (`type`, `draft`, `tags`, `aliases`, `cssclasses`, `title`, `domain`, or a name earlier rules files allowed that yomihon has dropped): the rules file is refused at load. Read the rules file, not the message | `#rules` |
+| `schema.provenance` | a note of the `concept` type carries none of the provenance fields `[rules] concept_requires_provenance` names. The message names those fields; one of them is enough. The list may name fields beside the ones yomihon defines, but not a built-in or derived one (`type`, `draft`, `tags`, `aliases`, `cssclasses`, `title`, `domain`): the rules file is refused at load | `#rules` |
 | `schema.reference_nested_sequence` | an item in a recognized reference list is itself a YAML list, including an alias to a list. One finding names each affected `field` | `yomihon` |
-| `schema.navigation_unavailable` | a type role in the rules file could not be used (a role that is none of `lesson`, `course`, `map`, `thought`, or a second type holding the `lesson` or the `thought` role), so no note type is a course or a map and the course and map rules, including every study-path rule, skipped every note. Its `path` is the rules file, and it does not quote it; denying any of the rules it silenced fails the gate through it | rules file |
+| `schema.navigation_unavailable` | a type role in the rules file could not be used (a role that is none of `lesson`, `course`, `map`, `thought`, or a second type holding the `lesson` or the `thought` role), so no note type is a course or a map and the course and map rules, including every `course.*` rule, skipped every note. Its `path` is the rules file, and it does not quote it; denying any of the rules it silenced fails the gate through it | rules file |
 | `schema.unmatched_knowledge_dir` | `[folders] checked` names a directory this vault does not have, so the frontmatter rules reach nothing there. The fault is in the rules file, not in a note | `#folders` |
 
 For `schema.reference_nested_sequence`, quote the reference: write
@@ -180,8 +180,8 @@ rewrites the note.
 ## The link and name rules
 
 All `warn` unless noted. One exception is worth knowing before you go looking
-for a finding that never comes: a `[[link]]` yomihon accepted as a **study
-path's lesson row** is judged by `course.disk_mismatch` below instead of by any of
+for a finding that never comes: a `[[link]]` yomihon accepted as a **course's
+lesson row** is judged by `course.disk_mismatch` below instead of by any of
 these, even when the target is exactly some note's title. Every other link in
 that same note is judged here as usual.
 
@@ -313,6 +313,6 @@ $ echo $?
 
 Several notes ending with the same suffix each get a `path` row, and a
 withheld one among them adds only `"withheld":true`. A path query like this
-one, which earlier versions answered with exit 1, now exits 0 when a note
+one exits 0 when a note
 answers it, so a script that gated a write on it no longer writes a second
 note at a path that already exists.
