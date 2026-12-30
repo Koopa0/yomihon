@@ -171,8 +171,8 @@ func TestThePositionRowSaysWhereThePlaceIsKept(t *testing.T) {
 	if got, want := PrefPositionNote.In(ZhHant), "每篇重新打開時，回到上次讀到的地方；不影響書籤。只存在這個瀏覽器、這個位址上；關閉時一併清除。"; got != want {
 		t.Errorf("the position row's note reads %q, want the approved %q", got, want)
 	}
-	if got := PrefPositionNote.In(En); !strings.Contains(got, "bookmarks are not affected") {
-		t.Errorf("the English position note reads %q, want it to say bookmarks are not affected, as the Chinese does", got)
+	if got := PrefPositionNote.In(En); !strings.Contains(got, "bookmark is not affected") {
+		t.Errorf("the English position note reads %q, want it to say the bookmark is not affected, as the Chinese does", got)
 	}
 	// The browser's own store is listed beside the cookies, naming both things in it.
 	for _, item := range []string{"每篇的閱讀位置", "最近的搜尋"} {

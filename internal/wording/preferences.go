@@ -109,7 +109,7 @@ var (
 	PrefPosition     = both("自動記閱讀位置", "Reading position")
 	PrefPositionNote = both(
 		"每篇重新打開時，回到上次讀到的地方；不影響書籤。只存在這個瀏覽器、這個位址上；關閉時一併清除。",
-		"Each note reopens where you last stopped reading; bookmarks are not affected. Kept only in this browser, for this address; turning it off clears it.",
+		"Each note reopens where you last stopped reading; your bookmark is not affected. Kept only in this browser, for this address; turning it off clears it.",
 	)
 )
 

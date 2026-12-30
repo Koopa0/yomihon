@@ -1,5 +1,5 @@
 // Package mark keeps what a reader leaves in the notes: highlights, questions,
-// thoughts and bookmarks.
+// thoughts, the bookmark and which notes are finished.
 //
 // A mark is the reader's, never the author's: a note's status is the author's
 // word about the material, and a mark is the reader's word about their own

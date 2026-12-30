@@ -147,9 +147,8 @@ func deriveNavigationRoles(types []typeDefinition) NavigationRoles {
 
 // builtInNavigationRoles are the type names a folder with no rules file is read
 // by. A note that calls itself a course, a unit, an index or a thought is one,
-// and the older words each of those has — study-path, lesson, moc, map — are
-// accepted beside them. A rules file replaces the whole set; it is never
-// merged into it.
+// and so is one that uses another word people have for it: study-path, lesson,
+// moc or map. A rules file replaces the whole set; it is never merged into it.
 var builtInNavigationRoles = sync.OnceValue(func() NavigationRoles {
 	return NavigationRoles{
 		sets: &roleSets{

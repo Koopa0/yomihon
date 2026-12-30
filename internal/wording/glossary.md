@@ -10,21 +10,21 @@ A vault's own words belong to that vault, not to this page: the note types and d
 | --- | --- | --- | --- | --- | --- |
 | The folder of Markdown yomihon reads | vault | 書庫 | The folder yomihon is pointed at. A directory inside it is a *folder*. | library, 知識庫, folder or root for the vault | `vault`, `internal/vault` |
 | A Markdown file yomihon reads as one | note | 筆記 (counted 篇) | A Markdown file in the index: rendered, searched, linked to and checked. | | |
-| An ordered run of units | course | 課程 | Units grouped in parts along a main line, with optional side branches of extra reading. | syllabus, study path, 學習路徑 | `nav.Course`, `internal/course`, `Course*`. The page is at `/courses/…` and the list at `/courses`; the retired `/syllabus/…` and `/paths` answer with a permanent redirect. |
+| An ordered run of units | course | 課程 | Units grouped in parts along a main line, with optional side branches of extra reading. | syllabus, study path, 學習路徑 | `nav.Course`, `internal/course`, `Course*`. The page is at `/courses/…` and the list at `/courses`. |
 | One note of a course | unit | 單元 | Counted "N 單元" everywhere, in every course, so a page never mixes two nouns. | lesson, 課, 課文, 課次 | `UnitWords` |
 | A Japanese sentence-pattern exercise | drill | 句型練習 | | the `lesson` package | `internal/drill` |
-| A note that lists notes by subject | index | 索引 | The page is at `/indexes`; the retired `/maps` answers with a permanent redirect. | map, moc, 地圖 | |
+| A note that lists notes by subject | index | 索引 | The page is at `/indexes`. | map, moc, 地圖 | |
 | The optional rule file | rules | 規則 | `System/schemas/vault-schema.toml`. A vault needs none to be read. | contract, 契約 | `schema.Contract` and `Contract*` still carry the old word in code. |
 | A note its author says is unfinished | draft | 草稿 | A note whose frontmatter says `draft: true`. A note without it carries no word at all. | | `draft`, `schema.DraftField`, `wording.Draft` |
 | Notes by date | journal | 日記 | | 日誌 | `Journal*` |
 | The page that lists findings | Health page | 整體狀況 | The page at `/health`. | health report, 健康報告, 健康頁 | `Health` |
 | A note `based_on` points at | source | 出自 | | based on, 來源 | `BasedOn` |
-| Anything the reader leaves | mark | 標記 | The page that lists them is "My marks", 我的標記, at `/marks`; the command is `yomihon marks`. The retired `/open-thoughts` answers with a permanent redirect and `left-open` is an alias of `marks`. | left open, 還沒想通的 | `mark`, `internal/mark` |
+| Anything the reader leaves | mark | 標記 | The page that lists them is "My marks", 我的標記, at `/marks`; the command is `yomihon marks`. | left open, 還沒想通的 | `mark`, `internal/mark` |
 | A chosen stretch of text, marked | highlight | 劃線 | | | |
 | A spot the reader does not understand | question | 疑問 | The control is "Mark as question", 標為疑問. It is about chosen words, or about a whole place: a section (整節), a drill card, or the note (整篇). The questions a reader marks are kept with the other marks, in the reader's file for this computer under `reader-notes/.yomihon/marks/`, so git carries them. | uncertainty, Not sure yet, 還不確定 | `mark.Question`, `/mark` |
 | A question the reader no longer has | resolved | 已解決 | The control is 標為已解決. | | |
 | The reader's own writing | thought | 想法 | The control is "Write a thought", 寫想法, and it writes where it is pressed. A note of the reader's own that cites a source is a thought too; the link that starts one is "Start a note from a template", 用範本寫一篇筆記. | 留下自己的想法 | `thought`, `/thought/…` |
-| Where the reader stopped | bookmark | 書籤 | The control is "Add bookmark", 加書籤, and once there is one, "Move bookmark", 移動書籤; the desk has "Remove bookmark", 移除書籤. One for each course and one for reading outside any course, kept on this device. The Home block that returns to it is "Continue reading", 繼續閱讀. | continuation, kept place, 待續位置 | `mark.Bookmark`, `/bookmark` (the retired `POST /marks` answers with a permanent redirect that keeps the method) |
+| Where the reader stopped | bookmark | 書籤 | The control is "Add bookmark", 加書籤, and once there is one, "Move bookmark", 移動書籤; the desk has "Remove bookmark", 移除書籤. There is one for the vault, kept on this device. The Home block that returns to it is "Continue reading", 繼續閱讀. | continuation, kept place, 待續位置 | `mark.Bookmark`, `/bookmark` |
 | A note the reader has read to the end | finished | 讀完 | The control at the end of a note is "Mark finished", 讀完, and pressing it again takes it back. A finished unit carries a sign, 已讀完, in its course and in the sidebar. Only the reader says it, nothing is counted from it, and it is kept on this device. | | `mark.Finished`, `/finished` |
 | Where the reader last was in a note | reading position | 閱讀位置 | Kept for each note without the reader pressing anything, in this browser's storage for this address; a note opens at it. The setting is "Reading position", 自動記閱讀位置. It is not the bookmark, which the reader adds and the server keeps. | place, resume, kept place, 記位置 | `yomihon_position`, `yomihon.positions`, `positions.js` |
 | The ground the light theme is set on | paper | 紙色 | One of three, stone (石紙), washi (和紙) or white (白); a daytime choice, since the dark theme is one paper of its own, the night lamp (夜燈). | background, 底色 | `yomihon_paper`, `data-paper` |
@@ -52,26 +52,26 @@ Not counting by the right word reads as careless in Chinese: 篇 for a note, 份
 
 ## On disk and on the wire
 
-These keep their names so a vault and a reader's own files written by an earlier version still read and write as they did. Their format belongs to its own change.
+These are names of files and values, not screen words, and stay as they are written here.
 
-- `reader.json`, `uncertainty.json` and `figures.json`, and the `yomihon/<digest>` directory they sit in, with every key inside them (the bookmark is still stored under `continuation`).
-- A rules file's `role` values and a note's `type` values `study-path`, `lesson`, `moc` and `map`, which are accepted beside the new words. Documents teach the new words only.
-- The words the command line writes: `kind` is `location` or `thought`, and `lost` is `note` or `location`. Their names are decided with the command that needs them.
+- `progress.json` (the bookmark and the finished notes), `ledger.jsonl` and `figures.json`, and the `yomihon/<digest>` directory they sit in.
+- A rules file's `role` values: `course`, `lesson`, `map` and `thought`. A folder with no rules file is read by the note's `type`: `course` or `study-path`, `unit` or `lesson`, `index`, `moc` or `map`, and `thought`.
+- The words the command line writes: `kind` is `location` or `thought`, and `lost` is `note` or `location`.
 
 ## The command line's words
 
-The command line speaks English only. These are the words `yomihon marks` writes, one JSON object per item. A field with no value is left out, except a lost location's `anchor`. `yomihon left-open` is the same command under its earlier name.
+The command line speaks English only. These are the words `yomihon marks` writes, one JSON object per item. A field with no value is left out, except a lost location's `anchor`.
 
 | Word | Means | In code |
 | --- | --- | --- |
-| `marks` | The command that lists what the reader marked: the same items, in the same order, as the My marks page. | `openCommand` |
-| `kind` | `location` for a question the reader marked, `thought` for a thought that declares `draft: true`. | `openKindLocation`, `openKindThought` |
+| `marks` | The command that lists the questions the reader marked and the thoughts still drafts, in the order of the My marks page. | `marksCommand` |
+| `kind` | `location` for a question the reader marked, `thought` for a thought that declares `draft: true`. | `listedKindLocation`, `listedKindThought` |
 | `path` | The item's path. | |
 | `anchor` | The id the page gives the location inside its note. Left out for a mark on the whole note. Present and empty when `lost` is set: the id is made from a heading's words, and with the heading gone they cannot be checked against withheld ground. | |
 | `anchor_text` | The words the page shows for that location: a heading, the title, or a practice card's pattern. | `MarkedLocation.AnchorText` |
 | `title` | The note's first `#` heading, else the `title` its frontmatter writes. Left out when it has neither; the file name never stands in. | `DeclaredTitle` |
 | `wikilink` | The vault's own link to the item, brackets included, as a thought's `based_on` writes it. Left out where it could reach somewhere else. | `NoteWikilink`, `MarkedLocation.Wikilink` |
-| `lost` | What a location no longer finds: `note`, or `location` when the note is there and the location is not. | `note.Loss`, `openLostNote`, `openLostLocation` |
+| `lost` | What a location no longer finds: `note`, or `location` when the note is there and the location is not. | `note.Loss`, `listedLostNote`, `listedLostLocation` |
 | `create_time` | When the location was marked, in RFC 3339 and in UTC. | |
 | `create_date` | The date a thought's `created` field declares. Thoughts sort among the marks by it, newest first, and a thought with none sorts after every dated item. | |
 

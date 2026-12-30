@@ -44,7 +44,7 @@ explicit ruling from the maintainer on the issue.
    other computer's value stays in that computer's file, which this one never
    writes.
    The
-   rest of the reader's state (bookmarks, the ledger, caches) lives in the
+   rest of the reader's state (the bookmark, the ledger, caches) lives in the
    platform's configuration directory, outside the vault. `internal/mark` is the
    only package allowed to write at all, and inside a vault only through
    `internal/mark/machinefile`; a test in `internal/archlock` reads every

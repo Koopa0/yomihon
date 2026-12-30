@@ -225,9 +225,9 @@ func (s *Store) Touch(id, name string, at time.Time) (written bool, err error) {
 }
 
 // Remove takes the vault out of the list and remembers it so that Restore can
-// put it back. Only the list entry goes: the vault's marks, bookmarks and
-// progress are in directories this does not touch, and they are there when the
-// folder is added again.
+// put it back. Only the list entry goes: the vault's marks, bookmark and
+// finished notes are in directories this does not touch, and they are there when
+// the folder is added again.
 func (s *Store) Remove(id string) (Entry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
