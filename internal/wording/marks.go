@@ -86,8 +86,8 @@ var (
 	MarksPressEscFirst = both("先按 Esc 取消選取，再刪除", "Press Esc to clear the selection, then delete")
 	// MarksAmbiguous answers a selection that cannot be placed.
 	MarksAmbiguous = both(
-		"這一句在這一篇裡不只一處，分不出是哪一處，沒有留下。",
-		"This sentence occurs more than once in this note and which one is meant cannot be told, so nothing was kept.",
+		"分不出這一句在筆記裡是哪一處，沒有留下。",
+		"Where this sentence stands in the note cannot be told, so nothing was kept.",
 	)
 	MarksHiddenShow = both("文中的標記目前隱藏", "Marks in the text are hidden")
 	MarksShow       = both("顯示", "Show")
