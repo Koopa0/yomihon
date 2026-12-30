@@ -69,11 +69,11 @@ additional provenance requirement fields do not become references through
 this rule. The reading page explains the same finding in either language;
 neither surface rewrites the note.
 
-Study-path predicates and IDs belong to
+Course predicates and IDs belong to
 [`internal/sequence/sequence.go`](../internal/sequence/sequence.go).
 [`internal/judge/pathrules.go`](../internal/judge/pathrules.go) carries those
 diagnostics through `pathFinding` into the judge's finding format; it does
-not own the study-path grammar.
+not own the course grammar.
 
 ## Maintaining the inventory
 

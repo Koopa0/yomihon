@@ -110,4 +110,4 @@ field, and the note's page says the same in your language. Like the other
 frontmatter rules, it judges only notes inside `folders.checked`. Edit the
 reference in your editor; yomihon leaves its bytes unchanged.
 
-For more authoring shapes, see [the study-path reference](../skills/yomihon/references/study-paths.md).
+For more authoring shapes, see [the course reference](../skills/yomihon/references/courses.md).

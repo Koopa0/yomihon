@@ -65,7 +65,7 @@ is why the entry point's probe reads `$?`:
 |---|---|
 | a folder with no `System/schemas/vault-schema.toml` of its own that lies inside a vault, or above one | the rules that govern it are not the ones this run would read. The message names the vault's own folder; run it from there |
 | a folder with no rules file, holding a folder that cannot be listed | a rules file may lie in it, so what is withheld is unknown. The message names the folder |
-| a rules file yomihon could not use | permission to report is positive authority, and a rules file it could not load has granted none. This disables `check`, `coverage` and `exists` for the whole vault |
+| a rules file yomihon could not use | permission to report is positive authority, and a rules file it could not load has granted none. This disables `check`, `coverage`, `exists` and `marks` for the whole vault |
 | a `[path...]` inside a `[privacy] never_egress_dirs` directory | that ground is scanned, but nothing from it may be reported, and an empty answer would read as a clean verdict |
 | a `[path...]` written as an absolute path | a filter names part of the vault from the vault's own root; the vault itself goes after `--root` |
 | a `--deny` value that is neither a severity nor a real rule id | a typo fails loudly instead of quietly disabling the gate |
@@ -123,7 +123,7 @@ reading before arguing with a finding:
 | `vault-schema.toml#rules` | its `[rules]` table |
 | `vault-schema.toml#folders` | its `[folders]` table |
 | `vault-schema.toml#types` | its `[types]` tables |
-| `yomihon` | the product's own dialect — link resolution, collisions, reference liveness, the study-path grammar. No vault artifact declares these |
+| `yomihon` | the product's own dialect — link resolution, collisions, reference liveness, the course grammar. No vault artifact declares these |
 
 A finding that says `yomihon` is never one you can argue with by editing the
 rules file. The reverse does not hold as neatly, and two rules are the reason:
@@ -203,13 +203,13 @@ that same note is judged here as usual.
 
 ## The course rules
 
-Every rule below judges a **study path**; [`study-paths.md`](study-paths.md)
+Every rule below judges a **course**; [`courses.md`](courses.md)
 explains the words. All `warn`.
 
 | `rule_id` | What it means |
 |---|---|
-| `course.disk_mismatch` | a study path lists an entry that resolves to nothing — a course promising a note that is not there. Drops to `info` under a planned-gap heading, which is how you say "owed, not missing" |
-| `course.disk_unlisted` | a lesson exists on disk that no study path of its domain lists. Narrower than it sounds: it runs **only** for a study path whose folder gives it a domain (it sits under a `[folders] domain_from` root, inside a folder of its own), only over lessons in that same domain, and never over a lesson that declares `draft: true`. Nobody has offered that lesson yet, so there is nothing for a path to have listed. A vault whose paths sit outside the domain folders never sees this rule at all |
+| `course.disk_mismatch` | a course lists an entry that resolves to nothing — a course promising a note that is not there. Drops to `info` under a planned-gap heading, which is how you say "owed, not missing" |
+| `course.disk_unlisted` | a lesson exists on disk that no course of its domain lists. Narrower than it sounds: it runs **only** for a course whose folder gives it a domain (it sits under a `[folders] domain_from` root, inside a folder of its own), only over lessons in that same domain, and never over a lesson that declares `draft: true`. Nobody has offered that lesson yet, so there is nothing for a path to have listed. A vault whose paths sit outside the domain folders never sees this rule at all |
 | `course.role_missing` | a branch lists lessons, or a nested list exists, and neither says what part it plays. Undeclared is unclassified, and unclassified projects nothing. Two messages, one per shape: a heading's, and a nested list's |
 | `course.role_invalid` | the marker's value is none of `primary`, `local`, `none` |
 | `course.role_duplicate` | one line declares more than one role |

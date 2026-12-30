@@ -1,5 +1,4 @@
 ---
-aliases: [L02 Add a contract]
 type: lesson
 slug: l02-add-a-rules-file
 level: fundamental
@@ -24,7 +23,7 @@ If your notes already carry frontmatter, which section should you check first?
 > yomihon's fields, you can go straight to the folders.
 
 Without a rules file, yomihon uses its own types. An invalid one turns off
-courses and maps until it is fixed. Reading, folders and search remain
+courses and indexes until it is fixed. Reading, folders and search remain
 available.
 
 ## What each section opens
@@ -32,7 +31,7 @@ available.
 | Section | What it opens |
 | --- | --- |
 | `[folders]` | Which directories hold knowledge, which hold templates to copy rather than notes, the journal, and the roots a note's domain is read from. What lies outside the checked directories is still read, and is not judged. |
-| `[types.<name>]` | A note type, the fields it adds, and its role: `lesson`, `course`, `map` or `thought`. Study paths and maps come from the roles. |
+| `[types.<name>]` | A note type, the fields it adds, and its role: `lesson`, `course`, `map` or `thought`. Courses and indexes come from the roles. |
 | `[fields]` | The fields every type may write and the ones every note must. Leave it out and every key but `type`, `draft` and Obsidian's own is reported as one nothing declares. |
 | `[enums]` | The values a field, or the domain a folder gives, may take. |
 | `[privacy]` | Directories withheld from agent-facing output. The command line refuses to report until this section exists. |

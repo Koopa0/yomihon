@@ -2,7 +2,7 @@
 name: yomihon
 description: >-
    How to write Markdown that yomihon reads as a course, a map and a searchable
-   note: frontmatter, filenames, the study-path marker, the dialect.
+   note: frontmatter, filenames, the course marker, the dialect.
 when_to_use: >-
    Before writing or revising a note for a yomihon-read vault, and when a note
    reads fine in Obsidian but is missing from a course, a count, prev/next, a
@@ -42,7 +42,7 @@ The rules file (`<vault>/System/schemas/vault-schema.toml`) owns the folders it
 checks, the note types and the role each plays in courses and maps, which of
 yomihon's fields a note may write and the values some may take, and the privacy
 boundary. Every vault's is different; `examples/vault` in this repository ships
-a small working one. The code owns the dialect, the study-path grammar, link
+a small working one. The code owns the dialect, the course grammar, link
 resolution and search. Where this page and `yomihon check` disagree, `check` is
 right.
 
@@ -92,7 +92,7 @@ ran, and no flag starts them; `references/diagnostics.md` owns the difference.
 That gate is not a completeness claim, and this page makes none. It misses at
 least three things by design: anything your vault has declared owed rather
 than missing, which sits at `info`; a side branch declared with headings
-rather than nested rows, which `references/study-paths.md` shows passing in
+rather than nested rows, which `references/courses.md` shows passing in
 silence; and a lesson you never listed, which `course.disk_unlisted` almost never
 catches. The severity model is in `references/diagnostics.md`.
 
@@ -516,9 +516,9 @@ Five filter keys:
 | Indexed | title, aliases, frontmatter tags, body plain text and the vault-relative path are free-text searchable; type, domain and slug are reachable only through their own filter, and `draft:true` or `draft:false` selects by the draft flag. An alias hit is filed with the title hits |
 | Tag shorthand | Frontmatter tags also answer bare words and one leading `#` as tag shorthand. Every token must match the same declared tag. The answering tag is shown in its original spelling; queries against other fields keep their literal hashes. There is no `tag:` filter or note-head tag display |
 | CJK | no segmenter: a folded literal substring, and a newline between two Han or Kana runes is dropped |
-| Ranking | seven fixed groups: note title/alias, note body, note tag, file title, file body, note path and file path. Frontmatter tags rank below body hits; inline tags are not indexed as metadata. Inside a group, notes inside `[folders] checked` come before those outside, then vault reading order. A title that is exactly the query under that fold leads. There is no score |
+| Ranking | four fixed groups: title or alias, body, tag, then path. Only notes are indexed, not code or other files. Frontmatter tags rank below body hits; inline tags are not indexed as metadata. Inside a group, notes inside `[folders] checked` come before those outside, then vault reading order. A title that is exactly the query under that fold leads. There is no score |
 
-## Study paths: sequence is declared, never inferred
+## Courses: sequence is declared, never inferred
 
 Two gates run before any of the grammar below, and both are silent when unmet —
 the body can be perfect and nothing projects.
@@ -527,10 +527,10 @@ the body can be perfect and nothing projects.
    (`[types.<name>] role = "course"`). A note whose type holds no such role
    answers nothing at `/courses/<its path>` and enters no count, whatever it
    contains. Maps are gated the same way by the `map` role.
-2. **A map is not a study path.** Maps, reports and ordinary notes do not read
+2. **A map is not a course.** Maps, reports and ordinary notes do not read
    this syntax at all, and the marker does not show up on their pages either:
    it is stripped wherever it could have declared something, so it vanishes
-   rather than turning into visible text. `references/study-paths.md` owns
+   rather than turning into visible text. `references/courses.md` owns
    where that stripping reaches and the one heading it does not; a map's own
    grammar is `references/maps.md`.
 
@@ -557,7 +557,7 @@ others.
 
 Where the marker may be written, what each state produces, which rows count as
 lessons, how to mark a lesson you have not written yet, and the shapes `check`
-misses are all in `references/study-paths.md`. Read it before you build a
+misses are all in `references/courses.md`. Read it before you build a
 course, not after the count comes out wrong.
 
 ## Maps: grouping without ordering
@@ -567,11 +567,11 @@ A map is the other declared collection: a note whose type holds the `map` role
 in order. It has branches, not lessons — no count of lessons, no prev/next, and
 no sequence grammar.
 
-The thing to know before writing one is that **no rule judges a map's shape.**
-A heading whose links all point at nothing, or sit somewhere the scanner does
-not read, simply disappears from the map and is reported by nobody. You find
-that out by looking at `/maps`, where such a map reads *0 branches*, not by
-running `check`. What counts as a branch, what counts as an entry, and what
+The thing to know before writing one is that **`check` does not judge a map's
+shape.** A heading whose links all point at nothing, or sit somewhere the
+scanner does not read, disappears from the map. The Health page (`/health`)
+lists it under "Index branches with no notes", and `/indexes` shows how many
+branches are left; `check` says nothing. What counts as a branch, what counts as an entry, and what
 listing a note on a map changes about `yomihon coverage` are in
 `references/maps.md`.
 
@@ -589,7 +589,7 @@ in this order, and only the last is about the course:
    the shape of the slug.
 3. **The folder**, one `[folders] checked` names — because outside it the
    frontmatter rules judge nothing, and silence there is not a pass.
-4. **The study path's own type**, which has to hold the `course` role.
+4. **The course's own type**, which has to hold the `course` role.
    This is the gate that fails most quietly: get it wrong and the note is fine,
    the page renders, and the course simply does not exist.
 5. **One row on a branch that already declares its role**, opening with the
@@ -613,7 +613,7 @@ after, and the verbatim output of each way of getting it wrong.
 
 One mistake dominates, in four shapes: **yomihon could not place written content
 in a course.** In descending order of how often it was hit in the vault this was
-written against — a vault whose study paths declare a `domain`, which is what
+written against — a vault whose courses declare a `domain`, which is what
 let the fourth fire there at all — `course.role_missing`,
 `course.entry_noncanonical`, `course.entry_multi_target`, `course.disk_unlisted`. Each
 is explained in `references/diagnostics.md`.
@@ -640,7 +640,7 @@ below is not something `check` will do for you.**
    declare, and left no branch undeclared — **of a note the schema rules
    reach**. If it is filed outside `[folders] checked` this proves none of that,
    and the repair is to move it, not to add a flag.
-3. If the note is a lesson, a study path lists it — in the same change.
+3. If the note is a lesson, a course lists it — in the same change.
 4. If the note is a lesson, it asks the reader something before it tells them —
    a judgement about the lesson rather than a fault in it, which is why nothing
    checks it and nothing will.
@@ -652,6 +652,6 @@ below is not something `check` will do for you.**
    those rules.
 8. **Look at the projection, because no command reports it.** Open the course
    at `/courses/<the path's path>` and the count is what you meant; a map you
-   wrote is at `/maps` with the branches you expected. A 404 or a number one
+   wrote is at `/indexes` with the branches you expected. A 404 or a number one
    short is the only sign of the quietest fault there is — a note whose type
    holds no `course` role.

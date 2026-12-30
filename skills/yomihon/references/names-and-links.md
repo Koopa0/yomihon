@@ -22,8 +22,8 @@ the only findings left are about the links — and run `check` over it:
 5. [[tHe RuLeS fIlE]]
 6. [[The Rules File]]
 7. [[  The rules file  ]]
-8. [[contract]]
-9. [[The contract]]
+8. [[vault-schema]]
+9. [[The schema]]
 ```
 
 `check` prints exactly one finding, for the ninth link. (Give that note
@@ -31,8 +31,8 @@ frontmatter that leaves out `type` instead and you will also collect a
 `schema.required` for it, which is a true answer to a different question.) Eight
 resolve: lines 1–4 are the four forms of the note's location; 5–7 are the same
 key after the fold — trimmed, NFC, compared without regard to case; 8 is one of
-the aliases that note declares in its frontmatter (`aliases: [contract,
-The vault contract, vault-schema, An older approach]`; the last is the name of a note that was
+the aliases that note declares in its frontmatter (`aliases: [vault-schema,
+An older approach]`; the last is the name of a note that was
 deleted and replaced by this one). Only the ninth is a name no file answers to.
 
 Two consequences are easy to miss. Because the fold happens before the
@@ -274,10 +274,10 @@ Three things about this that a reader gets wrong:
   line's links.
 - **A course entry is softened by position and never by name.** Listing a name
   under a gap heading marks it planned for every ordinary link in the vault —
-  but a study path that promises that same note still reports `warn`, because a
+  but a course that promises that same note still reports `warn`, because a
   course is answered where the course made the promise. Putting the entry
   *inside* a gap branch of the path itself does soften it, to `info`;
-  [`study-paths.md`](study-paths.md) owns how a course declares a gap.
+  [`courses.md`](courses.md) owns how a course declares a gap.
 
 ## If a link is missing and you cannot see why
 

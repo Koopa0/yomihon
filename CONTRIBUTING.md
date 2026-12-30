@@ -112,7 +112,8 @@ For tests and the full gate, bring the following in addition to Go:
     bin/yomihon examples/vault
     ```
 
-3.  Open `http://127.0.0.1:9610` in a browser.
+3.  Open the address it prints, `http://127.0.0.1:9610` when it is your first
+    vault, in a browser.
 
 `examples/vault` is a small vault with a rules file, a course, and a few
 deliberate faults, so most reading and diagnostic behavior is reachable without

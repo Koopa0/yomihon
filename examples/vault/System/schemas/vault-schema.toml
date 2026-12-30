@@ -64,7 +64,7 @@ fields = ["slug", "level"]
 slug_pattern = "^[a-z0-9]+(-[a-z0-9]+)*$"
 
 [types.study-path]
-# A course: an ordered study path over lessons.
+# A course: units in the order to read them.
 role = "course"
 
 [types.moc]
@@ -92,7 +92,7 @@ concept_requires_provenance = ["based_on"]
 
 [privacy]
 # Nothing under a directory named here reaches yomihon's agent-facing output:
-# check, coverage and exists leave those notes out of what they report. It does
+# check, coverage, exists and marks leave those notes out of what they report. It does
 # not bind the reading pages — a reader on this machine opens a note under
 # Diary the way they open any other — so what it declares is what a program is
 # told about the vault, not what the person at the keyboard can see. A

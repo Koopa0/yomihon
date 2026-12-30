@@ -32,17 +32,17 @@ lang: en
 - [[Start]] — revisit when needed
 ```
 
-最短的主線只有三行：一個以 `{sequence=primary}` 結尾的標題，加上兩行課文。選讀支線要在 `Start` **底下**多開一行；`{sequence=local}` 標在這行，不能直接標在 `Start` 上。
+最短的主線只有三行：一個以 `{sequence=primary}` 結尾的標題，加上兩行單元。選讀支線要在 `Start` **底下**多開一行；`{sequence=local}` 標在這行，不能直接標在 `Start` 上。
 
 | 標記 | 讀者會看到什麼 |
 | --- | --- |
-| `primary` | 按寫下的順序走主線，這些課文算入課程總數。 |
+| `primary` | 按寫下的順序走主線，這些單元算入課程總數。 |
 | `local` | 選讀支線，有自己的數量與前後順序，不接入主線。 |
-| `none` | 查閱資料，不算課程數量，也不參與前後課順序。 |
+| `none` | 查閱資料，不算課程數量，也不參與前後順序。 |
 
-標記放在 H2–H6 標題的末尾，或開啟子清單的那行末尾。每條分支都要宣告自己的角色。課文那行以一個 wikilink 起頭，後面可以加說明。
+標記放在 H2–H6 標題的末尾，或開啟子清單的那行末尾。每條分支都要宣告自己的角色。單元那行以一個 wikilink 起頭，後面可以加說明。
 
-## 寫課文
+## 寫單元
 
 ### `Lessons/Start.md`
 
@@ -83,7 +83,7 @@ lang: en
 An optional explanation for readers who want more detail.
 ```
 
-這些值由入門規則檔宣告。換成自己的課程時，請選你調整後的規則檔允許的值。每課的 slug 要獨一且保持穩定，`lang` 則寫課文的語言。
+這些值由入門規則檔宣告。換成自己的課程時，請選你調整後的規則檔允許的值。每個單元的 slug 要獨一且保持穩定，`lang` 則寫內文的語言。
 
 ## 認識欄位
 
@@ -99,10 +99,10 @@ An optional explanation for readers who want more detail.
 
 ## 閱讀與檢查
 
-執行 `yomihon ~/notes`，把路徑換成你的資料夾。開啟它印出的網址，點「課程」，再點 **First course**。主線有兩課，另有一課選讀；Start 的下一課是 Continue，Extra 留在支線裡。
+執行 `yomihon ~/notes`，把路徑換成你的資料夾。開啟它印出的網址，點「課程」，再點 **First course**。主線有兩個單元，另有一個選讀；Start 的下一個是 Continue，Extra 留在支線裡。
 
 執行 `yomihon check --root ~/notes`，檢查失效連結、frontmatter 問題與未宣告的課程分支。檢查不改檔案，請在編輯器裡修正。閱讀時，閱讀桌最下方的「整體狀況」也列出連結與 frontmatter 的問題。資料夾沒有規則檔時，這個指令仍會回答，先說明沒有扣住任何東西，並略過需要筆記類型的檢查。
 
 YAML 清單裡的引用要加引號：寫 `based_on: ["[[Note]]"]` 或 `based_on: ["Note"]`。沒加引號的 `based_on: [[Note]]` 會讀成巢狀清單，`yomihon check` 會為該欄位回報一次 `schema.reference_nested_sequence`，筆記頁也會用你的語言說明。它和其他 frontmatter 規則一樣，只檢查 `folders.checked` 裡的筆記。請在編輯器裡改；yomihon 不動它。
 
-更多寫法可參考[學習路徑語法參考](../skills/yomihon/references/study-paths.md)。
+更多寫法可參考[課程語法參考](../skills/yomihon/references/courses.md)。

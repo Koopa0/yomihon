@@ -19,7 +19,7 @@ The files remain authoritative. Derived views can be rebuilt, while the author's
 | Bookmarks, finished notes and the ledger | Application files in the local user's configuration directory, scoped to the vault. |
 | Appearance and language preferences | Browser cookies; they change the interface, not the authored language or note contents. |
 
-A wikilink cites a note, `based_on` declares a source, and a study path orders lessons. These relationships are projected separately: a citation does not put a lesson into a course, and a reading mark never changes a note. The [site][site] combines these [generation projections][snapshot].
+A wikilink cites a note, `based_on` declares a source, and a course puts units in order. These relationships are projected separately: a citation does not put a lesson into a course, and a reading mark never changes a note. The [site][site] combines these [generation projections][snapshot].
 
 `cmd/yomihon` composes feature packages around `vault.Reader`, `snapshot.Store`, and a per-request `schema.Authority`. HTTP handlers render `templ` views. Assets are embedded; native JavaScript modules add browser interactions and use the vendored Mermaid renderer. Serving needs no database or asset build pipeline. [Dependencies][modules] and [assets][assets] define what the binary carries.
 
@@ -92,9 +92,9 @@ Titles, aliases, paths, and note text serve different retrieval roles. Source ma
 
 Precomputed folded text spends memory to reduce work during queries. Substring scanning keeps multilingual matching predictable without a tokenizer or index service; query cost still grows with the searchable corpus.
 
-### Authored study paths
+### Authored courses
 
-The contract identifies course and lesson types. `internal/sequence` owns the branch grammar; navigation, course pages, and command findings consume it.
+The rules file identifies course and lesson types. `internal/sequence` owns the branch grammar; navigation, course pages, and command findings consume it.
 
 | Branch role | Meaning |
 | --- | --- |

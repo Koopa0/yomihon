@@ -51,7 +51,7 @@ file name, since it has no `#` heading, and it sits directly under `Inbox/`,
 which is not a domain root, so it has no domain. `draft: true` says it is not
 finished. [`frontmatter.md`](frontmatter.md) owns the fields; the point here is
 that the note below, once it becomes a lesson, is held to more.
-Turning prose into the fourth lesson of the `Reading yomihon` study path is five
+Turning prose into the fourth lesson of the `Reading yomihon` course is five
 decisions, and only the last one is about the course.
 
 ## 1. What is it? The rules file says which answers exist
@@ -252,7 +252,7 @@ tables, so the pattern to satisfy is written in the vault, not in yomihon.
 ```
 
 This is the course rule speaking, not the link rule, and that is the general
-case rather than a quirk of this example: [`study-paths.md`](study-paths.md)
+case rather than a quirk of this example: [`courses.md`](courses.md)
 owns it. The same mistake in ordinary prose reports differently. Add a sentence
 carrying `[[Say which language a note is in]]` to the end of
 `Notes/Wikilinks in this dialect.md`, and name that third file on the command

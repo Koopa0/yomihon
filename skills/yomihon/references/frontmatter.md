@@ -195,9 +195,9 @@ needs only its name.
 
 The roles:
 
-- `course` — the type's notes are study paths, read with the `{sequence=…}`
+- `course` — the type's notes are courses, read with the `{sequence=…}`
   grammar. This is the declaration behind the first silent gate in front of the
-  grammar, which [`study-paths.md`](study-paths.md) explains: a note whose type
+  grammar, which [`courses.md`](courses.md) explains: a note whose type
   holds no `course` role projects no course and reports nothing.
 - `map` — the type's notes are maps, which [`maps.md`](maps.md) explains. The
   same silent gate stands in front of them.
@@ -247,8 +247,8 @@ way they open any other.
 
 The behaviour to know before you debug anything: **this section is fail-closed
 and it is not optional in practice.** A rules file with no `[privacy]` section has
-granted no permission, so `check`, `coverage` and `exists` all refuse to run at
-all, and exit 2, naming the table to add. Every other way a rules file can fail
+granted no permission, so `check`, `coverage`, `exists` and `marks` all refuse to
+run at all, and exit 2, naming the table to add. Every other way a rules file can fail
 to load prints one line that does not say what is wrong. The startup log names
 this one too:
 

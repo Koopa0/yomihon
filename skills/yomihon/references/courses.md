@@ -3,13 +3,10 @@
 **The question this answers:** how does a list of links become a course with
 counts, a main line and prev/next — and why is mine projecting nothing?
 
-One tangle of words first, because it is unavoidable and nothing else
-reconciles it. A note whose `type` the rules file gives the `course` role is what
-a vault may call a **study path**, its own word for it. The page that renders it
-is served under `/courses/`, its rules are named `course.*` —
-`course.disk_mismatch` and `course.disk_unlisted` among them, which are about
-the course's relationship with the files on disk — and the prose here calls the
-result a **course**. One thing; yomihon's word for it is course.
+A note whose `type` the rules file gives the `course` role is a **course**,
+whatever that vault calls the type; the example vault calls it `study-path`. The
+page that renders it is served under `/courses/`, and the rules that judge it
+are named `course.*`.
 
 The principle under all of it: **sequence is declared, never inferred.** yomihon
 reads no ordering out of heading wording, list punctuation or indentation. When
@@ -25,7 +22,7 @@ course does not appear.
 
 **The failure is a 404, not a bad page.** A note whose type holds no `course`
 role answers nothing at `/courses/<its path>`. Give no type the `course` or
-`map` role and the whole vault has no study paths and no maps — the server
+`map` role and the whole vault has no courses and no maps — the server
 reports `paths=0 maps=0` at startup and `check` says nothing at all, because
 none of this is a fault in any note.
 
@@ -33,13 +30,13 @@ none of this is a fault in any note.
 {sequence=primary}` in a map and the page renders the heading *A part*. This
 file owns where that stripping reaches, because it is not "everywhere": the
 marker is removed from every heading **H2 through H6** and from every list row,
-in any note, whether or not the note is a study path. It has not become plain
+in any note, whether or not the note is a course. It has not become plain
 text — it has vanished, which is a quieter failure than being visible would be,
 and it is why a marker in the wrong kind of note leaves no trace to notice.
 
 The one place it survives is an **H1**, which opens no branch in any note and
 so has no declaration to remove: `# Heading {sequence=primary}` renders with
-the marker sitting in the heading, braces and all. In a study path that also
+the marker sitting in the heading, braces and all. In a course that also
 draws `course.role_misplaced`; in a map or an ordinary note it draws nothing, and
 the visible braces are the only sign.
 
@@ -59,7 +56,7 @@ first line**, trailing whitespace allowed, in exactly two places:
   that list forms. Its parent is the enclosing list item structurally, not the
   nearest lesson above it.
 
-Written anywhere else in a study path — a paragraph, a blockquote, a table, a
+Written anywhere else in a course — a paragraph, a blockquote, a table, a
 row's continuation paragraph — it is reported `course.role_misplaced` rather than
 ignored. To write *about* the syntax inside a vault note, put it in a code
 span, a fence, or `%%…%%`, where it is quoted rather than written.
@@ -184,7 +181,7 @@ project badly: a path whose H2 is `{sequence=local}` and whose H3 inside it is
 also `{sequence=local}` reports nothing, shows a count beside each branch, and
 reads **0 lessons** overall, because nothing in it is on the main line.
 
-So the working rule is not "the check will tell me". It is: **a study path has
+So the working rule is not "the check will tell me". It is: **a course has
 one main line declared with `primary`, and a side branch is one level deep,
 hanging off the lesson it belongs to.** If your course count is 0 or is smaller
 than the lessons you can see on the page, this is the first thing to look at.
@@ -234,12 +231,12 @@ A row that yomihon accepted as a lesson row is no longer an ordinary link as
 far as `check` is concerned. Point one at a name nothing answers to and the
 finding is `course.disk_mismatch` — *course links [[…]] but it resolves to
 nothing* — and not `link.broken`, and not `link.title_not_alias` even when the
-name is exactly some note's title. A study path that promises a
+name is exactly some note's title. A course that promises a
 note is answered where the course made the promise.
 
 That swap is only for the entry rows. A link in the same note's prose is judged
 the way it would be anywhere: write a dead `[[name]]` into a paragraph of a
-study path and you get `link.broken` at that line, in the same run.
+course and you get `link.broken` at that line, in the same run.
 
 ## Listing a lesson you have not written yet
 

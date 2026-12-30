@@ -12,7 +12,7 @@ Settings adjusts the reading page without changing the note.
 | --- | --- |
 | Appearance | Try light or dark in the room where you read, or follow the operating system. |
 | Text size | Enlarge a paragraph until you can read it comfortably. The surrounding controls keep their size. |
-| Typeface | Compare serif, sans serif and Kaiti on the same paragraph. Headings and code keep their own faces. |
+| Typeface | Compare serif, sans serif and Kaiti on the same paragraph. The headings in the text change with it; the note's title and code keep their own faces. |
 | Readings | In [[J01 找到書的位置]], hide the furigana, try the sentence, then show it to check a word. |
 | Single-key shortcuts | Turn them off if `/` or `[` interrupts your use of the page. Command-K and Escape keep working. |
 | Language | Change the interface between English and Traditional Chinese. The authored lesson keeps its language. |
@@ -27,4 +27,4 @@ Changes save as you choose. With scripting disabled, use Apply; keyboard shortcu
 
 %% These boxes belong to the note; they are not saved preference controls. %%
 
-These choices stay in this browser at this address. They do not edit the note or travel with the vault. The bookmark is separate: yomihon keeps it on this computer, one for each course and one for reading outside any.
+These choices stay in this browser at this address. They do not edit the note or travel with the vault. The bookmark is separate: yomihon keeps one for this vault, on this computer.
