@@ -242,8 +242,9 @@ none of these five, and the notice is the only account you get of why:
 `course.disk_mismatch` · `course.disk_unlisted`
 
 One link is narrowed rather than silenced: an address whose `#section` or
-`#^block` lands in the file that could not be opened says nothing, while every
-other fragment in the run is still judged.
+`#^block` lands in the file that could not be opened says nothing, nor does a
+`#section` missing from a note that embeds that file, while every other
+fragment in the run is still judged.
 
 `link.broken.image` is split the same way: a missing `![[file]]` embed says
 nothing for that run, since the name could be the unread file's alias, while a

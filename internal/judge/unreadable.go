@@ -35,9 +35,9 @@ import "slices"
 // attempted. A failed read can leave such a rule with less to report — two
 // notes sharing an alias go unnoticed when one of them did not open — but never
 // with a wrong verdict, and an under-report is what an unread file is. The
-// rules that ask what another note says answer for no note they could not read:
-// a live course linking an archived unit, and a fragment addressing a section
-// or a block, each decline that one target rather than guess at it.
+// fragment rules ask what another note says, and say nothing of a section or a
+// block in a note they could not read, nor of a section a note lacks when it
+// embeds one.
 var withheldOnPartialCorpus = []RuleID{
 	RuleLinkBroken,
 	RuleLinkTitleNotAlias,
