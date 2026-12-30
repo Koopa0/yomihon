@@ -9,12 +9,14 @@ import (
 
 	"github.com/alecthomas/chroma/v3"
 	"github.com/alecthomas/chroma/v3/lexers"
+
+	"github.com/koopa0/yomihon/internal/figure"
 )
 
 // MaxSourceBytes is the comfort cap on a file read as characters. Past it the
-// file gets an information page pointing at its bytes, and a note shares this
-// ceiling.
-const MaxSourceBytes = 1 << 20 // 1 MiB
+// file gets an information page pointing at its bytes, and a note and a figure
+// share this ceiling.
+const MaxSourceBytes = figure.MaxBytes
 
 // pictureExts are the kinds an <img> element displays. The extension, not the
 // bytes, chooses the viewer; the bytes only decide text from binary. SVG is why

@@ -131,7 +131,6 @@ func foldWithSourceOffsets(s string) (fold string, src []int) {
 // byte offset in s of the character that produced it, and len(s) past the end.
 // It answers exactly what foldWithSourceOffsets tabulates, walked to one
 // position rather than materialized because its caller measures a whole note.
-// A test holds the two to one answer.
 func sourceOffsetOfFold(s string, foldOff int) int {
 	cursor := foldCursor{s: s}
 	return cursor.source(foldOff)

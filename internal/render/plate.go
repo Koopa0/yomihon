@@ -176,6 +176,9 @@ func diagramHeader(source string) (kind, direction string) {
 			continue
 		}
 		fields := strings.Fields(strings.NewReplacer(";", " ", ":", " ").Replace(line))
+		if len(fields) == 0 {
+			continue
+		}
 		if len(fields) > 1 {
 			direction = fields[1]
 		}

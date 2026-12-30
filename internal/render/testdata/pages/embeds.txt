@@ -1,0 +1,154 @@
+=== an excerpt is the part it names
+![[Other#Dose]]
+
+![[Other#^deep-1]]
+
+![[Other#Dose#Under]]
+
+![[日本]]
+--->
+<div class="embed"><p class="embed__source">From <a href="/notes/Notes/Other.md">Other</a></p><p class="embed__note">This note has 2 sections called &#34;Dose&#34;; the first one follows.</p><h3 id="dose" data-level="2">Dose</h3>
+<p>First dose.</p>
+<h4 id="under" data-level="3">Under</h4>
+<p>Deeper. <span></span></p>
+</div>
+<div class="embed"><p class="embed__source">From <a href="/notes/Notes/Other.md">Other</a></p><p>Deeper. <span></span></p>
+</div>
+<div class="embed"><p class="embed__source">From <a href="/notes/Notes/Other.md">Other</a></p><h4 id="under-2" data-level="3">Under</h4>
+<p>Deeper. <span></span></p>
+</div>
+<div class="embed"><p class="embed__source">From <a href="/notes/Notes/%E6%97%A5%E6%9C%AC.md">日本</a></p><h3 id="助詞-は" data-level="2">助詞 は</h3>
+<p>本文。</p>
+</div>
+fault: embed-fragment-repeated "Other" section Dose: 2 headings in "Notes/Other.md" matched "Dose"; the first is shown
+
+=== an excerpt that names nothing the note holds is withheld
+![[Child#Brought]]
+
+![[Other#Nowhere]] ![[Other#^gone]] ![[Other#A#B]]
+--->
+<div class="embed"><p class="embed__source">From <a href="/notes/Notes/Child.md">Child</a></p><p class="embed__note">This excerpt contains an embed of its own; embeds expand one level, so it is shown as a link.</p><h3 id="brought" data-level="2">Brought</h3>
+<p><img src="/raw/Notes/photo.png" alt=""> and <a href="/notes/Notes/Other.md" class="wikilink">Other</a>.</p>
+</div>
+<div class="embed embed--withheld"><p class="embed__source">From <a href="/notes/Notes/Other.md">Other</a></p><p class="embed__note">Unable to find &#34;#Nowhere&#34; in Other.</p></div><div class="embed embed--withheld"><p class="embed__source">From <a href="/notes/Notes/Other.md">Other</a></p><p class="embed__note">Unable to find &#34;#^gone&#34; in Other.</p></div><div class="embed embed--withheld"><p class="embed__source">From <a href="/notes/Notes/Other.md">Other</a></p><p class="embed__note">Unable to find &#34;#A#B&#34; in Other.</p></div>
+fault: embed-not-expanded "Other": embed of "Other" inside a transcluded body was rendered as a link
+fault: embed-fragment-missing "Other" section Nowhere: no heading in "Notes/Other.md" matched "Nowhere"; the excerpt is withheld
+fault: embed-fragment-missing "Other" block gone: no block in "Notes/Other.md" matched "^gone"; the excerpt is withheld
+fault: embed-fragment-missing "Other" section A#B: no heading in "Notes/Other.md" matched "A#B"; the excerpt is withheld
+
+=== an embed that reaches no note
+![[Ghost#Part]] ![[Twin]] ![[ghost.pdf]] ![[Open]]
+--->
+<p><span class="wikilink-broken" title="There is no note called &#34;Ghost&#34; yet; what follows &#34;#&#34; was read as the section &#34;Part&#34;">![[Ghost#Part]]<span class="y-offscreen"> (There is no note called &#34;Ghost&#34; yet; what follows &#34;#&#34; was read as the section &#34;Part&#34;)</span></span> <span class="wikilink-ambiguous" title="&#34;Twin&#34; points at more than one file: A/Twin.md, B/Twin.md">![[Twin]]<span class="y-offscreen"> (&#34;Twin&#34; points at more than one file: A/Twin.md, B/Twin.md)</span></span> <span class="wikilink-broken" title="There is no file called &#34;ghost.pdf&#34; yet">![[ghost.pdf]]<span class="y-offscreen"> (There is no file called &#34;ghost.pdf&#34; yet)</span></span> </p><div class="embed"><p class="embed__source">From <a href="/notes/Notes/Open.md">Open</a></p><p>Seen.</p>
+</div>
+fault: wikilink-broken "Ghost" section Part: embed target "Ghost" does not resolve
+fault: wikilink-ambiguous "Twin": embed target "Twin" is ambiguous: A/Twin.md, B/Twin.md
+fault: wikilink-broken "ghost.pdf": embed target "ghost.pdf" does not resolve
+fault: comment-unclosed "%%": an unclosed %% comment opened at line 3 of the note body hides everything after it
+
+=== files
+![[photo.png]] words ![[photo.png|300]] ![[photo.png|300x200]] ![[photo.png|A "caption"]] ![[plan.pdf]] ![[sketch.canvas]]
+--->
+<p><img src="/raw/Notes/photo.png" alt="photo.png"> words <img src="/raw/Notes/photo.png" alt="photo.png" width="300"> <img src="/raw/Notes/photo.png" alt="photo.png" width="300" height="200"> <img src="/raw/Notes/photo.png" alt="A &#34;caption&#34;"> </p><div class="embed-media">[Embedded file: <a href="/notes/Files/plan.pdf">plan.pdf</a> — it cannot be shown in the page yet]</div><div class="embed-media">[Embedded file: <a href="/notes/Files/sketch.canvas">sketch.canvas</a> — it cannot be shown in the page yet]</div>
+
+=== an embed in a quote, a list and code
+> quoted ![[plan.pdf]] on
+>
+> ![[plan.pdf]] ![[plan.pdf]]
+
+- item ![[plan.pdf]]
+
+`![[Other]]` \![[Other]]
+--->
+<blockquote>
+<p>quoted </p><div class="embed-media">[Embedded file: <a href="/notes/Files/plan.pdf">plan.pdf</a> — it cannot be shown in the page yet]</div><p> on</p>
+<div class="embed-media">[Embedded file: <a href="/notes/Files/plan.pdf">plan.pdf</a> — it cannot be shown in the page yet]</div><div class="embed-media">[Embedded file: <a href="/notes/Files/plan.pdf">plan.pdf</a> — it cannot be shown in the page yet]</div>
+</blockquote>
+<ul>
+<li>item <div class="embed-media">[Embedded file: <a href="/notes/Files/plan.pdf">plan.pdf</a> — it cannot be shown in the page yet]</div></li>
+</ul>
+<p><code>![[Other]]</code> ![[Other]]</p>
+
+=== figures run only what the reader approved
+![[still.html]]
+
+![[runs.html|Draw "it"]]
+
+![[new.html|900x600]]
+
+![[old.html|300]]
+
+![[lost.html]]
+
+![[frame.html]]
+--->
+<div class="figure-embed"><div class="mat"><iframe class="figure-embed__frame" src="/embed/Files/still.html" title="still.html" sandbox="" referrerpolicy="no-referrer" allow="" height="480"></iframe></div><p class="figure-embed__print">[Figure: <a href="/notes/Files/still.html">still.html</a> — it cannot be shown here]</p></div>
+<div class="figure-embed"><div class="mat"><iframe class="figure-embed__frame" src="/embed/Files/runs.html" title="Draw &#34;it&#34;" sandbox="allow-scripts" referrerpolicy="no-referrer" allow="" height="480" data-figure-scripts></iframe></div><p class="figure-embed__print">[Figure: <a href="/notes/Files/runs.html">Draw &#34;it&#34;</a> — it cannot be shown here]</p></div>
+<div class="figure-embed" data-wide="latin-xl latin-l latin-m xl l m"><div class="mat"><iframe class="figure-embed__frame" src="/embed/Files/new.html" title="new.html" sandbox="" referrerpolicy="no-referrer" allow="" width="900" height="600"></iframe></div><p class="figure-embed__print">[Figure: <a href="/notes/Files/new.html">new.html</a> — it cannot be shown here]</p><p class="embed__note figure-embed__note">This figure has scripts, and they are not running: they run only once the vault&#39;s owner approves this file&#39;s exact contents in a terminal. Until then, the figure shows what works without them.</p></div>
+<div class="figure-embed"><div class="mat"><iframe class="figure-embed__frame" src="/embed/Files/old.html" title="old.html" sandbox="" referrerpolicy="no-referrer" allow="" width="300" height="480"></iframe></div><p class="figure-embed__print">[Figure: <a href="/notes/Files/old.html">old.html</a> — it cannot be shown here]</p><p class="embed__note figure-embed__note">This figure changed after it was approved, so the approval no longer applies and its scripts are not running.</p></div>
+<div class="figure-embed"><div class="mat"><iframe class="figure-embed__frame" src="/embed/Files/lost.html" title="lost.html" sandbox="" referrerpolicy="no-referrer" allow="" height="480"></iframe></div><p class="figure-embed__print">[Figure: <a href="/notes/Files/lost.html">lost.html</a> — it cannot be shown here]</p><p class="embed__note figure-embed__note">The approval record could not be read, so this figure&#39;s scripts are not running.</p></div>
+<div class="figure-embed figure-embed--refused"><p class="embed-media">[Figure: <a href="/notes/Files/frame.html">frame.html</a> — it cannot be shown here]</p><p class="embed__note figure-embed__note">This figure contains &lt;iframe&gt;. An element like that can reach outside this machine as soon as the figure opens, so the figure is not shown. Write the content as HTML and SVG inside the figure&#39;s own file.</p></div>
+fault: figure-nested-frame "frame.html": figure contains <iframe>
+
+=== an excerpt inside its own page, a stamped name and a heading path
+![[Other#dose-2]] ![[Page]] ![[#Here]] ![[Wide#whats-new]] ![[Other|shown]]
+--->
+<div class="embed embed--withheld"><p class="embed__source">From <a href="/notes/Notes/Other.md">Other</a></p><p class="embed__note">Unable to find &#34;#dose-2&#34; in Other.</p></div><div class="embed"><p class="embed__source">From <a href="/notes/Notes/Page.md">Page</a></p><p>Mine. <span></span></p>
+</div><p> #Here </p><div class="embed embed--withheld"><p class="embed__source">From <a href="/notes/Notes/Wide.md">Wide</a></p><p class="embed__note">Unable to find &#34;#whats-new&#34; in Wide.</p></div><div class="embed"><p class="embed__source">From <a href="/notes/Notes/Other.md">Other</a></p><p class="embed__note">This excerpt contains an embed of its own; embeds expand one level, so it is shown as a link.</p><p>Opening words. <span></span></p>
+<h3 id="dose" data-level="2">Dose</h3>
+<p>First dose.</p>
+<h4 id="under" data-level="3">Under</h4>
+<p>Deeper. <span></span></p>
+<h3 id="dose-2" data-level="2">Dose</h3>
+<p>Second dose.</p>
+<blockquote>
+<h3 id="quoted" data-level="2">Quoted</h3>
+</blockquote>
+<p><a href="/notes/Notes/Child.md" class="wikilink">Child</a></p>
+</div>
+fault: embed-fragment-missing "Other" section dose-2: no heading in "Notes/Other.md" matched "dose-2"; the excerpt is withheld
+fault: embed-fragment-missing "Wide" section whats-new: no heading in "Notes/Wide.md" matched "whats-new"; the excerpt is withheld
+fault: embed-not-expanded "Child": embed of "Child" inside a transcluded body was rendered as a link
+
+=== an embed between the lines of a paragraph and in a table
+Before
+![[Child#Brought]]
+after
+
+| a |
+|---|
+| ![[photo.png\|40]] ![[Child#^child]] |
+--->
+<p>Before
+</p><div class="embed"><p class="embed__source">From <a href="/notes/Notes/Child.md">Child</a></p><p class="embed__note">This excerpt contains an embed of its own; embeds expand one level, so it is shown as a link.</p><h3 id="brought" data-level="2">Brought</h3>
+<p><img src="/raw/Notes/photo.png" alt=""> and <a href="/notes/Notes/Other.md" class="wikilink">Other</a>.</p>
+</div><p>
+after</p>
+<div class="y-tablewrap"><table>
+<thead>
+<tr>
+<th>a</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><img src="/raw/Notes/photo.png" alt="photo.png" width="40"> <div class="embed"><p class="embed__source">From <a href="/notes/Notes/Child.md">Child</a></p><p>A child paragraph[^1]. <span></span></p>
+</div></td>
+</tr>
+</tbody>
+</table></div>
+fault: embed-not-expanded "Other": embed of "Other" inside a transcluded body was rendered as a link
+
+=== a file's name is words wherever it is drawn
+[[x"><i>]] [[x"><i>#"><i>]] ![[x"><i>.png]]
+
+![[x"><i>]]
+
+![[x"><i>.pdf]] ![[x"><i>#"><i>]]
+--->
+<p><a href="/notes/Notes/x%22%3E%3Ci%3E.md" class="wikilink">x&#34;&gt;&lt;i&gt;</a> <a href="/notes/Notes/x%22%3E%3Ci%3E.md#i" class="wikilink wikilink-degraded" title="No section called &#34;\&#34;&gt;&lt;i&gt;&#34; was found; the link lands at the top of the note">x&#34;&gt;&lt;i&gt;#&#34;&gt;&lt;i&gt;<span class="y-offscreen"> (No section called &#34;\&#34;&gt;&lt;i&gt;&#34; was found; the link lands at the top of the note)</span></a> <img src="/raw/Files/x%22%3E%3Ci%3E.png" alt="x&#34;&gt;&lt;i&gt;.png"></p>
+<div class="embed"><p class="embed__source">From <a href="/notes/Notes/x%22%3E%3Ci%3E.md">x&#34;&gt;&lt;i&gt;</a></p><p>Named.</p>
+</div>
+<div class="embed-media">[Embedded file: <a href="/notes/Files/x%22%3E%3Ci%3E.pdf">x&#34;&gt;&lt;i&gt;.pdf</a> — it cannot be shown in the page yet]</div><div class="embed embed--withheld"><p class="embed__source">From <a href="/notes/Notes/x%22%3E%3Ci%3E.md">x&#34;&gt;&lt;i&gt;</a></p><p class="embed__note">Unable to find &#34;#&#34;&gt;&lt;i&gt;&#34; in x&#34;&gt;&lt;i&gt;.</p></div>
+fault: link-section-missing "x\"><i>" section "><i>: no heading in "Notes/x\"><i>.md" matched "\"><i>"; the address is left as written and may land at the top of the note
+fault: embed-fragment-missing "x\"><i>" section "><i>: no heading in "Notes/x\"><i>.md" matched "\"><i>"; the excerpt is withheld

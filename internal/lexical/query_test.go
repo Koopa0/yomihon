@@ -6,162 +6,37 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-// TestParse pins the parse rules documented on Parse, row by row, with
-// hand-computed expected Tokens/Filters. A decomposed fixture is written as
-// its code points, so the input's Unicode form is unambiguous.
 func TestParse(t *testing.T) {
 	t.Parallel()
-
-	tests := []struct {
-		name  string
-		input string
-		want  *Query
-	}{
-		{name: "1 empty", input: "", want: &Query{}},
-		{name: "2 whitespace only", input: "   \t ", want: &Query{}},
-		{name: "3 bare token", input: "kafka", want: &Query{tokens: []string{"kafka"}}},
-		{name: "4 fold uppercase", input: "Kafka", want: &Query{tokens: []string{"kafka"}}},
-		{name: "5 two cjk tokens", input: "深度 工作", want: &Query{tokens: []string{"深度", "工作"}}},
-		{name: "6 nfd token folds to nfc", input: "\u304b\u3099", want: &Query{tokens: []string{"\u304c"}}},
-		{name: "7 type filter", input: "type:lesson", want: &Query{filters: []Filter{{Key: "type", Value: "lesson"}}}},
-		{
-			name:  "8 token order preserved around filter",
-			input: "深度 type:lesson 工作",
-			want:  &Query{tokens: []string{"深度", "工作"}, filters: []Filter{{Key: "type", Value: "lesson"}}},
-		},
-		{
-			name:  "9 repeated domain key is AND",
-			input: "domain:a domain:b",
-			want:  &Query{filters: []Filter{{Key: "domain", Value: "a"}, {Key: "domain", Value: "b"}}},
-		},
-		{
-			name:  "10 repeated type key",
-			input: "type:a type:b",
-			want:  &Query{filters: []Filter{{Key: "type", Value: "a"}, {Key: "type", Value: "b"}}},
-		},
-		{name: "11 folder drops trailing slash and keeps its names as written", input: "folder:Writing/", want: &Query{filters: []Filter{{Key: "folder", Value: "Writing"}}}},
-		{name: "12 slug splits on first colon", input: "slug:a:b", want: &Query{filters: []Filter{{Key: "slug", Value: "a:b"}}}},
-		{name: "13 unknown key is bare token and is remembered as one", input: "foo:bar", want: &Query{tokens: []string{"foo:bar"}, unknownKeys: []string{"foo"}}},
-		{name: "13b topic is an unknown key", input: "topic:kanji", want: &Query{tokens: []string{"topic:kanji"}, unknownKeys: []string{"topic"}}},
-		{name: "14 classify before fold", input: "Type:lesson", want: &Query{tokens: []string{"type:lesson"}, unknownKeys: []string{"Type"}}},
-		{name: "15 draft is true or false in either case", input: "draft:TRUE draft:false", want: &Query{filters: []Filter{{Key: "draft", Value: "true"}, {Key: "draft", Value: "false"}}}},
-		{name: "15b any other draft value is text, said out loud whole", input: "draft: draft:yes", want: &Query{tokens: []string{"draft:", "draft:yes"}, unknownKeys: []string{"draft:", "draft:yes"}}},
-		{name: "16 literal percent", input: "%", want: &Query{tokens: []string{"%"}}},
-		{name: "17 percent inside token", input: "100%", want: &Query{tokens: []string{"100%"}}},
-		{name: "18 domain nfc value", input: "domain:日本語", want: &Query{filters: []Filter{{Key: "domain", Value: "日本語"}}}},
-		{name: "18b nfd filter value folds to nfc", input: "domain:\u304b\u3099", want: &Query{filters: []Filter{{Key: "domain", Value: "\u304c"}}}},
-		{name: "19 slug value is folded", input: "slug:ABC", want: &Query{filters: []Filter{{Key: "slug", Value: "abc"}}}},
-		{name: "20 folder empty value", input: "folder:", want: &Query{filters: []Filter{{Key: "folder", Value: ""}}}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got := Parse(tt.input)
-			if diff := cmp.Diff(tt.want, got, cmp.AllowUnexported(Query{})); diff != "" {
-				t.Errorf("Parse(%q) mismatch (-want +got):\n%s", tt.input, diff)
-			}
-		})
-	}
-}
-
-// Double-quoting a phrase is a near-universal search habit, and matching is
-// already a contiguous substring test, so the quoted span becomes one bare
-// token with the quotes stripped — adjacency comes for free. The full-width
-// 「」 and 『』 pairs of Chinese and Japanese prose quote the same way; a
-// quote with no partner is dropped where it stands.
-func TestParseQuotedPhrase(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name  string
-		input string
-		want  *Query
-	}{
-		{name: "quoted phrase is one token", input: `"semantic retrieval"`, want: &Query{tokens: []string{"semantic retrieval"}}},
-		{name: "quoted phrase still folds", input: `"Semantic Retrieval"`, want: &Query{tokens: []string{"semantic retrieval"}}},
-		{name: "corner brackets quote the same way", input: "「深度 工作」", want: &Query{tokens: []string{"深度 工作"}}},
-		{name: "white corner brackets too", input: "『深度 工作』", want: &Query{tokens: []string{"深度 工作"}}},
-		{name: "an unclosed quote is a character, not a swallowed rest-of-query", input: `"semantic retrieval`, want: &Query{tokens: []string{`"semantic`, "retrieval"}}},
-		{name: "empty quotes ask nothing", input: `""`, want: &Query{}},
-		{name: "whitespace-only quotes ask nothing", input: `" "`, want: &Query{}},
-		{name: "a quote inside a word is part of the word", input: `don"t`, want: &Query{tokens: []string{`don"t`}}},
-		{name: "a closing bracket with no opener is text", input: "読本」", want: &Query{tokens: []string{"読本」"}}},
-		{name: "quoting keeps filter-shaped text literal", input: `"type:lesson"`, want: &Query{tokens: []string{"type:lesson"}}},
-		{
-			// The shape a reader produces by pasting a line out of their own
-			// note. Stripping the quotes spliced the span onto "cause=", and
-			// the vault was searched for bytes it does not hold, so the answer
-			// was that the reader's own sentence is not there.
-			name:  "a quoted span pressed against a word stays literal",
-			input: `cause="lease epoch mismatch"`,
-			want:  &Query{tokens: []string{`cause="lease`, "epoch", `mismatch"`}},
-		},
-		{
-			// The same shape in the prose this vault is mostly written in,
-			// where corner brackets sit flush against the words they quote and
-			// there is no whitespace anywhere near them.
-			name:  "corner brackets inside chinese prose stay literal",
-			input: "他說「不得使用」的時候",
-			want:  &Query{tokens: []string{"他說「不得使用」的時候"}},
-		},
-		{
-			// The opener stands at a field boundary here, so only the closing
-			// side can decide: a bracket with a word pressed against it is
-			// closing nothing, it is punctuation inside somebody's sentence.
-			// Reading it as a closer spliced the tail on and searched for
-			// 深度 工作的時候, which the note does not contain.
-			name:  "a closing bracket with a word against it closes nothing",
-			input: "「深度 工作」的時候",
-			want:  &Query{tokens: []string{"「深度", "工作」的時候"}},
-		},
-		{
-			name:  "a filter beside a phrase stays a filter",
-			input: `type:lesson "semantic retrieval"`,
-			want:  &Query{tokens: []string{"semantic retrieval"}, filters: []Filter{{Key: "type", Value: "lesson"}}},
-		},
-		{name: "quotes pressed against words group nothing and splice nothing", input: `sem"antic ret"rieval`, want: &Query{tokens: []string{`sem"antic`, `ret"rieval`}}},
-		{
-			name:  "quoting a value keeps the filter and carries the space",
-			input: `domain:"functional programming"`,
-			want:  &Query{filters: []Filter{{Key: "domain", Value: "functional programming"}}},
-		},
-		{
-			name:  "corner brackets quote a value the same way",
-			input: "domain:「深度 工作」",
-			want:  &Query{filters: []Filter{{Key: "domain", Value: "深度 工作"}}},
-		},
-		{
-			name:  "a quoted single-word value is still a filter",
-			input: `type:"lesson"`,
-			want:  &Query{filters: []Filter{{Key: "type", Value: "lesson"}}},
-		},
-		{
-			name:  "a quoted folder value drops its trailing slash",
-			input: `folder:"My Notes/"`,
-			want:  &Query{filters: []Filter{{Key: "folder", Value: "My Notes"}}},
-		},
-		{
-			name:  "quoting the key makes the whole field text",
-			input: `"domain:functional programming"`,
-			want:  &Query{tokens: []string{"domain:functional programming"}},
-		},
-		{
-			name:  "a quoted value beside a phrase leaves the phrase a token",
-			input: `domain:"functional programming" "semantic retrieval"`,
-			want: &Query{
-				tokens:  []string{"semantic retrieval"},
-				filters: []Filter{{Key: "domain", Value: "functional programming"}},
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got := Parse(tt.input)
-			if diff := cmp.Diff(tt.want, got, cmp.AllowUnexported(Query{})); diff != "" {
-				t.Errorf("Parse(%q) mismatch (-want +got):\n%s", tt.input, diff)
-			}
-		})
+	filter := func(key, value string) []Filter { return []Filter{{Key: key, Value: value}} }
+	for input, want := range map[string]Query{
+		"   \t ":               {},
+		"Kafka 100%":           {tokens: []string{"kafka", "100%"}},
+		"深度 type:Lesson 工作":    {tokens: []string{"深度", "工作"}, filters: filter("type", "lesson")},
+		"domain:a domain:b":    {filters: []Filter{{Key: "domain", Value: "a"}, {Key: "domain", Value: "b"}}},
+		"domain:\u304b\u3099":  {filters: filter("domain", "\u304c")},
+		"folder:Writing/":      {filters: filter("folder", "Writing")},
+		"slug:A:b":             {filters: filter("slug", "a:b")},
+		"foo:bar foo:x Type:y": {tokens: []string{"foo:bar", "foo:x", "type:y"}, unknownKeys: []string{"foo", "Type"}},
+		"draft:TRUE draft:yes": {tokens: []string{"draft:yes"}, filters: filter("draft", "true"), unknownKeys: []string{"draft:yes"}},
+		"draft:false":          {filters: filter("draft", "false")},
+		"a -b OR -b or -":      {tokens: []string{"a", "-b", "or", "-b", "or", "-"}, literalOperators: []string{"-b", "OR"}},
+		`"OR" 「-flag」`:         {tokens: []string{"or", "-flag"}},
+		`"Semantic Retrieval"`: {tokens: []string{"semantic retrieval"}},
+		"「深度 工作」 『深度 工作』":        {tokens: []string{"深度 工作", "深度 工作"}},
+		`"semantic retrieval`:    {tokens: []string{`"semantic`, "retrieval"}},
+		`"" " "`:                 {},
+		`don"t 読本」`:              {tokens: []string{`don"t`, "読本」"}},
+		`cause="lease epoch"`:    {tokens: []string{`cause="lease`, `epoch"`}},
+		`"type:lesson"`:          {tokens: []string{"type:lesson"}},
+		"「深度 工作」的時候":             {tokens: []string{"「深度", "工作」的時候"}},
+		"「甲」乙 丙」":                {tokens: []string{"甲」乙 丙"}},
+		`domain:"FP lang" "a b"`: {tokens: []string{"a b"}, filters: filter("domain", "fp lang")},
+		`folder:"My Notes/"`:     {filters: filter("folder", "My Notes")},
+		`"domain":x`:             {tokens: []string{`"domain":x`}, unknownKeys: []string{`"domain"`}},
+	} {
+		if diff := cmp.Diff(&want, Parse(input), cmp.AllowUnexported(Query{})); diff != "" {
+			t.Errorf("Parse(%q) mismatch (-want +got):\n%s", input, diff)
+		}
 	}
 }

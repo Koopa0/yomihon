@@ -1,0 +1,131 @@
+=== pictures are found beside the note, sized, and missed out loud
+![A photo|300](photo.png) ![a|b](../Files/still.png) ![](../../out.png) ![x|300x200](/raw/Notes/photo.png) ![](photo.png?v=1#f)
+
+![](nowhere.png "t") ![[nowhere.png]]
+
+![|040](<../Files/a & b.png>) ![a "q" & w|0](photo.png) ![](a&copy.png)
+--->
+<p><img src="/raw/Notes/photo.png" alt="A photo" width="300"> <span class="image-missing" title="There is no file called &#34;Files/still.png&#34; yet"><img src="/raw/Files/still.png" alt="a|b"><span class="y-offscreen"> (There is no file called &#34;Files/still.png&#34; yet)</span></span> <img src="../../out.png" alt=""> <img src="/raw/Notes/photo.png" alt="x" width="300" height="200"> <img src="/raw/Notes/photo.png?v=1#f" alt=""></p>
+<p><span class="image-missing" title="There is no file called &#34;Notes/nowhere.png&#34; yet"><img src="/raw/Notes/nowhere.png" alt=""><span class="y-offscreen"> (There is no file called &#34;Notes/nowhere.png&#34; yet)</span></span> <span class="wikilink-broken" title="There is no file called &#34;nowhere.png&#34; yet">![[nowhere.png]]<span class="y-offscreen"> (There is no file called &#34;nowhere.png&#34; yet)</span></span></p>
+<p><img src="/raw/Files/a%20&amp;%20b.png" alt="" width="040"> <img src="/raw/Notes/photo.png" alt="a &quot;q&quot; &amp; w" width="0"> <img src="/raw/Notes/a&amp;copy.png" alt=""></p>
+fault: wikilink-broken "nowhere.png": embed target "nowhere.png" does not resolve
+fault: image-missing "Files/still.png": the vault holds no file at "Files/still.png", so this picture cannot be shown
+fault: image-missing "Notes/nowhere.png": the vault holds no file at "Notes/nowhere.png", so this picture cannot be shown
+
+=== an SVG alone on its line is set on a plate
+![A < B & "C"](../Files/drawing.svg)
+
+![[drawing.svg]]
+
+![[drawing.svg|900]]
+
+![[drawing.svg|500]]
+
+![[photo.png|900]]
+
+![](../Files/drawing.svg) ![](../Files/drawing.svg)
+
+Words ![[drawing.svg|900]] beside it.
+
+[![linked](../Files/drawing.svg)](https://e.test/)
+
+![gone](gone.svg)
+
+![drawing.svg](../Files/drawing.svg#view)
+--->
+<figure class="mat"><img src="/raw/Files/drawing.svg" alt="A &lt; B &amp; &quot;C&quot;"><figcaption aria-hidden="true">A &lt; B &amp; &quot;C&quot;</figcaption></figure>
+<figure class="mat"><img src="/raw/Files/drawing.svg" alt="drawing.svg"></figure>
+<figure class="mat" data-wide="latin-xl latin-l latin-m xl l m"><img src="/raw/Files/drawing.svg" alt="drawing.svg" width="900"></figure>
+<figure class="mat" data-wide="latin-m"><img src="/raw/Files/drawing.svg" alt="drawing.svg" width="500"></figure>
+<figure class="mat mat--page" data-wide="latin-xl latin-l latin-m xl l m"><img src="/raw/Notes/photo.png" alt="photo.png" width="900"></figure>
+<p><img src="/raw/Files/drawing.svg" alt=""> <img src="/raw/Files/drawing.svg" alt=""></p>
+<p>Words <img src="/raw/Files/drawing.svg" alt="drawing.svg" width="900"> beside it.</p>
+<p><a href="https://e.test/" target="_blank" rel="external noopener noreferrer" referrerpolicy="no-referrer"><img src="/raw/Files/drawing.svg" alt="linked"><span class="y-offscreen"> (opens in a new tab)</span></a></p>
+<p><span class="image-missing" title="There is no file called &#34;Notes/gone.svg&#34; yet"><img src="/raw/Notes/gone.svg" alt="gone"><span class="y-offscreen"> (There is no file called &#34;Notes/gone.svg&#34; yet)</span></span></p>
+<figure class="mat"><img src="/raw/Files/drawing.svg#view" alt="drawing.svg"></figure>
+fault: image-missing "Notes/gone.svg": the vault holds no file at "Notes/gone.svg", so this picture cannot be shown
+
+=== tables scroll in a frame that knows how wide they are
+| a | b |
+|:--|--:|
+| 1 | [[Other\|2]] |
+
+| a | b | c |
+|---|---|---|
+| 讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀 | 0123456789012345678901234567890123456789 | <br>`x` |
+
+| a |
+|---|
+| 012345678901234567890123456789<br>012345678901234567890123456789012345 |
+--->
+<div class="y-tablewrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">a</th>
+<th style="text-align:right">b</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">1</td>
+<td style="text-align:right"><a href="/notes/Notes/Other.md" class="wikilink">2</a></td>
+</tr>
+</tbody>
+</table></div>
+<div class="y-tablewrap" data-wide="latin-xl latin-l latin-m xl"><table>
+<thead>
+<tr>
+<th>a</th>
+<th>b</th>
+<th>c</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀</td>
+<td>0123456789012345678901234567890123456789</td>
+<td><br><code>x</code></td>
+</tr>
+</tbody>
+</table></div>
+<div class="y-tablewrap"><table>
+<thead>
+<tr>
+<th>a</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>012345678901234567890123456789<br>012345678901234567890123456789012345</td>
+</tr>
+</tbody>
+</table></div>
+
+=== what a table's width leaves out is what a reader does not see
+| <ruby>字<rt>0123456789012345678901234567890123456789012345678901234567890123456789</rt><rp>0123456789012345678901234567890123456789012345678901234567890123456789</rp></ruby>[[Ghost|x]]![[photo.png]]`c` |
+|---|
+| x |
+
+| ![](photo.png)`c`標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標 |
+|---|
+--->
+<div class="y-tablewrap"><table>
+<thead>
+<tr>
+<th><ruby>字<rt>0123456789012345678901234567890123456789012345678901234567890123456789</rt><rp>0123456789012345678901234567890123456789012345678901234567890123456789</rp></ruby><span class="wikilink-broken" title="There is no note called &#34;Ghost&#34; yet">x<span class="y-offscreen"> (There is no note called &#34;Ghost&#34; yet)</span></span><img src="/raw/Notes/photo.png" alt="photo.png"><code>c</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>x</td>
+</tr>
+</tbody>
+</table></div>
+<div class="y-tablewrap" data-wide="latin-xl latin-l latin-m"><table>
+<thead>
+<tr>
+<th><img src="/raw/Notes/photo.png" alt=""><code>c</code>標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標</th>
+</tr>
+</thead>
+</table></div>
+fault: wikilink-broken "Ghost": wikilink "Ghost" does not resolve to any note or file

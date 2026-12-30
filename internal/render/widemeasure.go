@@ -12,8 +12,8 @@ import "strings"
 // block's own type is there. The order is the attribute's.
 //
 // Each width must equal the --measure-read the stylesheet gives that size and
-// article, and each token the [data-wide~=…] that sets it wide there;
-// stylesheet_internal_test.go holds the table to both sheets.
+// article, and each token the [data-wide~=…] that sets it wide there; the
+// browser probe wide-blocks.mjs lays blocks out at each of them.
 var readingMeasures = []readingMeasure{
 	{token: "latin-xl", width: 31 * 21, size: textXL}, // components.css .y-article[lang] --measure-read: --fs-ed-17 × 31 at xl
 	{token: "latin-l", width: 31 * 19, size: textL},   // components.css .y-article[lang] --measure-read: --fs-ed-17 × 31 at l

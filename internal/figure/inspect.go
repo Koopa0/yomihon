@@ -13,8 +13,7 @@ import (
 )
 
 // MaxBytes is the largest figure served. It is the ceiling every file read as
-// characters has (render.MaxSourceBytes, which imports this package and so
-// cannot be named here); a test holds the two equal.
+// characters has: render.MaxSourceBytes is this constant.
 const MaxBytes = 1 << 20 // 1 MiB
 
 // Refusal says why a figure is not served. The zero value is a figure that is.

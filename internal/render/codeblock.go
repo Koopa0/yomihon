@@ -131,10 +131,9 @@ func newLexerCache(bound int) *lexerCache {
 	}
 }
 
-// lookup is the seam: get stands in for chroma, so a test can count how
-// often a name actually reaches the registry. A hit, including a cached
-// nil, never calls get. A key that arrives after the map is full is
-// answered and forgotten, so the names that already fit stay.
+// lookup asks get, the chroma registry's own answer, for a key it does not
+// hold. A hit, including a cached nil, never calls get. A key that arrives after
+// the map is full is answered and forgotten, so the names that already fit stay.
 func (c *lexerCache) lookup(key string, get func(string) chroma.Lexer) chroma.Lexer {
 	c.mu.Lock()
 	if l, ok := c.m[key]; ok {

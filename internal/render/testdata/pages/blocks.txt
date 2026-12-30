@@ -1,0 +1,181 @@
+=== an address becomes a place and never words
+One. ^a-1
+
+Two
+lines
+^b2
+
+- item ^c
+- other ^C
+
+> quoted ^d
+
+## Head ^e
+
+[[Other]] ^f   
+
+Glued^g and `code ^h` and ^ and ^[a note] ^i!
+
+Same. ^a-1
+--->
+<p>One. <span id="^a-1"></span></p>
+<p>Two
+lines
+<span id="^b2"></span></p>
+<ul>
+<li>item <span id="^c"></span></li>
+<li>other <span></span></li>
+</ul>
+<blockquote>
+<p>quoted <span id="^d"></span></p>
+</blockquote>
+<h3 id="head" data-level="2">Head <span id="^e"></span></h3>
+<p><a href="/notes/Notes/Other.md" class="wikilink">Other</a> <span id="^f"></span></p>
+<p>Glued^g and <code>code ^h</code> and ^ and <sup id="fnref:1"><a href="#fn:1" class="footnote-ref" role="doc-noteref">1</a></sup> ^i!</p>
+<p>Same. <span></span></p>
+<div class="footnotes" role="doc-endnotes">
+<hr>
+<ol>
+<li id="fn:1">
+<p>a note&#160;<a href="#fnref:1" class="footnote-backref" role="doc-backlink">&#x21a9;&#xfe0e;</a></p>
+</li>
+</ol>
+</div>
+contents: h2 "Head" #head
+blocks: ^a-1 ^b2 ^c ^d ^e ^f
+
+=== an address inside code is code
+```
+x ^a
+```
+
+    y ^b
+
+`one
+two ^c`
+
+`open ^d
+
+- `
+  item ^e
+
+%% hidden ^f %%
+--->
+<div class="y-code"><div class="y-code__head"><div class="y-codecopy-slot"></div></div><pre class="chroma"><code><span class="line"><span class="cl">x ^a
+</span></span></code></pre></div><div class="y-code"><div class="y-code__head"><div class="y-codecopy-slot"></div></div><pre><code>y <span id="^b"></span>
+</code></pre>
+</div>
+<p><code>one two ^c</code></p>
+<p>`open <span id="^d"></span></p>
+<ul>
+<li>`
+item <span id="^e"></span></li>
+</ul>
+blocks: ^b ^d ^e
+
+=== a table row and a known callout's title hold none
+| a |
+|---|
+| b | ^t
+
+> [!note] Title ^u
+> body ^v
+
+> [!nosuch] Title ^w
+> ```
+> x ^x
+> ```
+--->
+<div class="y-tablewrap"><table>
+<thead>
+<tr>
+<th>a</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>b</td>
+</tr>
+</tbody>
+</table></div>
+<div class="callout callout-note" data-callout="note"><p class="callout-title"><span class="callout-type" lang="en">Note</span>Title</p><div class="callout-body">
+<p>body <span id="^v"></span></p>
+</div></div>
+<div class="callout callout-note" data-callout="nosuch"><p class="callout-title"><span class="callout-type" lang="en">Note</span>Title <span id="^w"></span></p><div class="callout-body">
+<div class="y-code"><div class="y-code__head"><div class="y-codecopy-slot"></div></div><pre class="chroma"><code><span class="line"><span class="cl">x ^x
+</span></span></code></pre></div></div></div>
+blocks: ^v ^w
+fault: unknown-callout "nosuch": unknown callout type "nosuch"; rendered as a neutral callout
+
+=== a backtick reaches no further than its paragraph
+one `a
+- two ^list
+  b` c
+
+one `a
+> two ^quote
+> b` c
+
+one `a
+## two ^head
+b` c
+
+one `a ^under
+===
+b` c
+
+one `a ^rule
+***
+b` c
+
+one `a ^blank
+
+b` c
+
+one `a ^fence
+```
+b` c
+```
+
+one `a
+%% hidden %%
+two ^own
+b` c
+
+> [!nosuch] `a
+> two ^owned
+> b` c
+--->
+<p>one `a</p>
+<ul>
+<li>two <span id="^list"></span>
+b` c</li>
+</ul>
+<p>one `a</p>
+<blockquote>
+<p>two <span id="^quote"></span>
+b` c</p>
+</blockquote>
+<p>one `a</p>
+<h3 id="two" data-level="2">two <span id="^head"></span></h3>
+<p>b` c</p>
+<h2 id="one-a" data-level="1">one `a <span id="^under"></span></h2>
+<p>b` c</p>
+<p>one `a <span id="^rule"></span></p>
+<hr>
+<p>b` c</p>
+<p>one `a <span id="^blank"></span></p>
+<p>b` c</p>
+<p>one `a <span id="^fence"></span></p>
+<div class="y-code"><div class="y-code__head"><div class="y-codecopy-slot"></div></div><pre class="chroma"><code><span class="line"><span class="cl">b` c
+</span></span></code></pre></div><p>one `a</p>
+<p>two ^own
+b` c</p>
+<div class="callout callout-note" data-callout="nosuch"><p class="callout-title"><span class="callout-type" lang="en">Note</span>`a</p><div class="callout-body">
+<p>two ^owned
+b` c</p>
+</div></div>
+contents: h2 "two" #two
+contents: h1 "one `a" #one-a
+blocks: ^list ^quote ^head ^under ^rule ^blank ^fence
+fault: unknown-callout "nosuch": unknown callout type "nosuch"; rendered as a neutral callout

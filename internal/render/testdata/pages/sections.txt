@@ -1,0 +1,213 @@
+=== headings are named, numbered apart and one level down
+# One **bold** `code`
+
+## Same
+
+## Same
+
+###### Same 2
+
+## [[Other|日本 語]] & <u>x</u>
+
+## !!!
+
+## 漢<ruby>字<rt>じ</rt></ruby> {sequence=primary}
+
+Setext
+two lines
+---
+
+> ## Quoted
+
+- ## Listed
+
+![[Other#Under]]
+--->
+<h2 id="one-bold-code" data-level="1">One <strong>bold</strong> <code>code</code></h2>
+<h3 id="same" data-level="2">Same</h3>
+<h3 id="same-2" data-level="2">Same</h3>
+<h6 id="same-2-2" data-level="6">Same 2</h6>
+<h3 id="日本-語-x" data-level="2"><a href="/notes/Notes/Other.md" class="wikilink">日本 語</a> &amp; <u>x</u></h3>
+<h3 id="section" data-level="2">!!!</h3>
+<h3 id="漢字" data-level="2">漢<ruby>字<rt>じ</rt></ruby></h3>
+<h3 id="setext-two-lines" data-level="2">Setext
+two lines</h3>
+<blockquote>
+<h3 id="quoted" data-level="2">Quoted</h3>
+</blockquote>
+<ul>
+<li>
+<h3 id="listed" data-level="2">Listed</h3>
+</li>
+</ul>
+<div class="embed"><p class="embed__source">From <a href="/notes/Notes/Other.md">Other</a></p><h4 id="under" data-level="3">Under</h4>
+<p>Deeper. <span></span></p>
+</div>
+contents: h1 "One bold code" #one-bold-code
+contents: h2 "Same" #same
+contents: h2 "Same" #same-2
+contents: h6 "Same 2" #same-2-2
+contents: h2 "日本 語 & x" #日本-語-x
+contents: h2 "!!!" #section
+contents: h2 "漢字" #漢字
+contents: h2 "Setext\ntwo lines" #setext-two-lines
+contents: h2 "Quoted" #quoted
+contents: h2 "Listed" #listed
+
+=== the title written again is not drawn twice
+#  Page
+
+## Page
+
+Text.
+--->
+<h3 id="page-2" data-level="2">Page</h3>
+<p>Text.</p>
+title: page
+contents: h2 "Page" #page-2
+
+=== a title over two lines, spaced otherwise
+Pa
+ge
+===
+--->
+<h2 id="pa-ge" data-level="1">Pa
+ge</h2>
+contents: h1 "Pa\nge" #pa-ge
+
+=== a heading's note stays out of its name
+## Dose^[Per *day*.] and[^1]
+
+[^1]: x
+--->
+<h3 id="dose-and2" data-level="2">Dose<span class="y-heading-note"><sup id="fnref:1"><a href="#fn:1" class="footnote-ref" role="doc-noteref">1</a></sup></span> and<sup id="fnref:2"><a href="#fn:2" class="footnote-ref" role="doc-noteref">2</a></sup></h3>
+<div class="footnotes" role="doc-endnotes">
+<hr>
+<ol>
+<li id="fn:1">
+<p>Per <em>day</em>.&#160;<a href="#fnref:1" class="footnote-backref" role="doc-backlink">&#x21a9;&#xfe0e;</a></p>
+</li>
+<li id="fn:2">
+<p>x&#160;<a href="#fnref:2" class="footnote-backref" role="doc-backlink">&#x21a9;&#xfe0e;</a></p>
+</li>
+</ol>
+</div>
+contents: h2 "Dose and2" #dose-and2
+
+=== the contents mark what a closed fold holds
+> [!question]- Q
+> ## Hidden
+> > [!tip]+ T
+> > ## Hidden too
+
+> [!note]+ Open
+> ## Shown
+
+<details>
+<summary>S</summary>
+
+## Folded
+
+</details>
+
+<details open>
+
+## Unfolded
+
+</details>
+
+## After
+--->
+<details class="callout callout-note" data-callout="question"><summary class="callout-title">Q</summary><div class="callout-body">
+<h3 id="hidden" data-level="2">Hidden</h3>
+<details class="callout callout-note" data-callout="tip" open><summary class="callout-title"><span class="callout-type" lang="en">Note</span>T</summary><div class="callout-body">
+<h3 id="hidden-too" data-level="2">Hidden too</h3>
+</div></details>
+</div></details>
+<details class="callout callout-note" data-callout="note" open><summary class="callout-title"><span class="callout-type" lang="en">Note</span>Open</summary><div class="callout-body">
+<h3 id="shown" data-level="2">Shown</h3>
+</div></details>
+<details class="y-fold">
+<summary class="y-fold__name">S</summary>
+<h3 id="folded" data-level="2">Folded</h3>
+</details>
+<details class="y-fold" open>
+<h3 id="unfolded" data-level="2">Unfolded</h3>
+</details>
+<h3 id="after" data-level="2">After</h3>
+contents: h2 "Hidden" #hidden folded
+contents: h2 "Hidden too" #hidden-too folded
+contents: h2 "Shown" #shown
+contents: h2 "Folded" #folded folded
+contents: h2 "Unfolded" #unfolded
+contents: h2 "After" #after
+
+=== a declared role is dropped from a heading and its name
+## Basics {sequence=primary}
+
+## Basics {sequence=none} ##
+
+## Odd {sequence=whatever}
+
+## {sequence=primary}
+
+## Shown `{sequence=primary}`
+
+Setext {sequence=local}
+---
+
+![[Wide]]
+
+[[Wide#A & B]] [[Wide#whats-new]] [[Wide#Brought]]
+--->
+<h3 id="basics" data-level="2">Basics</h3>
+<h3 id="basics-2" data-level="2">Basics</h3>
+<h3 id="odd-sequence-whatever" data-level="2">Odd {sequence=whatever}</h3>
+<h3 id="sequence-primary" data-level="2">{sequence=primary}</h3>
+<h3 id="shown-sequence-primary" data-level="2">Shown <code>{sequence=primary}</code></h3>
+<h3 id="setext" data-level="2">Setext</h3>
+<div class="embed"><p class="embed__source">From <a href="/notes/Notes/Wide.md">Wide</a></p><p class="embed__note">This excerpt contains an embed of its own; embeds expand one level, so it is shown as a link.</p><h3 id="a-b" data-level="2">A &amp; B</h3>
+<p>Primary. <a href="/notes/Notes/Wide.md#a-b" class="wikilink">#A &amp; B</a> <a href="/notes/Notes/Other.md">up</a></p>
+<h3 id="what-s-new" data-level="2">What's new?</h3>
+<p><a href="/notes/Notes/Child.md#brought" class="wikilink">Child#Brought</a></p>
+</div>
+<p><a href="/notes/Notes/Wide.md#a-b" class="wikilink">Wide#A &amp; B</a> <a href="/notes/Notes/Wide.md#what-s-new" class="wikilink">Wide#whats-new</a> <a href="/notes/Notes/Wide.md#brought" class="wikilink">Wide#Brought</a></p>
+contents: h2 "Basics" #basics
+contents: h2 "Basics" #basics-2
+contents: h2 "Odd {sequence=whatever}" #odd-sequence-whatever
+contents: h2 "{sequence=primary}" #sequence-primary
+contents: h2 "Shown {sequence=primary}" #shown-sequence-primary
+contents: h2 "Setext" #setext
+fault: embed-not-expanded "Child" section Brought: embed of "Child" inside a transcluded body was rendered as a link
+
+=== a link or an embed in a heading reads as its words
+## [[Ghost]] ![[photo.png]] ![alt](photo.png) %%x%% <!-- y --> <h3>z</h3>
+--->
+<h3 id="ghost-h3-z-h3" data-level="2"><span class="wikilink-broken" title="There is no note called &#34;Ghost&#34; yet">Ghost<span class="y-offscreen"> (There is no note called &#34;Ghost&#34; yet)</span></span> <img src="/raw/Notes/photo.png" alt="photo.png"> <img src="/raw/Notes/photo.png" alt="alt">   &lt;h3&gt;z&lt;/h3&gt;</h3>
+contents: h2 "Ghost     <h3>z</h3>" #ghost-h3-z-h3
+fault: wikilink-broken "Ghost": wikilink "Ghost" does not resolve to any note or file
+
+=== a name already numbered is not handed out twice
+## h-2
+
+## h
+
+## h
+
+## h-3
+
+## h
+
+# Page
+--->
+<h3 id="h-2" data-level="2">h-2</h3>
+<h3 id="h" data-level="2">h</h3>
+<h3 id="h-3" data-level="2">h</h3>
+<h3 id="h-3-2" data-level="2">h-3</h3>
+<h3 id="h-4" data-level="2">h</h3>
+title: page
+contents: h2 "h-2" #h-2
+contents: h2 "h" #h
+contents: h2 "h" #h-3
+contents: h2 "h-3" #h-3-2
+contents: h2 "h" #h-4

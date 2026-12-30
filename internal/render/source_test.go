@@ -1,120 +1,110 @@
-package render
+package render_test
 
 import (
+	"iter"
 	"strings"
 	"testing"
+
+	"github.com/alecthomas/chroma/v3"
+	"github.com/alecthomas/chroma/v3/lexers"
+
+	"github.com/koopa0/yomihon/internal/render"
 )
 
-// TestSourceHTMLChoosesALexer pins the lexer selection: a taught alias for the
-// two vault kinds chroma does not know by name, chroma's own match for the
-// kinds it does, and the plain-text fallback for everything else.
-//
-// This asserts lexerFor's own return value rather than running the chosen
-// lexer through Format and looking for a coloured span. Which lexer a
-// filename picks is a fact about the filename alone and carries no wall
-// time; chroma hardcodes a 250ms match-timeout budget on every compiled rule
-// (see maybeCompile, and the recover path highlightCode added in 338943fe),
-// and that budget is a fact about how long the machine took to run a real
-// match, not about which lexer got chosen. A machine busy with other work
-// can make even a two-token JSON fixture read as though it had timed out,
-// which flipped this table's positive cases from highlighted to plain under
-// load — a false reading about lexer selection, since selection never
-// touched the timeout at all. The degraded output for a real timeout is
-// pinned separately and deterministically, by forcing one with a lexer whose
-// own rule regresses catastrophically (TestAHighlighterTimeoutLeavesTheFileView),
-// so this test does not need to touch that budget to prove selection worked.
-func TestSourceHTMLChoosesALexer(t *testing.T) {
+// stuck never finishes a line of this text within the highlighter's time, and
+// broken panics after it has begun to answer.
+var _ = lexers.Register(chroma.MustNewLexer(&chroma.Config{Name: "stuck", Filenames: []string{"*.stuck"}}, func() chroma.Rules {
+	return chroma.Rules{"root": {{Pattern: `(a+)+b`, Type: chroma.Text}, {Pattern: `.|\n`, Type: chroma.Text}}}
+}))
+
+var _ = lexers.Register(broken{chroma.MustNewLexer(&chroma.Config{Name: "broken"}, func() chroma.Rules { return chroma.Rules{"root": {}} })})
+
+type broken struct{ chroma.Lexer }
+
+func (b broken) SetRegistry(*chroma.LexerRegistry) chroma.Lexer { return b }
+
+func (broken) Tokenise(string, ...chroma.TokeniseOption) (iter.Seq[chroma.Token], error) {
+	return func(yield func(chroma.Token) bool) {
+		yield(chroma.Token{Type: chroma.Keyword, Value: "half"})
+		panic("unknown state in aaaa")
+	}, nil
+}
+
+// TestCodeThatCannotBeColouredIsShownPlain holds the page around a fence the
+// highlighter fails on, and that the finding never repeats the code.
+func TestCodeThatCannotBeColouredIsShownPlain(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name      string
-		filename  string
-		wantLexer string // lexerFor's own Config().Name, the literal chroma registers it under
-	}{
-		{
-			name:      "canvas is highlighted as JSON",
-			filename:  "board.canvas",
-			wantLexer: "JSON",
-		},
-		{
-			name:      "base is highlighted as YAML",
-			filename:  "view.base",
-			wantLexer: "YAML",
-		},
-		{
-			name:      "a go file is matched by chroma itself",
-			filename:  "main.go",
-			wantLexer: "Go",
-		},
-		{
-			name:      "an unknown kind falls back to plain text",
-			filename:  "diagram.d2",
-			wantLexer: "fallback",
-		},
+	code := strings.Repeat("a", 32) + "<"
+	for language, reason := range map[string]string{"stuck": "timed out", "broken": "failed"} {
+		got := page("Before.\n\n```" + language + "\n" + code + "\n```\n\nAfter.\n")
+		want := `<p>Before.</p>
+<div class="y-code"><div class="y-code__head"><span class="y-code__lang" data-text="` + language + `"></span><div class="y-codecopy-slot"></div></div><pre class="chroma"><code>` + strings.Replace(code, "<", "&lt;", 1) + "\n</code></pre></div><p>After.</p>\n"
+		if got.HTML != want {
+			t.Errorf("a fence in %s:\n%s\nwant:\n%s", language, got.HTML, want)
+		}
+		if len(got.Diagnostics) != 1 || got.Diagnostics[0].Kind != render.DiagHighlightFailed || got.Diagnostics[0].Target != language || !strings.Contains(got.Diagnostics[0].Message, reason) || strings.Contains(got.Diagnostics[0].Message, "aaaa") {
+			t.Errorf("a fence in %s is reported as %+v", language, got.Diagnostics)
+		}
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := lexerFor(tt.filename).Config().Name; got != tt.wantLexer {
-				t.Errorf("lexerFor(%q).Config().Name = %q, want %q", tt.filename, got, tt.wantLexer)
-			}
-		})
+	if got := render.SourceHTML("x.stuck", code); !strings.HasSuffix(got, `<pre class="chroma"><code>`+strings.Repeat("a", 32)+"&lt;</code></pre></div>") {
+		t.Errorf("a file the highlighter fails on is shown as %q", got)
 	}
 }
 
-// TestSourceHTMLDegradesUnknownKinds keeps one end-to-end check through the
-// real Format path, for the one shape a chroma match timeout cannot fake: no
-// token span can appear where the lexer is already the plain-text fallback,
-// because a timeout only ever degrades highlighted output toward plain,
-// never the other way. It is safe to run through SourceHTML, unlike the
-// positive cases TestSourceHTMLChoosesALexer moved off that path.
-func TestSourceHTMLDegradesUnknownKinds(t *testing.T) {
+func TestSourceHTML(t *testing.T) {
 	t.Parallel()
-	got := SourceHTML("diagram.d2", "a -> b: label\n")
-	if !strings.Contains(got, `class="chroma"`) {
-		t.Fatalf("SourceHTML(%q) produced no chroma block", "diagram.d2")
-	}
-	if hasTokenSpan(got) {
-		t.Errorf("SourceHTML(%q) coloured a token, want plain escaped text for a kind no lexer is registered for", "diagram.d2")
+	for name, want := range map[string]string{
+		"board.canvas": `<span class="nt">&#34;a&#34;</span>`,
+		"view.base":    `<span class="nt">&#34;a&#34;: </span>`,
+		"main.go":      `<span class="s">&#34;a&#34;</span>`,
+		"evil.nosuch":  `<span class="cl">{&#34;a&#34;: &#34;&lt;b&gt;&#34;}</span>`,
+	} {
+		if got := render.SourceHTML(name, `{"a": "<b>"}`); !strings.Contains(got, want) || strings.Contains(got, "<b>") {
+			t.Errorf("SourceHTML(%q) = %s\nwant it to hold %s", name, got, want)
+		}
 	}
 }
 
-// hasTokenSpan reports whether chroma coloured any token, as opposed to only
-// wrapping lines. The fallback plain-text lexer still emits the structural
-// "line" and "cl" wrappers, so their presence proves nothing; a token class
-// like "nt" or "k" is what a real lexer adds.
-func hasTokenSpan(html string) bool {
-	structural := strings.NewReplacer(
-		`<span class="line">`, "",
-		`<span class="cl">`, "",
-	).Replace(html)
-	return strings.Contains(structural, `<span class="`)
-}
-
-// TestPlainSourceKeepsTheHighlighterContainer pins the degraded rendering's
-// shape. A file the highlighter chokes on still reaches the reader inside the
-// block the stylesheet dresses; losing the container would leave that one file
-// looking like a different kind of page.
-func TestPlainSourceKeepsTheHighlighterContainer(t *testing.T) {
+func TestIsText(t *testing.T) {
 	t.Parallel()
-	got := plainSource("a -> b\n")
-	if !strings.Contains(got, `<pre class="chroma">`) {
-		t.Errorf("plainSource() = %q, want the highlighter's own container", got)
+	for in, want := range map[string]bool{"": true, "日本語 🖋\n": true, "text\x00more": false, "\xff\xfeA": false, "あ\xe6\x97": false} {
+		if got := render.IsText([]byte(in)); got != want {
+			t.Errorf("IsText(%q) = %t, want %t", in, got, want)
+		}
 	}
-	if strings.Contains(got, "<script") {
-		t.Error("plainSource did not escape its input")
+	for in, want := range map[string]bool{"あ\xe6": true, "あ\xe6\x97": true, "あ日": true, "あ\xff": false, "\x00\xe6": false} {
+		if got := render.IsTextPrefix([]byte(in)); got != want {
+			t.Errorf("IsTextPrefix(%q) = %t, want %t", in, got, want)
+		}
 	}
 }
 
-// TestSourceHTMLEscapes is the safety property: whatever the lexer, the file's
-// own bytes never become live markup. A file that is all angle brackets renders
-// as escaped text, not as tags.
-func TestSourceHTMLEscapes(t *testing.T) {
+func TestWhatANameSaysTheFileIs(t *testing.T) {
 	t.Parallel()
-	got := SourceHTML("evil.txt", "<script>alert(1)</script>")
-	if strings.Contains(got, "<script>alert(1)</script>") {
-		t.Error("SourceHTML let a script tag through unescaped")
+	for name, want := range map[string]struct{ pdf, picture, file bool }{
+		"Sources/Paper.PDF": {pdf: true, file: true},
+		"a.SVG":             {picture: true, file: true},
+		"board.canvas":      {},
+		"v1.2":              {},
+		"paper.pdf.md":      {},
+		"pdf":               {},
+	} {
+		if pdf, picture, file := render.IsPDF(name), render.IsPicture(name), render.NamesAFile(name); pdf != want.pdf || picture != want.picture || file != want.file {
+			t.Errorf("%q: PDF %t, picture %t, file %t; want %+v", name, pdf, picture, file, want)
+		}
 	}
-	if !strings.Contains(got, "&lt;") {
-		t.Error("SourceHTML did not escape the angle brackets")
+}
+
+// TestChromaCSS holds one sheet that colours a keyword for each theme, light on
+// paper whatever the theme, and never over a rule of the page's own.
+func TestChromaCSS(t *testing.T) {
+	t.Parallel()
+	const lightKeyword, darkKeyword = "#cf222e", "#ff7b72"
+	light, dark, found := strings.Cut(render.ChromaCSS(), "@media not print")
+	if !found || !strings.HasPrefix(strings.TrimSpace(light), "@layer ") || !strings.Contains(dark, `:root[data-theme="dark"]`) || !strings.Contains(dark, `:root:not([data-theme="light"])`) {
+		t.Fatalf("the sheet is not one layer with a dark part kept off paper:\n%.200s", light)
+	}
+	if !strings.Contains(light, lightKeyword) || strings.Contains(light, darkKeyword) || !strings.Contains(dark, darkKeyword) || strings.Contains(dark, lightKeyword) {
+		t.Error("a theme is given the other's colours")
 	}
 }

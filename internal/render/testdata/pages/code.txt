@@ -1,0 +1,116 @@
+=== a fence names its language, shows its code and keeps it apart from the page
+```go title="x"
+func f() string { return "<b>" }
+```
+
+```no"such<b> lang
+plain <i>
+```
+
+~~~
+[[Other]] %% ^x
+~~~
+
+```
+```
+--->
+<div class="y-code"><div class="y-code__head"><span class="y-code__lang" data-text="go"></span><div class="y-codecopy-slot"></div></div><pre class="chroma"><code><span class="line"><span class="cl"><span class="kd">func</span><span class="w"> </span><span class="nf">f</span><span class="p">()</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="s">&#34;&lt;b&gt;&#34;</span><span class="w"> </span><span class="p">}</span><span class="w">
+</span></span></span></code></pre></div><div class="y-code"><div class="y-code__head"><span class="y-code__lang" data-text="no&#34;such&lt;b&gt;"></span><div class="y-codecopy-slot"></div></div><pre class="chroma"><code><span class="line"><span class="cl">plain &lt;i&gt;
+</span></span></code></pre></div><div class="y-code"><div class="y-code__head"><div class="y-codecopy-slot"></div></div><pre class="chroma"><code><span class="line"><span class="cl">[[Other]] %% ^x
+</span></span></code></pre></div><div class="y-code"><div class="y-code__head"><div class="y-codecopy-slot"></div></div><pre class="chroma"><code></code></pre></div>
+fault: risky-fence "": wikilink/callout/table syntax found inside a fenced code block; left untouched
+
+=== a diagram is left for the browser to draw
+```mermaid
+graph TD
+  A["a & b"] --> B{c}
+```
+--->
+<figure class="mat mat--page"><div class="mermaid-diagram" data-mermaid-key="52f468f8b02fe534" data-mermaid-code="graph+TD%0A++A%5B%22a+%26+b%22%5D+--%3E+B%7Bc%7D">graph TD
+  A[&#34;a &amp; b&#34;] --&gt; B{c}</div></figure>
+
+=== a fence nothing closes ends with the page
+```text
+open [[Other]]
+--->
+<div class="y-code"><div class="y-code__head"><span class="y-code__lang" data-text="text"></span><div class="y-codecopy-slot"></div></div><pre class="chroma"><code><span class="line"><span class="cl">open [[Other]]
+</span></span></code></pre></div>
+fault: risky-fence "": wikilink/callout/table syntax found inside a fenced code block; left untouched
+
+=== a line wider than the page says so at each measure
+```
+0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789
+```
+
+    讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀
+
+```
+	0123456789012345678901234567890123456789012345678901234567890
+```
+--->
+<div class="y-code" data-wide="latin-xl latin-l latin-m xl l m"><div class="y-code__head"><div class="y-codecopy-slot"></div></div><pre class="chroma"><code><span class="line"><span class="cl">0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789
+</span></span></code></pre></div><div class="y-code" data-wide="latin-xl latin-l latin-m xl"><div class="y-code__head"><div class="y-codecopy-slot"></div></div><pre><code>讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀讀
+</code></pre>
+</div>
+<div class="y-code" data-wide="latin-xl latin-l latin-m"><div class="y-code__head"><div class="y-codecopy-slot"></div></div><pre class="chroma"><code><span class="line"><span class="cl">	0123456789012345678901234567890123456789012345678901234567890
+</span></span></code></pre></div>
+
+=== a diagram is as wide as the way it runs, under its own title
+```mermaid
+sequenceDiagram
+  accTitle: Who <asks>
+  A->>B: x
+```
+
+```mermaid
+---
+title: x
+---
+%% drawn across
+flowchart LR
+  A --> B
+```
+
+```mermaid
+stateDiagram-v2
+  direction LR
+```
+
+```mermaid
+classDiagram
+  direction TB
+```
+
+```mermaid
+pie: x
+```
+
+```mermaid
+gitGraph TB:
+```
+
+```mermaid
+gitGraph
+```
+
+```mermaid
+;
+```
+--->
+<figure class="mat mat--page" data-wide="latin-xl latin-l latin-m xl l m"><div class="mermaid-diagram" data-mermaid-key="c17daeeca77c554a" data-mermaid-code="sequenceDiagram%0A++accTitle%3A+Who+%3Casks%3E%0A++A-%3E%3EB%3A+x">sequenceDiagram
+  accTitle: Who &lt;asks&gt;
+  A-&gt;&gt;B: x</div><figcaption aria-hidden="true">Who &lt;asks&gt;</figcaption></figure>
+<figure class="mat mat--page" data-wide="latin-xl latin-l latin-m xl l m"><div class="mermaid-diagram" data-mermaid-key="22150a51e9b7b309" data-mermaid-code="---%0Atitle%3A+x%0A---%0A%25%25+drawn+across%0Aflowchart+LR%0A++A+--%3E+B">---
+title: x
+---
+%% drawn across
+flowchart LR
+  A --&gt; B</div></figure>
+<figure class="mat mat--page" data-wide="latin-xl latin-l latin-m xl l m"><div class="mermaid-diagram" data-mermaid-key="e67d3bc3bfdbe949" data-mermaid-code="stateDiagram-v2%0A++direction+LR">stateDiagram-v2
+  direction LR</div></figure>
+<figure class="mat mat--page"><div class="mermaid-diagram" data-mermaid-key="91b654c11b813543" data-mermaid-code="classDiagram%0A++direction+TB">classDiagram
+  direction TB</div></figure>
+<figure class="mat mat--page"><div class="mermaid-diagram" data-mermaid-key="13aed4e5710dbed" data-mermaid-code="pie%3A+x">pie: x</div></figure>
+<figure class="mat mat--page"><div class="mermaid-diagram" data-mermaid-key="93edc5c2310916b5" data-mermaid-code="gitGraph+TB%3A">gitGraph TB:</div></figure>
+<figure class="mat mat--page" data-wide="latin-xl latin-l latin-m xl l m"><div class="mermaid-diagram" data-mermaid-key="b1061a2df07debd9" data-mermaid-code="gitGraph">gitGraph</div></figure>
+<figure class="mat mat--page" data-wide="latin-xl latin-l latin-m xl l m"><div class="mermaid-diagram" data-mermaid-key="af63b64c8601abfa" data-mermaid-code="%3B">;</div></figure>
