@@ -13,7 +13,7 @@ import (
 	"github.com/koopa0/yomihon/internal/snapshot"
 )
 
-func TestOpenThoughtsNamesShownPlacesInTheirOwnLanguage(t *testing.T) {
+func TestMyMarksNamesShownPlacesInTheirOwnLanguage(t *testing.T) {
 	t.Parallel()
 	files := comparePairVault()
 	files["System/slots/cutoverzh.yaml"] += "  - id: p2\n    template: \"\"\n    gloss_zh: \"\"\n    slots: {}\n"

@@ -204,7 +204,7 @@ Shutdown closes request admission, stops the scanner, and waits for accepted han
 [commands]: internal/judge/command.go
 [adjudicate]: cmd/yomihon/adjudicate.go
 [egress]: internal/egress
-[marks-command]: cmd/yomihon/leftopen.go
+[marks-command]: cmd/yomihon/marks.go
 [judge-rules]: docs/judge-rules.md
 [origin]: internal/origin/origin.go
 [file-serving]: internal/note/file.go

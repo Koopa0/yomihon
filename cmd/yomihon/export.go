@@ -67,7 +67,7 @@ type exportedMark struct {
 
 // exportMarks builds the export under the privacy gate and seals it. notices are
 // the lines that go to stderr beside it.
-func (r *openRequest) exportMarks(ctx context.Context) (payload egress.Payload, notices []string, err error) {
+func (r *marksRequest) exportMarks(ctx context.Context) (payload egress.Payload, notices []string, err error) {
 	opened, err := r.openVault(ctx)
 	if err != nil {
 		return egress.Payload{}, nil, err
@@ -75,7 +75,7 @@ func (r *openRequest) exportMarks(ctx context.Context) (payload egress.Payload, 
 	source, snap, gate := opened.source, opened.snap, opened.gate
 	defer func() {
 		if closeErr := source.Close(); closeErr != nil && err == nil {
-			payload, notices, err = egress.Payload{}, nil, errOpenScan
+			payload, notices, err = egress.Payload{}, nil, errMarksScan
 		}
 	}()
 	adopted, err := r.adoptEarlier(ctx, source, snap, opened.allowed)
@@ -88,18 +88,18 @@ func (r *openRequest) exportMarks(ctx context.Context) (payload egress.Payload, 
 	}
 	store, err := mark.Open(r.configDir, source.Name())
 	if err != nil {
-		return egress.Payload{}, nil, errOpenMarksUnreadable
+		return egress.Payload{}, nil, errMarksUnreadable
 	}
 	x := &exporter{snap: snap, gate: gate, allowed: opened.allowed, lang: wording.En, cite: note.Citer(snap, wording.En)}
 	kept := mark.OpenVaultMarks(store, source, slog.New(slog.DiscardHandler))
 	defer func() {
 		if closeErr := kept.Close(); closeErr != nil && err == nil {
-			payload, notices, err = egress.Payload{}, nil, errOpenMarksUnreadable
+			payload, notices, err = egress.Payload{}, nil, errMarksUnreadable
 		}
 	}()
 	marks, incomplete, err := x.gather(kept)
 	if err != nil {
-		return egress.Payload{}, nil, errOpenMarksUnreadable
+		return egress.Payload{}, nil, errMarksUnreadable
 	}
 	if r.afterAssemble != nil {
 		r.afterAssemble()
@@ -114,7 +114,7 @@ func (r *openRequest) exportMarks(ctx context.Context) (payload egress.Payload, 
 		notices = append(notices, egress.NoRulesFile)
 	}
 	if adopted {
-		notices = append(notices, openAdoptedNotice)
+		notices = append(notices, adoptedNotice)
 	}
 	if incomplete {
 		notices = append(notices, exportIncomplete)

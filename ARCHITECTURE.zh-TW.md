@@ -204,7 +204,7 @@ Loopback 與瀏覽器來源保護不會驗證本機操作者的身分。透過�
 [commands]: internal/judge/command.go
 [adjudicate]: cmd/yomihon/adjudicate.go
 [egress]: internal/egress
-[marks-command]: cmd/yomihon/leftopen.go
+[marks-command]: cmd/yomihon/marks.go
 [judge-rules]: docs/judge-rules.md
 [origin]: internal/origin/origin.go
 [file-serving]: internal/note/file.go

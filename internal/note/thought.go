@@ -127,8 +127,7 @@ func thoughtMarkdown(role string, source *snapshot.Reading, sectionText string, 
 	b.WriteString("---\n")
 	b.WriteString("type: " + strconv.Quote(role) + "\n")
 	// A thought starts unfinished: the reader removes the flag in the editor
-	// once it is written, and until then the shelf of what they left open
-	// lists it.
+	// once it is written, and until then My marks lists it.
 	b.WriteString(schema.DraftField + ": true\n")
 	b.WriteString("based_on: " + strconv.Quote("[["+thoughtCitation(source.RelPath, sectionText)+"]]") + "\n---\n")
 	if beforeAnswer {

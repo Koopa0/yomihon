@@ -12,11 +12,11 @@ import (
 	"github.com/koopa0/yomihon/internal/wording"
 )
 
-// TestOpenThoughtsListsTheThoughtsStillDrafts pins what puts a reader's thought
-// on the shelf of what they left open: the thought declares draft: true. One
+// TestMyMarksListsTheThoughtsStillDrafts pins what puts a reader's thought
+// on My marks: the thought declares draft: true. One
 // that writes the flag false, and one that leaves it out, are finished and stay
 // off the shelf, and the lede says what the shelf holds.
-func TestOpenThoughtsListsTheThoughtsStillDrafts(t *testing.T) {
+func TestMyMarksListsTheThoughtsStillDrafts(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
@@ -76,11 +76,11 @@ func writingHoldsTheThoughtRole(t *testing.T, contract string) string {
 	return strings.Replace(contract, writing, writing+"role = \"thought\"\n", 1)
 }
 
-// TestOpenThoughtsAreOrderedAndDatedByCreation pins the date a thought is shelved
+// TestMyMarksAreOrderedAndDatedByCreation pins the date a thought is shelved
 // by: the creation date it declares, newest first, shown beside it. A thought
 // that declares none sorts after every dated one and shows no date, and an
 // update key is no date at all.
-func TestOpenThoughtsAreOrderedAndDatedByCreation(t *testing.T) {
+func TestMyMarksAreOrderedAndDatedByCreation(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()

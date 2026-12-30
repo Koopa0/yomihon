@@ -27,8 +27,8 @@ func TestThoughtMarkdownContainsOnlyTheTypeTheDraftFlagAndTheSource(t *testing.T
 }
 
 // TestThoughtMarkdownStartsUnfinished pins the stub's one claim about the
-// thought's progress: it starts as a draft, which is what puts it on the shelf
-// of what the reader left open. The flag is the product's own, so it is
+// thought's progress: it starts as a draft, which is what puts it on My
+// marks. The flag is the product's own, so it is
 // written whatever the contract lists, and no status line is written.
 func TestThoughtMarkdownStartsUnfinished(t *testing.T) {
 	t.Parallel()

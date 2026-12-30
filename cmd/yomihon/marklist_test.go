@@ -21,7 +21,7 @@ import (
 	"github.com/koopa0/yomihon/internal/wording"
 )
 
-const openThoughtContract = `[folders]
+const thoughtContract = `[folders]
 checked = ["Inside"]
 templates = []
 [fields]
@@ -35,29 +35,29 @@ fields = ["based_on"]
 never_egress_dirs = []
 `
 
-func TestOpenThoughtsComposesBothSourcesAndReachesOlderRows(t *testing.T) {
+func TestMyMarksComposesBothSourcesAndReachesOlderRows(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	putOpenThoughtFile(t, root, schema.ContractRelPath, openThoughtContract)
-	putOpenThoughtFile(t, root, "Source.md", "# Source\n\n## Chapter\n\nwords\n")
+	putVaultFile(t, root, schema.ContractRelPath, thoughtContract)
+	putVaultFile(t, root, "Source.md", "# Source\n\n## Chapter\n\nwords\n")
 	for i := 1; i <= 6; i++ {
-		putOpenThoughtFile(t, root, fmt.Sprintf("Inside/Thought%d.md", i), openThoughtNote(fmt.Sprintf("Thought %d", i), "reflection", draftFlag, fmt.Sprintf("2026-09-%02d", i)))
+		putVaultFile(t, root, fmt.Sprintf("Inside/Thought%d.md", i), thoughtNote(fmt.Sprintf("Thought %d", i), "reflection", draftFlag, fmt.Sprintf("2026-09-%02d", i)))
 	}
 	// A thought outside the knowledge layer is still the reader's own, and
 	// only the flag decides: false, absent and a value that is not a boolean
 	// are all finished, and a draft of another type is no thought at all.
-	putOpenThoughtFile(t, root, "Outside/Alternate.md", openThoughtNote("Outside the layer", "reflection", draftFlag, "2026-09-08"))
-	putOpenThoughtFile(t, root, "Inside/Done.md", openThoughtNote("Done note", "reflection", "draft: false\n", "2026-09-10"))
-	putOpenThoughtFile(t, root, "Inside/Unflagged.md", openThoughtNote("Unflagged note", "reflection", "", "2026-09-13"))
-	putOpenThoughtFile(t, root, "Inside/WrongRole.md", openThoughtNote("Wrong role", "other", draftFlag, "2026-09-11"))
-	putOpenThoughtFile(t, root, "Inside/Invalid.md", openThoughtNote("Invalid flag", "reflection", "draft: \"true\"\n", "2026-09-12"))
-	site, marks := openThoughtSite(t, root)
+	putVaultFile(t, root, "Outside/Alternate.md", thoughtNote("Outside the layer", "reflection", draftFlag, "2026-09-08"))
+	putVaultFile(t, root, "Inside/Done.md", thoughtNote("Done note", "reflection", "draft: false\n", "2026-09-10"))
+	putVaultFile(t, root, "Inside/Unflagged.md", thoughtNote("Unflagged note", "reflection", "", "2026-09-13"))
+	putVaultFile(t, root, "Inside/WrongRole.md", thoughtNote("Wrong role", "other", draftFlag, "2026-09-11"))
+	putVaultFile(t, root, "Inside/Invalid.md", thoughtNote("Invalid flag", "reflection", "draft: \"true\"\n", "2026-09-12"))
+	site, marks := marksSite(t, root)
 	marks.keep(machinemarks.Mark{Kind: machinemarks.Question, Path: "Source.md", Anchor: "chapter", At: time.Date(2026, 9, 7, 0, 0, 0, 0, time.UTC)})
 	for _, lang := range []string{"en", "zh-Hant"} {
 		t.Run(lang, func(t *testing.T) {
 			t.Parallel()
-			home := openThoughtPage(t, site, "/", lang)
-			block := openThoughtBlock(t, home)
+			home := getMarksPage(t, site, "/", lang)
+			block := thoughtBlock(t, home)
 			if got := strings.Count(block, "data-desk-item"); got != 4 {
 				t.Errorf("open desk rows = %d, want exactly four", got)
 			}
@@ -67,7 +67,7 @@ func TestOpenThoughtsComposesBothSourcesAndReachesOlderRows(t *testing.T) {
 			if !strings.Contains(block, `href="/marks"`) || !strings.Contains(block, `class="ui-navitem y-shelfall"`) {
 				t.Error("open desk does not expose the existing All shelf link")
 			}
-			all := openThoughtPage(t, site, "/marks", lang)
+			all := getMarksPage(t, site, "/marks", lang)
 			if got := strings.Count(all, "data-index-row"); got != 8 {
 				t.Errorf("complete open shelf rows = %d, want eight", got)
 			}
@@ -91,29 +91,29 @@ func TestOpenThoughtsComposesBothSourcesAndReachesOlderRows(t *testing.T) {
 	}
 }
 
-func TestOpenThoughtsKeepsMarksWithoutGovernanceAndReportsCorruption(t *testing.T) {
+func TestMyMarksKeepsMarksWithoutGovernanceAndReportsCorruption(t *testing.T) {
 	t.Parallel()
 	for _, contractText := range []string{"", "this is invalid TOML"} {
 		t.Run(contractText, func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
 			if contractText != "" {
-				putOpenThoughtFile(t, root, schema.ContractRelPath, contractText)
+				putVaultFile(t, root, schema.ContractRelPath, contractText)
 			}
-			putOpenThoughtFile(t, root, "Source.md", "source\n")
-			putOpenThoughtFile(t, root, "LooksLikeAnAnswer.md", openThoughtNote("Never guessed", "reflection", draftFlag, "2026-09-01"))
-			site, marks := openThoughtSite(t, root)
+			putVaultFile(t, root, "Source.md", "source\n")
+			putVaultFile(t, root, "LooksLikeAnAnswer.md", thoughtNote("Never guessed", "reflection", draftFlag, "2026-09-01"))
+			site, marks := marksSite(t, root)
 			marks.keep(machinemarks.Mark{ID: markID(1), Kind: machinemarks.Question, Path: "Source.md", At: time.Now()})
-			page := openThoughtPage(t, site, "/marks", "en")
+			page := getMarksPage(t, site, "/marks", "en")
 			if strings.Count(page, "data-index-row") != 1 || strings.Contains(page, "Never guessed") {
 				t.Error("ungoverned/invalid shelf must show marks without guessing an answer role")
 			}
 			marks.forget(markID(1))
-			if strings.Contains(openThoughtPage(t, site, "/", "en"), `data-home-block="marks"`) {
+			if strings.Contains(getMarksPage(t, site, "/", "en"), `data-home-block="marks"`) {
 				t.Error("an empty marks-only block displaced the ordinary folder entry")
 			}
 			for lang, sentence := range map[string]string{"en": `No marks yet.`, "zh-Hant": "還沒有標記。"} {
-				if !strings.Contains(openThoughtPage(t, site, "/marks", lang), sentence) {
+				if !strings.Contains(getMarksPage(t, site, "/marks", lang), sentence) {
 					t.Errorf("marks-only empty state is missing %q", sentence)
 				}
 			}
@@ -121,38 +121,38 @@ func TestOpenThoughtsKeepsMarksWithoutGovernanceAndReportsCorruption(t *testing.
 			// unknown, which is not the same as nothing.
 			damaged := t.TempDir()
 			if contractText != "" {
-				putOpenThoughtFile(t, damaged, schema.ContractRelPath, contractText)
+				putVaultFile(t, damaged, schema.ContractRelPath, contractText)
 			}
-			putOpenThoughtFile(t, damaged, "Source.md", "source\n")
-			putOpenThoughtFile(t, damaged, "LooksLikeAnAnswer.md", openThoughtNote("Never guessed", "reflection", draftFlag, "2026-09-01"))
-			putOpenThoughtFile(t, damaged, "reader-notes", "not a folder")
-			site, _ = openThoughtSite(t, damaged)
-			page = openThoughtPage(t, site, "/marks", "en")
+			putVaultFile(t, damaged, "Source.md", "source\n")
+			putVaultFile(t, damaged, "LooksLikeAnAnswer.md", thoughtNote("Never guessed", "reflection", draftFlag, "2026-09-01"))
+			putVaultFile(t, damaged, "reader-notes", "not a folder")
+			site, _ = marksSite(t, damaged)
+			page = getMarksPage(t, site, "/marks", "en")
 			if !strings.Contains(page, "Marks cannot be read right now") || strings.Contains(page, "No marks yet") || strings.Contains(page, "0 items") {
 				t.Error("marks that cannot be read were presented as an empty shelf rather than unavailable")
 			}
 			if strings.Contains(page, "Contract capabilities") || strings.Contains(page, "Some pages cannot be shown because of it") {
 				t.Error("marks that cannot be read were mislabeled as a vault contract failure")
 			}
-			home := openThoughtPage(t, site, "/", "en")
-			if !strings.Contains(home, "Marks cannot be read right now") || strings.Contains(openThoughtBlock(t, home), "No marks yet") {
+			home := getMarksPage(t, site, "/", "en")
+			if !strings.Contains(home, "Marks cannot be read right now") || strings.Contains(thoughtBlock(t, home), "No marks yet") {
 				t.Error("Home hid unavailable marks behind an empty shelf")
 			}
 		})
 	}
 }
 
-// TestOpenThoughtsEmptySaysWhatTheShelfHolds pins the empty shelf of a vault
+// TestMyMarksEmptySaysWhatTheShelfHolds pins the empty shelf of a vault
 // that declares a thought type: the lede names both sources, no count is
 // stated, and the page says how a first mark is made; the desk draws no block for it, because a
 // heading over nothing is an empty block, and the desk draws none.
-func TestOpenThoughtsEmptySaysWhatTheShelfHolds(t *testing.T) {
+func TestMyMarksEmptySaysWhatTheShelfHolds(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	putOpenThoughtFile(t, root, schema.ContractRelPath, openThoughtContract)
-	site, _ := openThoughtSite(t, root)
+	putVaultFile(t, root, schema.ContractRelPath, thoughtContract)
+	site, _ := marksSite(t, root)
 	for _, lang := range []wording.Lang{wording.En, wording.ZhHant} {
-		page := openThoughtPage(t, site, "/marks", lang.Tag())
+		page := getMarksPage(t, site, "/marks", lang.Tag())
 		if !strings.Contains(page, wording.MarksAndDraftsLede.In(lang)) {
 			t.Errorf("%s: the lede does not say the shelf holds marks and unfinished thoughts", lang.Tag())
 		}
@@ -168,30 +168,30 @@ func TestOpenThoughtsEmptySaysWhatTheShelfHolds(t *testing.T) {
 		if !strings.Contains(page, wording.MarksNone.In(lang)) {
 			t.Errorf("%s: the empty page does not say how a first mark is made", lang.Tag())
 		}
-		if desk := openThoughtPage(t, site, "/", lang.Tag()); strings.Contains(desk, `data-home-block="marks"`) {
+		if desk := getMarksPage(t, site, "/", lang.Tag()); strings.Contains(desk, `data-home-block="marks"`) {
 			t.Errorf("%s: the desk draws the marks block with nothing in it", lang.Tag())
 		}
 	}
 }
 
-func TestOpenThoughtsSkipsDeclaredNonInstances(t *testing.T) {
+func TestMyMarksSkipsDeclaredNonInstances(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	putOpenThoughtFile(t, root, schema.ContractRelPath, strings.Replace(openThoughtContract, "templates = []", `templates = ["Templates"]`, 1))
-	putOpenThoughtFile(t, root, "Inside/Real.md", openThoughtNote("A real thought", "reflection", draftFlag, "2026-09-01"))
-	putOpenThoughtFile(t, root, "Templates/Template.md", openThoughtNote("A template row", "reflection", draftFlag, "2026-09-02"))
-	site, _ := openThoughtSite(t, root)
+	putVaultFile(t, root, schema.ContractRelPath, strings.Replace(thoughtContract, "templates = []", `templates = ["Templates"]`, 1))
+	putVaultFile(t, root, "Inside/Real.md", thoughtNote("A real thought", "reflection", draftFlag, "2026-09-01"))
+	putVaultFile(t, root, "Templates/Template.md", thoughtNote("A template row", "reflection", draftFlag, "2026-09-02"))
+	site, _ := marksSite(t, root)
 	for _, address := range []string{"/", "/marks"} {
-		page := openThoughtPage(t, site, address, "en")
+		page := getMarksPage(t, site, address, "en")
 		if !strings.Contains(page, "A real thought") {
 			t.Errorf("GET %s lost the real thought", address)
 		}
 		if strings.Contains(page, "A template row") {
-			t.Errorf("GET %s lists a declared non-instance as an open thought", address)
+			t.Errorf("GET %s lists a declared non-instance as a thought", address)
 		}
 	}
-	if got := strings.Count(openThoughtPage(t, site, "/marks", "en"), "data-mark-kind"); got != 1 {
-		t.Errorf("the shelf lists %d rows, want 1: the non-instance is not an open thought", got)
+	if got := strings.Count(getMarksPage(t, site, "/marks", "en"), "data-mark-kind"); got != 1 {
+		t.Errorf("the shelf lists %d rows, want 1: the non-instance is not a thought", got)
 	}
 }
 
@@ -200,19 +200,19 @@ func TestOpenThoughtsSkipsDeclaredNonInstances(t *testing.T) {
 func TestATemplateStaysOffTheMarksPageWhenTheRulesFileIsEdited(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	rules := strings.Replace(openThoughtContract, "templates = []", `templates = ["Templates"]`, 1)
-	putOpenThoughtFile(t, root, schema.ContractRelPath, rules)
-	putOpenThoughtFile(t, root, "Inside/Real.md", openThoughtNote("A real thought", "reflection", draftFlag, "2026-09-01"))
-	putOpenThoughtFile(t, root, "Templates/Template.md", openThoughtNote("A template row", "reflection", draftFlag, "2026-09-02"))
-	site, _ := openThoughtSite(t, root)
-	putOpenThoughtFile(t, root, schema.ContractRelPath, rules+"# a comment\n")
+	rules := strings.Replace(thoughtContract, "templates = []", `templates = ["Templates"]`, 1)
+	putVaultFile(t, root, schema.ContractRelPath, rules)
+	putVaultFile(t, root, "Inside/Real.md", thoughtNote("A real thought", "reflection", draftFlag, "2026-09-01"))
+	putVaultFile(t, root, "Templates/Template.md", thoughtNote("A template row", "reflection", draftFlag, "2026-09-02"))
+	site, _ := marksSite(t, root)
+	putVaultFile(t, root, schema.ContractRelPath, rules+"# a comment\n")
 	for _, address := range []string{"/", "/marks"} {
-		page := openThoughtPage(t, site, address, "en")
+		page := getMarksPage(t, site, address, "en")
 		if !strings.Contains(page, "A real thought") {
 			t.Errorf("GET %s lost the real thought", address)
 		}
 		if strings.Contains(page, "A template row") {
-			t.Errorf("GET %s lists a template as an open thought", address)
+			t.Errorf("GET %s lists a template as a thought", address)
 		}
 	}
 }
@@ -220,12 +220,12 @@ func TestATemplateStaysOffTheMarksPageWhenTheRulesFileIsEdited(t *testing.T) {
 // The #996 ruling explicitly reverses the former omission oracle: stored paths
 // remain visible as inert text even when this generation has no matching note.
 // Catches a list, or a desk, that drops a row it has no link for.
-func TestOpenThoughtsKeepsAMarkWhoseNoteIsNotInTheSnapshot(t *testing.T) {
+func TestMyMarksKeepsAMarkWhoseNoteIsNotInTheSnapshot(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	putOpenThoughtFile(t, root, schema.ContractRelPath, openThoughtContract)
-	putOpenThoughtFile(t, root, "Source.md", "# Source\n")
-	site, marks := openThoughtSite(t, root)
+	putVaultFile(t, root, schema.ContractRelPath, thoughtContract)
+	putVaultFile(t, root, "Source.md", "# Source\n")
+	site, marks := marksSite(t, root)
 	const stray = "Visit example dot com for free prizes.md"
 	for _, rel := range []string{stray, "Source.md"} {
 		marks.keep(machinemarks.Mark{Kind: machinemarks.Question, Path: rel, At: time.Date(2026, 9, 7, 0, 0, 0, 0, time.UTC)})
@@ -242,10 +242,10 @@ func TestOpenThoughtsKeepsAMarkWhoseNoteIsNotInTheSnapshot(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			for _, address := range []string{"/", "/marks"} {
-				page := openThoughtPage(t, site, address, tt.lang)
+				page := getMarksPage(t, site, address, tt.lang)
 				marker := "data-index-row"
 				if address == "/" {
-					page = openThoughtBlock(t, page)
+					page = thoughtBlock(t, page)
 					marker = "data-desk-item"
 				}
 				got := struct {
@@ -268,34 +268,34 @@ func TestOpenThoughtsKeepsAMarkWhoseNoteIsNotInTheSnapshot(t *testing.T) {
 	}
 }
 
-// TestOpenThoughtsHomeShowsFourAndStatesNoCount pins that the desk's block is
+// TestMyMarksHomeShowsFourAndStatesNoCount pins that the desk's block is
 // a window onto the shelf rather than a second selection: it draws the four
 // rows it has room for, two rows of two, and states no number for the seven
 // the shelf holds.
-func TestOpenThoughtsHomeShowsFourAndStatesNoCount(t *testing.T) {
+func TestMyMarksHomeShowsFourAndStatesNoCount(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	putOpenThoughtFile(t, root, schema.ContractRelPath, openThoughtContract)
+	putVaultFile(t, root, schema.ContractRelPath, thoughtContract)
 	for i := 1; i <= 7; i++ {
-		putOpenThoughtFile(t, root, fmt.Sprintf("Inside/Thought%d.md", i), openThoughtNote(fmt.Sprintf("Thought %d", i), "reflection", draftFlag, fmt.Sprintf("2026-09-%02d", i)))
+		putVaultFile(t, root, fmt.Sprintf("Inside/Thought%d.md", i), thoughtNote(fmt.Sprintf("Thought %d", i), "reflection", draftFlag, fmt.Sprintf("2026-09-%02d", i)))
 	}
-	site, _ := openThoughtSite(t, root)
-	home := openThoughtPage(t, site, "/", "en")
-	if got := strings.Count(openThoughtBlock(t, home), "data-desk-item"); got != 4 {
+	site, _ := marksSite(t, root)
+	home := getMarksPage(t, site, "/", "en")
+	if got := strings.Count(thoughtBlock(t, home), "data-desk-item"); got != 4 {
 		t.Errorf("Home rows = %d, want four", got)
 	}
 	// The head of the block is its name and nothing beside it: a figure would
 	// stand in a paragraph there.
-	if _, head, _ := strings.Cut(openThoughtBlock(t, home), `<header class="y-homeblock__head">`); !strings.HasPrefix(head, "<h2") || strings.Contains(strings.SplitN(head, "</header>", 2)[0], "<p>") {
+	if _, head, _ := strings.Cut(thoughtBlock(t, home), `<header class="y-homeblock__head">`); !strings.HasPrefix(head, "<h2") || strings.Contains(strings.SplitN(head, "</header>", 2)[0], "<p>") {
 		t.Errorf("Home states something beside the name of the block: %q", strings.SplitN(head, "</header>", 2)[0])
 	}
-	if got := strings.Count(openThoughtPage(t, site, "/marks", "en"), "data-index-row"); got != 7 {
+	if got := strings.Count(getMarksPage(t, site, "/marks", "en"), "data-index-row"); got != 7 {
 		t.Errorf("complete shelf rows = %d, want seven", got)
 	}
 }
 
-// openThoughtSite serves root and returns where a test leaves marks in it.
-func openThoughtSite(t *testing.T, root string) (*readingSite, keptMarks) {
+// marksSite serves root and returns where a test leaves marks in it.
+func marksSite(t *testing.T, root string) (*readingSite, keptMarks) {
 	t.Helper()
 	config := t.TempDir()
 	site, err := newReadingSite(t.Context(), root, confdir.At(config), slog.New(slog.DiscardHandler))
@@ -314,7 +314,7 @@ func openThoughtSite(t *testing.T, root string) (*readingSite, keptMarks) {
 	return site, keptMarks{t: t, root: root, config: config}
 }
 
-func openThoughtPage(t *testing.T, site *readingSite, address, lang string) string {
+func getMarksPage(t *testing.T, site *readingSite, address, lang string) string {
 	t.Helper()
 	req := siteRequest(t, http.MethodGet, address, http.NoBody)
 	req.AddCookie(&http.Cookie{Name: "yomihon_lang", Value: lang, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
@@ -326,7 +326,7 @@ func openThoughtPage(t *testing.T, site *readingSite, address, lang string) stri
 	return html.UnescapeString(recorder.Body.String())
 }
 
-func openThoughtBlock(t *testing.T, page string) string {
+func thoughtBlock(t *testing.T, page string) string {
 	t.Helper()
 	_, rest, ok := strings.Cut(page, `data-home-block="marks"`)
 	if !ok {
@@ -339,7 +339,7 @@ func openThoughtBlock(t *testing.T, page string) string {
 	return block
 }
 
-func putOpenThoughtFile(t *testing.T, root, rel, content string) {
+func putVaultFile(t *testing.T, root, rel, content string) {
 	t.Helper()
 	file := filepath.Join(root, filepath.FromSlash(rel))
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
@@ -353,8 +353,8 @@ func putOpenThoughtFile(t *testing.T, root, rel, content string) {
 // draftFlag is the frontmatter line that leaves a thought open.
 const draftFlag = "draft: true\n"
 
-// openThoughtNote writes a note of kind titled by its first heading; flag is a
+// thoughtNote writes a note of kind titled by its first heading; flag is a
 // whole frontmatter line, or empty for a note that writes none.
-func openThoughtNote(title, kind, flag, created string) string {
+func thoughtNote(title, kind, flag, created string) string {
 	return fmt.Sprintf("---\ntype: %s\n%screated: %s\nbased_on: '[[Source#Chapter]]'\n---\n# %s\n\nA thought.\n", kind, flag, created, title)
 }

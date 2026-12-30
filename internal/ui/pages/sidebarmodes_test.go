@@ -226,7 +226,7 @@ func TestACourseSidebarRowsCarryNoStatusDot(t *testing.T) {
 }
 
 // TestTheLibraryOffersMyMarksWhereThereAreSomeOrThePageIsTheirList holds the
-// library's row for the reader's marks: it states how many were left open, is
+// library's row for the reader's marks: it states how many there are, is
 // not offered while there are none, and stays on the page that lists them.
 func TestTheLibraryOffersMyMarksWhereThereAreSomeOrThePageIsTheirList(t *testing.T) {
 	t.Parallel()

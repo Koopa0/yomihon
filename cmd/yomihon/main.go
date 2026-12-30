@@ -62,13 +62,13 @@ func main() {
 		exit := runCommand(ctx, command, args, os.Stdout, os.Stderr, stdoutIsTerminal())
 		stop()
 		os.Exit(exit)
-	case openCommand:
+	case marksCommand:
 		// The reader's marks live under the platform's configuration directory,
 		// which is resolved here, before the command runs. Without one the marks
 		// cannot be found, and the command says so rather than list thoughts
 		// alone.
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		exit := runOpenThoughts(ctx, args, userConfig(), os.Stdout, os.Stderr, stdoutIsTerminal())
+		exit := runMarks(ctx, args, userConfig(), os.Stdout, os.Stderr, stdoutIsTerminal())
 		stop()
 		os.Exit(exit)
 	case vaultsCommand:
@@ -95,7 +95,7 @@ func main() {
 		os.Exit(runVersion(args, os.Stdout, os.Stderr))
 	default:
 		fmt.Fprintf(os.Stderr, "yomihon: %q is neither a command nor a folder; commands are serve, check, coverage, exists, %s, %s, %s, %s, and %s\n",
-			command, openCommand, vaultsCommand, approveFigureCommand, revokeFigureCommand, versionCommand)
+			command, marksCommand, vaultsCommand, approveFigureCommand, revokeFigureCommand, versionCommand)
 		os.Exit(2)
 	}
 }

@@ -288,11 +288,11 @@ func TestAListedVaultThatOverlapsTheConfigurationDirectoryIsNotServedAndStaysLis
 func TestMarksAdoptRefusesAFolderThatHoldsTheConfigurationDirectory(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	putOpenThoughtFile(t, root, "Source.md", "# Source\n\n## Chapter\n\nwords\n")
+	putVaultFile(t, root, "Source.md", "# Source\n\n## Chapter\n\nwords\n")
 	configDir := filepath.Join(root, ".config")
-	earlier := leftForAFolderThatMoved(t, configDir, machinemarks.Mark{ID: markID(1), Kind: machinemarks.Question, Path: "Source.md", Anchor: "chapter", At: leftOpenDay(1)})
+	earlier := leftForAFolderThatMoved(t, configDir, machinemarks.Mark{ID: markID(1), Kind: machinemarks.Question, Path: "Source.md", Anchor: "chapter", At: marksDay(1)})
 	before := vaultState(t, root)
-	got := leftOpen(t, root, configDir, "--adopt", earlier)
+	got := runMarksCommand(t, root, configDir, "--adopt", earlier)
 	if got.exit != 2 || !strings.Contains(got.stderr, refusalSays) || !strings.Contains(got.stderr, "nothing was adopted") {
 		t.Errorf("yomihon marks --adopt on a folder that holds the configuration directory = exit %d, %q; want 2 and the refusal", got.exit, got.stderr)
 	}

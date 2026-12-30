@@ -15,7 +15,7 @@ About the vault:
   yomihon exists <name>              say whether a note already has this name
 
 About the reader:
-  yomihon ` + openCommand + `                      list your questions and draft thoughts; --export prints your words
+  yomihon ` + marksCommand + `                      list your questions and draft thoughts; --export prints your words
   yomihon ` + vaultsCommand + `                     list the vaults you have opened
   yomihon ` + vaultsCommand + ` ` + removeVerb + ` <name|path>  take one out of that list
   yomihon ` + approveFigureCommand + ` <path>      let a figure's scripts run
@@ -135,7 +135,7 @@ var commandHelp = map[string]string{
 		"is never described here — no path, no matched field. It still answers:\n" +
 		"the exit stays 0, so a write-if-absent gated on it does not create a\n" +
 		"second note under a withheld note's own name.\n",
-	openCommand: "Usage: yomihon " + openCommand + " [--root <dir>] [--format json|human] [--adopt <earlier path>] [--export]\n" +
+	marksCommand: "Usage: yomihon " + marksCommand + " [--root <dir>] [--format json|human] [--adopt <earlier path>] [--export]\n" +
 		"\n" +
 		"Lists the marks in a vault: the questions you marked, and your thoughts that\n" +
 		"still declare draft: true — newest first, as My marks shows them.\n" +
@@ -224,8 +224,8 @@ var commandHelp = map[string]string{
 }
 
 // helpRequest answers a request for help: --help or -h anywhere before a --, or
-// the word help before a command. A command answers with its own help, whichever
-// of its names asked, and a folder with that of reading one.
+// the word help before a command. A command answers with its own help, and a
+// folder with that of reading one.
 func helpRequest(args []string) (text string, handled bool, err error) {
 	if len(args) == 0 {
 		return "", false, nil

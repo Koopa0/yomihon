@@ -27,7 +27,7 @@ import (
 
 // Catches dropping a kept mark after a rebuild, retaining a dead fragment,
 // treating a lost pair as an inadmissible addition, and hiding Home's fault row.
-func TestOpenThoughtsRetainsLostQuestionMarks(t *testing.T) {
+func TestMyMarksRetainsLostQuestionMarks(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name     string
@@ -153,7 +153,7 @@ func lostMarkRequest(t *testing.T, mux http.Handler, address, lang string) strin
 
 // Catches re-capturing the provider to classify a mark after the page already
 // captured its row title. The second real generation has lost the heading.
-func TestOpenThoughtsClassifiesInsideItsCapturedGeneration(t *testing.T) {
+func TestMyMarksClassifiesInsideItsCapturedGeneration(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name    string
@@ -238,7 +238,7 @@ func assertLostMarkPair(t *testing.T, kept *mark.VaultMarks, rel, anchor string)
 // Catches sorting after lost-row classification: the lost path must occupy its
 // stored position before Home cuts to five, while the shelf still lists all six
 // and neither says how many there are.
-func TestOpenThoughtsSortsStoredLocationsBeforeHomeNarrowing(t *testing.T) {
+func TestMyMarksSortsStoredLocationsBeforeHomeNarrowing(t *testing.T) {
 	root := t.TempDir()
 	for _, fixture := range []struct {
 		rel  string

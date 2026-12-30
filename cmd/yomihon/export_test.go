@@ -33,14 +33,14 @@ const (
 func exportNotes(t *testing.T, root, contract string) {
 	t.Helper()
 	if contract != "" {
-		putOpenThoughtFile(t, root, schema.ContractRelPath, contract)
+		putVaultFile(t, root, schema.ContractRelPath, contract)
 	}
-	putOpenThoughtFile(t, root, exPipeline, "# Pipeline\n\nIntro words.\n\n## Two signals\n\ncancel() does not wait for the work to end.\n\n## Other\n\nmore\n")
-	putOpenThoughtFile(t, root, exSpace, "# A title [with] *marks*\n\nplain words\n")
-	putOpenThoughtFile(t, root, "Private/Secret plan.md", "# Secret plan\n\n## Hidden heading\n\nwords\n")
-	putOpenThoughtFile(t, root, "Notes/Titled.md", "# On [[Private/Secret plan]]\n\nbody\n")
-	putOpenThoughtFile(t, root, "Notes/Head.md", "# Head\n\n## About [[Private/Secret plan]]\n\ntext\n")
-	putOpenThoughtFile(t, root, "Notes/Plain.md", "# Plain\n\nSee [[Private/Secret plan]] for the details.\n")
+	putVaultFile(t, root, exPipeline, "# Pipeline\n\nIntro words.\n\n## Two signals\n\ncancel() does not wait for the work to end.\n\n## Other\n\nmore\n")
+	putVaultFile(t, root, exSpace, "# A title [with] *marks*\n\nplain words\n")
+	putVaultFile(t, root, "Private/Secret plan.md", "# Secret plan\n\n## Hidden heading\n\nwords\n")
+	putVaultFile(t, root, "Notes/Titled.md", "# On [[Private/Secret plan]]\n\nbody\n")
+	putVaultFile(t, root, "Notes/Head.md", "# Head\n\n## About [[Private/Secret plan]]\n\ntext\n")
+	putVaultFile(t, root, "Notes/Plain.md", "# Plain\n\nSee [[Private/Secret plan]] for the details.\n")
 }
 
 // computer is one computer's copy of a vault and its own configuration
@@ -129,9 +129,9 @@ func (c computer) tryPut(m *machinemarks.Mark) bool {
 	return err == nil
 }
 
-func (c computer) export(args ...string) leftOpenResult {
+func (c computer) export(args ...string) marksResult {
 	c.t.Helper()
-	return leftOpen(c.t, c.root, c.config, append([]string{"--export"}, args...)...)
+	return runMarksCommand(c.t, c.root, c.config, append([]string{"--export"}, args...)...)
 }
 
 // theTimes are the moment a value was written, which a test cannot set.
@@ -154,7 +154,7 @@ func mustExport(t *testing.T, c computer) string {
 // path with a space between angle brackets, and nothing for a deleted mark.
 func TestExportWritesTheShape(t *testing.T) {
 	t.Parallel()
-	c := newComputer(t, leftOpenContract)
+	c := newComputer(t, marksContract)
 	keep := keptMarks{t: t, root: c.root, config: c.config}
 	keep.keep(
 		machinemarks.Mark{ID: markID(1), Kind: machinemarks.Question, Path: exPipeline, Anchor: "two-signals", Body: "Why does cancel not wait?", At: exportDay(1)},
@@ -209,24 +209,24 @@ func TestExportWritesTheShape(t *testing.T) {
 		"\n" +
 		"answered\n"
 	got := c.export()
-	if diff := cmp.Diff(leftOpenResult{stdout: want}, got, cmp.AllowUnexported(leftOpenResult{})); diff != "" {
+	if diff := cmp.Diff(marksResult{stdout: want}, got, cmp.AllowUnexported(marksResult{})); diff != "" {
 		t.Errorf("marks --export mismatch (-want +got):\n%s", diff)
 	}
 }
 
 func TestExportOfAVaultWithNoMarksSaysSo(t *testing.T) {
 	t.Parallel()
-	c := newComputer(t, leftOpenContract)
+	c := newComputer(t, marksContract)
 	const want = "# Marks\n\nLinks are relative to the vault's root folder.\n\nNo marks.\n"
 	got := c.export()
-	if diff := cmp.Diff(leftOpenResult{stdout: want}, got, cmp.AllowUnexported(leftOpenResult{})); diff != "" {
+	if diff := cmp.Diff(marksResult{stdout: want}, got, cmp.AllowUnexported(marksResult{})); diff != "" {
 		t.Errorf("marks --export of an empty vault (-want +got):\n%s", diff)
 	}
 	// A vault whose marks were all deleted reads the same.
 	keep := keptMarks{t: t, root: c.root, config: c.config}
 	keep.keep(machinemarks.Mark{ID: markID(1), Kind: machinemarks.Thought, Path: exPipeline, Body: "gone", At: exportDay(1)})
 	keep.forget(markID(1))
-	if diff := cmp.Diff(leftOpenResult{stdout: want}, c.export(), cmp.AllowUnexported(leftOpenResult{})); diff != "" {
+	if diff := cmp.Diff(marksResult{stdout: want}, c.export(), cmp.AllowUnexported(marksResult{})); diff != "" {
 		t.Errorf("marks --export of a vault whose marks are all deleted (-want +got):\n%s", diff)
 	}
 }
@@ -265,7 +265,7 @@ func exportWithheldMarks(t *testing.T, c computer) {
 }
 
 // leaks are the words of leaked that a result carries anywhere.
-func leaks(got leftOpenResult, leaked []string) []string {
+func leaks(got marksResult, leaked []string) []string {
 	var found []string
 	for _, word := range leaked {
 		if strings.Contains(got.stdout, word) || strings.Contains(got.stderr, word) {
@@ -281,7 +281,7 @@ func leaks(got leftOpenResult, leaked []string) []string {
 // rules file that withholds a folder.
 func TestExportSaysNothingOfWithheldGround(t *testing.T) {
 	t.Parallel()
-	c := newComputer(t, leftOpenContract)
+	c := newComputer(t, marksContract)
 	exportWithheldMarks(t, c)
 	got := c.export()
 	if got.exit != 0 {
@@ -363,7 +363,7 @@ func TestExportWithholdsAWholeMarkWhenOneSideIsWithheld(t *testing.T) {
 					t.Fatalf("with nothing withheld the export is missing %q, so the test does not reach the case:\n%s", word, open)
 				}
 			}
-			got := tt.build(t, leftOpenContract).export()
+			got := tt.build(t, marksContract).export()
 			if got.exit != 0 {
 				t.Fatalf("exit %d, stderr %q", got.exit, got.stderr)
 			}
@@ -379,7 +379,7 @@ func TestExportWithholdsAWholeMarkWhenOneSideIsWithheld(t *testing.T) {
 // read the words is a side too, and does not hide them.
 func TestExportPrintsEverySideOfAConflict(t *testing.T) {
 	t.Parallel()
-	a, b := newComputer(t, leftOpenContract), newComputer(t, leftOpenContract)
+	a, b := newComputer(t, marksContract), newComputer(t, marksContract)
 	a.say(machinemarks.Mark{ID: markID(1), Kind: machinemarks.Thought, Path: exPipeline, Quote: "cancel() does not wait for the work to end.", Body: "first", At: exportDay(1)})
 	a.say(machinemarks.Mark{ID: markID(2), Kind: machinemarks.Question, Path: exPipeline, Anchor: "other", Body: "kept question", At: exportDay(2)})
 	b.pull(a)
@@ -442,7 +442,7 @@ func deleteOn(t *testing.T, c computer, id string) {
 // is kept in the ledger, and the export prints it with its mark.
 func TestExportPrintsWhatThisComputerSetAside(t *testing.T) {
 	t.Parallel()
-	a, b := newComputer(t, leftOpenContract), newComputer(t, leftOpenContract)
+	a, b := newComputer(t, marksContract), newComputer(t, marksContract)
 	a.say(machinemarks.Mark{ID: markID(1), Kind: machinemarks.Thought, Path: exPipeline, Body: "first", At: exportDay(1)})
 	b.pull(a)
 	a.say(machinemarks.Mark{ID: markID(1), Kind: machinemarks.Thought, Path: exPipeline, Body: "A's words", At: exportDay(1)})
@@ -493,7 +493,7 @@ func readFileOf(t *testing.T, dir string) []byte {
 // where the values of a conflict say the same words.
 func TestExportPrintsAMarkOnce(t *testing.T) {
 	t.Parallel()
-	a, b := newComputer(t, leftOpenContract), newComputer(t, leftOpenContract)
+	a, b := newComputer(t, marksContract), newComputer(t, marksContract)
 	a.say(machinemarks.Mark{ID: markID(1), Kind: machinemarks.Thought, Path: exPipeline, Body: "ONCE-WORDS", At: exportDay(1)})
 	b.pull(a)
 	// B reads it and changes it: both files hold lines of the mark, and one
@@ -510,7 +510,7 @@ func TestExportPrintsAMarkOnce(t *testing.T) {
 
 	// Two computers wrote the same words without reading each other: a conflict
 	// whose sides say one thing, which is not said twice.
-	c, d := newComputer(t, leftOpenContract), newComputer(t, leftOpenContract)
+	c, d := newComputer(t, marksContract), newComputer(t, marksContract)
 	c.say(machinemarks.Mark{ID: markID(2), Kind: machinemarks.Thought, Path: exPipeline, Body: "first", At: exportDay(1)})
 	d.pull(c)
 	c.say(machinemarks.Mark{ID: markID(2), Kind: machinemarks.Thought, Path: exPipeline, Body: "SAME-WORDS", At: exportDay(1)})
@@ -528,7 +528,7 @@ func TestExportPrintsAMarkOnce(t *testing.T) {
 // with the place it was at.
 func TestExportPrintsASideThatMovedAsAnotherVersion(t *testing.T) {
 	t.Parallel()
-	c, d := newComputer(t, leftOpenContract), newComputer(t, leftOpenContract)
+	c, d := newComputer(t, marksContract), newComputer(t, marksContract)
 	c.say(machinemarks.Mark{ID: markID(2), Kind: machinemarks.Thought, Path: exPipeline, Body: "first", At: exportDay(1)})
 	d.pull(c)
 	c.say(machinemarks.Mark{ID: markID(2), Kind: machinemarks.Thought, Path: exPipeline, Body: "SAME-WORDS", At: exportDay(1)})
@@ -552,7 +552,7 @@ func TestExportPrintsASideThatMovedAsAnotherVersion(t *testing.T) {
 	}
 
 	// Moved within the note: the same words under another heading.
-	e, f := newComputer(t, leftOpenContract), newComputer(t, leftOpenContract)
+	e, f := newComputer(t, marksContract), newComputer(t, marksContract)
 	e.say(machinemarks.Mark{ID: markID(3), Kind: machinemarks.Thought, Path: exPipeline, Body: "first", At: exportDay(1)})
 	f.pull(e)
 	e.say(machinemarks.Mark{ID: markID(3), Kind: machinemarks.Thought, Path: exPipeline, Anchor: "other", Body: "SAME-WORDS", At: exportDay(1)})
@@ -570,7 +570,7 @@ func TestExportPrintsASideThatMovedAsAnotherVersion(t *testing.T) {
 // same letters, a detour through a folder) is withheld as that ground is.
 func TestExportWithholdsEverySpellingOfWithheldGround(t *testing.T) {
 	t.Parallel()
-	contract := strings.Replace(openThoughtContract, "never_egress_dirs = []", `never_egress_dirs = ["Privé"]`, 1)
+	contract := strings.Replace(thoughtContract, "never_egress_dirs = []", `never_egress_dirs = ["Privé"]`, 1)
 	spellings := []string{
 		"Privé/Secret.md",             // as the rule spells it
 		"PRIVÉ/Secret.md",             // upper case
@@ -585,7 +585,7 @@ func TestExportWithholdsEverySpellingOfWithheldGround(t *testing.T) {
 	}
 	build := func(contract string) computer {
 		c := newComputer(t, contract)
-		putOpenThoughtFile(t, c.root, "Privé/Secret.md", "# Secret\n\nwords\n")
+		putVaultFile(t, c.root, "Privé/Secret.md", "# Secret\n\nwords\n")
 		return c
 	}
 	plant := func(c computer, spelling string) {
@@ -618,7 +618,7 @@ func TestExportWithholdsEverySpellingOfWithheldGround(t *testing.T) {
 // chose, what they wrote about it, and the words of a conflict's other side.
 func TestMarksWithoutExportPrintsNoWords(t *testing.T) {
 	t.Parallel()
-	c := newComputer(t, leftOpenContract)
+	c := newComputer(t, marksContract)
 	words := []string{"QUOTE-WORDS", "THOUGHT-WORDS", "QUESTION-WORDS", "OTHER-SIDE-WORDS"}
 	keep := keptMarks{t: t, root: c.root, config: c.config}
 	keep.keep(
@@ -626,7 +626,7 @@ func TestMarksWithoutExportPrintsNoWords(t *testing.T) {
 		machinemarks.Mark{ID: markID(2), Kind: machinemarks.Thought, Path: exPipeline, Quote: "QUOTE-WORDS", Body: "THOUGHT-WORDS", At: exportDay(2)},
 		machinemarks.Mark{ID: markID(3), Kind: machinemarks.Highlight, Path: exPipeline, Quote: "QUOTE-WORDS", At: exportDay(3)},
 	)
-	other := newComputer(t, leftOpenContract)
+	other := newComputer(t, marksContract)
 	other.pull(c)
 	other.say(machinemarks.Mark{ID: markID(1), Kind: machinemarks.Question, Path: exPipeline, Anchor: "other", Body: "OTHER-SIDE-WORDS", At: exportDay(1)})
 	c.pull(other)
@@ -634,7 +634,7 @@ func TestMarksWithoutExportPrintsNoWords(t *testing.T) {
 		t.Fatalf("the test does not reach the case: the export lacks the other side's words:\n%s", out)
 	}
 	for _, args := range [][]string{nil, {"--format", "json"}, {"--format", "human"}} {
-		got := leftOpen(t, c.root, c.config, args...)
+		got := runMarksCommand(t, c.root, c.config, args...)
 		if got.exit != 0 {
 			t.Fatalf("marks %v: exit %d, stderr %q", args, got.exit, got.stderr)
 		}
@@ -649,7 +649,7 @@ func TestMarksWithoutExportPrintsNoWords(t *testing.T) {
 // line on stderr says it may be incomplete, without a count.
 func TestExportSaysWhenAFileOfMarksCannotBeRead(t *testing.T) {
 	t.Parallel()
-	c := newComputer(t, leftOpenContract)
+	c := newComputer(t, marksContract)
 	c.say(machinemarks.Mark{ID: markID(1), Kind: machinemarks.Thought, Path: exPipeline, Body: "STILL-HERE", At: exportDay(1)})
 	whole := c.export()
 	if whole.stderr != "" {
@@ -660,8 +660,8 @@ func TestExportSaysWhenAFileOfMarksCannotBeRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := c.export()
-	want := leftOpenResult{stdout: whole.stdout, stderr: "yomihon: Some marks could not be read; this export may be incomplete.\n"}
-	if diff := cmp.Diff(want, got, cmp.AllowUnexported(leftOpenResult{})); diff != "" {
+	want := marksResult{stdout: whole.stdout, stderr: "yomihon: Some marks could not be read; this export may be incomplete.\n"}
+	if diff := cmp.Diff(want, got, cmp.AllowUnexported(marksResult{})); diff != "" {
 		t.Errorf("marks --export with a file that cannot be read (-want +got):\n%s", diff)
 	}
 }
@@ -670,9 +670,9 @@ func TestExportSaysWhenAFileOfMarksCannotBeRead(t *testing.T) {
 // and names no path.
 func TestExportRefusesWhenTheMarksCannotBeFound(t *testing.T) {
 	t.Parallel()
-	c := newComputer(t, leftOpenContract)
+	c := newComputer(t, marksContract)
 	var stdout, stderr bytes.Buffer
-	exit := runOpenThoughts(t.Context(), []string{"--root", c.root, "--export"}, config{noConfigDir: "neither $XDG_CONFIG_HOME nor $HOME are defined"}, &stdout, &stderr, false)
+	exit := runMarks(t.Context(), []string{"--root", c.root, "--export"}, config{noConfigDir: "neither $XDG_CONFIG_HOME nor $HOME are defined"}, &stdout, &stderr, false)
 	want := "yomihon: no configuration directory, so the marks for this folder cannot be found: neither $XDG_CONFIG_HOME nor $HOME are defined; nothing was listed\n"
 	if exit != 2 || stdout.Len() != 0 || stderr.String() != want {
 		t.Errorf("exit %d, stdout %q, stderr %q; want 2, nothing, %q", exit, stdout.String(), stderr.String(), want)
@@ -700,9 +700,9 @@ func TestExportOfAFolderWithNoRulesFileSaysSoOnStderr(t *testing.T) {
 // export a refusal.
 func TestExportDoesNotRefuseForANoteItCannotRead(t *testing.T) {
 	t.Parallel()
-	c := newComputer(t, leftOpenContract)
+	c := newComputer(t, marksContract)
 	locked := filepath.Join(c.root, "Inside", "Locked.md")
-	putOpenThoughtFile(t, c.root, "Inside/Locked.md", openThoughtNote("Locked", "reflection", draftFlag, "2026-09-09"))
+	putVaultFile(t, c.root, "Inside/Locked.md", thoughtNote("Locked", "reflection", draftFlag, "2026-09-09"))
 	c.say(machinemarks.Mark{ID: markID(1), Kind: machinemarks.Thought, Path: "Inside/Locked.md", Quote: "LOCKED-QUOTE", Body: "LOCKED-WORDS", At: exportDay(1)})
 	if err := os.Chmod(locked, 0); err != nil {
 		t.Fatal(err)
@@ -711,7 +711,7 @@ func TestExportDoesNotRefuseForANoteItCannotRead(t *testing.T) {
 	if data, err := os.ReadFile(locked); err == nil { // #nosec G304 -- a path under this test's TempDir
 		t.Skipf("this user can read a mode-0 file (%d bytes), so no read fails", len(data))
 	}
-	if refused := leftOpen(t, c.root, c.config, "--format", "json"); refused.exit != 2 {
+	if refused := runMarksCommand(t, c.root, c.config, "--format", "json"); refused.exit != 2 {
 		t.Fatalf("the list exits %d, want 2: the test does not reach the case where the list refuses", refused.exit)
 	}
 	got := c.export()
@@ -724,8 +724,8 @@ func TestExportDoesNotRefuseForANoteItCannotRead(t *testing.T) {
 // the title and the section, since a vault's text is not the reader's to trust.
 func TestExportEscapesWhatATerminalWouldActOn(t *testing.T) {
 	t.Parallel()
-	c := newComputer(t, leftOpenContract)
-	putOpenThoughtFile(t, c.root, "Notes/Escapes.md", "# Esc\u202etitle\n\n## Sec\u202etion\n\ntext\n")
+	c := newComputer(t, marksContract)
+	putVaultFile(t, c.root, "Notes/Escapes.md", "# Esc\u202etitle\n\n## Sec\u202etion\n\ntext\n")
 	c.say(machinemarks.Mark{ID: markID(1), Kind: machinemarks.Thought, Path: "Notes/Escapes.md", Anchor: "sec-tion", Quote: "q\x1b[31mred\u0085x\u2028y", Body: "w\x1b]0;title\x07 w\u202ex\rline", At: exportDay(1)})
 	out := mustExport(t, c)
 	for _, r := range out {
@@ -745,8 +745,8 @@ func TestExportRefusesWhenTheRulesChangeAfterAssembly(t *testing.T) {
 	c := newComputer(t, "")
 	c.say(machinemarks.Mark{ID: markID(1), Kind: machinemarks.Thought, Path: "Private/Secret plan.md", Body: "LATE-RULES", At: exportDay(1)})
 	var stdout, stderr bytes.Buffer
-	request := openRequest{root: c.root, configDir: confdir.At(c.config), export: true, afterAssemble: func() {
-		putOpenThoughtFile(t, c.root, schema.ContractRelPath, leftOpenContract)
+	request := marksRequest{root: c.root, configDir: confdir.At(c.config), export: true, afterAssemble: func() {
+		putVaultFile(t, c.root, schema.ContractRelPath, marksContract)
 	}}
 	exit := request.run(t.Context(), &stdout, &stderr)
 	if exit != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), egress.ErrUnavailable.Error()) {
@@ -758,7 +758,7 @@ func TestExportRefusesWhenTheRulesChangeAfterAssembly(t *testing.T) {
 // before anything is read.
 func TestExportRefusesARulesFileWithoutPrivacy(t *testing.T) {
 	t.Parallel()
-	c := newComputer(t, strings.Replace(leftOpenContract, "[privacy]\nnever_egress_dirs = [\"Private\"]\n", "", 1))
+	c := newComputer(t, strings.Replace(marksContract, "[privacy]\nnever_egress_dirs = [\"Private\"]\n", "", 1))
 	c.say(machinemarks.Mark{ID: markID(1), Kind: machinemarks.Thought, Path: exPipeline, Body: "UNDECLARED", At: exportDay(1)})
 	got := c.export()
 	if got.exit != 2 || got.stdout != "" || !strings.Contains(got.stderr, egress.ErrUndeclared.Error()) {
@@ -769,7 +769,7 @@ func TestExportRefusesARulesFileWithoutPrivacy(t *testing.T) {
 // The export writes nothing, in the vault or in the configuration directory.
 func TestExportChangesNothing(t *testing.T) {
 	t.Parallel()
-	a, b := newComputer(t, leftOpenContract), newComputer(t, leftOpenContract)
+	a, b := newComputer(t, marksContract), newComputer(t, marksContract)
 	a.say(machinemarks.Mark{ID: markID(1), Kind: machinemarks.Thought, Path: exPipeline, Body: "first", At: exportDay(1)})
 	b.pull(a)
 	a.say(machinemarks.Mark{ID: markID(1), Kind: machinemarks.Thought, Path: exPipeline, Body: "A", At: exportDay(1)})
@@ -802,7 +802,7 @@ func TestExportHelpSaysItTakesNeitherFormatNorAdopt(t *testing.T) {
 // --export belongs to marks alone, and writes Markdown, which no format names.
 func TestExportIsOnlyForMarksAndTakesNoFormat(t *testing.T) {
 	t.Parallel()
-	c := newComputer(t, leftOpenContract)
+	c := newComputer(t, marksContract)
 	if got := c.export("--format", "json"); got.exit != 2 || got.stdout != "" || got.stderr != "yomihon: --export writes Markdown and does not accept --format\n" {
 		t.Errorf("marks --export --format json: exit %d, stdout %q, stderr %q", got.exit, got.stdout, got.stderr)
 	}
