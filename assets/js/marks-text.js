@@ -5,8 +5,9 @@
 // template or a ruby reading. This reads the document the same way, so a
 // selection becomes the words, and the words around them, that the server looks
 // for. Nothing the page adds for itself is a word of the note: not the margin
-// beside a heading, not the line above a closed question, not a note, a field, the toolbar, the layer the notes are
-// laid out in, or the control that copies code.
+// beside a heading, not the line above a closed question, not a note, a field,
+// the toolbar, the layer the notes are laid out in, or the control that copies
+// code and the empty place it is put in.
 
 const HIDES = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'RP', 'RT', 'RTC', 'SVG']);
 const LINES = new Set([
@@ -15,7 +16,7 @@ const LINES = new Set([
   'LI', 'MAIN', 'NAV', 'OL', 'P', 'PRE', 'SECTION', 'SUMMARY', 'TABLE', 'TBODY', 'TD',
   'TFOOT', 'TH', 'THEAD', 'TR', 'UL',
 ]);
-const OURS = '.y-margin, .y-predict, .y-mnote, .y-mfield, .y-mlayer, .y-mbar, .y-mstatus, .y-codecopy, [data-mark-skip]';
+const OURS = '.y-margin, .y-predict, .y-mnote, .y-mfield, .y-mlayer, .y-mbar, .y-mstatus, .y-codecopy, .y-codecopy-slot, [data-mark-skip]';
 
 // A heading's id names the section a mark is made under.
 const HEADING = 'h1, h2, h3, h4, h5, h6';
