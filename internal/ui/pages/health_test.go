@@ -66,6 +66,8 @@ func TestAHealthyFolderIsSaidToBeSoOnlyWhenAllWasSeen(t *testing.T) {
 	}{
 		"both for one reason": {HealthView{InstanceScopeUnknown: unread, SchemaScopeUnknown: unread}, 1},
 		"each for its own":    {HealthView{InstanceScopeUnknown: unread, SchemaScopeUnknown: other}, 2},
+		"the first alone":     {HealthView{InstanceScopeUnknown: unread}, 1},
+		"the second alone":    {HealthView{SchemaScopeUnknown: other}, 1},
 		"a notice":            {HealthView{Notices: []FolderNotice{{Title: "T", Summary: "S", Detail: "D"}}}, 1},
 	} {
 		page := drawHealth(t, &tt.view)

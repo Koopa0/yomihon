@@ -112,6 +112,11 @@ func TestAMarkInTheTextCarriesTheReadersWordsAsText(t *testing.T) {
 	if note, err := plain.NoteHTML(t.Context()); err != nil || note != "" {
 		t.Errorf("a plain highlight has the note %q, %v", note, err)
 	}
+	// Its passage is gone from the text, so the note is all that shows it.
+	plain.Changed = true
+	if note, err := plain.NoteHTML(t.Context()); err != nil || !strings.Contains(note, "mn-0b") {
+		t.Errorf("a highlight whose passage changed has the note %q, %v", note, err)
+	}
 	for anchor, want := range map[string]wording.Phrase{"": wording.WholeSource, SlotPatternID(0): wording.SlotMachineLabel, "slot-pattern-x": wording.MarksWholeSection} {
 		if got := (&MarkNote{Section: true, Anchor: anchor, Lang: wording.En}).place(); got != want.In(wording.En) {
 			t.Errorf("a mark on %q is said to be on %q", anchor, got)

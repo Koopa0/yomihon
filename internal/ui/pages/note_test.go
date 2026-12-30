@@ -105,7 +105,7 @@ func TestTheReadersControlsStandOnlyWhereTheyWork(t *testing.T) {
 		"finished":                        {with(func(v *NoteView) { v.Finished = true }), []string{`<button class="y-xbtn y-finish__button" type="button" aria-pressed="true">`}, nil},
 		"nothing identifies the text":     {with(func(v *NoteView) { v.ContentIdentity = "" }), nil, []string{"y-ribbon"}},
 		"an index is not finished":        {with(func(v *NoteView) { v.Kind = KindIndex }), nil, []string{"data-finish-control"}},
-		"no writer for marks":             {with(func(v *NoteView) { v.MarkRoutes = "" }), []string{"data-marks-strings"}, []string{"data-marks-endpoint", "data-marks-toolbar", "data-question-"}},
+		"nothing keeps what is written":   {with(func(v *NoteView) { v.MarkRoutes, v.FinishedAddress = "", "" }), []string{"data-marks-strings"}, []string{"data-marks-endpoint", "data-marks-toolbar", "data-question-", "data-finish-control"}},
 		"copyable":                        {with(func(v *NoteView) { v.Copyable = true }), []string{`data-mbar="copy"`, `data-marks-cite="/cite"`}, nil},
 		"something to say aloud":          {with(func(v *NoteView) { v.BodyHTML = speak }), []string{"data-readaloud-play ", "data-readaloud-stop="}, []string{"data-ruby-toggle"}},
 		"a drill speaks for itself":       {with(func(v *NoteView) { v.BodyHTML = `<button data-slot-action="speak">` }), []string{"data-readaloud-stop="}, []string{"data-readaloud-play "}},
