@@ -53,29 +53,39 @@ func (g *Generation) DeclaredSources(relPath string, lang wording.Lang) ([]Decla
 			groups[at].WholeFile = true
 			continue
 		}
-		address := graph.SectionID(link.Heading)
-		if link.Block != "" {
-			address = graph.FoldFragment("^" + link.Block)
-		}
-		locationKey := key + "\x00" + address
+		locationKey := key + "\x00" + placeNamed(link)
 		if seen[locationKey] {
 			continue
 		}
 		seen[locationKey] = true
+		_, display, _ := strings.Cut(inner, "|")
+		display = strings.TrimSpace(display)
+		note, captured := g.notes[ref.RelPath]
+		if !captured {
+			groups[at].Locations = append(groups[at].Locations, render.UncheckedLocation(link, display))
+			continue
+		}
 		result, cached := rendered[key]
 		if !cached {
-			note := g.notes[ref.RelPath]
 			result = g.Render(ref.RelPath, note.Body, lang)
 			rendered[key] = result
 		}
-		_, display, _ := strings.Cut(inner, "|")
-		location := render.DeclaredLocation(&result, g.notes[ref.RelPath].Title, link, strings.TrimSpace(display), lang)
+		location := g.markdown.DeclaredLocation(ref.RelPath, &result, note.Title, link, display, lang)
 		groups[at].Locations = append(groups[at].Locations, location)
 		if location.Diagnostic != nil {
 			diagnostics = append(diagnostics, *location.Diagnostic)
 		}
 	}
 	return groups, diagnostics
+}
+
+// placeNamed is the place in its note a link's fragment names, however it is
+// spelled.
+func placeNamed(link graph.Wikilink) string {
+	if link.Block != "" {
+		return graph.FoldFragment("^" + link.Block)
+	}
+	return graph.SectionID(link.Heading)
 }
 
 // basedOnBy answers the other direction of a based_on declaration for one

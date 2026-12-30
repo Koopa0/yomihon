@@ -1,6 +1,7 @@
 package snapshot
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -108,5 +109,54 @@ func TestDeclaredLocationsUseTheirCapturedGeneration(t *testing.T) {
 	}
 	if len(diags) != 0 {
 		t.Errorf("live disk leaked into captured diagnostics: %+v", diags)
+	}
+}
+
+// A declared source is read the way a link in the text reads the same address:
+// a file this generation did not take in answers nothing about its places, and
+// a heading path or a heading's GitHub anchor names the heading it names there.
+func TestDeclaredSourcesReadAnAddressAsABodyLinkDoes(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	writeNote(t, root, "README.md", "## Setup\n\nset\n")
+	writeNote(t, root, "Big.md", "## Setup\n\n"+strings.Repeat("padding padding padding\n", render.MaxSourceBytes/24+1))
+	writeNote(t, root, "Source.md", "# Source\n\n## Part 1\n\n### Methods\n\n## Part 2\n\n### Methods\n\n## Notes: v1.0 (draft)\n")
+	writeNote(t, root, "Claim.md", `---
+based_on:
+ - "[[README.md#Setup]]"
+ - "[[Big#Setup]]"
+ - "[[Big#^b9]]"
+ - "[[Source#Part 1#Methods]]"
+ - "[[Source#Part 2#Methods]]"
+ - "[[Source#Source#Part 2]]"
+ - "[[Source#notes-v10-draft]]"
+ - "[[Source#Part 9#Methods]]"
+---
+No body citation.
+`)
+	store, _ := newTestStore(t, root, testContract(t, root))
+	got, diagnostics := store.Current().DeclaredSources("Claim.md", wording.En)
+	if len(diagnostics) != 1 || diagnostics[0].Section != "Part 9#Methods" {
+		t.Errorf("diagnostics = %+v, want only the path no heading answers to", diagnostics)
+	}
+	for i := range got {
+		for j := range got[i].Locations {
+			got[i].Locations[j].Diagnostic = nil
+			got[i].Locations[j].Reason = ""
+		}
+	}
+	want := []DeclaredSource{
+		{Name: "README", RelPath: "README.md", Locations: []render.SourceLocation{{Label: "Setup", Fragment: "setup"}}},
+		{Name: "Big", RelPath: "Big.md", Locations: []render.SourceLocation{{Label: "Setup", Fragment: "setup"}, {Label: "^b9"}}},
+		{Name: "Source", RelPath: "Source.md", Locations: []render.SourceLocation{
+			{Label: "Part 1 › Methods", Fragment: "methods"},
+			{Label: "Part 2 › Methods", Fragment: "methods-2"},
+			{Label: "Source › Part 2", Fragment: "part-2"},
+			{Label: "Notes: v1.0 (draft)", Fragment: "notes-v1-0-draft"},
+			{Label: "Part 9 › Methods", Fragment: "part-9-methods"},
+		}},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("declared source locations (-want +got):\n%s", diff)
 	}
 }

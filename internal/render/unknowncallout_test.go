@@ -67,7 +67,7 @@ func TestUnknownCalloutOpeningAddress(t *testing.T) {
 	const body = "> [!zzz] Unknown ^zzz\n> body\n"
 	r := newRenderer(t, []graph.NoteInput{{RelPath: "Target.md"}}, nil, transclusions{"Target.md": body})
 	page := r.HTML("Target.md", "", body, wording.En)
-	location := render.DeclaredLocation(&page, "", graph.Wikilink{Target: "Target", Block: "zzz"}, "", wording.En)
+	location := r.DeclaredLocation("Target.md", &page, "", graph.Wikilink{Target: "Target", Block: "zzz"}, "", wording.En)
 	link := r.HTML("Source.md", "", "[[Target#^zzz]]\n", wording.En)
 	t.Log("producer-hit: actual unknown opening address and location/link consumers")
 	if diff := cmp.Diff([]string{"^zzz"}, page.Blocks); diff != "" {
@@ -144,7 +144,8 @@ func assertUnsupportedCalloutOpening(t *testing.T, result *render.Result, body, 
 	if len(result.Diagnostics) != 1 || result.Diagnostics[0].Kind != render.DiagUnknownCallout {
 		t.Errorf("unsupported opening Diagnostics = %+v, want one unknown-callout", result.Diagnostics)
 	}
-	location := render.DeclaredLocation(result, "", graph.Wikilink{Target: "Target", Block: block}, "", wording.En)
+	target := newRenderer(t, []graph.NoteInput{{RelPath: "Target.md"}}, nil, transclusions{"Target.md": body})
+	location := target.DeclaredLocation("Target.md", result, "", graph.Wikilink{Target: "Target", Block: block}, "", wording.En)
 	wantLocation := render.SourceLocation{
 		Label:  "^" + block,
 		Reason: wording.BlockNotFound.In(wording.En),
@@ -156,7 +157,6 @@ func assertUnsupportedCalloutOpening(t *testing.T, result *render.Result, body, 
 	if diff := cmp.Diff(wantLocation, location); diff != "" {
 		t.Errorf("unsupported opening location (-want +got):\n%s", diff)
 	}
-	target := newRenderer(t, []graph.NoteInput{{RelPath: "Target.md"}}, nil, transclusions{"Target.md": body})
 	linked := target.HTML("Source.md", "", "[[Target#^"+block+"]]\n", wording.En)
 	if !strings.Contains(linked.HTML, `href="/notes/Target.md" class="wikilink wikilink-degraded"`) || strings.Contains(linked.HTML, "/notes/Target.md#") {
 		t.Errorf("unsupported opening retained a block href: %s", linked.HTML)
