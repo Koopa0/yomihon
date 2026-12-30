@@ -1,7 +1,6 @@
 package judge
 
 import (
-	"slices"
 	"strconv"
 
 	"go.yaml.in/yaml/v3"
@@ -22,6 +21,9 @@ type note struct {
 	noFrontmatter  bool
 	badFrontmatter bool
 	frontmatter    map[string]fmValue
+	// repeatedKey is the second writing of a key a mapping already holds, set
+	// beside badFrontmatter where that is the fault.
+	repeatedKey *yaml.Node
 
 	// unclosedFrontmatter is set beside noFrontmatter for a note whose first
 	// line opens a fence and whose next line reads as a field, with no closing
@@ -128,7 +130,10 @@ func parseNote(rel string, data []byte, marks *plannedMarks) note {
 	}
 	// A block that is not YAML has no tree. A repeated key, in a nested mapping
 	// too, is refused the same way.
-	if doc == nil || hasDuplicateKey(doc) {
+	if doc != nil {
+		n.repeatedKey = repeatedKey(doc)
+	}
+	if doc == nil || n.repeatedKey != nil {
 		n.badFrontmatter = true
 		return n
 	}
@@ -247,22 +252,27 @@ func decodeScalar(n *yaml.Node) (value any, ok bool) {
 	return value, true
 }
 
-// hasDuplicateKey reports whether any mapping anywhere in the document repeats
-// a key. It is treated as a parse fault rather than resolved to the last value,
-// and every mapping is checked, not only the top level.
-func hasDuplicateKey(n *yaml.Node) bool {
+// repeatedKey is the first key any mapping anywhere in the document writes a
+// second time, or nil. It is treated as a parse fault rather than resolved to
+// the last value, and every mapping is checked, not only the top level.
+func repeatedKey(n *yaml.Node) *yaml.Node {
 	if n.Kind == yaml.MappingNode {
 		seen := make(map[string]bool, len(n.Content)/2)
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			if key := n.Content[i]; key.Kind == yaml.ScalarNode {
 				if seen[key.Value] {
-					return true
+					return key
 				}
 				seen[key.Value] = true
 			}
 		}
 	}
-	return slices.ContainsFunc(n.Content, hasDuplicateKey)
+	for _, child := range n.Content {
+		if key := repeatedKey(child); key != nil {
+			return key
+		}
+	}
+	return nil
 }
 
 // buildFrontmatter reads a parsed frontmatter document into the flat key/value

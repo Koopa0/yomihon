@@ -108,7 +108,7 @@ carries information:
 
 | Key | When it is there |
 |---|---|
-| `line` | the finding points at a body line, 1-based as an editor counts |
+| `line` | the finding points at one line of the file, 1-based as an editor counts |
 | `field` | a frontmatter key is at fault |
 | `target` | the original link or value text, kept structured so nothing has to parse the prose |
 | `resolved_to` | the target did resolve, and this is the path it reached — a fragment or listing fault rather than a dead name |
@@ -160,7 +160,7 @@ so silence there is not a verdict.
 | `schema.enum` | a value outside the list `[enums]` declares for the field, or a `type` the rules file does not declare, a list of types included, or, for `field` `domain`, a folder under a `[folders] domain_from` root that the `[enums] domain` list does not name. For `domain` there is no frontmatter to fix: the note's domain is its folder's name, so move the note into a folder named for a declared domain, or add the name to `[enums] domain`. Read the message's own wording | rules file |
 | `schema.type_dependent` | a present, non-empty `type` is undeclared and the note carries keys that some type lists in its `[types.<name>] fields`. Those keys are unjudged until `type` is valid; this one explanation replaces their false `schema.unknown_key` findings. The type's `schema.enum`, genuinely unknown keys, and independent checks still apply | rules file |
 | `schema.draft` | `draft` is anything but the boolean `true` or `false` — text such as `"yes"`, a list, or an empty value. yomihon defines the flag itself, so the check holds whether or not the rules file lists it | yomihon |
-| `schema.frontmatter` | the frontmatter is not valid YAML, or it opens on line 1 with a `key:` line and never closes (a lost closing `---`), or the rules file requires it and the note wrote none, or wrote TOML between `+++` lines. Everything else about the note is unjudgeable until this is fixed. It is the one `schema.` rule that runs in a folder with no rules file, where only what cannot be read is reported | rules file |
+| `schema.frontmatter` | the frontmatter is not valid YAML, a key written twice included (`line` then says where), or it opens on line 1 with a `key:` line and never closes (a lost closing `---`), or the rules file requires it and the note wrote none, or wrote TOML between `+++` lines. Everything else about the note is unjudgeable until this is fixed. It is the one `schema.` rule that runs in a folder with no rules file, where only what cannot be read is reported | rules file |
 | `schema.language` | `lang` is not a valid BCP 47 tag | rules file |
 | `schema.slug` | the slug does not match the `slug_pattern` of the note's type | `#types` |
 | `schema.provenance` | a note of the `concept` type carries none of the provenance fields `[rules] concept_requires_provenance` names. The message names those fields; one of them is enough. The list may name fields beside the ones yomihon defines, but not a built-in or derived one (`type`, `draft`, `tags`, `aliases`, `cssclasses`, `title`, `domain`): the rules file is refused at load | `#rules` |

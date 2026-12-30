@@ -423,6 +423,12 @@ func unreadFrontmatter(n *note) (Finding, bool) {
 		f.Evidence = "line 1 is ---, a key follows it, and no later line closes the block"
 		f.SuggestedAction = "add the closing --- line, or remove the opening --- if the note has no frontmatter"
 		return f, true
+	case n.repeatedKey != nil:
+		f := schemaFinding(n, RuleSchemaFrontmatter, "", "", "writes the key \""+n.repeatedKey.Value+"\" twice")
+		f.Evidence = "a key written twice has no one value, so the block between the --- lines is not valid YAML"
+		f.SuggestedAction = "keep one and delete the other"
+		f.Line = new(n.repeatedKey.Line)
+		return f, true
 	case n.badFrontmatter:
 		f := schemaFinding(n, RuleSchemaFrontmatter, "", "", "is not valid YAML")
 		f.Evidence = "the block between the --- lines could not be read as YAML"
