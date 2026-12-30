@@ -224,10 +224,10 @@ try {
     const context = await browser.newContext({ viewport: { width: view.width, height: view.height }, reducedMotion: 'no-preference' });
     await context.addInitScript(`window.__drawn = ${drawn.toString()};`);
     await context.addInitScript(recorder);
-    const elsewhere = await context.request.post(`${BASE}/bookmark`, {
-      form: { path: OTHER_REL, anchor: '', offset: '0', identity: '0'.repeat(64) },
+    const elsewhere = await context.request.put(`${BASE}/bookmark`, {
+      data: { path: OTHER_REL, anchor: '', offset: 0, identity: '0'.repeat(64) },
     });
-    if (elsewhere.status() !== 204) broken(`keeping a place in ${OTHER_REL} answered ${elsewhere.status()}, want 204`);
+    if (elsewhere.status() !== 200) broken(`keeping a place in ${OTHER_REL} answered ${elsewhere.status()}, want 200`);
 
     const page = await context.newPage();
     const proof = MUTATE ? await rewriteModule(MUTATIONS[MUTATE])(page) : null;
@@ -295,18 +295,18 @@ try {
     if (!says(live, false) || live.ribbons.length !== 0) {
       fail(SITES[2], `at ${view.width}px a page loaded while the place is kept in another note draws ${JSON.stringify(live)}, want no place`);
     }
-    const behind = await context.request.post(`${BASE}/bookmark`, {
-      form: { path: decodeURIComponent(NOTE.slice('/notes/'.length)), anchor, offset: '1', identity: '0'.repeat(64) },
+    const behind = await context.request.put(`${BASE}/bookmark`, {
+      data: { path: decodeURIComponent(NOTE.slice('/notes/'.length)), anchor, offset: 1, identity: '0'.repeat(64) },
     });
-    if (behind.status() !== 204) broken(`keeping a place in ${NOTE} answered ${behind.status()}, want 204`);
+    if (behind.status() !== 200) broken(`keeping a place in ${NOTE} answered ${behind.status()}, want 200`);
     await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
     const drawnAgain = await until(page, () => window.__drawn().kept.every(Boolean), null);
     const restored = await page.evaluate(() => window.__drawn());
     if (!drawnAgain || !says(restored, true) || restored.ribbons.length !== 1) {
       fail(SITES[3], `at ${view.width}px a page restored from the back/forward cache after the place was kept in it draws ${JSON.stringify(restored)}, want the place`);
     }
-    await context.request.post(`${BASE}/bookmark`, {
-      form: { path: OTHER_REL, anchor: '', offset: '0', identity: '0'.repeat(64) },
+    await context.request.put(`${BASE}/bookmark`, {
+      data: { path: OTHER_REL, anchor: '', offset: 0, identity: '0'.repeat(64) },
     });
     await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
     const takenDown = await until(page, () => window.__drawn().kept.every((value) => !value), null);

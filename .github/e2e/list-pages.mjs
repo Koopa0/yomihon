@@ -225,10 +225,10 @@ try {
 
   // The desk draws the plate only for a place that was kept.
   const keeper = await browser.newContext();
-  const kept = await keeper.request.post(`${BASE}/bookmark`, {
-    form: { path: NOTE, anchor: NOTE_ANCHOR, offset: '0', identity: '0'.repeat(64) },
+  const kept = await keeper.request.put(`${BASE}/bookmark`, {
+    data: { path: NOTE, anchor: NOTE_ANCHOR, offset: 0, identity: '0'.repeat(64) },
   });
-  if (kept.status() !== 204) broken(`keeping a place in ${NOTE} answered ${kept.status()}, want 204`);
+  if (kept.status() !== 200) broken(`keeping a place in ${NOTE} answered ${kept.status()}, want 200`);
 
   // Two notes changed after the copy, a second apart and a few seconds ahead
   // of it, so the band has changes to list and lists them in that order.

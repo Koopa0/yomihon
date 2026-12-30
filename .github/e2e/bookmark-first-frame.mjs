@@ -205,10 +205,10 @@ try {
     await context.addInitScript(recorder);
     // The place being returned to is first kept somewhere else, so that the
     // desk offers the note being measured only once the reader has kept it.
-    const set = await context.request.post(`${BASE}/bookmark`, {
-      form: { path: OTHER_NOTE, anchor: '', offset: '0', identity: '0'.repeat(64) },
+    const set = await context.request.put(`${BASE}/bookmark`, {
+      data: { path: OTHER_NOTE, anchor: '', offset: 0, identity: '0'.repeat(64) },
     });
-    if (set.status() !== 204) broken(`keeping a place in ${OTHER_NOTE} answered ${set.status()}, want 204`);
+    if (set.status() !== 200) broken(`keeping a place in ${OTHER_NOTE} answered ${set.status()}, want 200`);
 
     const page = await context.newPage();
 

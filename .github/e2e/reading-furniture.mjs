@@ -231,11 +231,11 @@ const visit = async (context, path, { initScript } = {}) => {
 // so the page drawn next is drawn by a server that holds it.
 const keepIn = async (path) => {
   const response = await fetch(`${BASE}/bookmark`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: BASE },
-    body: new URLSearchParams({ path, anchor: '', offset: '0', identity: '0'.repeat(64) }),
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Origin: BASE },
+    body: JSON.stringify({ path, anchor: '', offset: 0, identity: '0'.repeat(64) }),
   });
-  if (response.status !== 204) broken(`keeping a place in ${path} answered ${response.status}, want 204`);
+  if (response.status !== 200) broken(`keeping a place in ${path} answered ${response.status}, want 200`);
 };
 
 // settled waits until the ribbon has come to rest where the header's control

@@ -80,10 +80,10 @@ if (MUTATE && !Object.hasOwn(MUTATIONS, MUTATE)) {
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-  const kept = await context.request.post(`${BASE}/bookmark`, {
-    form: { path: NOTE, anchor: '', offset: '0', identity: '0'.repeat(64) },
+  const kept = await context.request.put(`${BASE}/bookmark`, {
+    data: { path: NOTE, anchor: '', offset: 0, identity: '0'.repeat(64) },
   });
-  if (kept.status() !== 204) broken(`keeping a place in ${NOTE} answered ${kept.status()}, want 204`);
+  if (kept.status() !== 200) broken(`keeping a place in ${NOTE} answered ${kept.status()}, want 200`);
 
   const page = await context.newPage();
   const proof = MUTATE ? await MUTATIONS[MUTATE].apply(page) : null;
