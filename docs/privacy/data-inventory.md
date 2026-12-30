@@ -341,7 +341,8 @@ also written by the page's own script when a choice is picked, under the same
 name and for the same year, so a choice made with script and one made without
 expire together. The language is the exception: its words are the server's,
 and nothing but the server writes it. Three `sessionStorage` keys carry the
-rail and one carries the diagram heights.
+rail, one carries the diagram heights, and one for each note read in the tab
+carries how far down it was left.
 
 | Kept in the browser | What it holds | How long |
 |---|---|---|
@@ -360,6 +361,7 @@ rail and one carries the diagram heights.
 | `yomihon.nav.filter` | The text the reader typed into the rail's filter box, kept as typed so a narrowing survives opening a note | Until the tab closes |
 | `yomihon.railTop` | How far the left rail was scrolled when a page was left, and which rail it was scrolled in — a course's own vault path, or the kind of rail — so the next page of the same rail starts where it was | Until the tab closes |
 | `yomihon.diagramHeights` | How tall each diagram came out when it was drawn, under a short hash of its source, and the window width and reading choices it was measured in, so a page the reader comes back to holds each diagram at that height before it is drawn again | Until the tab closes |
+| `yomihon.left` and the note's address | How far down the note was when the reader left it, in pixels, so that Back returns them there after the marks made since are drawn | Until the tab closes |
 | `yomihon.recentSearches` | In `localStorage`: the words of the reader's last five searches, newest first, one each; the search panel's Clear removes them | Until the reader clears them |
 | `yomihon.positions` | In `localStorage`: where the reader last stopped in each of the last 200 notes they read, newest last. Each entry is the vault's id, the note's path inside the vault, the id of the heading the reader's eyes were under and how far below it | Until the reader turns the setting off or clears it |
 
@@ -399,8 +401,8 @@ rail and one carries the diagram heights.
   reader presses for it.
 - **The session keys are sent nowhere at all.** `sessionStorage` is never
   attached to a request: the rail's state, its scroll position, the filter
-  text and the diagram heights stay in the tab holding them and go when it
-  closes.
+  text, the diagram heights and how far down each note was left stay in the tab
+  holding them and go when it closes.
 - **`yomihon.nav.filter` holds the reader's own words.** Every other entry in
   the table is a value yomihon offered and the reader picked; the filter box
   keeps what they typed, as they typed it, which is usually part of the name of

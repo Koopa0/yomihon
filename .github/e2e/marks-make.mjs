@@ -15,7 +15,7 @@
 // where a mark is kept or what else it reaches.
 //
 // Env: YOMIHON_BASE and MUTATE. MUTATE=list prints every watched regression.
-import { BASE, STORAGE_WORDS, choose, defineProbe, drawn, keepByHand } from './support/marks-probe.mjs';
+import { BASE, STORAGE_WORDS, choose, clear, defineProbe, drawn, keepByHand } from './support/marks-probe.mjs';
 
 const SITES = [
   'a-highlight-is-kept',
@@ -26,6 +26,8 @@ const SITES = [
   'a-highlight-is-acted-on-by-its-bar',
   'a-lost-answer-keeps-one',
   'a-stale-write-is-rebased-quietly',
+  'newer-words-are-shown-first',
+  'a-mark-below-code-keeps-its-place',
   'a-failed-write-is-said',
   'a-section-thought-is-one',
   'a-section-thought-keeps-its-id',
@@ -58,9 +60,9 @@ const MODES = {
   // Answering a question changes nothing.
   'resolve-does-nothing': script("const result = await change('PATCH', id, { resolved });", 'const result = { ok: true, was: asOf(id) };', 'a-state-changes'),
   // A thought turned to a question loses its words.
-  'turn-drops-the-words': script("    const patch = { kind };\n    if (kind === 'highlight') patch.body = '';", "    const patch = { kind, body: '' };", 'a-state-changes'),
+  'turn-drops-the-words': script("    const patch = { kind };\n    // A highlight holds no words, and a mark that has been given some is not one.\n    if (kind === 'highlight') patch.body = '';", "    const patch = { kind, body: '' };", 'a-state-changes'),
   // The word that brings a deleted mark back does nothing.
-  'undo-brings-nothing-back': script("const back = await change('PUT', id, {}, { rebase: false });", 'const back = { ok: true };', 'a-delete-is-undone'),
+  'undo-brings-nothing-back': script("const back = await change('PUT', id, {}, { exact: true });", 'const back = { ok: true };', 'a-delete-is-undone'),
   // A highlight whose actions are never shown: a pointer cannot delete it.
   'highlight-bar-never-shown': script('    actions.hidden = false;', '    actions.hidden = true;', 'a-highlight-is-acted-on-by-its-bar'),
   // A mark whose answer was lost is told as not kept although it is.
@@ -70,7 +72,7 @@ const MODES = {
     'a-lost-answer-keeps-one',
   ),
   // A write that was told it had not read the newest is not sent again.
-  'no-quiet-resend': script("if (reason === 'stale' && attempt === 0) {", 'if (false) {', 'a-stale-write-is-rebased-quietly'),
+  'no-quiet-resend': script('if (now && attempt === 0) continue;', '', 'a-stale-write-is-rebased-quietly'),
   // A write that was refused says so only in a line that is not announced.
   'failure-not-announced': script("said.setAttribute('role', 'alert');", "said.setAttribute('role', 'status');", 'a-failed-write-is-said'),
   // A field left in a hurry makes the section's thought twice.
@@ -82,17 +84,17 @@ const MODES = {
   // A send made as the page is left waits behind the one in flight.
   'leaving-write-queued': script('const queued = immediate ? run() : before.then(run, run);', 'const queued = before.then(run, run);', 'a-leaving-write-is-sent-at-once'),
   // A send made as the page is left is not one that survives it.
-  'leaving-write-not-keepalive': script('const answer = await send(method, `\x24{endpoint}/\x24{id}`, { seen: base, ...patch }, { keepalive });', 'const answer = await send(method, `\x24{endpoint}/\x24{id}`, { seen: base, ...patch }, {});', 'a-leaving-write-is-sent-at-once'),
+  'leaving-write-not-keepalive': script('const answer = await send(method, `\x24{endpoint}/\x24{id}`, { seen: bases.get(id), ...patch }, { keepalive });', 'const answer = await send(method, `\x24{endpoint}/\x24{id}`, { seen: bases.get(id), ...patch }, {});', 'a-leaving-write-is-sent-at-once'),
   // Taking a step back writes over what another tab has since changed.
-  'undo-rebases': script("if (reason === 'stale' && !rebase) return { ok: false, stale: true };", '', 'an-undo-does-not-rebase'),
+  'undo-rebases': script("if (exact) return { ok: false, stale: true };", '', 'an-undo-does-not-rebase'),
   // An earlier send that is told it is stale is sent again over the newer.
-  'older-send-is-sent-again': script("if (reason === 'stale' && older()) return { ok: true, silent: true };", '', 'an-older-send-never-wins'),
+  'older-send-is-sent-again': script("(why === 'stale' && older())", 'false', 'an-older-send-never-wins'),
   // A page that is left waits for the thought that is being made.
   'leaving-waits-for-creation': script('if (leaving && session.creating) return keepWhileLeaving(session);', '', 'a-leaving-send-does-not-wait-for-a-creation'),
   // The look at a mark found deleted does not survive the page.
-  'leaving-look-not-keepalive': script("const now = await send('GET', `\x24{endpoint}/\x24{id}`, null, { keepalive });", "const now = await send('GET', `\x24{endpoint}/\x24{id}`);", 'a-leaving-send-keeps-its-whole-road'),
+  'leaving-look-not-keepalive': script("send('GET', `\x24{endpoint}/\x24{id}`, null, { keepalive });", "send('GET', `\x24{endpoint}/\x24{id}`);", 'a-leaving-send-keeps-its-whole-road'),
   // The bringing back of a mark does not survive the page.
-  'leaving-bring-back-not-keepalive': script("{ rebase: false, keepalive: options.keepalive, immediate: options.leaving }", '{ rebase: false }', 'a-leaving-send-keeps-its-whole-road'),
+  'leaving-bring-back-not-keepalive': script("{ exact: true, keepalive: options.keepalive, immediate: options.leaving }", '{ exact: true }', 'a-leaving-send-keeps-its-whole-road'),
   // Two presses before the first field is open make two fields.
   'two-fields-open': script('    if (claimed) return;\n', '', 'one-field-is-open-at-a-time'),
   // A section's thought that was thrown away cannot be got back.
@@ -302,8 +304,8 @@ await probe.run(async ({ open }) => {
     await second.close();
   }
 
-  // Another tab changed the mark first: the page's write is sent again once,
-  // quietly, and the page's words are the newest.
+  // Another tab changed the mark first, and not its words: the page's write is
+  // sent again once, quietly, and the page's words are the newest.
   if (runs('a-stale-write-is-rebased-quietly')) {
     const third = await open();
     await watch(third.page);
@@ -318,7 +320,7 @@ await probe.run(async ({ open }) => {
     if (!entry?.note) broken('the thought that the other tab changes was not made');
     const mine = await third.context.request.get(`${BASE}/mark/${entry.id}`);
     const seen = (await mine.json()).seen;
-    const other = await third.context.request.patch(`${BASE}/mark/${entry.id}`, { data: { seen, kind: 'thought', body: 'from the other tab' } });
+    const other = await third.context.request.patch(`${BASE}/mark/${entry.id}`, { data: { seen, kind: 'question' } });
     if (other.status() !== 200) broken(`the other tab's change answered ${other.status()}, want 200`);
     const refusals = [];
     third.page.on('response', (response) => {
@@ -341,6 +343,60 @@ await probe.run(async ({ open }) => {
     if (/另一個分頁|別的分頁|其他分頁|another tab|other tab|changed elsewhere/i.test(spoken)) fire('a-stale-write-is-rebased-quietly', `the page says another tab changed the mark: ${spoken}`);
     console.log('marks-make: a write over a newer change is sent again once, quietly, and the newest words are shown');
     await third.close();
+  }
+
+  // Another tab wrote other words in the mark while it was written in here. They
+  // are shown beside the reader's own, and neither is written over the other
+  // until the reader says which stay; the other words can be brought back.
+  if (runs('newer-words-are-shown-first')) {
+    const { page, context, close } = await open();
+    const { id } = await keepByHand(context, { kind: 'thought', quote: 'Omicron passage is the last', body: 'first words' });
+    const kept = async () => (await (await context.request.get(`${BASE}/mark/${id}`)).json());
+    await reload(page);
+    await page.locator(`#mn-${id}`).focus();
+    await page.keyboard.press('Enter');
+    await field(page).waitFor({ timeout: 3000 });
+    const other = await context.request.patch(`${BASE}/mark/${id}`, { data: { seen: (await kept()).seen, body: 'from the other tab' } });
+    if (other.status() !== 200) broken(`the other tab's change answered ${other.status()}, want 200`);
+    await page.keyboard.type(' and more');
+    await page.locator('.y-mfield__theirs').waitFor({ timeout: 3000 }).catch(() => {});
+    const asked = await page.locator('.y-mfield__theirs').allTextContents();
+    const typed = await field(page).inputValue();
+    if (asked[0] !== 'from the other tab' || typed !== 'first words and more' || (await kept()).body !== 'from the other tab') fire('newer-words-are-shown-first', `with other words written since, the field shows ${JSON.stringify(asked)}, holds ${JSON.stringify(typed)} and the server ${JSON.stringify((await kept()).body)}`);
+    await page.locator('.y-mfield__said button').first().click();
+    await settled(page);
+    if ((await kept()).body !== 'first words and more') fire('newer-words-are-shown-first', `after the reader chose their own words the server keeps ${JSON.stringify((await kept()).body)}`);
+    await page.click('[data-mstatus-act]');
+    await page.waitForTimeout(500);
+    if ((await kept()).body !== 'from the other tab') fire('newer-words-are-shown-first', `after 復原 the server keeps ${JSON.stringify((await kept()).body)}, want the words that were replaced`);
+    await clear(page);
+    console.log('marks-make: words written elsewhere are shown before anything is written over them');
+    await close();
+  }
+
+  // A mark below a block of code is where it is after a reload as well: a delete
+  // that is taken back puts it on its own words, and choosing them again finds it.
+  if (runs('a-mark-below-code-keeps-its-place')) {
+    const { page, context, close } = await open();
+    const words = 'Rho passage costs';
+    const { id } = await keepByHand(context, { kind: 'highlight', quote: words });
+    await reload(page);
+    const on = async () => (await drawn(page)).filter((mark) => mark.text.includes('passage costs') || mark.id === id).map((mark) => mark.text);
+    await page.locator(`mark[data-mark="${id}"]`).first().focus();
+    await page.keyboard.press('Delete');
+    await page.waitForFunction((id) => !document.querySelector(`mark[data-mark="${id}"]`), id, { timeout: 3000 });
+    await page.click('[data-mstatus-act]');
+    await page.waitForFunction((id) => document.querySelector(`mark[data-mark="${id}"]`), id, { timeout: 3000 }).catch(() => {});
+    if (JSON.stringify(await on()) !== JSON.stringify([words])) fire('a-mark-below-code-keeps-its-place', `after a delete that was taken back the mark is on ${JSON.stringify(await on())}, want ${JSON.stringify(words)}`);
+    await reload(page);
+    await choose(page, words);
+    await page.keyboard.press('h');
+    await field(page).waitFor({ timeout: 3000 });
+    if (JSON.stringify(await on()) !== JSON.stringify([words])) fire('a-mark-below-code-keeps-its-place', `the same words marked again carry ${JSON.stringify(await on())}, want the one mark`);
+    await page.click('.y-mfield__cancel');
+    await settled(page);
+    await clear(page);
+    await close();
   }
 
   // A section's thought, left in a hurry: the field is left by a press elsewhere
@@ -602,9 +658,9 @@ await probe.run(async ({ open }) => {
     await mine.close();
   }
 
-  // The tab is hidden and not left: a later send goes at once, another tab writes,
-  // and the earlier send that was held up arrives last. It is never written over
-  // them.
+  // The tab is hidden and not left: a later send goes at once, another tab makes
+  // the mark a question, and the earlier send that was held up arrives last. It is
+  // never written over them.
   if (runs('an-older-send-never-wins')) {
     const race = await open();
     await race.page.addInitScript(() => {
@@ -639,12 +695,12 @@ await probe.run(async ({ open }) => {
     for (let waited = 0; arrived.length < 2 && waited < 3000; waited += 50) await race.page.waitForTimeout(50);
     await race.page.waitForTimeout(400);
     const seen = (await (await race.context.request.get(`${BASE}/mark/${id}`)).json()).seen;
-    const other = await race.context.request.patch(`${BASE}/mark/${id}`, { data: { seen, body: 'from the other tab' } });
+    const other = await race.context.request.patch(`${BASE}/mark/${id}`, { data: { seen, kind: 'question' } });
     if (other.status() !== 200) broken(`the other tab's write answered ${other.status()}, want 200`);
     release();
     await race.page.waitForTimeout(1500);
     const body = (await (await race.context.request.get(`${BASE}/mark/${id}`)).json()).body;
-    if (body !== 'from the other tab') fire('an-older-send-never-wins', `the mark says ${JSON.stringify(body)} after the held-up earlier send arrived last, want the other tab's words: the earlier send was told it was stale and sent again over what is newer`);
+    if (body !== 'one two three') fire('an-older-send-never-wins', `the mark says ${JSON.stringify(body)} after the held-up earlier send arrived last, want the later words, "one two three": the earlier send was told it was stale and sent again over what is newer`);
     console.log('marks-make: an earlier send that arrives after a later one and another tab\'s write is not written');
     await race.page.unroute('**/mark/*');
     await race.close();
@@ -709,8 +765,8 @@ await probe.run(async ({ open }) => {
       };
     });
     await reload(road.page);
-    const XI = 'Xi passage is a short one';
-    await choose(road.page, XI);
+    const IOTA = 'Iota passage ends it';
+    await choose(road.page, IOTA);
     await road.page.keyboard.press('h');
     await field(road.page).waitFor({ timeout: 3000 }).catch(() => {});
     await road.page.keyboard.type('kept on the road');

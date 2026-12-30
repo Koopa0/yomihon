@@ -185,6 +185,19 @@ export async function choose(page, words) {
   await page.waitForSelector('[data-marks-toolbar]:not([hidden])', { timeout: 3000 });
 }
 
+// clear takes every mark off the note a page shows, as the server keeps them, and
+// opens it again.
+export async function clear(page) {
+  const { request } = page.context();
+  for (const { id } of await drawn(page)) {
+    const { seen } = await (await request.get(`${BASE}/mark/${id}`)).json();
+    const gone = await request.delete(`${BASE}/mark/${id}`, { data: { seen } });
+    if (gone.status() !== 200) throw new Error(`BROKEN: clearing a mark away answered ${gone.status()}: ${await gone.text()}`);
+  }
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => document.documentElement.dataset.marksLifted !== undefined, null, { timeout: 5000 });
+}
+
 // The marks drawn in the page, by id: the words of each, its state, and its note.
 export const drawn = (page) =>
   page.evaluate(() => {

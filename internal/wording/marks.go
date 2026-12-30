@@ -66,6 +66,11 @@ var (
 	// argument is a reason below.
 	MarksNotKeptFmt = both("剛寫的字沒有留下來：%s", "The words you just wrote were not kept: %s")
 	MarksRetry      = both("再試一次", "Try again")
+	// MarksTheirWords stands before the words another page has written in the mark
+	// while the reader was writing in it, and the two after it are the choice.
+	MarksTheirWords = both("這一則剛在別處寫了：", "Just written elsewhere:")
+	MarksUseMine    = both("換成我的字", "Replace with mine")
+	MarksKeepTheirs = both("留下那些字", "Keep those words")
 	// MarksMarkNotKeptFmt answers a passage or a place that could not be marked,
 	// where no words were written.
 	MarksMarkNotKeptFmt = both("沒有留下：%s", "Not kept: %s")
@@ -106,6 +111,8 @@ var (
 	MarksReasonLimit    = both("標記已達上限（5,000 則）", "marks have reached the limit (5,000)")
 	MarksReasonNotWrite = both("寫入磁碟失敗", "writing it to disk failed")
 	MarksReasonNoAnswer = both("yomihon 沒有回應", "yomihon did not answer")
+	MarksReasonGone     = both("它剛在別處刪除了", "it has just been deleted elsewhere")
+	MarksReasonChanged  = both("它的字剛在別處改過", "its words have just changed elsewhere")
 )
 
 // The actions on one mark.

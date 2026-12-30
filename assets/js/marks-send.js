@@ -19,6 +19,9 @@ export async function send(method, url, body, { keepalive = false } = {}) {
   return { status: response.status, json };
 }
 
+// plain is words as they are compared: a page's text has one kind of line end.
+export const plain = (words) => (words ?? '').replace(/\r\n?/g, '\n');
+
 // refused is what the page keeps of an answer that did not do what was asked.
 export const refused = (answer) => ({ ok: false, status: answer.status, reason: answer.json?.reason });
 

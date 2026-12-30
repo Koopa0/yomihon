@@ -3,9 +3,9 @@
 // done.
 //
 // Env: YOMIHON_BASE.
-import { choose, defineProbe, drawn } from './support/marks-probe.mjs';
+import { choose, clear, defineProbe, drawn, keepByHand } from './support/marks-probe.mjs';
 
-const SITES = ['the-words-are-drawn-once', 'a-highlight-becomes-a-question', 'a-failure-says-what-failed', 'the-hidden-line-goes', 'a-drag-starts-on-the-first-letter', 'the-actions-stand-in-one-row', 'an-answer-is-written-at-its-question', 'the-foot-writes-about-the-note'];
+const SITES = ['the-words-are-drawn-once', 'a-highlight-becomes-a-question', 'a-failure-says-what-failed', 'the-hidden-line-goes', 'a-drag-starts-on-the-first-letter', 'the-actions-stand-in-one-row', 'an-answer-is-written-at-its-question', 'the-foot-writes-about-the-note', 'a-field-is-left-by-choosing-the-next-words', 'marking-moves-no-text', 'a-highlight-is-taken-back-from-its-field', 'a-folds-title-is-written-about', 'a-failed-step-can-be-taken-again', 'a-page-come-back-to-shows-its-marks'];
 const ASKS = '/notes/Notes/Reading%20flow.md';
 const probe = defineProbe('marks-writing', SITES, {});
 const { fire, runs } = probe;
@@ -169,6 +169,192 @@ await probe.run(async ({ open }) => {
       await field(page).waitFor({ state: 'detached', timeout: 3000 });
       if (!(await standsAt(page, '', 'about all of it'))) fire('the-foot-writes-about-the-note', 'the thought is not drawn as one about the note');
     }
+    await close();
+  }
+
+  // Reading on is choosing the next words with the pointer while the last field is
+  // still open. It closes behind the reader: what they choose stays chosen and
+  // where it was, the mark it was open for is as they left it, and the next mark
+  // is made of the words they chose. In the text the field takes room, so there it
+  // is read some way down, where closing it can be made up for by scrolling.
+  if (runs('a-field-is-left-by-choosing-the-next-words')) {
+    for (const width of [1440, 1000]) {
+      for (const written of ['', 'my own thought']) {
+        const { page, close } = await open({ width, height: 700 });
+        await clear(page);
+        const first = await highlight(page, 'Theta passage opens the');
+        await page.keyboard.type(written);
+        const next = 'opens the third section';
+        const place = () => page.evaluate((words) => {
+          const walker = document.createTreeWalker(document.querySelector('.y-article > .y-prose'), NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const at = node.data.indexOf(words);
+            if (at < 0) continue;
+            const range = document.createRange();
+            range.setStart(node, at);
+            range.setEnd(node, at + words.length);
+            const rect = range.getBoundingClientRect();
+            return { left: rect.left, right: rect.right, y: rect.top + rect.height / 2 };
+          }
+          return null;
+        }, next);
+        await page.evaluate((by) => scrollBy({ top: by, behavior: 'instant' }), (await place()).y - 350);
+        const from = await place();
+        await page.mouse.move(from.left + 1, from.y);
+        await page.mouse.down();
+        await page.waitForTimeout(150);
+        await page.mouse.move(from.right - 1, from.y, { steps: 8 });
+        await page.mouse.up();
+        await field(page).waitFor({ state: 'detached', timeout: 3000 });
+        await page.waitForTimeout(100);
+        const chosen = await page.evaluate(() => String(getSelection()));
+        const how = `at ${width}px, with ${JSON.stringify(written)} written`;
+        if (chosen !== next) fire('a-field-is-left-by-choosing-the-next-words', `${how}, dragging across ${JSON.stringify(next)} chose ${JSON.stringify(chosen)}`);
+        if (Math.abs((await place()).y - from.y) > 1) fire('a-field-is-left-by-choosing-the-next-words', `${how}, the words that were chosen moved ${(await place()).y - from.y}px as the field closed`);
+        if (!(await page.locator('[data-marks-toolbar]').isVisible())) fire('a-field-is-left-by-choosing-the-next-words', `${how}, the toolbar went with the field`);
+        else await page.keyboard.press('q');
+        await page.waitForTimeout(400);
+        const marks = await drawn(page);
+        const left = marks.find((mark) => mark.id === first);
+        if (!marks.some((mark) => mark.kind === 'question' && mark.text === next)) fire('a-field-is-left-by-choosing-the-next-words', `${how}, q marked ${JSON.stringify(marks.filter((mark) => mark.kind === 'question').map((mark) => mark.text))}, want the words that were chosen`);
+        if (left?.kind !== (written ? 'thought' : 'highlight') || (left.note?.words ?? '') !== written) fire('a-field-is-left-by-choosing-the-next-words', `${how}, the mark the field was open for is now ${JSON.stringify(left)}`);
+        await clear(page);
+        await close();
+      }
+    }
+  }
+
+  // Where there is a margin to write in, neither choosing words nor marking them
+  // moves any of the text: the first letters of every block are chosen, marked and
+  // given back in turn.
+  if (runs('marking-moves-no-text')) {
+    for (const path of ['/notes/Notes/prose-type.md', '/notes/Notes/Audit%20cross%20block.md']) {
+      const { page, close } = await open({ path, width: 1440 });
+      await clear(page);
+      const moved = await page.evaluate(async () => {
+        const APART = '.y-mnote, .y-margin, .y-mfield, .y-mbar, .y-mstatus, .y-mlayer, .y-codecopy, .y-predict, rt, rp';
+        const wait = (time) => new Promise((done) => { setTimeout(done, time); });
+        const own = (selector) => [...document.querySelectorAll(selector)].filter((element) => !element.closest(APART) && element.checkVisibility());
+        const top = (element) => element.getBoundingClientRect().top + scrollY;
+        const text = own('.y-prose :is(p, li, pre, h2, h3, h4, th, td, summary, blockquote, table)').map((element) => [element, top(element)]);
+        const out = [];
+        for (const [block] of text) {
+          const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+          let node = walker.nextNode();
+          while (node && (node.data.trim().length < 2 || node.parentElement.closest(APART))) node = walker.nextNode();
+          if (!node) continue;
+          const at = node.data.search(/\S/);
+          getSelection().setBaseAndExtent(node, at, node, at + 2);
+          await wait(40);
+          const look = (when) => {
+            const other = text.find(([element, was]) => Math.abs(top(element) - was) > 0.6);
+            if (other) out.push(`${when} ${JSON.stringify(block.textContent.trim().slice(0, 10))} moves ${JSON.stringify(other[0].textContent.trim().slice(0, 10))} ${Math.round(top(other[0]) - other[1])}px`);
+          };
+          look('choosing');
+          const ask = document.querySelector('[data-mbar="question"]');
+          if (ask.closest('[hidden]')) continue;
+          ask.click();
+          await wait(120);
+          look('marking');
+          const back = document.querySelector('[data-mstatus-act]');
+          if (!back.hidden) back.click();
+          await wait(120);
+        }
+        return out;
+      });
+      if (moved.length > 0) fire('marking-moves-no-text', moved.slice(0, 3).join('; '));
+      await close();
+    }
+  }
+
+  // A highlight opens a field that nothing has to be written in. Cancelling it
+  // leaves the highlight, says so, and offers the way back from it.
+  if (runs('a-highlight-is-taken-back-from-its-field')) {
+    const { page, close } = await open();
+    await clear(page);
+    const id = await highlight(page, 'Omicron passage is the last');
+    await page.click('.y-mfield__cancel');
+    await field(page).waitFor({ state: 'detached', timeout: 3000 });
+    const said = await line(page);
+    if (!said.includes('已劃線') || !said.includes('復原')) fire('a-highlight-is-taken-back-from-its-field', `after 取消 in the field of a new highlight the line says ${JSON.stringify(said)}, want 已劃線 and 復原`);
+    await page.locator('[data-mstatus-act]').click({ timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(400);
+    if ((await drawn(page)).some((mark) => mark.id === id)) fire('a-highlight-is-taken-back-from-its-field', '復原 leaves the highlight');
+    await close();
+  }
+
+  // The title of a closed fold is on the page and its body is not, so the field
+  // for words in the title stands after the fold.
+  if (runs('a-folds-title-is-written-about')) {
+    for (const width of [1440, 390]) {
+      const { page, close } = await open({ path: ASKS, width });
+      await clear(page);
+      const title = await page.evaluate(() => {
+        const text = document.createTreeWalker(document.querySelector('.y-prose details.callout:not([open]) > summary'), NodeFilter.SHOW_TEXT);
+        for (let node = text.nextNode(); node; node = text.nextNode()) if (node.data.trim().length > 3) return node.data.trim().slice(0, 4);
+        return null;
+      });
+      await choose(page, title);
+      await page.keyboard.press('h');
+      await page.waitForTimeout(500);
+      const seen = await field(page).evaluate((text) => text.checkVisibility() && document.activeElement === text).catch(() => false);
+      if (!seen) fire('a-folds-title-is-written-about', `at ${width}px the field for words in the title of a closed fold cannot be seen or written in`);
+      await page.keyboard.press('Escape');
+      await clear(page);
+      await close();
+    }
+  }
+
+  // An undo and a redo that nothing answered are still there to be asked for.
+  if (runs('a-failed-step-can-be-taken-again')) {
+    const { page, close } = await open();
+    await clear(page);
+    await choose(page, 'Delta passage stands in');
+    await page.keyboard.press('q');
+    const there = () => page.evaluate(() => [...document.querySelectorAll('mark[data-mark]')].some((mark) => mark.textContent.startsWith('Delta passage')));
+    await page.waitForFunction(() => !document.querySelector('[data-mstatus-act]').hidden, null, { timeout: 3000 });
+    for (const [step, want] of [['復原', false], ['重做', true]]) {
+      await page.route('**/mark/*', (route) => route.abort());
+      await page.click('[data-mstatus-act]');
+      await page.waitForFunction(() => document.querySelector('[data-mstatus-alert]').textContent !== '', null, { timeout: 3000 }).catch(() => {});
+      await page.unroute('**/mark/*');
+      const said = await line(page);
+      if (!said.includes('yomihon 沒有回應') || !said.endsWith(step)) fire('a-failed-step-can-be-taken-again', `a ${step} that nothing answered says ${JSON.stringify(said)}, want why and ${step} again`);
+      await page.locator('[data-mstatus-act]').click({ timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(500);
+      if ((await there()) !== want) fire('a-failed-step-can-be-taken-again', `${step} pressed again after it failed leaves the mark ${want ? 'off' : 'on'} the page`);
+    }
+    await clear(page);
+    await close();
+  }
+
+  // Back shows the page the browser stored, which was written before the marks
+  // were made. They are drawn on it, and the reader is where they were.
+  if (runs('a-page-come-back-to-shows-its-marks')) {
+    const { page, context, close } = await open({ width: 390, height: 844 });
+    await clear(page);
+    const id = await highlight(page, 'Alpha passage opens');
+    await page.keyboard.type('a thought that takes a line or two of the page');
+    await page.keyboard.press('Meta+Enter');
+    await field(page).waitFor({ state: 'detached', timeout: 3000 });
+    const at = () => page.evaluate(() => Math.round(document.getElementById('the-third-passage').getBoundingClientRect().top));
+    await page.evaluate(() => scrollBy({ top: document.getElementById('the-third-passage').getBoundingClientRect().top - 100, behavior: 'instant' }));
+    const left = await at();
+    await page.evaluate(() => location.assign('/marks'));
+    await page.waitForURL('**/marks');
+    await page.goBack({ waitUntil: 'load' });
+    await page.waitForFunction((id) => document.querySelector(`mark[data-mark="${id}"]`), id, { timeout: 3000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    const back = (await drawn(page)).find((mark) => mark.id === id);
+    if (back?.kind !== 'thought' || !back.note) fire('a-page-come-back-to-shows-its-marks', `after Back the thought that was written is drawn as ${JSON.stringify(back)}`);
+    if (Math.abs((await at()) - left) > 1) fire('a-page-come-back-to-shows-its-marks', `after Back the heading that stood at ${left}px stands at ${await at()}px`);
+    // The same page, shown again after another tab has made a mark.
+    const { id: other } = await keepByHand(context, { kind: 'question', quote: 'Gamma passage closes' });
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await page.waitForFunction((id) => document.getElementById(`mn-${id}`), other, { timeout: 3000 }).catch(() => {});
+    if (!(await drawn(page)).some((mark) => mark.id === other && mark.text === 'Gamma passage closes')) fire('a-page-come-back-to-shows-its-marks', 'a mark made in another tab is not drawn when the page is shown again');
+    if (Math.abs((await at()) - left) > 1) fire('a-page-come-back-to-shows-its-marks', `a mark drawn above the reader moved what they read from ${left}px to ${await at()}px`);
+    await clear(page);
     await close();
   }
 });

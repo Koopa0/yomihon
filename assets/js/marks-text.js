@@ -179,9 +179,9 @@ const CARRIERS = new Set([...AFTER, 'LI', 'BLOCKQUOTE', 'DIV', 'SECTION', 'ARTIC
 // node it goes before, or null to go last.
 export function slotFor(prose, node) {
   let element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
-  while (element && element !== prose && !CARRIERS.has(element.tagName.toUpperCase())) element = element.parentElement;
   const fold = element.closest('details > summary')?.parentElement;
   if (fold) return slotAfter(fold);
+  while (element && element !== prose && !CARRIERS.has(element.tagName.toUpperCase())) element = element.parentElement;
   if (!element || element === prose) return { parent: prose, before: null };
   let carrier = element;
   if (carrier.tagName === 'TD' || carrier.tagName === 'TH') carrier = carrier.closest('table') ?? carrier;
@@ -231,13 +231,30 @@ export function unwrap(pieces) {
   }
 }
 
-// spanOf is where the pieces of a mark are in the words: from the start of the
-// first to the end of the last, which does not change while the text does not.
-export function spanOf(prose, pieces) {
-  if (pieces.length === 0) return null;
-  const words = readWords(prose);
-  const first = words.offsetOf(pieces[0], 0);
+// spanIn is where a passage of one page's words is in the words of another copy of
+// the page: the same words, counted from the start by how often they come. White
+// space is left out of it, and a page may have drawn a diagram where the other
+// still has its source.
+export function spanIn(ours, theirs, { start, end }) {
+  const solid = (text) => text.replace(/\s+/g, '');
+  const passage = solid(theirs.text.slice(start, end));
+  if (!passage) return null;
+  let left = solid(theirs.text.slice(0, start) + theirs.text.slice(start, end)).split(passage).length - 2;
+  const at = [...ours.text.matchAll(/\S/g)].map((match) => match.index);
+  const text = solid(ours.text);
+  let found = text.indexOf(passage);
+  while (left > 0 && found >= 0) {
+    found = text.indexOf(passage, found + passage.length);
+    left -= 1;
+  }
+  return found < 0 ? null : { start: at[found], end: at[found + passage.length - 1] + 1 };
+}
+
+// spanOf is where the pieces of a mark are in the words of the page as they are
+// now: from the start of the first to the end of the last.
+export function spanOf(words, pieces) {
   const last = pieces[pieces.length - 1];
+  const start = words.offsetOf(pieces[0], 0);
   const end = words.offsetOf(last, last.childNodes.length);
-  return first < 0 || end < 0 ? null : { start: first, end };
+  return start < 0 || end < 0 ? null : { start, end };
 }

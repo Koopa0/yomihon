@@ -9,14 +9,18 @@
 // except the words of a passage it was just handed.
 //
 // Nothing here keeps a mark in the browser: no storage, no copy to reconcile. A
-// change is a request, and the answer is what the page shows. Two tabs changing
-// one mark are two requests; the newer is shown.
+// change is a request, and the answer is what the page shows. Another tab may
+// have changed the mark since: what this page asks for is then made over that,
+// unless it would take away words the reader has not been shown.
 
-import { capture, slotFor, spanOf, unwrap, wrap } from './marks-text.js';
+import { capture, readWords, slotFor, spanIn, spanOf, unwrap, within, wrap } from './marks-text.js';
 import { initIllumination, initMarksLayout } from './marks-layer.js';
-import { copyFrom, reasonOf, refused, send } from './marks-send.js';
+import { copyFrom, plain, reasonOf, refused, send } from './marks-send.js';
 import { createStatus } from './marks-status.js';
+import { back, pageNow, whenShownAgain } from './shown.js';
 
+// What holds the words of a mark, where the keyboard goes when it leaves one.
+const CARRIER = 'p, li, pre, blockquote, td, th, h1, h2, h3, h4, h5, h6, div';
 // The most steps a tab can take back, and how long a reader may stop typing
 // before what they wrote is sent.
 const UNDO_STEPS = 40;
@@ -55,7 +59,7 @@ export function initMarks() {
     if (shown && status?.says(strings.hiddenShow)) status.clear();
     syncFocusable();
     document.cookie = `yomihon_marks=${shown ? 'show' : 'hide'};path=/;max-age=31536000;samesite=lax`;
-    layout.relayout();
+    layout.relayout({ settle: true });
   }
 
   // The marks in the order they stand in the text.
@@ -89,7 +93,7 @@ export function initMarks() {
   const asked = location.hash.length > 1 && document.getElementById(location.hash.slice(1));
   if (hidden() && asked && asked.matches('mark.y-mark, .y-mnote')) {
     root.dataset.marks = 'show';
-    layout.relayout();
+    layout.relayout({ settle: true });
     asked.scrollIntoView({ block: 'center' });
   }
   syncFocusable();
@@ -109,35 +113,58 @@ export function initMarks() {
 
   const known = new Map(); // id -> the mark as the server last answered it
   const bases = new Map(); // id -> what the page has read of it
-  const spans = new Map(); // id -> where its words are, which does not change
+  const spans = new Map(); // id -> where its words are, for a mark that is not drawn
   const queues = new Map(); // id -> the request in flight, so changes go one at a time
   const newest = new Map(); // edit id -> the newest send number made of that edit
 
   const piecesOf = (id) => [...prose.querySelectorAll(`mark[data-mark="${CSS.escape(id)}"]`)];
   const noteOf = (id) => document.getElementById(`mn-${id}`);
 
-  for (const first of prose.querySelectorAll('mark.y-mark[tabindex]')) {
-    const span = spanOf(prose, piecesOf(first.dataset.mark));
-    if (span) spans.set(first.dataset.mark, span);
+  // undraw takes a mark off its words and keeps where they are, so that it can be
+  // drawn there again.
+  function undraw(id) {
+    const pieces = piecesOf(id);
+    if (pieces.length === 0) return;
+    const span = spanOf(readWords(prose), pieces);
+    if (span) spans.set(id, span);
+    unwrap(pieces);
   }
 
-  async function ensure(id, { keepalive = false } = {}) {
-    if (known.has(id)) return known.get(id);
-    const answer = await send('GET', `${endpoint}/${id}`, null, { keepalive });
-    if (answer.status !== 200) return null;
-    remember(answer.json);
-    return answer.json;
+  // look is what the reader sees of a mark: its state and the words with it.
+  function lookOf(id) {
+    const drawn = noteOf(id) ?? piecesOf(id)[0];
+    if (!drawn) return null;
+    const words = drawn.querySelector('.y-mnote__words:not(.y-mnote__words--quote)');
+    return { state: drawn.dataset.state, words: plain(words?.textContent || words?.dataset.text) };
   }
 
-  // wanted is a mark as a control that was pressed needs it. One that cannot be
-  // asked for is said, since the press then does nothing.
-  async function wanted(id, failure = strings.notChanged) {
+  // read asks for a mark as it is now, and shows it where that is not what the
+  // page shows. The answer is null where there is no such mark.
+  async function read(id, { keepalive = false } = {}) {
+    const { status: got, json } = await send('GET', `${endpoint}/${id}`, null, { keepalive });
+    if (got === 200) show(json);
+    else if (got === 404) show({ id, path, deleted: true });
+    return got === 200 ? json : null;
+  }
+
+  function show(mark) {
+    const look = lookOf(mark.id);
+    if (mark.deleted ? look : look?.state !== stateOf(mark) || look.words !== plain(mark.body)) draw(mark);
+    else remember(mark);
+  }
+
+  // wanted is a mark as a control that was pressed needs it. One that is not to be
+  // had is said, since the press then does nothing.
+  async function wanted(id, { failure = strings.notChanged, now = false } = {}) {
+    let why = { gone: true };
     try {
-      return await ensure(id);
+      const mark = (now ? null : known.get(id)) ?? (await read(id));
+      if (mark && !mark.deleted) return mark;
     } catch {
-      status.say(fmt(failure, reason({ status: 0 })), { failed: true });
-      return null;
+      why = { status: 0 };
     }
+    status.say(fmt(failure, reason(why)), { failed: true });
+    return null;
   }
 
   function remember(mark) {
@@ -149,48 +176,46 @@ export function initMarks() {
   }
 
   // change is one change to one mark, made on top of what the page last read of
-  // it. A page that is told it has not read the newest takes the newest from the
-  // answer and sends the change again once, quietly: both changes are kept and
-  // the newer is what is shown. The answer says what the mark was before it.
-  function change(method, id, patch, options = {}) {
-    const { rebase = true, keepalive = false, immediate = false } = options;
+  // it. A page that is told it has not read the newest reads it, shows it, and
+  // makes the change over that. A change that takes words away takes only words
+  // the reader has seen, which mine holds or else the page shows: over any other
+  // it is not made, and unread is the answer. A step that is taken back is made
+  // on the mark it left and on nothing newer, which is exact. The answer says
+  // what the mark was before the change.
+  function change(method, id, patch, { mine = null, exact = false, keepalive = false, immediate = false } = {}) {
     // The newest send of each editing session: an older one that is told it is
     // stale was held up, and what it carried is in the newer.
     if (patch.edit) newest.set(patch.edit.id, Math.max(newest.get(patch.edit.id) ?? 0, patch.edit.seq));
     const older = () => patch.edit && patch.edit.seq < newest.get(patch.edit.id);
+    const takes = method === 'DELETE' || patch.body !== undefined;
     const run = async () => {
-      let base = bases.get(id) ?? (await ensure(id, { keepalive }))?.seen;
-      if (!base) return { ok: false, gone: true };
+      const shown = mine ?? new Set([lookOf(id)?.words]);
+      const unread = (mark) => takes && !exact && !mark.deleted && mark.body !== '' && !shown.has(plain(mark.body));
+      if (!bases.has(id)) {
+        const now = await read(id, { keepalive });
+        if (!now) return { ok: false, gone: true };
+        if (unread(now)) return { ok: false, unread: true };
+      }
       for (let attempt = 0; attempt < 2; attempt++) {
         const was = asOf(id);
-        const answer = await send(method, `${endpoint}/${id}`, { seen: base, ...patch }, { keepalive });
+        const answer = await send(method, `${endpoint}/${id}`, { seen: bases.get(id), ...patch }, { keepalive });
         if (answer.status === 200) {
           draw(answer.json);
           return { ok: true, was };
         }
-        if (answer.status === 409) {
-          const reason = answer.json?.reason;
-          if (reason === 'stale' && !rebase) return { ok: false, stale: true };
-          if (reason === 'stale' && older()) return { ok: true, silent: true };
-          if (reason === 'stale' && attempt === 0) {
-            base = answer.json.seen;
-            // What the change is made over is read too, since taking it back goes
-            // back to that. A page that is being left has no time for it.
-            const now = keepalive ? null : await send('GET', `${endpoint}/${id}`);
-            if (now?.status === 200) {
-              remember(now.json);
-              base = now.json.seen;
-            }
-            continue;
-          }
-          if (reason === 'superseded') return { ok: true, silent: true };
-          if (reason === 'gone') {
-            known.delete(id);
-            bases.delete(id);
-            const now = await send('GET', `${endpoint}/${id}`, null, { keepalive });
-            if (now.status === 200) draw(now.json);
-            return { ok: false, gone: true };
-          }
+        const why = answer.status === 409 ? answer.json?.reason : '';
+        if (why === 'superseded' || (why === 'stale' && older())) return { ok: true, silent: true };
+        if (why === 'stale') {
+          const now = await read(id, { keepalive });
+          if (exact) return { ok: false, stale: true };
+          if (now && unread(now)) return { ok: false, unread: true };
+          if (now && attempt === 0) continue;
+        }
+        if (why === 'gone') {
+          known.delete(id);
+          bases.delete(id);
+          await read(id, { keepalive });
+          return { ok: false, gone: true };
         }
         return refused(answer);
       }
@@ -219,6 +244,9 @@ export function initMarks() {
     const heading = anchor ? prose.querySelector(`[id="${CSS.escape(anchor)}"]`) : null;
     const sect = heading?.closest('.y-sect, .y-slotcard') ?? heading;
     if (!sect) return { parent: prose, before: prose.querySelector(':scope > .y-mlayer') };
+    // The box of a heading holds what is about its section, so that nothing comes
+    // between it and the text under it.
+    if (sect.matches('.y-sect')) return { parent: sect, before: null };
     let at = sect;
     while (at.nextElementSibling?.matches('.y-mnote[data-section], .y-mfield[data-section]')) at = at.nextElementSibling;
     return { parent: at.parentNode, before: at.nextSibling };
@@ -238,7 +266,7 @@ export function initMarks() {
     if (mark.path !== path) return;
     const had = noteOf(mark.id);
     if (mark.deleted) {
-      unwrap(piecesOf(mark.id));
+      undraw(mark.id);
       had?.remove();
       reflectPlaces();
       layout.relayout();
@@ -261,6 +289,7 @@ export function initMarks() {
         field.note = note;
         note.hidden = true;
       }
+      const keyboard = had?.contains(document.activeElement);
       if (had) {
         layout.swap(had, note);
       } else {
@@ -268,6 +297,7 @@ export function initMarks() {
         slot.parent.insertBefore(note, slot.before);
       }
       addActions(note);
+      if (keyboard) note.focus({ preventScroll: true });
     } else {
       had?.remove();
     }
@@ -281,10 +311,6 @@ export function initMarks() {
         rest.removeAttribute('tabindex');
         rest.removeAttribute('aria-label');
       }
-    }
-    if (pieces.length > 0 && !spans.has(mark.id)) {
-      const span = spanOf(prose, pieces);
-      if (span) spans.set(mark.id, span);
     }
     reflectPlaces();
     layout.relayout();
@@ -346,12 +372,76 @@ export function initMarks() {
       const toThought = list.querySelector('[data-act="thought"]');
       const toHighlight = list.querySelector('[data-act="highlight"]');
       if (toThought) toThought.hidden = !words;
-      if (toHighlight) toHighlight.hidden = words || !spans.has(id);
+      if (toHighlight) toHighlight.hidden = words || piecesOf(id).length === 0;
     });
     note.append(acts);
   }
 
   for (const note of prose.querySelectorAll('.y-mnote[data-mnote]')) addActions(note);
+
+  // --- a page that is shown again ------------------------------------------
+
+  // refresh draws what has become of the marks since this page was written. The
+  // one being written in is left alone: what the field sends says whether it has
+  // changed.
+  async function refresh(arriving) {
+    const now = await pageNow();
+    const page = now?.querySelector('.y-article > .y-prose');
+    if (!page) return;
+    const theirs = readWords(page);
+    const ours = readWords(prose);
+    const idsIn = (text) => [...text.querySelectorAll('mark.y-mark[tabindex], .y-mnote')].map(({ dataset }) => dataset.mark ?? dataset.mnote);
+    const lookIn = (text, id) => {
+      const drawn = text.querySelector(`[id="mn-${id}"]`) ?? text.querySelector(`mark[data-mark="${id}"]`);
+      return drawn && `${drawn.dataset.state} ${drawn.querySelector('.y-mnote__words')?.textContent}`;
+    };
+    const changed = [...new Set([...idsIn(prose), ...idsIn(page)])].filter((id) => id !== field?.id && lookIn(prose, id) !== lookIn(page, id));
+    const read = await Promise.all(changed.map(async (id) => {
+      const base = bases.get(id);
+      const { status: got, json } = await send('GET', `${endpoint}/${id}`);
+      return got === 200 ? { base, mark: json } : null;
+    })).catch(() => []);
+    // One that was changed here in the meantime is drawn already.
+    const fresh = read.filter((one) => one && bases.get(one.mark.id) === one.base && one.mark.id !== field?.id);
+    if (fresh.length === 0) return;
+    // The browser put a reader who came back where they were in the page that had
+    // these marks, which this was not until now. Otherwise what is being read
+    // stays put.
+    const left = arriving ? placeLeft() : null;
+    const reading = [...prose.querySelectorAll('p, li, pre, td, h1, h2, h3, h4, h5, h6')].find((element) => element.getBoundingClientRect().bottom > innerHeight / 4);
+    layout.hold(left === null ? reading : null, () => {
+      for (const { mark } of fresh) {
+        const pieces = [...page.querySelectorAll(`mark[data-mark="${mark.id}"]`)];
+        const span = pieces.length > 0 && spanOf(theirs, pieces);
+        const here = span && spanIn(ours, theirs, span);
+        if (here) spans.set(mark.id, here);
+        show(mark);
+      }
+    });
+    if (left !== null) scrollTo({ top: Number(left), behavior: 'instant' });
+  }
+  // placeLeft is how far down the page was when the reader last left it, null
+  // where the browser keeps nothing.
+  const leftAt = `yomihon.left ${location.pathname}`;
+  function placeLeft() {
+    try {
+      return sessionStorage.getItem(leftAt);
+    } catch {
+      return null;
+    }
+  }
+  addEventListener('pagehide', () => {
+    try {
+      sessionStorage.setItem(leftAt, scrollY);
+    } catch {
+      // Then there is none to go back to.
+    }
+  });
+  let coming = back;
+  whenShownAgain(() => {
+    refresh(coming);
+    coming = false;
+  });
 
   // --- the line at the bottom and what can be taken back -------------------
 
@@ -382,11 +472,18 @@ export function initMarks() {
     sayWithUndo(record(step));
   }
 
-  function sayWithUndo(entry) {
-    status.say(entry.said, { action: { label: strings.undo, run: () => inTurn(() => takeBack(entry)) } });
-  }
+  const sayWithUndo = (entry) => sayUndo(entry.said, entry);
 
-  const reason = (result, size = 0) => (size > TOO_LONG ? strings.reasonTooLong : reasonOf(strings, result));
+  // sayUndo and sayRedo say something of a step beside the way back from it and
+  // the way to it again. A step that could not be taken is still offered.
+  const sayUndo = (text, entry, how) => status.say(text, { ...how, action: { label: strings.undo, run: () => inTurn(() => takeBack(entry)) } });
+  const sayRedo = (text, entry, how) => status.say(text, { ...how, action: { label: strings.redo, run: () => inTurn(() => doAgain(entry)) } });
+
+  const reason = (result, size = 0) => {
+    if (result.unread) return strings.reasonChanged;
+    if (result.gone) return strings.reasonGone;
+    return size > TOO_LONG ? strings.reasonTooLong : reasonOf(strings, result);
+  };
 
   // One step is taken back or done again at a time, each on what the one before
   // it left.
@@ -398,19 +495,24 @@ export function initMarks() {
 
   // restore makes a mark what it was, its words with it.
   async function restore(id, to) {
-    if (to.deleted) return change('DELETE', id, {}, { rebase: false });
+    if (to.deleted) return change('DELETE', id, {}, { exact: true });
     if (asOf(id).deleted) {
-      const back = await change('PUT', id, {}, { rebase: false });
+      const back = await change('PUT', id, {}, { exact: true });
       if (!back.ok || same(asOf(id), to)) return back;
     }
     const patch = { kind: to.kind, body: to.body };
     if (to.kind === 'question') patch.resolved = to.resolved;
-    return change('PATCH', id, patch, { rebase: false });
+    return change('PATCH', id, patch, { exact: true });
   }
 
   // step moves a mark from one end of a change to the other, and leaves the
   // keyboard on it, or where it stood when it is there no more.
   async function step(id, from, to) {
+    try {
+      if (!known.has(id)) await read(id);
+    } catch {
+      return { ok: false, status: 0 };
+    }
     if (!same(asOf(id), from)) return { ok: false, stale: true };
     const place = placeOf(id);
     const result = await restore(id, to);
@@ -426,10 +528,11 @@ export function initMarks() {
       if (at >= 0) undoable.splice(at, 1);
     }
     if (result.ok) {
-      status.say(fmt(strings.undone, entry.what), { action: { label: strings.redo, run: () => inTurn(() => doAgain(entry)) } });
+      sayRedo(fmt(strings.undone, entry.what), entry);
       return;
     }
-    status.say(cannot ? strings.cannotUndo : fmt(strings.notUndone, reason(result)), { failed: !cannot });
+    if (cannot) status.say(strings.cannotUndo);
+    else sayUndo(fmt(strings.notUndone, reason(result)), entry, { failed: true });
   }
 
   async function doAgain(entry) {
@@ -439,8 +542,8 @@ export function initMarks() {
       sayWithUndo(entry);
       return;
     }
-    const cannot = result.gone || result.stale;
-    status.say(cannot ? strings.cannotRedo : fmt(strings.notChanged, reason(result)), { failed: !cannot });
+    if (result.gone || result.stale) status.say(strings.cannotRedo);
+    else sayRedo(fmt(strings.notChanged, reason(result)), entry, { failed: true });
   }
 
   async function undoLast() {
@@ -487,15 +590,27 @@ export function initMarks() {
 
   // sameWords finds a mark that is on exactly the words that were chosen.
   function sameWords(captured) {
-    for (const [id, span] of spans) {
-      if (span.start === captured.start && span.end === captured.end && known.get(id)?.deleted !== true && piecesOf(id).length > 0) return id;
+    const words = readWords(prose);
+    for (const { dataset } of prose.querySelectorAll('mark.y-mark[tabindex]')) {
+      const span = spanOf(words, piecesOf(dataset.mark));
+      if (span?.start === captured.start && span.end === captured.end) return dataset.mark;
     }
     return null;
   }
 
+  // clearSelection leaves the caret at the end of what was chosen, where a reader
+  // on the keyboard goes on from, and answers the way to choose it again.
   function clearSelection() {
-    getSelection()?.removeAllRanges();
+    const selection = getSelection();
+    if (selection.rangeCount === 0) return () => {};
+    const chosen = selection.getRangeAt(0).cloneRange();
+    selection.collapseToEnd();
     hideToolbar();
+    return () => {
+      if (!getSelection().isCollapsed) return;
+      getSelection().removeAllRanges();
+      getSelection().addRange(chosen);
+    };
   }
 
   async function highlight(captured) {
@@ -505,15 +620,15 @@ export function initMarks() {
       openField(existing);
       return;
     }
-    clearSelection();
+    const again = clearSelection();
     const result = await keep(captured, 'highlight');
     if (!result.ok) {
-      failedToKeep(result, captured);
+      again();
+      failedToKeep(result);
       return;
     }
     const id = result.mark.id;
-    record({ id, what: strings.whatHighlight, said: strings.nowLit, before: NOTHING });
-    openField(id);
+    openField(id, { made: record({ id, what: strings.whatHighlight, said: strings.nowLit, before: NOTHING }) });
   }
 
   async function ask(captured) {
@@ -524,10 +639,11 @@ export function initMarks() {
       await turn(existing, 'question');
       return;
     }
-    clearSelection();
+    const again = clearSelection();
     const result = await keep(captured, 'question');
     if (!result.ok) {
-      failedToKeep(result, captured);
+      again();
+      failedToKeep(result);
       return;
     }
     did({ id: result.mark.id, what: strings.whatQuestion, said: strings.askedUndo, before: NOTHING });
@@ -549,7 +665,7 @@ export function initMarks() {
   }
 
   async function askAbout(anchor) {
-    if (field) await finish(field);
+    if (field) await finish(field, { left: true });
     if (field) return;
     const there = askedAt(anchor);
     if (!there) {
@@ -561,17 +677,14 @@ export function initMarks() {
     // The question is asked for as it is now: words may have been written in it
     // on another page, and a press that marks a place takes none away.
     const id = there.dataset.mnote;
-    known.delete(id);
-    const mark = await wanted(id, strings.notDeleted);
-    if (!mark) return;
-    draw(mark);
-    if (stateOf(mark) !== 'question' || mark.deleted) return;
+    const mark = await wanted(id, { failure: strings.notDeleted, now: true });
+    if (!mark || stateOf(mark) !== 'question') return;
     if (mark.body !== '') {
       focusMark(id);
       status.say(strings.askedWithWords);
       return;
     }
-    await remove(id, { rebase: false });
+    await remove(id, { exact: true });
   }
 
   marks.place = (anchor, control) => {
@@ -626,11 +739,12 @@ export function initMarks() {
       return;
     }
     const patch = { kind };
+    // A highlight holds no words, and a mark that has been given some is not one.
     if (kind === 'highlight') patch.body = '';
     if (kind === 'question') patch.resolved = false;
     const result = await change('PATCH', id, patch);
     if (!result.ok) {
-      if (!result.gone) status.say(fmt(strings.notChanged, reason(result)), { failed: true });
+      status.say(fmt(strings.notChanged, reason(result)), { failed: true });
       return;
     }
     const [what, said] = TURNED[kind];
@@ -643,7 +757,7 @@ export function initMarks() {
     if (!mark || mark.kind !== 'question') return;
     const result = await change('PATCH', id, { resolved });
     if (!result.ok) {
-      if (!result.gone) status.say(fmt(strings.notChanged, reason(result)), { failed: true });
+      status.say(fmt(strings.notChanged, reason(result)), { failed: true });
       return;
     }
     if (resolved) did({ id, what: strings.whatResolve, said: strings.nowResolved, before: result.was });
@@ -652,10 +766,19 @@ export function initMarks() {
   }
 
   // focusMark puts the keyboard on a mark: its note, which holds the actions, or
-  // the words themselves where it has none.
+  // the words themselves where it has none. The page scrolls only when neither is
+  // on the screen.
   function focusMark(id) {
-    const target = noteOf(id)?.closest('[hidden]') ? null : noteOf(id);
-    (target ?? piecesOf(id)[0])?.focus({ preventScroll: false });
+    const note = noteOf(id)?.closest('[hidden]') ? null : noteOf(id);
+    const piece = piecesOf(id)[0];
+    const target = note ?? piece;
+    target?.focus({ preventScroll: true });
+    if (target && !onScreen(target) && !(piece && onScreen(piece))) target.scrollIntoView({ block: 'nearest' });
+  }
+
+  function onScreen(element) {
+    const box = element.getBoundingClientRect();
+    return box.height > 0 && box.top >= 0 && box.bottom <= innerHeight;
   }
 
   // --- taking one away -----------------------------------------------------
@@ -665,7 +788,7 @@ export function initMarks() {
   function placeOf(id) {
     const piece = piecesOf(id)[0] ?? noteOf(id);
     const whole = noteOf(id)?.dataset.anchor;
-    return { id, stood: Boolean(piece), order: stops(), button: whole === undefined ? null : places.get(whole), carrier: piece?.closest('p, li, pre, blockquote, td, th, h1, h2, h3, h4, h5, h6, div') };
+    return { id, stood: Boolean(piece), order: stops(), button: whole === undefined ? null : places.get(whole), carrier: piece?.closest(CARRIER) };
   }
 
   // focusFrom leaves the keyboard on the mark. After a mark goes, it goes to the
@@ -711,14 +834,31 @@ export function initMarks() {
 
   let field = null;
 
-  function buildField(section) {
+  // press is what the pointer was last pressed on, and over, which is answered
+  // once it is let go and what it did has been done.
+  const press = { on: null, over: Promise.resolve() };
+  document.addEventListener('pointerdown', (event) => {
+    press.on = event.target;
+    press.over = new Promise((resolve) => {
+      const up = new AbortController();
+      const letGo = (event) => {
+        // The window's own blur, which a release elsewhere is known by.
+        if (event.type === 'blur' && event.target !== window) return;
+        up.abort();
+        setTimeout(resolve);
+      };
+      for (const name of ['pointerup', 'pointercancel', 'blur']) addEventListener(name, letGo, { signal: up.signal, capture: true });
+    });
+  }, { capture: true });
+
+  function buildField(section, name) {
     const element = document.createElement('div');
     element.className = 'y-mfield';
     element.lang = document.documentElement.lang;
     if (section) element.dataset.section = '';
     const label = document.createElement('p');
     label.className = 'y-mfield__label';
-    label.textContent = strings.editing;
+    label.textContent = name;
     const text = document.createElement('textarea');
     text.className = 'y-mfield__text';
     text.rows = 3;
@@ -759,18 +899,22 @@ export function initMarks() {
     }
   }
 
-  async function openOne(id, { anchor = '', from = null } = {}) {
+  async function openOne(id, { anchor = '', from = null, made = null } = {}) {
     if (field) {
-      await finish(field);
+      await finish(field, { left: true });
       if (field) return;
     }
     const mark = id ? await wanted(id) : null;
     if (id && !mark) return;
     const section = id ? !mark.quote : true;
-    const parts = buildField(section);
+    const name = mark?.kind === 'question' ? strings.words : strings.writeThought;
+    const parts = buildField(section, mark?.body ? strings.editing : name);
     const session = {
       id,
       from,
+      // The highlight the field was opened with, which is all there is to say
+      // where nothing is written.
+      made,
       anchor: id ? mark.anchor : anchor,
       parts,
       edit: { id: newId(), seq: 0 },
@@ -782,6 +926,10 @@ export function initMarks() {
       // The mark as it was when the field opened, which cancelling goes back to
       // and the step that closing it leaves is made from.
       before: mark ? asOf(id) : NOTHING,
+      // The words the reader has had in this field, which it may write over.
+      mine: new Set([plain(mark?.body)]),
+      // Whether the reader has been shown words another page has written since.
+      facing: false,
       timer: 0,
       composing: false,
       failed: false,
@@ -798,12 +946,20 @@ export function initMarks() {
       parts.element.dataset.docked = '';
     } else {
       slot = id ? slotOf(mark) : sectionSlot(anchor);
+      // A note that is written in from itself stays where it is, and one that is
+      // written in from its words is brought to them.
+      if (session.note?.hasAttribute('data-docked')) parts.element.dataset.docked = '';
+      if (!session.note?.contains(document.activeElement)) layout.unplace(id ?? '');
     }
     if (session.note) session.note.hidden = true;
-    slot.parent.insertBefore(parts.element, slot.before);
     field = session;
     wireField(session);
-    layout.relayout();
+    // The field is set in its place before it takes the keyboard, so that the
+    // browser has nothing to scroll to that is not where it will be.
+    layout.hold(null, () => {
+      slot.parent.insertBefore(parts.element, slot.before);
+      layout.relayout();
+    });
     // The line is about what was done before this, and its way back would run
     // while the field is written in.
     status.clear();
@@ -811,7 +967,7 @@ export function initMarks() {
   }
 
   function wireField(session) {
-    const { text, said, done, cancel, element } = session.parts;
+    const { text, done, cancel, element } = session.parts;
     const settle = () => {
       clearTimeout(session.timer);
       session.timer = setTimeout(() => flush(session), TYPING_PAUSE);
@@ -832,13 +988,13 @@ export function initMarks() {
       if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
         event.preventDefault();
         if (event.repeat) return;
-        finish(session);
+        close(session);
         return;
       }
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
-        finish(session);
+        close(session);
       }
     });
     text.addEventListener('keydown', (event) => {
@@ -846,17 +1002,18 @@ export function initMarks() {
         status.say(strings.composing);
       }
     });
-    done.addEventListener('click', () => finish(session));
+    done.addEventListener('click', () => close(session));
     cancel.addEventListener('click', () => abandon(session));
+    // A press on the field's own ground leaves the keyboard in it.
+    element.addEventListener('mousedown', (event) => {
+      if (!event.target.closest('textarea, button')) event.preventDefault();
+    });
     // Leaving the field for anywhere else closes it, as long as what was written
     // was kept.
     element.addEventListener('focusout', (event) => {
       if (session.closing || element.contains(event.relatedTarget)) return;
-      if (event.relatedTarget === null && document.visibilityState === 'hidden') return;
-      finish(session);
-    });
-    said.addEventListener('click', (event) => {
-      if (event.target.matches('button')) flush(session);
+      if (event.relatedTarget === null && !document.hasFocus()) return;
+      finish(session, { left: true });
     });
   }
 
@@ -886,6 +1043,7 @@ export function initMarks() {
     while (session.creating) await session.creating;
     clearTimeout(session.timer);
     const want = intended(session, final);
+    if (session.facing) return { ok: false, unread: true };
     session.parts.said.hidden = true;
     if (!want) return { ok: true };
     if (want.sectionEmpty) {
@@ -895,7 +1053,7 @@ export function initMarks() {
       });
       return { ok: true };
     }
-    const size = new Blob([session.parts.text.value]).size;
+    const size = sizeOf(session);
     // A send that has to outlive the page can carry only so much.
     const survive = keepalive && size <= TOO_LONG;
     let result;
@@ -907,9 +1065,14 @@ export function initMarks() {
       result = await session.creating;
     } else {
       session.edit.seq += 1;
-      result = await change('PATCH', session.id, { edit: { ...session.edit }, ...want.patch }, { keepalive: survive, immediate: leaving });
+      session.mine.add(plain(want.patch.body));
+      result = await change('PATCH', session.id, { edit: { ...session.edit }, ...want.patch }, { mine: session.mine, keepalive: survive, immediate: leaving });
     }
     if (result.silent) return { ok: true };
+    if (result.unread) {
+      face(session);
+      return result;
+    }
     if (!result.ok) {
       if (result.gone && !restored && session.parts.text.value !== '') {
         return bringBack(session, { final, keepalive, leaving });
@@ -919,7 +1082,7 @@ export function initMarks() {
         return result;
       }
       session.failed = true;
-      showFieldFailure(session, result, size);
+      showFieldFailure(session, result);
       return result;
     }
     session.failed = false;
@@ -943,10 +1106,10 @@ export function initMarks() {
   // writing in it. What was written is the newest thing said of the mark, so the
   // mark is brought back and the words are put on it; they are never dropped.
   async function bringBack(session, options) {
-    const result = await change('PUT', session.id, {}, { rebase: false, keepalive: options.keepalive, immediate: options.leaving });
+    const result = await change('PUT', session.id, {}, { exact: true, keepalive: options.keepalive, immediate: options.leaving });
     if (!result.ok) {
       session.failed = true;
-      showFieldFailure(session, result, new Blob([session.parts.text.value]).size);
+      showFieldFailure(session, result);
       return result;
     }
     return flush(session, { ...options, restored: true });
@@ -974,32 +1137,89 @@ export function initMarks() {
     return { ok: true, mark: answer.json };
   }
 
-  function showFieldFailure(session, result, size) {
+  // face shows the reader the words another page has written in the mark since,
+  // beside their own, and asks which are to stay. Neither is lost by the choice:
+  // the step it makes is taken back as any other is.
+  function face(session) {
+    session.facing = true;
+    session.failed = true;
+    session.before = asOf(session.id);
+    const said = session.parts.said;
+    const words = document.createElement('span');
+    words.className = 'y-mfield__theirs';
+    words.textContent = known.get(session.id).body;
+    const act = (label, run) => {
+      const element = document.createElement('button');
+      element.type = 'button';
+      element.className = 'y-mfield__retry';
+      element.textContent = label;
+      element.addEventListener('click', run);
+      return element;
+    };
+    said.replaceChildren(
+      strings.theirWords,
+      words,
+      act(strings.useMine, () => close(session)),
+      ' ',
+      act(strings.keepTheirs, () => abandon(session)),
+    );
+    said.setAttribute('role', 'alert');
+    said.hidden = false;
+  }
+
+  // close is the reader saying they are done. Where they have been shown another
+  // page's words it is their choice of their own.
+  function close(session) {
+    if (session.facing) {
+      session.mine.add(plain(session.before.body));
+      session.facing = false;
+      session.failed = false;
+    }
+    return finish(session);
+  }
+
+  const sizeOf = (session) => new Blob([session.parts.text.value]).size;
+
+  function showFieldFailure(session, result) {
     const said = session.parts.said;
     said.textContent = '';
     said.hidden = false;
     said.setAttribute('role', 'alert');
-    said.append(`${fmt(strings.notKept, reason(result, size))} `);
+    said.append(`${fmt(strings.notKept, reason(result, sizeOf(session)))} `);
     const retry = document.createElement('button');
     retry.type = 'button';
     retry.className = 'y-mfield__retry';
     retry.textContent = strings.retry;
+    retry.addEventListener('click', () => flush(session));
     said.append(retry);
   }
 
   function closeNow(session) {
     session.closing = true;
     clearTimeout(session.timer);
-    if (session.note) session.note.hidden = false;
-    session.parts.element.remove();
-    if (field === session) field = null;
-    // The note takes the field's place, in the margin if there is room now.
-    layout.relayout({ retry: true });
+    layout.hold(standing(session), () => {
+      if (session.note) session.note.hidden = false;
+      session.parts.element.remove();
+      if (field === session) field = null;
+      layout.relayout();
+    });
+  }
+
+  // standing is what has to stay where it is in the window when a field in the
+  // text closes: the passage the reader has chosen since, or what they pressed.
+  function standing(session) {
+    if (!session.left) return null;
+    return [getSelection().focusNode, press.on]
+      .map((node) => (node?.nodeType === Node.TEXT_NODE ? node.parentElement : node))
+      .find((element) => element && within(prose, element)) ?? null;
   }
 
   // finish closes the field, unless what was written has not been kept. A field
-  // that is left while it is being finished is finished once.
-  function finish(session) {
+  // that is left while it is being finished is finished once. left says the reader
+  // has gone on to something else, which the closing takes nothing away from: not
+  // the keyboard, not what they have chosen, not their place in the page.
+  function finish(session, { left = false } = {}) {
+    if (!session.finishing) session.left = left;
     session.finishing ??= finishOnce(session).finally(() => {
       session.finishing = null;
     });
@@ -1010,23 +1230,27 @@ export function initMarks() {
     if (session.closing) return;
     const result = await flush(session, { final: true });
     if (!result.ok && !result.gone) {
-      session.parts.text.focus();
+      if (!session.left) session.parts.text.focus();
+      else if (session.facing) status.say(fmt(strings.notKept, reason(result)), { failed: true, action: { label: strings.edit, run: () => session.parts.text.focus() } });
+      else status.say(fmt(strings.notKept, reason(result, sizeOf(session))), { failed: true, action: { label: strings.retry, run: () => finish(session, { left: true }) } });
       return;
     }
+    // A press that is still down may be choosing the next passage, and the text
+    // is not moved under it.
+    if (session.left) await press.over;
     // A mark that was not there any more closed the field on the way.
     if (session.closing) return;
     closeNow(session);
-    const { id, before } = session;
+    const { id, before, made } = session;
     const now = asOf(id);
-    if (now.deleted) {
-      leaveField(session);
-      return;
-    }
-    if (!same(now, before)) {
+    if (!now.deleted && !same(now, before)) {
       const emptied = now.kind === 'highlight';
       did({ id, what: emptied ? strings.whatToHighlight : strings.whatWords, said: emptied ? strings.nowHighlight : strings.kept, before });
+    } else if (!now.deleted && made) {
+      sayWithUndo(made);
     }
-    leaveField(session);
+    if (session.left) readSelection();
+    else leaveField(session);
   }
 
   // leaveField puts the keyboard on what was written, or back on the control the
@@ -1050,15 +1274,14 @@ export function initMarks() {
     // Going back is made only on a mark that is as the field left it: another
     // tab's change since is not written over.
     const result = id && !same(asOf(id), before) ? await restore(id, before) : { ok: true };
-    if (session.note?.isConnected) session.note.hidden = false;
-    session.parts.element.remove();
-    if (field === session) field = null;
-    layout.relayout({ retry: true });
+    closeNow(session);
     const written = before.kind === 'question' ? before : { kind: 'thought', resolved: false };
     if (!result.ok) {
       status.say(result.gone || result.stale ? strings.cannotUndo : fmt(strings.notUndone, reason(result)), { failed: !(result.gone || result.stale) });
     } else if (id && typed.trim() !== '' && typed !== (before.body ?? '')) {
       did({ id, what: strings.whatCancel, said: strings.cancelled, before: { ...written, body: typed } });
+    } else if (session.made) {
+      sayWithUndo(session.made);
     } else {
       status.say(strings.cancelled);
     }
@@ -1087,6 +1310,17 @@ export function initMarks() {
     toolbar.hidden = true;
   }
 
+  // setBar puts one of the two bars at a place in the window, measured from the
+  // box it is positioned in, which a table or a list may be.
+  function setBar(bar, left, top) {
+    const from = bar.offsetParent ?? prose;
+    const box = from.getBoundingClientRect();
+    const text = prose.getBoundingClientRect();
+    const inside = Math.min(Math.max(left, text.left), Math.max(text.right - bar.offsetWidth, text.left));
+    bar.style.setProperty('--bar-left', `${Math.round(inside - box.left - from.clientLeft)}px`);
+    bar.style.setProperty('--bar-top', `${Math.round(top - box.top - from.clientTop)}px`);
+  }
+
   function showToolbar(selection) {
     const range = selection.getRangeAt(0);
     const rects = range.getClientRects();
@@ -1095,20 +1329,19 @@ export function initMarks() {
     const slot = slotFor(prose, range.endContainer);
     if (toolbar.parentNode !== slot.parent || toolbar.nextSibling !== slot.before) slot.parent.insertBefore(toolbar, slot.before);
     toolbar.hidden = false;
-    const box = prose.getBoundingClientRect();
-    const width = toolbar.offsetWidth;
-    const left = Math.min(Math.max(last.right - box.left - width / 2, 0), Math.max(box.width - width, 0));
-    toolbar.style.setProperty('--bar-left', `${Math.round(left)}px`);
-    toolbar.style.setProperty('--bar-top', `${Math.round(last.bottom - box.top + 8)}px`);
+    setBar(toolbar, last.right - toolbar.offsetWidth / 2, last.bottom + 8);
   }
 
   function readSelection() {
     framing = 0;
     const selection = getSelection();
-    if (!selection || selection.isCollapsed || selection.rangeCount === 0 || field) return hideToolbar();
+    if (!selection || selection.isCollapsed || selection.rangeCount === 0) return hideToolbar();
     const got = capture(prose, selection.getRangeAt(0));
     if (!got) return hideToolbar();
     captured = got;
+    // What is chosen is what the keys are for, not a mark the reader was at.
+    const at = focusedMark();
+    if (at && !selection.getRangeAt(0).intersectsNode(at)) at.blur();
     showToolbar(selection);
   }
 
@@ -1174,9 +1407,7 @@ export function initMarks() {
     if (actions.parentNode !== slot.parent || actions.nextSibling !== slot.before) slot.parent.insertBefore(actions, slot.before);
     actions.dataset.for = piece.dataset.mark;
     actions.hidden = false;
-    const box = prose.getBoundingClientRect();
-    actions.style.setProperty('--bar-left', `${Math.round(Math.max(rect.left - box.left, 0))}px`);
-    actions.style.setProperty('--bar-top', `${Math.round(rect.top - box.top - actions.offsetHeight - 6)}px`);
+    setBar(actions, rect.left, rect.top - actions.offsetHeight - 6);
   });
   prose.addEventListener('focusout', (event) => {
     if (actions.hidden) return;
@@ -1277,12 +1508,23 @@ export function initMarks() {
       clearSelection();
       return true;
     }
+    // From an action of a note the keyboard goes back to the note.
+    const note = document.activeElement.closest('.y-mnote');
+    if (note && note !== document.activeElement) {
+      note.querySelector('.y-mnote__more').open = false;
+      note.focus({ preventScroll: true });
+      return true;
+    }
     const container = focusedMark();
     if (container) {
-      const carrier = container.closest('p, li, pre, blockquote, td, th, h1, h2, h3, h4, h5, h6, div');
+      // From a mark the keyboard goes to the paragraph it is in, with the caret
+      // after its words, to go on reading from there.
+      const words = piecesOf(idOfContainer(container)).pop();
+      const carrier = (words ?? container).closest(CARRIER);
       if (carrier && carrier !== prose) {
         carrier.setAttribute('tabindex', '-1');
         carrier.focus({ preventScroll: true });
+        if (words) getSelection().collapse(words, words.childNodes.length);
         return true;
       }
     }

@@ -25,6 +25,7 @@ const SITES = [
   'notes-keep-to-the-box-they-stand-in',
   'a-note-can-be-reached',
   'a-growing-field-moves-the-notes-below-it',
+  'what-the-reader-is-at-stays-where-it-is',
 ];
 
 const script = (needle, replacement, site, file = 'marks-layer.js') => ({ site, script: { file, needle, replacement } });
@@ -359,6 +360,49 @@ await probe.run(async ({ open }) => {
     if (got.inside !== entry.id || got.act !== 'edit') fire('the-keyboard-meets-a-note-after-its-words', `Tab from a note reached ${JSON.stringify(got)}, want the first action of that note`);
     console.log('marks-margin: Tab goes from a mark to its note and to the note\'s first action, as in the text');
     await close();
+  }
+
+  // Pressing a note shows its actions and all its words, and the note that is
+  // pressed, the text and whatever is pressed next do not move for it, in the
+  // margin or in the text. A field opens beside its words, over nothing and under
+  // nothing, however many notes there are.
+  if (runs('what-the-reader-is-at-stays-where-it-is')) {
+    const texts = (page) => page.evaluate(() => [...document.querySelectorAll('.y-prose :is(p, li, h2, h3, h4, pre, table)')].filter((e) => !e.closest('.y-mnote, .y-margin, .y-mfield, .y-mbar')).map((e) => Math.round(e.getBoundingClientRect().top + scrollY)).join());
+    const settle = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done)))));
+    for (const width of [1512, 1000]) {
+      const { page, close } = await open({ width, height: 900 });
+      await lifted(page);
+      const before = await texts(page);
+      const { notes } = await geometry(page);
+      for (const { id, box } of notes) {
+        await page.evaluate((top) => scrollTo({ top: top - 400, behavior: 'instant' }), box.top);
+        const rect = await page.locator(`#mn-${id}`).boundingBox();
+        await page.mouse.click(rect.x + 20, rect.y + 10);
+        await settle(page);
+        const now = await page.locator(`#mn-${id}`).boundingBox();
+        if (!(await page.locator(`#mn-${id} [data-act="edit"]`).isVisible())) fire('what-the-reader-is-at-stays-where-it-is', `at ${width}px a note that is pressed shows no actions`);
+        if (Math.abs(now.y - rect.y) > 1) fire('what-the-reader-is-at-stays-where-it-is', `at ${width}px a note moves ${now.y - rect.y}px when it is pressed`);
+        if ((await texts(page)) !== before) fire('what-the-reader-is-at-stays-where-it-is', `at ${width}px pressing a note moves the text`);
+      }
+      if (width === 1512) {
+        await choose(page, 'Eta passage');
+        await page.keyboard.press('h');
+        await page.waitForSelector('.y-mfield textarea', { timeout: 3000 });
+        await settle(page);
+        const stands = await page.evaluate(() => {
+          const element = document.querySelector('.y-mfield');
+          const box = element.getBoundingClientRect();
+          const words = document.querySelector(`mark[data-mark="${element.dataset.mfield}"]`).getBoundingClientRect();
+          return { from: box.top - words.top, onTop: [8, box.height / 2, box.height - 8].every((y) => element.contains(document.elementFromPoint(box.left + box.width / 2, box.top + y))) };
+        });
+        if (Math.abs(stands.from) > 2 || !stands.onTop) fire('what-the-reader-is-at-stays-where-it-is', `among the notes a field opens ${Math.round(stands.from)}px from its words and is ${stands.onTop ? '' : 'not '}on top, want it beside them and on top`);
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Meta+z');
+        await page.waitForTimeout(300);
+      }
+      await close();
+    }
+    console.log('marks-margin: what the reader presses or writes in stays where it is, and so does the text');
   }
 
   // A box of its own around a note, between it and the text, does not move it.
