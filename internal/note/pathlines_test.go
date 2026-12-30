@@ -69,7 +69,7 @@ func TestEveryNoteOffersItsPathAndLines(t *testing.T) {
 	})
 	routes := http.NewServeMux()
 	handler.Register(routes)
-	recorded := serve(t, routes, http.MethodGet, "/notes/courses/go/a.md", "")
+	recorded := serve(t, routes, "/notes/courses/go/a.md")
 	if recorded.Code != http.StatusOK {
 		t.Fatalf("GET the note = %d, want 200", recorded.Code)
 	}

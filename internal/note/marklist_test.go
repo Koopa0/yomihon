@@ -84,7 +84,7 @@ func TestOpenThoughtsRetainsLostQuestionMarks(t *testing.T) {
 			current = rebuilt.Current()
 			t.Log("YOMIHON_996_LOST_MARK_DRIVER_INVOKED")
 			for _, address := range []string{"/", "/marks"} {
-				page := lostMarkRequest(t, mux, http.MethodGet, address, "", tt.lang)
+				page := lostMarkRequest(t, mux, address, tt.lang)
 				assertLostMarksUnchanged(t, kept, before)
 				marker, warning := "data-index-row", "y-openitem__lost"
 				if address == "/" {
@@ -139,17 +139,14 @@ func inMain(page string) string {
 	return page
 }
 
-func lostMarkRequest(t *testing.T, mux http.Handler, method, address, body, lang string) string {
+func lostMarkRequest(t *testing.T, mux http.Handler, address, lang string) string {
 	t.Helper()
-	req := httptest.NewRequestWithContext(t.Context(), method, address, strings.NewReader(body))
-	if method == http.MethodPost {
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	}
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, address, http.NoBody)
 	req.AddCookie(&http.Cookie{Name: "yomihon_lang", Value: lang}) // #nosec G124 -- synthetic incoming Cookie header; response-cookie security attributes are not transmitted
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
-		t.Fatalf("%s %s status = %d, want 200; body = %q", method, address, w.Code, w.Body.String())
+		t.Fatalf("GET %s status = %d, want 200; body = %q", address, w.Code, w.Body.String())
 	}
 	return w.Body.String()
 }
@@ -206,7 +203,7 @@ func TestOpenThoughtsClassifiesInsideItsCapturedGeneration(t *testing.T) {
 			handler.Register(mux)
 			for _, address := range []string{"/", "/marks"} {
 				reads = 0
-				page := lostMarkRequest(t, mux, http.MethodGet, address, "", "en")
+				page := lostMarkRequest(t, mux, address, "en")
 				got := struct {
 					CapturedTitle, CapturedLink, LaterTitle, Missing bool
 				}{
@@ -316,7 +313,7 @@ func TestOpenThoughtsSortsStoredLocationsBeforeHomeNarrowing(t *testing.T) {
 		{lang: "zh-Hant", count: "6 筆"},
 	} {
 		t.Run(tt.lang, func(t *testing.T) {
-			page := lostMarkRequest(t, mux, http.MethodGet, "/", "", tt.lang)
+			page := lostMarkRequest(t, mux, "/", tt.lang)
 			assertLostMarksUnchanged(t, kept, wantStored)
 			_, block, ok := strings.Cut(page, `data-home-block="marks"`)
 			if !ok {
@@ -337,7 +334,7 @@ func TestOpenThoughtsSortsStoredLocationsBeforeHomeNarrowing(t *testing.T) {
 			if diff := cmp.Diff(want, got); diff != "" {
 				t.Errorf("caught: stored-field Home ordering mismatch (-want +got):\n%s", diff)
 			}
-			all := lostMarkRequest(t, mux, http.MethodGet, "/marks", "", tt.lang)
+			all := lostMarkRequest(t, mux, "/marks", tt.lang)
 			assertLostMarksUnchanged(t, kept, wantStored)
 			if diff := cmp.Diff(6, strings.Count(all, "data-index-row")); diff != "" {
 				t.Errorf("caught: complete stored shelf count mismatch (-want +got):\n%s", diff)

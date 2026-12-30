@@ -58,20 +58,19 @@ func (h *Handler) markedBody(ctx context.Context, body string, n *snapshot.Readi
 		m := &live[i]
 		drawn := noteOf(m, lang)
 		place := mark.Locate(text, places, m)
-		switch {
-		case place.Status == mark.Found:
+		if place.Status == mark.Found {
 			spans = append(spans, drawn.Span(place.Start, place.End))
 			if html := h.noteHTML(ctx, drawn, n.RelPath); html != "" {
 				notes = append(notes, render.Note{At: place.End, HTML: html})
 			}
-		default:
-			drawn.Changed = place.Status == mark.Changed
-			html := h.noteHTML(ctx, drawn, n.RelPath)
-			if slices.Contains(drawnAfter, m.Anchor) {
-				byPlace[m.Anchor] = append(byPlace[m.Anchor], html)
-			} else {
-				tail.WriteString(html)
-			}
+			continue
+		}
+		drawn.Changed = place.Status == mark.Changed
+		html := h.noteHTML(ctx, drawn, n.RelPath)
+		if slices.Contains(drawnAfter, m.Anchor) {
+			byPlace[m.Anchor] = append(byPlace[m.Anchor], html)
+		} else {
+			tail.WriteString(html)
 		}
 	}
 	return render.Overlay(body, spans, notes, tail.String()), byPlace

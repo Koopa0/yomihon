@@ -43,7 +43,7 @@ func TestOpenThoughtsNamesShownPlacesInTheirOwnLanguage(t *testing.T) {
 			fallback = `lang="zh-Hant">第 2 張練習卡</span>`
 		}
 		for _, path := range []string{"/", "/marks"} {
-			page := lostMarkRequest(t, mux, http.MethodGet, path, "", lang)
+			page := lostMarkRequest(t, mux, path, lang)
 			for _, want := range []string{
 				`lang="zh-Hant">Ledger</span>`,
 				`lang="ja">A</span>`,

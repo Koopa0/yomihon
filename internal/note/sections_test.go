@@ -86,22 +86,10 @@ func readerSession(t *testing.T, root string, contract *schema.Contract, configD
 	return routes, kept
 }
 
-func serve(t *testing.T, mux http.Handler, method, target, form string) *httptest.ResponseRecorder {
+func serve(t *testing.T, mux http.Handler, target string) *httptest.ResponseRecorder {
 	t.Helper()
-	body := http.NoBody
-	var reader *strings.Reader
-	if form != "" {
-		reader = strings.NewReader(form)
-	}
-	var request *http.Request
-	if reader != nil {
-		request = httptest.NewRequestWithContext(t.Context(), method, target, reader)
-		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	} else {
-		request = httptest.NewRequestWithContext(t.Context(), method, target, body)
-	}
 	recorder := httptest.NewRecorder()
-	mux.ServeHTTP(recorder, request)
+	mux.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, http.NoBody))
 	return recorder
 }
 
@@ -127,7 +115,7 @@ func TestAReaderWhoLeftAQuestionFindsTheSectionAndTheirThoughtTheNextDay(t *test
 	}
 	day := held[0].At.Format(time.DateOnly)
 
-	page := serve(t, nextDay, http.MethodGet, "/notes/Source.md", "").Body.String()
+	page := serve(t, nextDay, "/notes/Source.md").Body.String()
 	section := page[strings.Index(page, `<h3 data-mark-anchor id="first"`):strings.Index(page, `<h3 data-mark-anchor id="second"`)]
 	for _, want := range []string{
 		// The button, pressed and named as ever, and the question itself with its day.
@@ -184,7 +172,7 @@ func TestTheThoughtDraftOpensOnTheLineBeforeTheAnswerOnlyForASectionHoldingAQues
 		{"the note as a whole", "/thought/Source.md", ""},
 		{"the title's own anchor", "/thought/Source.md?section=source", ""},
 	} {
-		page := serve(t, mux, http.MethodGet, tc.target, "").Body.String()
+		page := serve(t, mux, tc.target).Body.String()
 		markdown := thoughtTemplate(t, page)
 		if got := strings.Contains(markdown, "看答案前，我的想法："); got != (tc.wantLine != "") {
 			t.Errorf("%s: the draft carries the before-the-answer line = %v, want %v:\n%s", tc.name, got, tc.wantLine != "", markdown)
@@ -206,7 +194,7 @@ func TestTheKeptPlaceIsDrawnInTheSectionThatHoldsIt(t *testing.T) {
 	}
 	mux, _ := readerSession(t, root, contract, t.TempDir(), kept)
 
-	page := serve(t, mux, http.MethodGet, "/notes/Source.md", "").Body.String()
+	page := serve(t, mux, "/notes/Source.md").Body.String()
 	if got := strings.Count(page, `data-section-bookmark data-text="你加書籤的地方"></p>`); got != 1 {
 		t.Fatalf("the place is drawn %d times, want once", got)
 	}
@@ -224,7 +212,7 @@ func TestASectionsMarkIsAnAnchorThePageRenders(t *testing.T) {
 	root, contract := sectionVault(t)
 	mux, _ := readerSession(t, root, contract, t.TempDir(), nil)
 
-	page := serve(t, mux, http.MethodGet, "/notes/Source.md", "").Body.String()
+	page := serve(t, mux, "/notes/Source.md").Body.String()
 	anchors := 0
 	for _, part := range strings.Split(page, `data-section-mark data-section-anchor="`)[1:] {
 		anchor, _, _ := strings.Cut(part, `"`)
@@ -249,7 +237,7 @@ func TestAHeadingWithNoWordsHasNoMargin(t *testing.T) {
 	}
 	mux, _ := readerSession(t, root, sectionContract(t), t.TempDir(), nil)
 
-	page := serve(t, mux, http.MethodGet, "/notes/Source.md", "").Body.String()
+	page := serve(t, mux, "/notes/Source.md").Body.String()
 	_, article, _ := strings.Cut(page, `<article`)
 	article, _, _ = strings.Cut(article, `</article>`)
 	if got := strings.Count(article, "data-section-margin"); got != 1 {
@@ -282,7 +270,7 @@ func TestAReaderFolderThatCannotBeWrittenToDrawsNoButtonThatCannotAnswer(t *test
 	t.Cleanup(func() { _ = os.Chmod(root, 0o700) }) //nolint:errcheck // so the folder can be removed
 	mux, _ := readerSession(t, root, contract, t.TempDir(), nil)
 
-	page := serve(t, mux, http.MethodGet, "/notes/Source.md", "").Body.String()
+	page := serve(t, mux, "/notes/Source.md").Body.String()
 	if strings.Contains(page, "data-section-thought") {
 		t.Errorf("the page draws a button to write a thought in a section, and no route can keep it:\n%s", page)
 	}

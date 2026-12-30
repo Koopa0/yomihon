@@ -39,7 +39,7 @@ func marksPage(t *testing.T) (page func() string, mux http.Handler, root, config
 	mux, _ = readerSession(t, root, contract, config, nil)
 	return func() string {
 		t.Helper()
-		got := serve(t, mux, http.MethodGet, "/notes/Marked.md", "")
+		got := serve(t, mux, "/notes/Marked.md")
 		if got.Code != http.StatusOK {
 			t.Fatalf("GET the note = %d", got.Code)
 		}
@@ -140,7 +140,7 @@ func TestAQuestionAboutADrillCardStandsAfterTheCard(t *testing.T) {
 	root := writeNotes(t, comparePairVault())
 	mux, _ := readerSession(t, root, loadHomeContract(t), t.TempDir(), nil)
 	card := sendMark(t, mux, http.MethodPost, "", `{"kind":"question","path":"Writing/Cutover.md","anchor":"slot-pattern-1"}`)
-	body := serve(t, mux, http.MethodGet, "/notes/Writing/Cutover.md", "").Body.String()
+	body := serve(t, mux, "/notes/Writing/Cutover.md").Body.String()
 	_, after, ok := strings.Cut(body, `<article class="y-slotcard"`)
 	if !ok {
 		t.Fatal("the page draws no drill card")
@@ -166,7 +166,7 @@ func TestAMarkWhosePassageChangedIsKeptAfterItsHeading(t *testing.T) {
 	// The reader comes back another day, to a note the author has rewritten.
 	_, contract := sectionVault(t)
 	again, _ := readerSession(t, root, contract, config, nil)
-	body := serve(t, again, http.MethodGet, "/notes/Marked.md", "").Body.String()
+	body := serve(t, again, "/notes/Marked.md").Body.String()
 	if strings.Contains(body, `<mark class="y-mark"`) {
 		t.Fatal("a passage that is gone was drawn on other words")
 	}
