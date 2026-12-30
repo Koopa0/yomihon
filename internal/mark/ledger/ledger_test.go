@@ -214,7 +214,8 @@ func TestCompactionKeepsEveryLiveLine(t *testing.T) {
 
 func TestCompactionRunsOnlyWhenItLeavesHalf(t *testing.T) {
 	t.Parallel()
-	for edits, wantMost := range map[int]int{1: 200 * 400, 200: 2 * 4 << 10} {
+	const compactAt = 4 << 10
+	for _, edits := range []int{1, 200} {
 		dir := vaultDir(t)
 		record(t, open(dir), markEvent("s", "m0", "first"))
 		first, err := os.Stat(dir.Join(fileName))
@@ -223,15 +224,20 @@ func TestCompactionRunsOnlyWhenItLeavesHalf(t *testing.T) {
 		}
 		for i := range 200 {
 			l := open(dir) // a process for each, as the command line is
-			l.compactAt = 4 << 10
+			l.compactAt = compactAt
 			record(t, l, markEvent("s", fmt.Sprintf("m%d", i/edits), strings.Repeat("x", 200)))
 		}
 		last, err := os.Stat(dir.Join(fileName))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if rewritten := !os.SameFile(first, last); rewritten != (edits > 1) || last.Size() > int64(wantMost) {
-			t.Errorf("200 lines, %d to a mark: rewritten %t, and %d bytes in the end", edits, rewritten, last.Size())
+		if edits == 1 && !os.SameFile(first, last) {
+			t.Error("a ledger whose every line is live was rewritten")
+		}
+		// The size alone says this one was: a file system gives a new file the
+		// identity of one just replaced.
+		if edits > 1 && last.Size() > 2*compactAt {
+			t.Errorf("200 lines of one mark take %d bytes in the end, want at most %d", last.Size(), 2*compactAt)
 		}
 	}
 }
