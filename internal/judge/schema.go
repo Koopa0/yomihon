@@ -15,12 +15,9 @@ import (
 // linted.
 //
 // A folder with no rules file declares no type, no field and no enum, so there
-// is nothing to validate a note against and none of these rules runs; the check
-// report says so at its top.
+// is nothing to validate a note against. That a block cannot be read at all is
+// a fact about the file, and is said there too.
 func checkSchema(notes []note, contract *schema.Contract) []Finding {
-	if contract == nil {
-		return nil
-	}
 	return newLintRun(contract).check(notes)
 }
 
@@ -72,7 +69,8 @@ func unmatchedKnowledgeDir(dir string) Finding {
 }
 
 // lintRun is one contract and the values the frontmatter rules read from it
-// that cost a copy or a search to ask for, resolved once for a scan.
+// that cost a copy or a search to ask for, resolved once for a scan. With no
+// contract it judges only whether each note's block can be read.
 type lintRun struct {
 	contract   *schema.Contract
 	unitType   string
@@ -83,6 +81,9 @@ type lintRun struct {
 
 // newLintRun resolves a contract into the run the rules read from.
 func newLintRun(contract *schema.Contract) *lintRun {
+	if contract == nil {
+		return &lintRun{}
+	}
 	definition := contract.Definition()
 	unitType, _ := contract.LessonType()
 	return &lintRun{
@@ -98,8 +99,16 @@ func newLintRun(contract *schema.Contract) *lintRun {
 // governs: those inside its knowledge scope whose file name its scan does not
 // skip.
 func (r *lintRun) check(notes []note) []Finding {
-	scope := r.contract.KnowledgeScope()
 	var out []Finding
+	if r.contract == nil {
+		for i := range notes {
+			if f, unread := unreadFrontmatter(&notes[i]); unread {
+				out = append(out, f)
+			}
+		}
+		return out
+	}
+	scope := r.contract.KnowledgeScope()
 	for i := range notes {
 		n := &notes[i]
 		if scope.Includes(n.path) && !r.contract.SkipsBasename(n.path) {
@@ -115,21 +124,14 @@ func (r *lintRun) check(notes []note) []Finding {
 // the value enums and the structural rules. That order is the tiebreak the
 // stable sort preserves.
 func (r *lintRun) note(n *note) []Finding {
+	if f, unread := unreadFrontmatter(n); unread {
+		return []Finding{f}
+	}
 	if n.noFrontmatter {
-		// The fence that never closes is said whatever the contract thinks of
-		// a note with no block, and in place of "is missing": the block is
-		// there and only its closing line is not, so "is missing" would send
-		// the author to the wrong fault.
-		if n.unclosedFrontmatter {
-			return []Finding{unclosedFrontmatterFinding(n)}
-		}
 		if r.contract.RequiresFrontmatter() {
 			return []Finding{schemaFinding(n, RuleSchemaFrontmatter, "", "", "is missing")}
 		}
 		return nil
-	}
-	if n.badFrontmatter {
-		return []Finding{schemaFinding(n, RuleSchemaFrontmatter, "", "", "is not valid YAML")}
 	}
 
 	var out []Finding
@@ -398,15 +400,26 @@ func unlistedDomainFinding(n *note, domain string) Finding {
 	return f
 }
 
-// unclosedFrontmatterFinding builds the finding for a note whose opening fence
-// nothing closes. It is a reason of schema.frontmatter, whose other two reasons
-// are a block that cannot be read and a note with no block where the contract
-// wants one, and it keeps the identity those two share: one per path. The
-// action is its own, because nothing here is a mismatch with the schema to fix.
-func unclosedFrontmatterFinding(n *note) Finding {
-	f := schemaFinding(n, RuleSchemaFrontmatter, "", "", "opens on line 1 and never closes")
-	f.SuggestedAction = "add the closing --- line, or remove the opening --- if the note has no frontmatter"
-	return f
+// unreadFrontmatter is the finding for a note whose block cannot be read, for
+// either of its reasons, which no rules file decides. A fence that never closes
+// is said in place of "is missing": the block is there and only its closing
+// line is not, so "is missing" would send the author to the wrong fault. Both
+// keep the identity every reason of schema.frontmatter shares, one per path.
+func unreadFrontmatter(n *note) (Finding, bool) {
+	switch {
+	case n.unclosedFrontmatter:
+		f := schemaFinding(n, RuleSchemaFrontmatter, "", "", "opens on line 1 and never closes")
+		f.Evidence = "line 1 is ---, a key follows it, and no later line closes the block"
+		f.SuggestedAction = "add the closing --- line, or remove the opening --- if the note has no frontmatter"
+		return f, true
+	case n.badFrontmatter:
+		f := schemaFinding(n, RuleSchemaFrontmatter, "", "", "is not valid YAML")
+		f.Evidence = "the block between the --- lines could not be read as YAML"
+		f.SuggestedAction = "correct the YAML between the --- lines"
+		return f, true
+	default:
+		return Finding{}, false
+	}
 }
 
 // FrontmatterLinter reports what the check command would say about a note's
@@ -414,18 +427,14 @@ func unclosedFrontmatterFinding(n *note) Finding {
 // The contract is resolved once for many notes, and a note is read from its
 // own bytes, because this parse walks the YAML nodes to see a key written
 // twice, and for its frontmatter alone, because those rules read nothing of
-// the body. The zero value, which is what a folder no
-// contract governs gets, says nothing about any note.
+// the body. In a folder no contract governs it says only that a block cannot be
+// read. The zero value says nothing about any note.
 type FrontmatterLinter struct {
 	run *lintRun
 }
 
-// NewFrontmatterLinter resolves the contract. A nil contract yields the zero
-// linter.
+// NewFrontmatterLinter resolves the contract, or nil for a folder with none.
 func NewFrontmatterLinter(contract *schema.Contract) FrontmatterLinter {
-	if contract == nil {
-		return FrontmatterLinter{}
-	}
 	return FrontmatterLinter{run: newLintRun(contract)}
 }
 

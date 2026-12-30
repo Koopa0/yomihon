@@ -100,7 +100,9 @@ A folder with **no rules file** is read, not refused, unless a rules file lies a
 because nothing declared anything to withhold, and the report says so first:
 `No rules file in this folder: nothing is withheld. The checks that need note
 types did not run.` The frontmatter rules are those checks, so a quiet report
-over such a folder says nothing about frontmatter. The course and index rules do
+over such a folder says of frontmatter only that every note's could be read: a
+block that is not valid YAML, or never closes, is still reported as
+`schema.frontmatter`. The course and index rules do
 run, by the built-in type names `course` and `study-path`, `index`, `moc` and
 `map`, and `unit` and `lesson`. The `json` format carries no such line, since a
 program reads each of its lines as a finding.

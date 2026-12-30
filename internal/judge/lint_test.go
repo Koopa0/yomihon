@@ -12,17 +12,30 @@ import (
 	"github.com/koopa0/yomihon/internal/schema"
 )
 
-// TestLintFrontmatterWithoutAContractSaysNothing covers the case the reading
-// pages reach that the command never does: a folder with no contract, or one
-// whose contract could not be read. There is no vocabulary to judge against,
-// so there is nothing to report — and reporting nothing is different from
-// reporting that the note is clean, which is the caller's distinction to make.
-func TestLintFrontmatterWithoutAContractSaysNothing(t *testing.T) {
+// A folder with no contract has no vocabulary to judge a note against, so
+// nothing is said of what a block declares. A block that cannot be read is a
+// fact about the file, and is said.
+func TestLintFrontmatterWithoutAContractSaysOnlyWhatCannotBeRead(t *testing.T) {
 	t.Parallel()
-
-	got := lintFrontmatter("Concepts/golang/Bad.md", []byte("---\ntype: bogus\n---\n\nbody\n"), nil)
-	if len(got) != 0 {
-		t.Errorf("lintFrontmatter(nil contract) = %v, want nothing said", got)
+	for _, tt := range []struct {
+		name, data string
+		want       []string
+	}{
+		{"a type no rules know", "---\ntype: bogus\n---\n\nbody\n", nil},
+		{"no frontmatter", "# A note\n", nil},
+		{"not YAML", "---\ntitle: Notes: a colon breaks YAML\n---\n\nbody\n", []string{"frontmatter is not valid YAML"}},
+		{"never closes", "---\ntitle: Notes\n\nbody\n", []string{"frontmatter opens on line 1 and never closes"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var got []string
+			for _, f := range lintFrontmatter("blog/note.md", []byte(tt.data), nil) {
+				got = append(got, f.Message)
+			}
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("lintFrontmatter(nil contract) (-want +got):\n%s", diff)
+			}
+		})
 	}
 }
 
