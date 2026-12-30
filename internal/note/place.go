@@ -58,6 +58,7 @@ type resolvedPlaces struct {
 	// words are first asked for.
 	anchors map[string]resolvedPlace
 	html    string
+	text    string
 	// title is the anchor the title inherited from an opening heading, if any.
 	title string
 }
@@ -105,7 +106,10 @@ func (p *placeResolver) text(rel string) string {
 		return ""
 	}
 	p.render(rel, n)
-	return render.TextContent(n.html)
+	if n.text == "" {
+		n.text = render.TextContent(n.html)
+	}
+	return n.text
 }
 
 func (p *placeResolver) render(rel string, n *resolvedPlaces) {
