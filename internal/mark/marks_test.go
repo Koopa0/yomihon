@@ -480,6 +480,9 @@ func TestAChangeKeepsWhatAnotherComputerWroteMeanwhile(t *testing.T) {
 			if read := r.read(page.ID); answered.Body != read.Body || answered.Deleted != read.Deleted || answered.Deleted {
 				t.Errorf("the change was answered %q, deleted %v; the reader now has %q", answered.Body, answered.Deleted, read.Body)
 			}
+			if drawn, err := r.vaultMarks.All(); err != nil || len(drawn) != 1 || drawn[0].Body != answered.Body {
+				t.Errorf("the pages draw %v, %v; want the newest value alone, %q", drawn, err, answered.Body)
+			}
 			r.do(http.StatusOK, http.MethodPatch, "/mark/"+page.ID, fields{"seen": answered.Seen, "body": "from there on"})
 			if got := r.read(page.ID).Body; got != "from there on" {
 				t.Errorf("a change on top of the answer reads %q", got)

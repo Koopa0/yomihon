@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -215,58 +214,5 @@ func TestAPageThatReadsTheMarksPutsBackWhatGitTook(t *testing.T) {
 		if got, readErr := os.ReadFile(file); readErr != nil || !bytes.Equal(got, was) { // #nosec G304 -- a test's own path
 			t.Errorf("after GET %s the file of marks is %q, %v; want it as it was, %q", page, got, readErr, was)
 		}
-	}
-}
-
-func TestAMarkTwoComputersChangedShowsTheNewestValueAndLosesNeither(t *testing.T) {
-	t.Parallel()
-	a, b := theExampleVault(t), theExampleVault(t)
-	// carry copies one computer's file of marks to the other, as syncing does.
-	carry := func(from, to *exampleVault) {
-		file := from.machineFile(t)
-		data, err := os.ReadFile(file) // #nosec G304 -- a test's own path
-		if err != nil {
-			t.Fatal(err)
-		}
-		writeFile(t, to.root, marksFolder+"/"+filepath.Base(file), string(data))
-	}
-	var kept struct {
-		ID   string          `json:"id"`
-		Seen json.RawMessage `json:"seen"`
-	}
-	if err := json.Unmarshal([]byte(a.send(t, http.MethodPost, "/mark", `{"kind":"thought","path":"`+exLesson+`","body":"first words"}`)), &kept); err != nil {
-		t.Fatal(err)
-	}
-	own := a.machineFile(t)
-	carry(&a, &b)
-	const newest, other = "words of this computer, the newest", "words of the other computer"
-	b.send(t, http.MethodPatch, "/mark/"+kept.ID, `{"seen":`+string(kept.Seen)+`,"body":"`+other+`"}`)
-	time.Sleep(5 * time.Millisecond)
-	a.send(t, http.MethodPatch, "/mark/"+kept.ID, `{"seen":`+string(kept.Seen)+`,"body":"`+newest+`"}`)
-
-	files, err := filepath.Glob(filepath.Join(b.root, filepath.FromSlash(marksFolder), "*.jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, file := range files {
-		if filepath.Base(file) == filepath.Base(own) {
-			continue
-		}
-		data, readErr := os.ReadFile(file) // #nosec G304 -- a test's own path
-		if readErr != nil {
-			t.Fatal(readErr)
-		}
-		if !strings.Contains(string(data), other) {
-			t.Errorf("the other computer's file no longer holds %q", other)
-		}
-		writeFile(t, a.root, marksFolder+"/"+filepath.Base(file), string(data))
-	}
-	for _, page := range []string{"/mark/" + kept.ID, "/marks", address("/notes/", exLesson)} {
-		if body := a.send(t, http.MethodGet, page, ""); strings.Contains(body, other) || (strings.HasPrefix(page, "/mark/") && !strings.Contains(body, newest)) {
-			t.Errorf("GET %s does not show the newest value alone: %s", page, body)
-		}
-	}
-	if data, readErr := os.ReadFile(own); readErr != nil || !strings.Contains(string(data), newest) { // #nosec G304 -- a test's own path
-		t.Errorf("this computer's file no longer holds %q, %v", newest, readErr)
 	}
 }

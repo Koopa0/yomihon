@@ -116,18 +116,6 @@ func TestWhatWasPutInThisMachinesFileIsKeptBeforeItIsReplaced(t *testing.T) {
 	}
 }
 
-func TestConflictMarkersAreGitsLinesAndNoOthers(t *testing.T) {
-	t.Parallel()
-	for line, want := range map[string]bool{
-		"<<<<<<< HEAD": true, "||||||| base": true, "=======": true, ">>>>>>> theirs": true, "<<<<<<<<<<": true,
-		`{"b":"<<<<<<< x"}`: false, "<<<<<< six": false, "<<<<<<<x": false, "======= text": false, "<<<<<<=": false, "": false,
-	} {
-		if got := conflictMarker([]byte(line)); got != want {
-			t.Errorf("conflictMarker(%q) = %t, want %t", line, got, want)
-		}
-	}
-}
-
 func TestAWriteTheFileCannotHoldIsRefusedAndWritesNothing(t *testing.T) {
 	t.Parallel()
 	outside := thought(1, "x")

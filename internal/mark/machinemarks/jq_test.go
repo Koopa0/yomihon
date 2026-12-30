@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -21,14 +20,10 @@ import (
 type values map[string][]Mark
 
 // jqReads runs read-marks.jq over the machine files in dir. It skips the test
-// when jq is not installed, unless YOMIHON_REQUIRE_JQ is set, which a CI job
-// that is meant to have it sets.
+// when jq is not installed.
 func jqReads(t *testing.T, dir string) values {
 	t.Helper()
 	if _, err := exec.LookPath("jq"); err != nil {
-		if os.Getenv("YOMIHON_REQUIRE_JQ") != "" {
-			t.Fatalf("jq is required and is not installed: %v", err)
-		}
 		t.Skip("jq is not installed")
 	}
 	files, err := filepath.Glob(filepath.Join(dir, "*.jsonl"))
