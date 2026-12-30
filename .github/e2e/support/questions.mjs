@@ -1,6 +1,5 @@
-// The questions about whole places that the server keeps, as a probe asks after
-// them from outside a page: the marks page says which marks there are, and each
-// is asked for by its id.
+// The questions about whole places that the server keeps: the marks page says
+// which marks there are, and each is asked for by its id.
 import { baseUrl as BASE } from './base.mjs';
 
 async function answered(method, address, body) {
@@ -8,7 +7,7 @@ async function answered(method, address, body) {
     method,
     ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
   });
-  if (!response.ok) throw new Error(`BROKEN: ${method} ${address} answered ${response.status}: ${await response.text()}`);
+  if (!response.ok) throw new Error(`${method} ${address} answered ${response.status}: ${await response.text()}`);
   return response;
 }
 

@@ -1,7 +1,5 @@
-// What the probes of the per-note reading position share: the key the browser
-// keeps places under, what a place looks like, and the waits that tell a probe
-// the page has stopped moving or the browser has written. A probe never reads
-// the module's own state, only what the browser holds and where the window is.
+// Where the window is, the places the browser keeps, and the waits for a page to
+// stop moving or for the browser to have written.
 import { performance } from 'node:perf_hooks';
 
 import { arrived } from './arrival.mjs';
@@ -40,10 +38,8 @@ export const storedPlaces = (page) =>
     return raw === null ? null : JSON.parse(raw);
   }, KEY);
 
-// waitForPlace polls until the storage holds a place for the note at path, and
-// answers it. A place the browser has not written yet is not a failure of the
-// page, so the wait is the probe's, not the page's: the page is allowed its
-// debounce.
+// waitForPlace answers the place kept for the note at path, once the page has
+// written it, or null where it never does.
 export async function waitForPlace(page, path, { timeout = 4000, changedFrom = null } = {}) {
   const deadline = performance.now() + timeout;
   for (;;) {
@@ -59,7 +55,7 @@ export async function waitForPlace(page, path, { timeout = 4000, changedFrom = n
 // waits for the page to have been placed and to have stopped moving.
 export async function openNote(page, base, note, { hash = '' } = {}) {
   const response = await page.goto(`${base}${note}${hash}`, { waitUntil: 'load' });
-  if (response?.status() !== 200) throw new Error(`BROKEN: ${note} answered ${response?.status()}, want 200`);
+  if (response?.status() !== 200) throw new Error(`${note} answered ${response?.status()}, want 200`);
   await arrived(page);
   await settled(page);
   await frames(page);
