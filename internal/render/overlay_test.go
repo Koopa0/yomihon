@@ -136,6 +136,30 @@ func TestOverlayPutsANoteAfterTheBlockThatHoldsTheEndOfTheWords(t *testing.T) {
 			words:    "beta",
 			want:     `<div class="callout-body">Alpha ` + testFirst + `beta</mark>N</div>`,
 		},
+		{
+			name:     "the title of a fold: after the fold, which may be closed",
+			fragment: `<details><summary><span>Alpha beta</span></summary><p>Body.</p></details><p>Next.</p>`,
+			words:    "beta",
+			want:     `<details><summary><span>Alpha ` + testFirst + `beta</mark></span></summary><p>Body.</p></details>N<p>Next.</p>`,
+		},
+		{
+			name:     "the title of a fold, in a block of its own",
+			fragment: `<details><summary><div>Alpha beta</div></summary><p>Body.</p></details>`,
+			words:    "beta",
+			want:     `<details><summary><div>Alpha ` + testFirst + `beta</mark></div></summary><p>Body.</p></details>N`,
+		},
+		{
+			name:     "the body of a fold: with the words, inside",
+			fragment: `<details><summary>Title</summary><p>Alpha beta</p>tail</details>`,
+			words:    "beta",
+			want:     `<details><summary>Title</summary><p>Alpha ` + testFirst + `beta</mark></p>Ntail</details>`,
+		},
+		{
+			name:     "words that stand in a fold directly: at its end, inside",
+			fragment: `<details><summary>Title</summary>Alpha beta</details><p>Next.</p>`,
+			words:    "beta",
+			want:     `<details><summary>Title</summary>Alpha ` + testFirst + `beta</mark>N</details><p>Next.</p>`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
