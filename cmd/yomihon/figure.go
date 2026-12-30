@@ -38,7 +38,6 @@ const confirmDigits = 8
 // language choice to follow, and the one variable the product reads is the
 // port. Collected here so the words can be reviewed and changed in one place.
 const (
-	figureUsageFmt         = "usage: yomihon %s [--root <dir>] <path>"
 	figureNeedsTerminal    = "approve-figure needs a person at a terminal, and its input or output is not one; nothing was approved"
 	figureNoConfigDir      = "this environment names no configuration directory, so there is nowhere to keep an approval"
 	figureNotAFigure       = "%s is not a figure: a figure is the .html file as the vault spells it, relative to its root"
@@ -152,34 +151,21 @@ func runFigureCommand(ctx context.Context, command string, args []string, stdio 
 // with slashes, and composed to NFC the way the document route composes the
 // address it is asked for.
 func figureArgs(command string, args []string) (root, rel string, err error) {
-	usage := fmt.Errorf(figureUsageFmt, command)
-	var positionals, roots []string
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		switch {
-		case arg == "--root" && i+1 < len(args):
-			roots = append(roots, args[i+1])
-			i++
-		case strings.HasPrefix(arg, "--root="):
-			roots = append(roots, strings.TrimPrefix(arg, "--root="))
-		case strings.HasPrefix(arg, "-"):
-			return "", "", usage
-		default:
-			positionals = append(positionals, arg)
-		}
+	parsed, err := parseCommandArgs(args)
+	if err == nil {
+		err = parsed.only(command, "--root")
 	}
-	root = "."
-	if len(roots) > 0 {
-		root = roots[0]
+	if err != nil {
+		return "", "", err
 	}
-	if len(positionals) != 1 || len(roots) > 1 || root == "" {
-		return "", "", usage
+	if len(parsed.positionals) != 1 {
+		return "", "", fmt.Errorf("%s takes exactly one path", command)
 	}
-	rel = vault.NormalizeNFC(filepath.ToSlash(positionals[0]))
+	rel = vault.NormalizeNFC(filepath.ToSlash(parsed.positionals[0]))
 	if !fs.ValidPath(rel) || !figure.Is(rel) {
-		return "", "", fmt.Errorf(figureNotAFigure, positionals[0])
+		return "", "", fmt.Errorf(figureNotAFigure, parsed.positionals[0])
 	}
-	return root, rel, nil
+	return parsed.folder(), rel, nil
 }
 
 // approveFigure finds the figure the way the reading server does, reads it

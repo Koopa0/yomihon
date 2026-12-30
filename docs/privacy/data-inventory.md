@@ -175,7 +175,8 @@ installed.
   look-alike of the solidus is read as a slash. A letter of another script that
   only looks like a Latin one, such as Cyrillic `Р`, is not recognised. Plain
   words that only share a withheld note's file name are the author's own and
-  are listed as written. A location
+  are listed as written. A heading is looked up on the page without the
+  withheld notes it embeds, so nothing they hold shows in an anchor. A location
   whose note or heading is gone is listed with its anchor left empty, since
   nothing is left to check the heading's words against; its path is the
   string recorded when the mark was made, which can name a note since renamed
@@ -211,7 +212,8 @@ installed.
   everything the command is about to write, before it is written: a mark whose
   note is under a `never_egress_dirs` directory is left out whole, and so is one
   whose note's title, section, chosen words or the reader's own words link to
-  withheld ground or spell a withheld directory and a slash, as above. Every
+  withheld ground or spell a withheld directory and a slash, as above, or whose
+  chosen words are found only in a withheld note its own note embeds. Every
   value of a mark is asked: if one is withheld, the mark is left out whole, so
   the public side of a conflict does not reveal that a withheld one was there.
   Nothing says how much was left out, and the rules file is looked at again
@@ -233,7 +235,8 @@ installed.
   nothing. What is copied is meant to be pasted somewhere else, so a note under a
   `never_egress_dirs` directory is refused by all three, its page draws no
   control for it, and the copy of the whole list leaves its marks out and says
-  so. A folder whose rules declare no `[privacy]` that can be read hands out
+  so. The words of a withheld note that a readable one embeds are held back the
+  same way. A folder whose rules declare no `[privacy]` that can be read hands out
   nothing; a folder with no rules file withholds nothing. The gate is the note:
   unlike the export, it does not look for a withheld name inside the words of a
   note that may be copied, which are the words on the reader's own screen.

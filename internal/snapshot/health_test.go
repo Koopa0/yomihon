@@ -119,14 +119,14 @@ func TestHealthSchemaFaults(t *testing.T) {
 	}
 	health := gen.Health()
 	want := []HealthNoteFindings{
-		{Note: ref("10", "Concepts/10.md"), Severity: judge.SeverityError},
 		{Note: ref("Nine", "Concepts/9.md"), Severity: judge.SeverityError},
+		{Note: ref("10", "Concepts/10.md"), Severity: judge.SeverityError},
 	}
 	if diff := cmp.Diff(want, health.SchemaFaults, cmpopts.IgnoreFields(HealthNoteFindings{}, "Count")); diff != "" {
 		t.Errorf("SchemaFaults (-want +got):\n%s", diff)
 	}
-	if len(health.SchemaFaults) == 2 && health.SchemaFaults[0].Count != len(found) {
-		t.Errorf("the row counts %d findings, want %d", health.SchemaFaults[0].Count, len(found))
+	if len(health.SchemaFaults) == 2 && health.SchemaFaults[1].Count != len(found) {
+		t.Errorf("the row counts %d findings, want %d", health.SchemaFaults[1].Count, len(found))
 	}
 	if got := health.FrontmatterUnreadable; len(got) != 1 || got[0].Note != ref("broken", "Concepts/broken.md") {
 		t.Errorf("FrontmatterUnreadable = %+v, want the note whose block does not parse", got)

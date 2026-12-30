@@ -114,6 +114,7 @@ based_on:
  - "[[Source#^Quote-1]]"
  - "[[Source^quote-1|A repeat]]"
  - "[[Source#Part 2#Methods]]"
+ - "[[Source#part-2 # methods|A repeat]]"
  - "[[Source#Source#Part 2]]"
  - "[[Source#` + "\u1e99" + `]]"
  - "[[Source#` + "Y\u030a" + `|A repeat]]"

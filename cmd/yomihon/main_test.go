@@ -19,6 +19,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/koopa0/yomihon/internal/judge"
 	"github.com/koopa0/yomihon/internal/mark"
 	"github.com/koopa0/yomihon/internal/schema"
 )
@@ -172,7 +173,7 @@ func TestServeReadsTheFolderNamedOrTheOneItStandsIn(t *testing.T) {
 		{[]string{"--", "-notes"}, "-notes"},
 		{[]string{"--root", ""}, ""},
 		{[]string{"--root"}, ""},
-		{[]string{"--root=first", "--root=second"}, ""},
+		{[]string{"--root=first", "--root=second"}, "second"},
 		{[]string{"--root=first", "second"}, ""},
 		{[]string{"first", "second"}, ""},
 		{[]string{"--all"}, ""},
@@ -212,12 +213,12 @@ func TestTheConfigurationIsCheckedBeforeServing(t *testing.T) {
 
 func TestAPersonIsGivenTextAndAProgramJSON(t *testing.T) {
 	t.Parallel()
-	machine, person := formatJSON, formatHuman
+	machine, person := judge.FormatJSON, judge.FormatHuman
 	for _, tt := range []struct {
-		named    *outputFormat
+		named    *judge.Format
 		terminal bool
-		want     outputFormat
-	}{{&machine, true, formatJSON}, {&person, false, formatHuman}, {nil, true, formatHuman}, {nil, false, formatJSON}} {
+		want     judge.Format
+	}{{&machine, true, judge.FormatJSON}, {&person, false, judge.FormatHuman}, {nil, true, judge.FormatHuman}, {nil, false, judge.FormatJSON}} {
 		if got := resolveFormat(tt.named, tt.terminal); got != tt.want {
 			t.Errorf("resolveFormat(%v, %t) = %v, want %v", tt.named, tt.terminal, got, tt.want)
 		}

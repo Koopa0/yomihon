@@ -36,8 +36,10 @@ type Planned struct {
 // private note must not soften a public broken link, while the reading page
 // harvests from all of them.
 func NewPlanned(body string, contract *schema.Contract) Planned {
+	marks := plannedMarksFrom(contract)
+	facts := inspectBody(body, marks.heading)
 	set := Planned{names: make(map[string]bool)}
-	set.add(extractPlannedNamesWith(body, plannedMarksFrom(contract)))
+	set.add(extractPlannedNames(body, marks, &facts))
 	return set
 }
 
@@ -74,6 +76,8 @@ func (p Planned) Has(target string) bool {
 type Citation struct {
 	// Target is the name the link resolves by.
 	Target string
+	// Embed says the link draws what it names into the page.
+	Embed bool
 	// Owed says the link sits in a section a gap heading opens, which tracks it
 	// as owed rather than broken.
 	Owed bool
@@ -85,12 +89,12 @@ type Citation struct {
 // the default marks. It leaves out what LinkTargets leaves out.
 func Cited(body string, contract *schema.Contract) (names []Citation, paths []string) {
 	facts := inspectBody(body, plannedMarksFrom(contract).heading)
-	links := extractWikilinksFrom(body, 1, &facts)
+	links := extractWikilinks(body, 1, &facts)
 	names = make([]Citation, len(links))
 	for i, link := range links {
-		names[i] = Citation{Target: link.target, Owed: link.underGapHeading}
+		names[i] = Citation{Target: link.target, Embed: link.embed, Owed: link.underGapHeading}
 	}
-	refs, _, _ := extractReferencesFrom(body, 1, facts.comments)
+	refs, _, _ := extractReferences(body, 1, facts.comments)
 	for _, ref := range refs {
 		if !ref.code && ref.target != "" {
 			paths = append(paths, ref.target)
@@ -141,7 +145,8 @@ func Standing(c Citation, idx *graph.Index, planned Planned, titled bool) LinkSt
 // author took back, and a bare anchor names no note. It is what an egress gate
 // reads links with; Cited is the same reading for the pages.
 func LinkTargets(body string) []string {
-	links := extractWikilinks(body, 1)
+	facts := inspectBody(body, nil)
+	links := extractWikilinks(body, 1, &facts)
 	targets := make([]string, len(links))
 	for i, link := range links {
 		targets[i] = link.target

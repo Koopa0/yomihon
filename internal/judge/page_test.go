@@ -41,7 +41,7 @@ func TestTheCheckAndThePageReadOneSetOfLinks(t *testing.T) {
 }
 
 // TestBlockAddresses holds the three that read a block's address to one answer:
-// the check, the excerpt a note embeds, and the anchor on the page.
+// a link, the excerpt a note embeds, and the anchor on the page.
 func TestBlockAddresses(t *testing.T) {
 	t.Parallel()
 
@@ -60,12 +60,13 @@ func TestBlockAddresses(t *testing.T) {
 		"Before `\n%%an aside%%\na paragraph ^probe\n%%another%%\nAfter `\n":            false,
 		"Before `\n\ue000\na paragraph ^probe\n\ue001\nAfter `\n":                       false,
 	} {
-		addresses := parseNoteWithMarks("Notes/Target.md", []byte(body), defaultPlannedMarks()).blockAddresses
+		target := fragmentNotes{"Notes/Target.md": {body: body}}
+		gap := render.New(graph.BuildFromNotes(nil, nil), target, target, target).LinkGap("Notes/Target.md", graph.Wikilink{Block: "probe"})
 		_, excerpt := render.Excerpt(body, "^probe")
 		drawn := page().HTML("Notes/Target.md", "Target", body, wording.En).HTML
-		got := []bool{slices.Contains(addresses, "^probe"), excerpt, strings.Contains(drawn, `<span id="^probe">`)}
+		got := []bool{gap == nil, excerpt, strings.Contains(drawn, `<span id="^probe">`)}
 		if !slices.Equal(got, []bool{addressed, addressed, addressed}) {
-			t.Errorf("%q is addressed by check, excerpt, page = %v, want %v\n%s", body, got, addressed, drawn)
+			t.Errorf("%q is addressed by link, excerpt, page = %v, want %v\n%s", body, got, addressed, drawn)
 		}
 	}
 }

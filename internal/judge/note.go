@@ -33,8 +33,8 @@ type note struct {
 	// TOML, which nothing reads.
 	tomlFrontmatter bool
 
-	// body is the captured, frontmatter-free source a heading path asks the
-	// renderer to read. Frontmatter-only lint does not retain or inspect it.
+	// body is the captured, frontmatter-free source a link's address is looked
+	// up in. Frontmatter-only lint does not retain or inspect it.
 	body string
 
 	// title is the title the page shows, the body's first level-1 heading or
@@ -61,15 +61,6 @@ type note struct {
 	unusedDefinitions []linkDefinition
 	plannedNames      []string
 	calloutTitles     []calloutTitle
-
-	// sectionAnchors, excerptSectionAnchors, and blockAddresses are what this
-	// note's body answers a fragment with: the folded ids of every heading a
-	// link could be sent to, the ids the excerpt scan cuts a transclusion to,
-	// and the extracted, folded "^name" block addresses, collected through
-	// the same grammar and structural exclusions the reading page uses.
-	sectionAnchors        map[string]bool
-	excerptSectionAnchors map[string]bool
-	blockAddresses        []string
 
 	// sequence is the note's declared course structure, read by the one grammar
 	// navigation reads, so what a course lists is one answer rather than two
@@ -106,28 +97,16 @@ func (v fmValue) present() bool {
 	return v.scalar != ""
 }
 
-// parseNoteWithMarks splits a file's leading frontmatter and reads it and the
-// body into the note model, the body against the heading and inline marks the
-// rules file declared. A file with no frontmatter block is legal. A block that
-// is present but does not parse — or that a stricter reading rejects, such as a
-// mapping with a repeated key — yields a note flagged bad, reported as one
-// fault rather than a cascade of "field missing" for fields sitting above it.
-func parseNoteWithMarks(rel string, data []byte, marks plannedMarks) note {
-	return readNote(rel, data, &marks)
-}
-
-// parseFrontmatter is parseNoteWithMarks for a reader that judges the
-// frontmatter and never looks at the body. It leaves every body field empty,
-// because that extraction is most of the cost of a parse and none of a
-// frontmatter verdict, and fills the rest with the code parseNoteWithMarks
-// runs, so the frontmatter, its flags and its typed fields cannot differ.
-func parseFrontmatter(rel string, data []byte) note {
-	return readNote(rel, data, nil)
-}
-
-// readNote is the one parse behind both. It extracts the body only when it is
-// given the marks to extract it against; nil reads the frontmatter alone.
-func readNote(rel string, data []byte, marks *plannedMarks) note {
+// parseNote splits a file's leading frontmatter and reads it and the body into
+// the note model, the body against the heading and inline marks the rules file
+// declared. A file with no frontmatter block is legal. A block that is present
+// but does not parse, or that a stricter reading rejects, such as a mapping with
+// a repeated key, yields a note flagged bad, reported as one fault rather than a
+// cascade of "field missing" for fields sitting above it.
+//
+// Without marks the frontmatter is read alone, for a caller that judges nothing
+// else: the body is most of the cost of a parse.
+func parseNote(rel string, data []byte, marks *plannedMarks) note {
 	parsed, doc := vault.ParseWithTree(rel, data)
 	n := note{path: rel}
 	if marks != nil {
@@ -135,12 +114,11 @@ func readNote(rel string, data []byte, marks *plannedMarks) note {
 		n.body = body
 		n.title, _ = graph.WrittenTitle(parsed)
 		facts := inspectBody(body, marks.heading)
-		n.wikilinks = extractWikilinksFrom(body, parsed.BodyLine, &facts)
-		n.pathRefs, n.images, n.unusedDefinitions = extractReferencesFrom(body, parsed.BodyLine, facts.comments)
-		n.plannedNames = extractPlannedNamesFrom(body, *marks, &facts)
-		n.calloutTitles = extractCalloutTitlesFrom(body, parsed.BodyLine, facts.comments)
+		n.wikilinks = extractWikilinks(body, parsed.BodyLine, &facts)
+		n.pathRefs, n.images, n.unusedDefinitions = extractReferences(body, parsed.BodyLine, facts.comments)
+		n.plannedNames = extractPlannedNames(body, *marks, &facts)
+		n.calloutTitles = extractCalloutTitles(body, parsed.BodyLine, facts.comments)
 		n.sequence = sequence.Parse(body, parsed.BodyLine)
-		n.sectionAnchors, n.excerptSectionAnchors, n.blockAddresses = anchorSurfaceFrom(body, facts.comments)
 	}
 	if !parsed.HasFrontmatter {
 		n.noFrontmatter = true

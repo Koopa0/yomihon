@@ -1,12 +1,12 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/koopa0/yomihon/internal/egress"
@@ -14,28 +14,21 @@ import (
 	"github.com/koopa0/yomihon/internal/schema"
 )
 
-// The front end of the three adjudicating commands — check, coverage and
-// exists. It reads the words typed after the command, decides which folder to
-// judge, hands the engine already-resolved options, and turns what comes back
-// into stdout bytes, stderr sentences and a process exit code.
-//
-// It lives here rather than in the engine because this is where the usage
-// strings live, and a parser that disagrees with the usage string it is
-// documented by fails nowhere. The engine keeps the judging and the frozen
-// output; every word that is only a word because a person typed it at a shell —
-// the flag spellings, the working directory, the paragraph after a refusal —
-// belongs to the binary.
+// The front end of the three adjudicating commands: check, coverage and exists.
+// It reads the words typed after the command, hands the check resolved options,
+// and turns what comes back into output, a sentence and an exit code.
 
-// commandArgs holds the common flags parsed from a serve, check, coverage, or exists
-// invocation and the positionals owned by that invocation.
+// commandArgs is what one command line says, whichever command it is for. A flag
+// with one value that is given twice keeps the last.
 type commandArgs struct {
-	root string
-	// serve refuses repeated roots; the adjudicating commands keep the last.
-	rootCount int
-	format    *outputFormat
-	all       bool
-	deny      []string
-	baseline  string
+	// given is every flag as it was met, for a command to refuse one that is
+	// not its own.
+	given    []string
+	root     string
+	format   *judge.Format
+	all      bool
+	deny     []string
+	baseline string
 	// adopt is the path a vault had before it moved; only marks takes it.
 	adopt string
 	// export is the flag only marks takes, which prints the reader's own words.
@@ -61,20 +54,14 @@ func runCommand(
 	if err = validateCommandArgs(command, &parsed); err != nil {
 		return commandError(stderr, err)
 	}
-	if parsed.root == "" {
-		parsed.root, err = os.Getwd()
-		if err != nil {
-			return commandError(stderr, fmt.Errorf("resolve working directory: %w", err))
-		}
-	}
-	format := engineFormat(resolveFormat(parsed.format, stdoutIsTerminal))
+	root, format := parsed.folder(), resolveFormat(parsed.format, stdoutIsTerminal)
 
 	var payload egress.Payload
 	var exit int
 	switch command {
 	case "check":
 		payload, exit, err = judge.RunCheck(ctx, &judge.CheckOptions{
-			Root:     parsed.root,
+			Root:     root,
 			Paths:    parsed.positionals,
 			All:      parsed.all,
 			Deny:     parsed.deny,
@@ -82,10 +69,10 @@ func runCommand(
 			Format:   format,
 		})
 	case "coverage":
-		payload, exit, err = judge.RunCoverage(ctx, &judge.CoverageOptions{Root: parsed.root, Format: format})
+		payload, exit, err = judge.RunCoverage(ctx, &judge.CoverageOptions{Root: root, Format: format})
 	case "exists":
 		payload, exit, err = judge.RunExists(ctx, &judge.ExistsOptions{
-			Root: parsed.root, Name: parsed.positionals[0], Format: format,
+			Root: root, Name: parsed.positionals[0], Format: format,
 		})
 	default:
 		return commandError(stderr, fmt.Errorf("unknown command %q", command))
@@ -99,37 +86,40 @@ func runCommand(
 	return exit
 }
 
-// validateCommandArgs refuses flags and positionals a command does not own.
-// Each of the three takes a different subset of one flag set, and the usage
-// strings beside this file are where a reader learns which.
+// folder is the vault the command reads: the one --root names, or the one it is
+// run in.
+func (args *commandArgs) folder() string { return cmp.Or(args.root, ".") }
+
+// only refuses a flag that is not one of the command's own.
+func (args *commandArgs) only(command string, own ...string) error {
+	for _, flag := range args.given {
+		if !slices.Contains(own, flag) {
+			return fmt.Errorf("%s does not accept %s", command, flag)
+		}
+	}
+	return nil
+}
+
+// validateCommandArgs refuses the flags and positionals a command does not own.
 func validateCommandArgs(command string, args *commandArgs) error {
-	if args.adopt != "" {
-		return fmt.Errorf("%s does not accept --adopt", command)
+	if command == "check" {
+		return args.only(command, "--root", "--format", "--all", "--deny", "--baseline")
 	}
-	if args.export {
-		return fmt.Errorf("%s does not accept --export", command)
+	if err := args.only(command, "--root", "--format"); err != nil {
+		return err
 	}
-	switch command {
-	case "check":
-		return scopeIsNotTheVaultItself(args.positionals)
-	case "coverage":
-		if err := refuseCheckFlags(command, args); err != nil {
-			return err
-		}
-		if len(args.positionals) > 0 {
-			return errors.New("coverage takes no positional arguments")
-		}
-		return nil
-	case "exists":
-		if err := refuseCheckFlags(command, args); err != nil {
-			return err
-		}
-		if len(args.positionals) != 1 {
-			return errors.New("exists takes exactly one name argument")
-		}
+	if err := refuseMarkdown(command, args.format); err != nil {
+		return err
+	}
+	switch {
+	case command == "coverage" && len(args.positionals) > 0:
+		return errors.New("coverage takes no positional arguments")
+	case command == "exists" && len(args.positionals) != 1:
+		return errors.New("exists takes exactly one name argument")
+	case command == "exists":
 		return refuseNoName(args.positionals[0])
 	default:
-		return fmt.Errorf("unknown command %q", command)
+		return nil
 	}
 }
 
@@ -149,44 +139,6 @@ func refuseNoName(name string) error {
 	}
 }
 
-// refuseCheckFlags refuses on coverage and exists the flags only check takes.
-func refuseCheckFlags(command string, args *commandArgs) error {
-	switch {
-	case args.all:
-		return fmt.Errorf("%s does not accept --all", command)
-	case len(args.deny) > 0:
-		return fmt.Errorf("%s does not accept --deny", command)
-	case args.baseline != "":
-		return fmt.Errorf("%s does not accept --baseline", command)
-	}
-	return refuseMarkdown(command, args.format)
-}
-
-// scopeIsNotTheVaultItself refuses a scope written as an absolute path, before
-// any folder is opened, and names the word to move. The command takes two
-// directory-shaped words that read alike: the vault, after --root, and a
-// filter, spelled from the vault's own root. Refusing here rather than in the
-// engine keeps a reader outside their vault from being told it has no contract.
-func scopeIsNotTheVaultItself(positionals []string) error {
-	for _, p := range positionals {
-		if !filepath.IsAbs(p) && !strings.HasPrefix(p, "/") {
-			continue
-		}
-		return fmt.Errorf(
-			"path filter %q is an absolute path, and a filter names part of the vault from the vault's own root, such as %s; the vault itself goes after --root",
-			p, vaultRelativeScope)
-	}
-	return nil
-}
-
-// vaultRelativeScope stands in for a real path in the refusal above. It is a
-// shape rather than a name taken from any particular vault: the directories a
-// reader keeps notes in are theirs to name, and quoting one they do not have
-// would send them looking for it. The engine's own refusals reach for an
-// example of the same shape; neither is authority for the other, since an
-// example of a well-formed path is not vocabulary anything has to agree on.
-const vaultRelativeScope = `"Notes" or "Notes/topic.md"`
-
 // parseCommandArgs accepts both --flag value and --flag=value spellings. An
 // unknown flag, a missing value, or an empty value is an error. A -- argument
 // ends flag parsing; every remaining argument is positional.
@@ -205,7 +157,8 @@ func parseCommandArgs(args []string) (commandArgs, error) {
 			if hasInline {
 				return parsed, fmt.Errorf("flag %s takes no value", name)
 			}
-			parsed.setSwitch(name)
+			parsed.all = parsed.all || name == "--all"
+			parsed.export = parsed.export || name == "--export"
 		case "--root", "--baseline", "--deny", "--format", "--adopt":
 			value, rest, err := commandFlagValue(name, inline, hasInline, args)
 			if err != nil {
@@ -220,7 +173,9 @@ func parseCommandArgs(args []string) (commandArgs, error) {
 				return parsed, fmt.Errorf("unknown flag %q; see \"yomihon <command> --help\"", arg)
 			}
 			parsed.positionals = append(parsed.positionals, arg)
+			continue
 		}
+		parsed.given = append(parsed.given, name)
 	}
 	return parsed, nil
 }
@@ -240,21 +195,10 @@ func commandFlagValue(name, inline string, hasInline bool, rest []string) (value
 	return value, remaining, nil
 }
 
-// setSwitch sets a flag that takes no value.
-func (args *commandArgs) setSwitch(name string) {
-	switch name {
-	case "--all":
-		args.all = true
-	case "--export":
-		args.export = true
-	}
-}
-
 func (args *commandArgs) setFlag(name, value string) error {
 	switch name {
 	case "--root":
 		args.root = value
-		args.rootCount++
 	case "--baseline":
 		args.baseline = value
 	case "--adopt":
@@ -271,45 +215,18 @@ func (args *commandArgs) setFlag(name, value string) error {
 	return nil
 }
 
-// engineFormat is the judge's name for the shape a command was asked for.
-func engineFormat(f outputFormat) judge.Format {
-	switch f {
-	case formatJSON:
-		return judge.FormatJSON
-	case formatHuman:
-		return judge.FormatHuman
-	case formatMarkdown:
-		return judge.FormatMarkdown
-	default:
-		panic(fmt.Sprintf("main: unknown outputFormat: %d", int(f)))
-	}
-}
-
-// contractGuidance is the paragraph a person needs after a refusal a program
-// only needs the first line of. Naming where the contract belongs is not the
-// redaction these commands refuse: what they withhold is an account of an
-// existing file's keys, which is vault content, and a path is not.
-func contractGuidance(err error) string {
-	switch {
-	case errors.Is(err, egress.ErrUndeclared):
-		return ""
-	case errors.Is(err, egress.ErrUnavailable):
-		return "  The rules file is at " + schema.ContractRelPath + " and yomihon could not use it.\n" +
-			"  The reason is not printed here: this command's output is written for a program to\n" +
-			"  read, and stating the reason would quote the rules back out under exactly the\n" +
-			"  policy that is missing. Read it where reading is the point: yomihon serve\n" +
-			"  --root <dir> states the cause on the page, and the server logs it at startup.\n"
-	default:
-		return ""
-	}
-}
+// rulesGuidance follows a refusal for a rules file that could not be used. The
+// reason stays out of it, because it would quote the rules.
+const rulesGuidance = "  The rules file is at " + schema.ContractRelPath + " and yomihon could not use it.\n" +
+	"  The reason is not printed here, since it would quote the rules to a program.\n" +
+	"  yomihon serve --root <dir> states it on the page, and logs it at startup.\n"
 
 // commandError says why a command did not run. An error may spell a name from
 // the vault, so it is written as one line no terminal acts on.
 func commandError(stderr io.Writer, err error) int {
-	_, _ = fmt.Fprintf(stderr, "yomihon: %s\n", escapeTerminal(err.Error())) //nolint:errcheck // an already-failing command has no second channel for a stderr failure
-	if guidance := contractGuidance(err); guidance != "" {
-		_, _ = fmt.Fprint(stderr, guidance) //nolint:errcheck // the same already-failing channel
+	_, _ = fmt.Fprintf(stderr, "yomihon: %s\n", egress.Line(err.Error())) //nolint:errcheck // an already-failing command has no second channel for a stderr failure
+	if errors.Is(err, egress.ErrUnavailable) && !errors.Is(err, egress.ErrUndeclared) {
+		_, _ = fmt.Fprint(stderr, rulesGuidance) //nolint:errcheck // the same already-failing channel
 	}
 	return 2
 }

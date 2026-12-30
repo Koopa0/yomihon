@@ -118,7 +118,7 @@ func TestThePagesSayWhatIsWrongWithTheRulesFile(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			for _, target := range []string{"/", "/courses", "/indexes", "/courses/Maps/study.md", "/listen/Maps/study.md"} {
+			for _, target := range []string{"/", "/courses", "/indexes", "/marks", "/courses/Maps/study.md", "/listen/Maps/study.md"} {
 				code, page := pageAt(t, site, target)
 				text := words(page)
 				for _, want := range tt.want {

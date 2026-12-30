@@ -164,7 +164,7 @@ func TestAliasesReadAsThePageReadsThem(t *testing.T) {
 		">\n  Folded name", "|\n  Literal name",
 	} {
 		data := []byte("---\naliases: " + written + "\n---\nbody\n")
-		if diff := cmp.Diff(vault.Parse("a.md", data).Aliases(), readNote("a.md", data, nil).aliases, cmpopts.EquateEmpty()); diff != "" {
+		if diff := cmp.Diff(vault.Parse("a.md", data).Aliases(), parseNote("a.md", data, nil).aliases, cmpopts.EquateEmpty()); diff != "" {
 			t.Errorf("aliases: %s (-page +check):\n%s", written, diff)
 		}
 	}

@@ -53,6 +53,9 @@ templ Marks(v MarksView, c layouts.Chrome) {
 							</div>
 						}
 					</div>
+					if v.Fault.Stated() {
+						@indexFault(v.Fault, c)
+					}
 					@marksStatus(c.Lang)
 				</div>
 			</main>

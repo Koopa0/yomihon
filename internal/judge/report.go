@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/koopa0/yomihon/internal/egress"
 	"github.com/koopa0/yomihon/internal/graph"
 	"github.com/koopa0/yomihon/internal/schema"
 )
@@ -271,6 +272,21 @@ func sumBlast(items []packedItem) int {
 		total += i.blast
 	}
 	return total
+}
+
+// visible is findings with the vault's words in them as a terminal can show
+// them, for the reports a person reads.
+func visible(findings []Finding) []Finding {
+	shown := slices.Clone(findings)
+	for i := range shown {
+		f := &shown[i]
+		f.Path, f.Message = egress.Line(f.Path), egress.Line(f.Message)
+		if f.Target != nil {
+			target := egress.Line(*f.Target)
+			f.Target = &target
+		}
+	}
+	return shown
 }
 
 // humanReport renders the packed findings for a terminal reader.

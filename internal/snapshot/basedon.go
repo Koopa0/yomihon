@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/koopa0/yomihon/internal/graph"
+	"github.com/koopa0/yomihon/internal/judge"
 	"github.com/koopa0/yomihon/internal/nav"
 	"github.com/koopa0/yomihon/internal/render"
 	"github.com/koopa0/yomihon/internal/schema"
@@ -85,7 +86,14 @@ func placeNamed(link graph.Wikilink) string {
 	if link.Block != "" {
 		return graph.FoldFragment("^" + link.Block)
 	}
-	return graph.SectionID(link.Heading)
+	if !render.IsHeadingPath(link.Heading) {
+		return graph.SectionID(link.Heading)
+	}
+	names := strings.Split(link.Heading, "#")
+	for i, name := range names {
+		names[i] = graph.SectionID(name)
+	}
+	return strings.Join(names, "#")
 }
 
 // declaringNotes inverts every based_on declaration: the notes naming each path
@@ -266,4 +274,11 @@ func (g *Generation) BasedOnWithin(rel string, allowed func(string) bool) bool {
 		}
 	}
 	return true
+}
+
+// EmbedsWithin reports whether every note rel embeds is ground allowed accepts,
+// as NameWithin reads a name.
+func (g *Generation) EmbedsWithin(rel string, allowed func(string) bool) bool {
+	cited, _ := judge.Cited(g.notes[rel].Body, nil)
+	return !slices.ContainsFunc(cited, func(c judge.Citation) bool { return c.Embed && !g.NameWithin(c.Target, allowed) })
 }

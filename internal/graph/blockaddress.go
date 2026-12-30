@@ -12,7 +12,7 @@ import (
 // this pass sees. The id keeps the caret, which no heading anchor can collide with.
 
 // blockMarkerTail is the token grammar read only by BlockAddress.
-var blockMarkerTail = regexp.MustCompile(`(?:\A|[ \t])(\^[A-Za-z0-9-]+)\z`)
+var blockMarkerTail = regexp.MustCompile(`\A[ \t]?\^[A-Za-z0-9-]+\z`)
 
 // lineTail is what may follow an address: spaces and tabs, and the carriage
 // return that belongs to the line end of a CRLF file.
@@ -40,15 +40,13 @@ func BlockAddress(line string) string {
 // addressToken is the token grammar alone: the address that ends text and where
 // it starts in the text with its lineTail cut off.
 func addressToken(text string) (address string, start int) {
-	if strings.IndexByte(text, '^') < 0 {
-		return "", 0
-	}
 	trimmed := strings.TrimRight(text, lineTail)
-	m := blockMarkerTail.FindStringSubmatchIndex(trimmed)
-	if m == nil {
+	start = strings.LastIndexByte(trimmed, '^')
+	// Only the end of a line can be an address, and lines are long.
+	if start < 0 || !blockMarkerTail.MatchString(trimmed[max(0, start-1):]) {
 		return "", 0
 	}
-	return trimmed[m[2]:m[3]], m[2]
+	return trimmed[start:], start
 }
 
 // WithoutBlockAddress returns line without the address that ends it and the

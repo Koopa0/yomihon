@@ -35,11 +35,16 @@ func (h *Handler) marks(w http.ResponseWriter, r *http.Request) {
 	snap := h.sources.Snapshot().Capture()
 	authority := h.sources.Authority()
 	kind, order := pages.ParseMarkKind(r.URL.Query().Get("kind")), pages.ParseMarkOrder(r.URL.Query().Get("order"))
+	shell := h.projectShell(authority, snap)
 	view := pages.MarksView{
 		Kind: kind, Order: order, MarkRoutes: mark.MarkPath,
-		List:    h.markList(snap, authority, kind, order, lang),
-		Sidebar: pages.NewLibrarySidebar(h.projectShell(authority, snap), pages.LibraryMarks, ""),
+		List: h.markList(snap, authority, kind, order, lang),
+		// Which notes are the reader's own drafts is read from the rules file, so
+		// the page says when it could not be, as the desk does.
+		Fault:   pages.FaultOf(lang, authority.Claim(), shell.Nav.NavigationClosure().Claim(), shell.Nav.ArtifactClosure().Claim()),
+		Sidebar: pages.NewLibrarySidebar(shell, pages.LibraryMarks, ""),
 	}
+	view.Sidebar.FaultsStated = true
 	if err := pages.Marks(view, layouts.ChromeFromRequest(r, wording.MarksTitle.In(lang))).Render(r.Context(), w); err != nil {
 		h.sources.Log.Log(r.Context(), origin.WriteFailureLevel(r, err), "write the marks page", "error", err)
 	}

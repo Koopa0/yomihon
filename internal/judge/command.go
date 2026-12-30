@@ -4,11 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/koopa0/yomihon/internal/egress"
@@ -30,24 +28,10 @@ const (
 	FormatJSON Format = iota
 	// FormatHuman is the terminal format for a person.
 	FormatHuman
-	// FormatMarkdown is check's report as a markdown body. Coverage and exists
-	// have no such view and refuse it.
+	// FormatMarkdown is check's report as a markdown body; coverage and exists
+	// have none.
 	FormatMarkdown
 )
-
-// String names a format; a value outside the three constants panics.
-func (f Format) String() string {
-	switch f {
-	case FormatJSON:
-		return "json"
-	case FormatHuman:
-		return "human"
-	case FormatMarkdown:
-		return "md"
-	default:
-		panic("judge: unknown Format: " + strconv.Itoa(int(f)))
-	}
-}
 
 // CheckOptions is the parsed check command. Paths only filter the output; the
 // graph is always built from the whole root. All restores findings that touch
@@ -62,38 +46,8 @@ type CheckOptions struct {
 	Deny     []string
 	Baseline string
 	Format   Format
-}
 
-type preparedCommand struct {
-	stdout []byte
-	exit   int
-	action *action
-}
-
-// seal looks at the rules file again, closes the observation and makes the
-// payload, once. The action field is the latch: a payload whose observation has
-// already been sealed cannot be published a second time on an authority nobody
-// rechecked.
-func (p *preparedCommand) seal() (egress.Payload, error) {
-	if p.action == nil {
-		return egress.Payload{}, errVaultScan
-	}
-	a := p.action
-	p.action = nil
-	return a.seal(p.stdout)
-}
-
-// sealPrepared seals what a command prepared, or passes on why it could not
-// prepare it.
-func sealPrepared(p preparedCommand, err error) (egress.Payload, int, error) {
-	if err != nil {
-		return egress.Payload{}, 0, err
-	}
-	payload, err := p.seal()
-	if err != nil {
-		return egress.Payload{}, 0, err
-	}
-	return payload, p.exit, nil
+	reached func(moment)
 }
 
 // RunCheck scans the vault and renders the findings. It returns the bytes to
@@ -101,37 +55,30 @@ func sealPrepared(p preparedCommand, err error) (egress.Payload, int, error) {
 // --deny token, an unreadable baseline, or a scan failure is returned as an
 // error, which the caller turns into a tool-error exit.
 func RunCheck(ctx context.Context, o *CheckOptions) (stdout egress.Payload, exit int, err error) {
-	return sealPrepared(prepareCheckWithHooks(ctx, o, actionHooks{}))
-}
-
-func prepareCheckWithHooks(ctx context.Context, o *CheckOptions, hooks actionHooks) (preparedCommand, error) {
 	for _, d := range o.Deny {
-		if !isSeverityKeyword(d) && !slices.Contains(ruleIDs, RuleID(d)) {
-			return preparedCommand{}, fmt.Errorf("unknown --deny %q; use a severity (error|warn|info) or a rule id", d)
+		if _, severity := severityFromKeyword(d); !severity && !slices.Contains(ruleIDs, RuleID(d)) {
+			return egress.Payload{}, 0, fmt.Errorf("unknown --deny %q; use a severity (error|warn|info) or a rule id", d)
 		}
 	}
-	a, err := openAction(ctx, o.Root, hooks)
-	if err != nil {
-		return preparedCommand{}, err
+	if err := refuseAbsoluteScope(o.Paths); err != nil {
+		return egress.Payload{}, 0, err
 	}
-	findings, err := checkAction(a, o.Paths, o.All)
-	if err != nil {
-		return preparedCommand{}, a.abort(err)
-	}
-	if o.Baseline != "" {
-		if findings, err = subtractBaseline(findings, o.Baseline); err != nil {
-			return preparedCommand{}, a.abort(err)
+	return judgeVault(ctx, o.Root, o.reached, func(a *action) ([]byte, int, error) {
+		findings, err := checkAction(a, o.Paths, o.All)
+		if err != nil {
+			return nil, 0, err
 		}
-	}
-	stdout, err := renderCheck(findings, a.authority, o.Format)
-	if err != nil {
-		return preparedCommand{}, a.abort(err)
-	}
-	exit := 0
-	if gated(findings, o.Deny) {
-		exit = 1
-	}
-	return preparedCommand{stdout: stdout, exit: exit, action: a}, nil
+		if o.Baseline != "" {
+			if findings, err = subtractBaseline(findings, o.Baseline); err != nil {
+				return nil, 0, err
+			}
+		}
+		out, err := renderCheck(findings, a.authority, o.Format)
+		if gated(findings, o.Deny) {
+			return out, 1, err
+		}
+		return out, 0, err
+	})
 }
 
 // renderCheck prints the findings in the format asked for. A person is told
@@ -139,6 +86,9 @@ func prepareCheckWithHooks(ctx context.Context, o *CheckOptions, hooks actionHoo
 // run.
 func renderCheck(findings []Finding, authority scanAuthority, format Format) ([]byte, error) {
 	var out []byte
+	if format != FormatJSON {
+		findings = visible(findings)
+	}
 	switch format {
 	case FormatJSON:
 		var buf bytes.Buffer
@@ -167,43 +117,30 @@ func renderCheck(findings []Finding, authority scanAuthority, format Format) ([]
 type CoverageOptions struct {
 	Root   string
 	Format Format
+
+	reached func(moment)
 }
 
 // RunCoverage computes and renders coverage. It always exits 0 — coverage
 // reports state, it never gates. A scan or serialization failure is returned as
 // an error.
 func RunCoverage(ctx context.Context, o *CoverageOptions) (stdout egress.Payload, exit int, err error) {
-	return sealPrepared(prepareCoverageWithHooks(ctx, o, actionHooks{}))
-}
-
-func prepareCoverageWithHooks(ctx context.Context, o *CoverageOptions, hooks actionHooks) (preparedCommand, error) {
-	if o.Format == FormatMarkdown {
-		return preparedCommand{}, errors.New("coverage has no markdown view; use json or human")
-	}
-	a, err := openAction(ctx, o.Root, hooks)
-	if err != nil {
-		return preparedCommand{}, err
-	}
-	// A coverage report is a census: how many concepts there are, and which of
-	// them nothing points at. Both are answers about the whole corpus, and the
-	// payload has no field that could hold "except for the part I could not
-	// read" — so a folder with a hole in it gets the refusal rather than a
-	// number nobody can read correctly.
-	if a.partialCorpus() {
-		return preparedCommand{}, a.abort(a.unreadableRefusal())
-	}
-	cov := computeCoverage(a.notes, buildIndex(a.notes, a.unreadable, a.resources), a.authority)
-	var stdout []byte
-	if o.Format == FormatJSON {
-		out, err := marshalWire(cov)
-		if err != nil {
-			return preparedCommand{}, a.abort(fmt.Errorf("serialize coverage: %w", err))
+	return judgeVault(ctx, o.Root, o.reached, func(a *action) ([]byte, int, error) {
+		// A coverage report is a census: how many concepts there are, and which of
+		// them nothing points at. Both are answers about the whole corpus, and the
+		// payload has no field that could hold "except for the part I could not
+		// read" — so a folder with a hole in it gets the refusal rather than a
+		// number nobody can read correctly.
+		if a.partialCorpus() {
+			return nil, 0, a.unreadableRefusal()
 		}
-		stdout = out
-	} else {
-		stdout = []byte(renderCoverage(&cov))
-	}
-	return preparedCommand{stdout: stdout, action: a}, nil
+		cov := computeCoverage(a.notes, buildIndex(a.notes, a.unreadable, a.resources), a.authority)
+		if o.Format == FormatHuman {
+			return []byte(renderCoverage(&cov)), 0, nil
+		}
+		out, err := marshalWire(cov)
+		return out, 0, err
+	})
 }
 
 // ExistsOptions is the parsed exists command.
@@ -211,6 +148,8 @@ type ExistsOptions struct {
 	Root   string
 	Name   string
 	Format Format
+
+	reached func(moment)
 }
 
 // RunExists answers whether a note for the name already exists. It exits 0 when
@@ -218,45 +157,30 @@ type ExistsOptions struct {
 // write-if-absent on the exit code alone. A scan or serialization failure is
 // returned as an error.
 func RunExists(ctx context.Context, o *ExistsOptions) (stdout egress.Payload, exit int, err error) {
-	return sealPrepared(prepareExistsWithHooks(ctx, o, actionHooks{}))
-}
-
-func prepareExistsWithHooks(ctx context.Context, o *ExistsOptions, hooks actionHooks) (preparedCommand, error) {
-	if o.Format == FormatMarkdown {
-		return preparedCommand{}, errors.New("exists has no markdown view; use json or human")
-	}
-	a, err := openAction(ctx, o.Root, hooks)
-	if err != nil {
-		return preparedCommand{}, err
-	}
-	report := existsLookup(a.notes, o.Name, a.authority)
-	report.NoRules = a.authority.noRules()
-	if strings.Contains(o.Name, "/") {
-		appendExistsPaths(&report, a.notes, buildIndex(a.notes, a.unreadable, a.resources), a.authority)
-	}
-	// "A note answers to this name" survives a folder with a hole in it: the
-	// note that answers was read. "No note does" is the same conclusion the
-	// whole-vault rules make, and it is the one a caller writes a new note on
-	// the strength of — so where a file could not be read, the absence is
-	// refused rather than answered, and nothing gates a write on it.
-	if !report.found() && a.partialCorpus() {
-		return preparedCommand{}, a.abort(a.unreadableRefusal())
-	}
-	var stdout []byte
-	if o.Format == FormatJSON {
-		out, err := marshalWire(report)
-		if err != nil {
-			return preparedCommand{}, a.abort(fmt.Errorf("serialize exists: %w", err))
+	return judgeVault(ctx, o.Root, o.reached, func(a *action) ([]byte, int, error) {
+		report := existsLookup(a.notes, o.Name, a.authority)
+		report.NoRules = a.authority.noRules()
+		if strings.Contains(o.Name, "/") {
+			appendExistsPaths(&report, a.notes, buildIndex(a.notes, a.unreadable, a.resources), a.authority)
 		}
-		stdout = out
-	} else {
-		stdout = []byte(renderExists(report))
-	}
-	exit := 1
-	if report.found() {
-		exit = 0
-	}
-	return preparedCommand{stdout: stdout, exit: exit, action: a}, nil
+		// "A note answers to this name" survives a folder with a hole in it: the
+		// note that answers was read. "No note does" is the same conclusion the
+		// whole-vault rules make, and it is the one a caller writes a new note on
+		// the strength of — so where a file could not be read, the absence is
+		// refused rather than answered, and nothing gates a write on it.
+		if !report.found() && a.partialCorpus() {
+			return nil, 0, a.unreadableRefusal()
+		}
+		exit := 1
+		if report.found() {
+			exit = 0
+		}
+		if o.Format == FormatHuman {
+			return []byte(renderExists(report)), exit, nil
+		}
+		out, err := marshalWire(report)
+		return out, exit, err
+	})
 }
 
 // gated reports whether any finding reaches the deny gate. A severity keyword
@@ -310,12 +234,6 @@ func severityFromKeyword(s string) (Severity, bool) {
 	default:
 		return 0, false
 	}
-}
-
-// isSeverityKeyword reports whether s is one of the severity keywords.
-func isSeverityKeyword(s string) bool {
-	_, ok := severityFromKeyword(s)
-	return ok
 }
 
 // parseBaseline collects the fingerprints from a prior run's JSONL, for a

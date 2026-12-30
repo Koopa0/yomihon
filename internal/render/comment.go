@@ -26,7 +26,7 @@ func stripBody(body string) (stripped strippedBody, report commentReport) {
 	text, report := stripObsidianComments(body)
 	return strippedBody{
 		text:    text,
-		address: BlockAddressLines(strings.Split(body, "\n"), text),
+		address: blockAddressLines(strings.Split(body, "\n"), text),
 	}, report
 }
 

@@ -451,7 +451,7 @@ func (l FrontmatterLinter) Lint(relPath string, data []byte) []Finding {
 	if l.run == nil {
 		return nil
 	}
-	findings := l.run.check([]note{parseFrontmatter(relPath, data)})
+	findings := l.run.check([]note{parseNote(relPath, data, nil)})
 	sortFindings(findings)
 	return findings
 }

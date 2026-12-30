@@ -14,7 +14,7 @@ import (
 
 func checkAction(a *action, paths []string, all bool) ([]Finding, error) {
 	idx := buildIndex(a.notes, a.unreadable, a.resources)
-	fragments := newFragmentPaths(a.notes, a.unreadable, idx)
+	fragments := newFragmentPaths(a.notes, idx, a.authority)
 
 	findings := runGraphRules(a, idx, fragments)
 	findings = append(findings, checkDiskRefs(a.notes, a.scan, a.authority)...)
@@ -112,9 +112,6 @@ func touchesEgressDenied(f *Finding, authority scanAuthority) bool {
 // read as a clean verdict over ground never covered; the refusals are ordered
 // — shape, then withheld, then unobserved — so none becomes an existence oracle.
 func filterByPaths(findings []Finding, paths []string, scan vault.Scan, authority scanAuthority) ([]Finding, error) {
-	if err := scopeIsWrittenFromTheVaultRoot(paths); err != nil {
-		return nil, err
-	}
 	prefixes := make([]string, len(paths))
 	for i, p := range paths {
 		prefixes[i] = canonicalPathFilter(p)
@@ -133,27 +130,20 @@ func filterByPaths(findings []Finding, paths []string, scan vault.Scan, authorit
 	}), nil
 }
 
-// scopeIsWrittenFromTheVaultRoot refuses a scope written as an absolute path. A
-// scope names part of the vault the way the vault spells it, from the vault's
-// own root, so an absolute one names nothing this face can hold. It reads the
-// argument's shape and not what is on disk at it, which keeps it truthful
-// wherever it is called and keeps this face out of the filesystem.
-func scopeIsWrittenFromTheVaultRoot(scopes []string) error {
+// refuseAbsoluteScope refuses a scope written as an absolute path, before any
+// folder is opened: the vault goes after --root, and a scope names part of it.
+func refuseAbsoluteScope(scopes []string) error {
 	for _, p := range scopes {
-		if !filepath.IsAbs(p) && !strings.HasPrefix(p, "/") {
-			continue
+		if filepath.IsAbs(p) || strings.HasPrefix(p, "/") {
+			return fmt.Errorf(
+				"path filter %q is an absolute path, and a filter names part of the vault from the vault's own root, such as %s; the vault itself goes after --root",
+				p, vaultRelativeExample)
 		}
-		return fmt.Errorf(
-			"path filter %q is an absolute path, and a filter names part of the vault from the vault's own root, such as %s",
-			p, vaultRelativeExample)
 	}
 	return nil
 }
 
-// vaultRelativeExample stands in for a real path in the refusal above. It is a
-// shape rather than a name taken from any particular vault: the directories a
-// reader keeps notes in are theirs to name, and quoting one they do not have
-// would send them looking for it.
+// vaultRelativeExample is how a refusal shows what a scope looks like.
 const vaultRelativeExample = `"Notes" or "Notes/topic.md"`
 
 // vaultRoot is how a scan spells the folder it was opened on. A reader who

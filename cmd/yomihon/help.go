@@ -40,18 +40,17 @@ var commandHelp = map[string]string{
 		"Where the list cannot be written the folder is read on its own.\n" +
 		"\n" +
 		"A file larger than 1 MiB is not read as characters: the page names the\n" +
-		"bytes. An in-place rewrite that keeps the same\n" +
-		"inode, mode, size and mtime can stay stale for about an hour; an ordinary\n" +
-		"save that changes size or mtime rebuilds at once.\n",
+		"bytes.\n",
 	vaultsCommand: "Usage: yomihon " + vaultsCommand + " [--format json|human]\n" +
-		"       yomihon " + vaultsCommand + " " + removeVerb + " <name|path>\n" +
+		"       yomihon " + vaultsCommand + " " + removeVerb + " [--format json|human] <name|path>\n" +
 		"\n" +
 		"Lists the vaults you have opened: each one's name, folder and address.\n" +
-		"Writes a JSON array when the output is not a terminal, and a table when it\n" +
-		"is; --format decides instead of the terminal.\n" +
+		removeVerb + " takes one out of the list and answers with it. Its marks stay where they\n" +
+		"are, and are there when the folder is read again. A folder is added by\n" +
+		"reading it: yomihon <dir>.\n" +
 		"\n" +
-		removeVerb + " takes one out of the list. Its marks stay where they are, and are there\n" +
-		"when the folder is read again. A folder is added by reading it: yomihon <dir>.\n" +
+		"Both write JSON when the output is not a terminal, and text when it is;\n" +
+		"--format decides instead of the terminal.\n" +
 		"\n" +
 		"Both work with or without a running yomihon. One that serves a vault goes on\n" +
 		"serving it after it is removed, until you stop yomihon.\n",
@@ -70,26 +69,19 @@ var commandHelp = map[string]string{
 		"  yomihon check --root ~/vault              the whole vault\n" +
 		"  yomihon check --root ~/vault Notes        one folder of it\n" +
 		"\n" +
-		"A path inside a directory the rules withhold from agent-facing output\n" +
-		"is refused rather than judged: that ground is scanned, but nothing from it\n" +
-		"can be reported, and an empty answer would read as a clean verdict.\n" +
+		"A path inside a directory the rules file withholds is refused, since an\n" +
+		"empty answer would read as a clean one.\n" +
 		"\n" +
-		"When folders.checked names directories, the frontmatter schema rules\n" +
-		"judge those files; a file outside them is still scanned for links, but is\n" +
-		"not held to the schema. When the list is omitted or empty, every note is\n" +
-		"held to the schema.\n" +
-		"\n" +
-		"The default check keeps findings that touch that same layer; --all restores\n" +
-		"findings that only touch paths outside it. Privacy is a different cut: a\n" +
-		"withheld path is never reported, even with --all.\n" +
+		"When folders.checked names directories, the frontmatter rules judge only\n" +
+		"the notes in them, and a finding that touches nothing in them is reported\n" +
+		"only with --all. A withheld path is never reported, even with --all.\n" +
 		"\n" +
 		"Writes one JSON object per line when the output is not a terminal, and a\n" +
 		"human summary when it is. --format decides instead of the terminal.\n" +
 		"\n" +
-		"A file the scan saw and the read could not open is reported as an error\n" +
-		"finding named scan.unreadable, and the rest of the vault is judged. The\n" +
-		"rules that conclude something is nowhere in the vault report nothing for\n" +
-		"that run, since the file nobody read may hold it, and the finding says so.\n" +
+		"A file that could not be read is reported as scan.unreadable, an error, and\n" +
+		"the rest is judged. The rules that say something is nowhere in the vault\n" +
+		"are silent for that run, since that file may hold it.\n" +
 		"In a folder with no rules file, a folder inside it that cannot be listed\n" +
 		"stops the command and is named: a rules file may lie there.\n" +
 		"\n" +
@@ -102,14 +94,11 @@ var commandHelp = map[string]string{
 		"Writes a compact JSON object when the output is not a terminal, and a\n" +
 		"human summary when it is; --format decides instead of the terminal.\n" +
 		"\n" +
-		"When folders.checked names directories, only that layer is tallied.\n" +
-		"A concept or index outside it cannot change a public concept's mount\n" +
-		"state. When the list is omitted or empty, the whole vault is counted.\n" +
-		"A withheld path is never reported.\n" +
+		"When folders.checked names directories, only the notes in them are\n" +
+		"counted. A withheld path is never reported.\n" +
 		"\n" +
-		"A census is an answer about the whole vault, so a file the read could not\n" +
-		"open stops this command where it lets check report and go on: there is no\n" +
-		"count that means \"except for the part I could not read\".\n" +
+		"A file that could not be read stops this command, since a count without it\n" +
+		"would be wrong.\n" +
 		"\n" +
 		"Exits 0 — coverage reports state, it never gates — and 2 when the\n" +
 		"command itself could not run, an unreadable file included.\n",
@@ -127,15 +116,11 @@ var commandHelp = map[string]string{
 		"command itself could not run, an empty name or one written as [[Start]]\n" +
 		"included.\n" +
 		"\n" +
-		"A note that answers still answers when some other file could not be read.\n" +
-		"\"None does\" is the answer that needs the whole vault, so where a read\n" +
-		"failed it is refused with 2 rather than given, and nothing gates a write\n" +
-		"on an absence nobody could establish.\n" +
+		"Where a file could not be read, the command exits 2 rather than say that no\n" +
+		"note has the name.\n" +
 		"\n" +
-		"A note inside a directory the rules withhold from agent-facing output\n" +
-		"is never described here — no path, no matched field. It still answers:\n" +
-		"the exit stays 0, so a write-if-absent gated on it does not create a\n" +
-		"second note under a withheld note's own name.\n",
+		"A note in a directory the rules file withholds is not described, neither its\n" +
+		"path nor what matched, but it still counts as existing: the exit is 0.\n",
 	marksCommand: "Usage: yomihon " + marksCommand + " [--root <dir>] [--format json|human] [--adopt <earlier path>] [--export]\n" +
 		"\n" +
 		"Lists the marks in a vault: the questions you marked, and your thoughts that\n" +
@@ -149,39 +134,24 @@ var commandHelp = map[string]string{
 		"Writes one JSON object per line when the output is not a terminal, and a\n" +
 		"human list when it is; --format decides instead of the terminal.\n" +
 		"\n" +
-		"The bookmark and the notes finished are kept on this computer instead, with\n" +
-		"a copy of what this computer has marked, found by the folder's path as it is\n" +
-		"spelled, so a folder that moved has none of them. --adopt takes the path it\n" +
-		"had, as an absolute path spelled as it was, and brings them across before the\n" +
-		"list is made, but only what is on a note this folder holds and the rules let\n" +
-		"be read. Where a folder still stands at the earlier path, its rules are asked\n" +
-		"as well. What was kept for the earlier path is not changed or removed. Running\n" +
-		"it again brings back a bookmark or a finished note cleared here since, and\n" +
-		"not a mark removed here. It is the one thing this command writes: this\n" +
-		"computer's own file of marks in the vault, and the reader's own configuration\n" +
-		"directory.\n" +
+		"The bookmark and the finished notes are kept on this computer, under the\n" +
+		"folder's path. For a folder that moved, --adopt takes the absolute path it\n" +
+		"had and brings them across with the marks made here, before the list is made:\n" +
+		"only what is on a note this folder holds, and only what the rules of both\n" +
+		"folders let be read. What was kept for the earlier path stays. Without --adopt\n" +
+		"this command writes nothing.\n" +
 		"\n" +
-		"Nothing under a directory the rules withhold from agent-facing output\n" +
-		"is listed, nor an item whose title or heading links there in any link\n" +
-		"syntax or spells a withheld directory's name and a slash, read past case,\n" +
-		"fullwidth forms, character references, percent-escapes, and characters\n" +
-		"that draw nothing or only mark another. A look-alike letter of another\n" +
-		"script is not recognised. Plain words that only share a withheld note's\n" +
-		"file name are listed as written.\n" +
-		"Nothing says how much was left out. When no question is listed, one line\n" +
-		"on stderr says only whether a marks file was found. A folder with no rules\n" +
-		"file withholds nothing; a rules file has to declare [privacy] before anything\n" +
-		"is listed.\n" +
+		"Nothing in a directory the rules file withholds is listed, nor an item whose\n" +
+		"title or heading links there or spells the directory's name and a slash.\n" +
+		"Nothing says how much was left out. When no question is listed, one line on\n" +
+		"stderr says only whether a marks file was found. A rules file has to declare\n" +
+		"[privacy] before anything is listed; without a rules file nothing is withheld.\n" +
 		"\n" +
-		"A list that leaves out what could not be read would read as complete, so a\n" +
-		"reader folder that cannot be read stops this command, and so does a note or a\n" +
-		"folder outside withheld ground that could not be. Where one file of marks\n" +
-		"could not be read in full, the rest is listed and one line on stderr says the\n" +
-		"list may be incomplete. A note there whose frontmatter\n" +
-		"could not be read, or one larger than 1 MiB, may be a thought still open: the\n" +
-		"list is given without it, and one line on stderr names it. A templates entry\n" +
-		"in the rules file that cannot be used stops it too, since a template could\n" +
-		"then be listed as a thought.\n" +
+		"A folder of marks, a note or a folder that cannot be read stops this command,\n" +
+		"and so does a templates entry in the rules file that cannot be used. A file of\n" +
+		"marks read only in part, and a note whose frontmatter cannot be read or that\n" +
+		"is larger than 1 MiB, do not: the rest is listed and one line on stderr says\n" +
+		"so.\n" +
 		"\n" +
 		"Exits 0 with the list, an empty one included, and 2 when the command itself\n" +
 		"could not run, a note or a folder that could not be read included.\n" +
@@ -192,11 +162,9 @@ var commandHelp = map[string]string{
 		"the vault's root, and your own words, grouped as open questions, thoughts,\n" +
 		"highlights and resolved questions. A mark that two computers changed\n" +
 		"differently is printed with every version, and so are the values this\n" +
-		"computer set aside. It takes no --format and no --adopt, and writes nothing.\n" +
-		"The rules apply as they do to the list; a note this command could not read\n" +
-		"does not stop it, and its marks are printed as they were kept. When a file\n" +
-		"of marks could not be read, the rest is printed and one line on stderr says\n" +
-		"export may be incomplete.\n",
+		"computer set aside. It takes no --format and no --adopt. The rules file\n" +
+		"withholds what it withholds from the list; a note that cannot be read does not\n" +
+		"stop it, and its marks are printed as they were kept.\n",
 	approveFigureCommand: "Usage: yomihon " + approveFigureCommand + " [--root <dir>] <path>\n" +
 		"\n" +
 		"Approves one figure, by its exact bytes, to run its scripts on the reading\n" +

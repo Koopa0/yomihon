@@ -21,6 +21,7 @@ func copying(t *testing.T, privacy string) (h http.Handler, root string, ids map
 	t.Helper()
 	root = writeNotes(t, map[string]string{
 		"Worker.md":        "---\ntype: lesson\ntitle: Worker\n---\nIntro.\n\n## Loop\n\nRead *this* first.\n\n```go\nfor {\n\twork()\n}\n```\n",
+		"Shows.md":         "---\ntype: lesson\n---\nOpen words.\n\n![[Diary]]\n",
 		"Private/Diary.md": "---\ntype: lesson\n---\n## Today\n\nA private sentence.\n",
 		"Private/Draft.md": "---\ntype: thought\ndraft: true\ntitle: A private draft\nbased_on: \"[[Diary]]\"\n---\nIts words.\n",
 	})
@@ -116,6 +117,12 @@ func TestAWithheldNoteIsNeverCopied(t *testing.T) {
 			}
 			if got := cite(t, h, `{"path":"Private/Diary.md","anchor":"today","quote":"A private sentence."}`).Code; got != http.StatusForbidden {
 				t.Errorf("a copy of the passage = %d, want 403", got)
+			}
+			if got := cite(t, h, `{"path":"Shows.md","anchor":"today","quote":"A private sentence."}`).Code; got != http.StatusForbidden {
+				t.Errorf("a copy of the passage from a note that embeds it = %d, want 403", got)
+			}
+			if got := cite(t, h, `{"path":"Shows.md","anchor":"today","quote":"Open words."}`); tt.open && got.Body.String() != "> Open words.\n\n— [Shows](Shows.md)\n" {
+				t.Errorf("a copy of the note's own words = %d %q", got.Code, got.Body)
 			}
 			copied := serve(t, h, "/marks/copy").Body.String()
 			lacks(t, "the copied list", copied, "private", "Diary")

@@ -87,8 +87,8 @@ type HealthNoteFindings struct {
 // schemaFaultRows splits what the schema said about the whole folder into
 // frontmatter that cannot be read at all, which has to be repaired before
 // anything else about the note can be judged, and frontmatter that reads and
-// carries something the schema does not accept. Both are in the order the
-// folder was read.
+// carries something the schema does not accept. Both are in the natural order
+// of their paths.
 func schemaFaultRows(
 	notes []*vault.Note,
 	findings map[string][]judge.Finding,
@@ -113,6 +113,9 @@ func schemaFaultRows(
 			continue
 		}
 		faults = append(faults, row)
+	}
+	for _, rows := range [][]HealthNoteFindings{unreadable, faults} {
+		slices.SortFunc(rows, func(a, b HealthNoteFindings) int { return vault.ComparePaths(a.Note.RelPath, b.Note.RelPath) })
 	}
 	return unreadable, faults
 }

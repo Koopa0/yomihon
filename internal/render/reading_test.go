@@ -229,12 +229,13 @@ func TestLocations(t *testing.T) {
 		t.Errorf("an alias is not what the place is called: %+v", got)
 	}
 	for fragment, missing := range map[string]bool{"gone": true, "dose": false, "dose-1": false, "": false, "top": false, "^lead": false, "^gone": true} {
-		if got := r.FragmentGap(at, fragment); (got != nil) != missing {
-			t.Errorf("FragmentGap(%q) = %+v, want missing = %t", fragment, got, missing)
+		address, ok := render.MarkdownAddress(fragment)
+		if got := r.LinkGap(at, address); (ok && got != nil) != missing {
+			t.Errorf("LinkGap(%q) = %+v, want missing = %t", fragment, got, missing)
 		}
 	}
-	if got := r.FragmentGap("Notes/Ghost.md", "gone"); got != nil {
-		t.Errorf("FragmentGap says %+v of a note that was never read", got)
+	if got := r.LinkGap("Notes/Ghost.md", graph.Wikilink{Heading: "gone"}); got != nil {
+		t.Errorf("LinkGap says %+v of a note that was never read", got)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/koopa0/yomihon/internal/egress"
 	"github.com/koopa0/yomihon/internal/schema"
 )
 
@@ -17,7 +18,7 @@ func TestTwoDashesEndTheFlags(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := commandArgs{root: "second", rootCount: 2, positionals: []string{"note", "--root=other", "--", "--all"}}
+	want := commandArgs{given: []string{"--root", "--root"}, root: "second", positionals: []string{"note", "--root=other", "--", "--all"}}
 	if diff := cmp.Diff(want, got, cmp.AllowUnexported(commandArgs{})); diff != "" {
 		t.Errorf("parseCommandArgs mismatch (-want +got):\n%s", diff)
 	}
@@ -99,6 +100,44 @@ func TestACommandReadsNothingUnderRulesItCannotUse(t *testing.T) {
 					t.Errorf("%s with %s repeats %q: %s", command, tt.name, leaked, stderr)
 				}
 			}
+		}
+	}
+}
+
+// TestNoCommandLetsANameActOnATerminal gives every command that prints a name
+// one with an escape sequence, a line break and a direction override in it.
+func TestNoCommandLetsANameActOnATerminal(t *testing.T) {
+	t.Parallel()
+	const loud = "a\x1b[2J\nb\u202e"
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		schema.ContractRelPath:                  fixtureRules(t) + "\n[privacy]\nnever_egress_dirs = []\n",
+		"Concepts/" + loud + "/" + loud + ".md": "---\ntype: concept\ncreated: 2026-01-01\n---\n[[Gone" + loud + "]] [[Gone\u202e]] [[Gone\u202e]]\n",
+	})
+	broken := t.TempDir()
+	writeFile(t, broken, loud+"/"+schema.ContractRelPath, "")
+	for _, line := range [][]string{
+		{"check", root, "human"}, {"check", root, "md"}, {"coverage", root, "human"},
+		{"exists", root, "human", loud}, {"exists", root, "human", "No " + loud},
+		{"check", root, "human", "Concepts/" + loud + "/gone.md"}, {"check", root, "human", "--deny=" + loud}, {"coverage", broken, "human"},
+	} {
+		_, stdout, stderr := adjudicate(t, line[0], line[1], append([]string{"--format=" + line[2]}, line[3:]...)...)
+		said := stdout + stderr
+		if !strings.Contains(said, `\u202e`) {
+			t.Errorf("%q does not show the name as it is:\n%q", line, said)
+		}
+		for _, r := range said {
+			if r != '\n' && egress.ActsOnTerminal(r) || strings.Contains(said, "2J\nb") {
+				t.Errorf("%q prints what a terminal acts on:\n%q", line, said)
+				break
+			}
+		}
+	}
+	configDir := t.TempDir()
+	path := addVault(t, configDir, folderNamed(t, t.TempDir(), loud), someFreePort(t)).Path
+	for _, args := range [][]string{nil, {"remove", path}} {
+		if _, stdout, _ := runVaultsCommand(t, configDir, true, args...); !strings.Contains(stdout, `a\u001b[2J\nb\u202e`) {
+			t.Errorf("vaults %q = %q", args, stdout)
 		}
 	}
 }

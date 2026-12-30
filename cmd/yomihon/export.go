@@ -65,85 +65,61 @@ type exportedMark struct {
 	others []machinemarks.Value
 }
 
-// exportMarks builds the export under the privacy gate and seals it. notices are
-// the lines that go to stderr beside it.
-func (r *marksRequest) exportMarks(ctx context.Context) (payload egress.Payload, notices []string, err error) {
-	opened, err := r.openVault(ctx)
+// exportMarks writes the export. notices are the lines that go to stderr beside
+// it.
+func (r *marksRequest) exportMarks(_ context.Context, v *openedVault) (data []byte, notices []string, err error) {
+	store, err := mark.Open(r.configDir, v.source.Name())
 	if err != nil {
-		return egress.Payload{}, nil, err
+		return nil, nil, errMarksUnreadable
 	}
-	source, snap, gate := opened.source, opened.snap, opened.gate
-	defer func() {
-		if closeErr := source.Close(); closeErr != nil && err == nil {
-			payload, notices, err = egress.Payload{}, nil, errMarksScan
-		}
-	}()
-	if r.configDir.IsZero() {
-		reason := cmp.Or(r.noConfigDir, "the environment names none")
-		return egress.Payload{}, nil, fmt.Errorf(`no configuration directory, so the marks for this folder cannot be found: %s; nothing was listed`, reason)
-	}
-	store, err := mark.Open(r.configDir, source.Name())
-	if err != nil {
-		return egress.Payload{}, nil, errMarksUnreadable
-	}
-	x := &exporter{snap: snap, gate: gate, allowed: opened.allowed, lang: wording.En, cite: note.Citer(snap, wording.En)}
-	kept := mark.OpenVaultMarks(store, source, slog.New(slog.DiscardHandler))
+	x := &exporter{snap: v.snap, gate: v.gate, lang: wording.En, cite: note.Citer(v.snap, v.allowed, wording.En)}
+	kept := mark.OpenVaultMarks(store, v.source, slog.New(slog.DiscardHandler))
 	defer func() {
 		if closeErr := kept.Close(); closeErr != nil && err == nil {
-			payload, notices, err = egress.Payload{}, nil, errMarksUnreadable
+			data, notices, err = nil, nil, errMarksUnreadable
 		}
 	}()
 	marks, incomplete, err := x.gather(kept)
 	if err != nil {
-		return egress.Payload{}, nil, errMarksUnreadable
+		return nil, nil, errMarksUnreadable
 	}
-	if r.afterAssemble != nil {
-		r.afterAssemble()
-	}
-	// The export was assembled under the rules file read at the start; it is
-	// handed over only while that same source still stands.
-	payload, err = gate.Seal([]byte(x.write(marks)))
-	if err != nil {
-		return egress.Payload{}, nil, err
-	}
-	if gate.WithoutRules() {
+	if v.gate.WithoutRules() {
 		notices = append(notices, egress.NoRulesFile)
 	}
 	if incomplete {
 		notices = append(notices, exportIncomplete)
 	}
-	return payload, notices, nil
+	// What a terminal would act on is made visible last, once Markdown's own
+	// escapes are written.
+	return []byte(egress.Text(x.write(marks))), notices, nil
 }
 
 // exporter writes the marks of one vault under its privacy gate.
 type exporter struct {
-	snap    *snapshot.Generation
-	gate    *egress.Gate
-	allowed func(string) bool
+	snap *snapshot.Generation
+	gate *egress.Gate
 	// lang is the language the export is written in: the command line speaks
 	// English only, and a page that copies a group is handed the reader's.
 	lang wording.Lang
-	cite func(*machinemarks.Mark) note.Citation
+	cite func(*machinemarks.Mark) (note.Citation, bool)
 }
 
 // citation is the mark as it is written out, and false when the gate withholds
-// it: its note is in withheld ground, or its title, its section, the words the
-// reader chose or the words they wrote spell withheld ground. The gate is asked
-// of the path before anything is resolved from it, and of every text that would
-// be printed.
+// it: its note is in withheld ground, the words may be those of a withheld note
+// it embeds, or its title, its section, the words the reader chose or the words
+// they wrote spell withheld ground. The gate is asked of the path before anything
+// is resolved from it, and of every text that would be printed.
 func (x *exporter) citation(m *machinemarks.Mark) (note.Citation, bool) {
-	if !x.allowed(m.Path) {
+	cite, ok := x.cite(m)
+	if !ok {
 		return note.Citation{}, false
 	}
-	cite := x.cite(m)
 	reading, _ := x.snap.Note(m.Path)
 	for _, text := range []string{cite.Title, cite.Section, cite.Quote, cite.Words} {
 		if text != "" && x.gate.Spells(text, reading.Body, x.snap) {
 			return note.Citation{}, false
 		}
 	}
-	cite.Title, cite.Path, cite.Section = escapeTerminal(cite.Title), escapeTerminal(cite.Path), escapeTerminal(cite.Section)
-	cite.Quote, cite.Words = escapeText(cite.Quote), escapeText(cite.Words)
 	return cite, true
 }
 
@@ -274,12 +250,12 @@ func (x *exporter) otherLine(v *machinemarks.Value, shown *machinemarks.Mark) st
 			return x.snap.Render(v.Mark.Path, markdown, x.lang).HTML
 		})
 		line += " " + place
-		if words := splitWords(escapeText(v.Mark.Body)); len(words) > 0 {
+		if words := splitWords(v.Mark.Body); len(words) > 0 {
 			line += "\n  " + strings.Join(words, "\n  ")
 		}
 		return line
 	}
-	words := splitWords(escapeText(v.Mark.Body))
+	words := splitWords(v.Mark.Body)
 	if len(words) == 0 {
 		return line
 	}
@@ -288,34 +264,12 @@ func (x *exporter) otherLine(v *machinemarks.Value, shown *machinemarks.Mark) st
 	return line + " " + strings.Join(words, "\n  ")
 }
 
+// splitWords is the lines of text, whichever way each one ends.
 func splitWords(text string) []string {
+	text = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text)
 	lines := strings.Split(strings.TrimSpace(text), "\n")
 	if len(lines) == 1 && lines[0] == "" {
 		return nil
 	}
 	return lines
-}
-
-// escapeText is text the reader or the vault wrote, for a terminal: the line
-// ends are the ones Markdown knows, and what a terminal would act on is written
-// as a visible escape, as escapeTerminal writes it. A line feed and a tab stay,
-// since they are the text's own layout.
-func escapeText(text string) string {
-	text = strings.ReplaceAll(text, "\r\n", "\n")
-	text = strings.ReplaceAll(text, "\r", "\n")
-	if !strings.ContainsFunc(text, actsOnTerminal) {
-		return text
-	}
-	var b strings.Builder
-	for _, r := range text {
-		switch {
-		case r == '\n' || r == '\t':
-			b.WriteRune(r)
-		case actsOnTerminal(r):
-			fmt.Fprintf(&b, `\u%04x`, r)
-		default:
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
 }

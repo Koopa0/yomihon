@@ -74,7 +74,7 @@ func TestAFigureIsApprovedOnlyByAPersonWhoTypesItsDigits(t *testing.T) {
 		approved bool
 	}{
 		{"no terminal", false, approvalDigits(), []string{approveFigureCommand, "Figures/moving.html"}, 2, "needs a person at a terminal", false},
-		{"a flag to skip the question", true, approvalDigits(), []string{approveFigureCommand, "--yes", "Figures/moving.html"}, 2, "usage:", false},
+		{"a flag to skip the question", true, approvalDigits(), []string{approveFigureCommand, "--yes", "Figures/moving.html"}, 2, "unknown flag", false},
 		{"the wrong digits", true, "deadbeef", []string{approveFigureCommand, "Figures/moving.html"}, 1, "nothing was approved", false},
 		{"the digits", true, approvalDigits(), []string{approveFigureCommand, "Figures/moving.html"}, 0, "Approved Figures/moving.html", true},
 		{"revoked", false, "", []string{revokeFigureCommand, "Figures/moving.html"}, 0, "Revoked the approval", false},

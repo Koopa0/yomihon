@@ -17,7 +17,7 @@ import (
 func runVaultsCommand(t *testing.T, configDir string, isTerminal bool, args ...string) (exit int, stdout, stderr string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	exit = runVaults(t.Context(), args, config{configDir: confdir.At(configDir)}, &out, &errOut, isTerminal)
+	exit = runVaults(args, config{configDir: confdir.At(configDir)}, &out, &errOut, isTerminal)
 	return exit, out.String(), errOut.String()
 }
 
@@ -98,7 +98,7 @@ func TestVaultsRemoveTakesOneOutByNameOrPathAndKeepsItsMarks(t *testing.T) {
 		link = byPath
 	}
 	for _, which := range []string{"alpha", link} {
-		if exit, stdout, stderr := runVaultsCommand(t, configDir, true, "remove", which); exit != 0 || !strings.HasPrefix(stdout, "removed ") || strings.Contains(stdout, stillServed) || stderr != "" {
+		if exit, stdout, stderr := runVaultsCommand(t, configDir, true, "remove", which); exit != 0 || !strings.HasPrefix(stdout, "removed ") || stderr != "" {
 			t.Fatalf("remove %s = exit %d, stdout %q, stderr %q", which, exit, stdout, stderr)
 		}
 	}
@@ -107,6 +107,14 @@ func TestVaultsRemoveTakesOneOutByNameOrPathAndKeepsItsMarks(t *testing.T) {
 		if _, err := os.Stat(kept); err != nil {
 			t.Errorf("removing the vault from the list touched %s: %v", kept, err)
 		}
+	}
+	gone := addVault(t, configDir, folderNamed(t, t.TempDir(), "gamma"), start)
+	want, err := json.Marshal(vaultsLine{Name: "gamma", Path: gone.Path, Address: addressOf(gone.Port)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exit, stdout, stderr := runVaultsCommand(t, configDir, false, "remove", "gamma"); exit != 0 || stdout != string(want)+"\n" || stderr != "" {
+		t.Errorf("remove for a program = exit %d, %q, %q; want the vault as the list writes it, %s", exit, stdout, stderr, want)
 	}
 	if exit, _, stderr := runVaultsCommand(t, configDir, true, "remove", "notes"); exit != 2 || !strings.Contains(stderr, one) || !strings.Contains(stderr, two) {
 		t.Errorf("a name two vaults share = exit %d, stderr %q; want 2, naming both paths", exit, stderr)
@@ -119,13 +127,13 @@ func TestVaultsRemoveTakesOneOutByNameOrPathAndKeepsItsMarks(t *testing.T) {
 
 func TestVaultsRefusesWhatItDoesNotTake(t *testing.T) {
 	t.Parallel()
-	for _, args := range [][]string{{"remove"}, {"remove", "a", "b"}, {"remove", "--format", "json", "a"}, {"unexpected"}, {"--root", "x"}, {"--format", "md"}} {
+	for _, args := range [][]string{{"remove"}, {"remove", "a", "b"}, {"unexpected"}, {"--root", "x"}, {"--format", "md"}} {
 		if exit, stdout, stderr := runVaultsCommand(t, t.TempDir(), true, args...); exit != 2 || stdout != "" || stderr == "" {
 			t.Errorf("yomihon vaults %v = exit %d, stdout %q, stderr %q; want 2 and why", args, exit, stdout, stderr)
 		}
 	}
 	var out, errOut bytes.Buffer
-	if exit := runVaults(t.Context(), nil, config{noConfigDir: "no home"}, &out, &errOut, false); exit != 2 || !strings.Contains(errOut.String(), "no home") {
+	if exit := runVaults(nil, config{noConfigDir: "no home"}, &out, &errOut, false); exit != 2 || !strings.Contains(errOut.String(), "no home") {
 		t.Errorf("with no configuration directory = exit %d, stderr %q; want 2 saying why", exit, errOut.String())
 	}
 }

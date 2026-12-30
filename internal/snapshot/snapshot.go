@@ -481,6 +481,27 @@ func (g *Generation) RenderExcerptIn(region, relPath, body string, lang wording.
 	return g.markdown.ExcerptHTMLIn(region, relPath, g.notes[relPath].Title, body, lang)
 }
 
+// Within is this generation with the body of every note allowed refuses left out
+// of the pages it draws. Text that is handed out of yomihon is read from such a
+// page, so nothing of a withheld note comes with the note that embeds it.
+func (g *Generation) Within(allowed func(string) bool) *Generation {
+	within := *g
+	within.markdown = render.New(g.graph, bodiesWithin{g, allowed}, g, g).WithFigures(g)
+	return &within
+}
+
+type bodiesWithin struct {
+	gen     *Generation
+	allowed func(string) bool
+}
+
+func (b bodiesWithin) Transclusion(canonicalPath string) (string, bool) {
+	if !b.allowed(canonicalPath) {
+		return "", false
+	}
+	return b.gen.Transclusion(canonicalPath)
+}
+
 // Transclusion returns the immutable body captured for canonicalPath, exposing
 // no parsed note and no mutable map.
 func (g *Generation) Transclusion(canonicalPath string) (string, bool) {

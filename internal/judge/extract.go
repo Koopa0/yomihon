@@ -136,16 +136,7 @@ func inspectBody(body string, headingMarks []string) bodyStructure {
 // or comment zones, those the author escaped to show rather than to follow, and
 // dropping bare same-file anchors, each with its 1-based file line and
 // gap-section context. bodyStartLine is the file line the body begins on.
-func extractWikilinks(body string, bodyStartLine int) []wikiLink {
-	return extractWikilinksWith(body, bodyStartLine, defaultPlannedMarks().heading)
-}
-
-func extractWikilinksWith(body string, bodyStartLine int, headingMarks []string) []wikiLink {
-	facts := inspectBody(body, headingMarks)
-	return extractWikilinksFrom(body, bodyStartLine, &facts)
-}
-
-func extractWikilinksFrom(body string, bodyStartLine int, facts *bodyStructure) []wikiLink {
+func extractWikilinks(body string, bodyStartLine int, facts *bodyStructure) []wikiLink {
 	headings, skip := facts.headings, facts.skip
 	var links []wikiLink
 	for _, token := range graph.WikilinkTokens(body) {
@@ -172,10 +163,10 @@ func extractWikilinksFrom(body string, bodyStartLine int, facts *bodyStructure) 
 	return links
 }
 
-// extractReferencesFrom returns the body's path references, its Markdown
+// extractReferences returns the body's path references, its Markdown
 // images and its unused link reference definitions from one parse, each outside
 // the comment zones with its file line.
-func extractReferencesFrom(body string, bodyStartLine int, comments []byteRange) ([]pathRef, []imageRef, []linkDefinition) {
+func extractReferences(body string, bodyStartLine int, comments []byteRange) ([]pathRef, []imageRef, []linkDefinition) {
 	src := []byte(body)
 	doc := mdParser.Parse(text.NewReader(src))
 	var refs []pathRef
@@ -287,16 +278,11 @@ func (l *definitionLedger) unused() []linkDefinition {
 	return out
 }
 
-// extractPlannedNamesWith harvests only where the author is speaking: a marker
+// extractPlannedNames harvests only where the author is speaking: a marker
 // or a target inside code is quoted syntax and one inside an Obsidian comment
 // is content the author took back, exactly as the link extraction reads them,
 // so a declaration that is merely shown cannot soften another note's link.
-func extractPlannedNamesWith(body string, marks plannedMarks) []string {
-	facts := inspectBody(body, marks.heading)
-	return extractPlannedNamesFrom(body, marks, &facts)
-}
-
-func extractPlannedNamesFrom(body string, marks plannedMarks, facts *bodyStructure) []string {
+func extractPlannedNames(body string, marks plannedMarks, facts *bodyStructure) []string {
 	headings := facts.headings
 	spoken := blankZones(body, facts.skip)
 	var names []string

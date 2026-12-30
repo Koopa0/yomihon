@@ -616,8 +616,8 @@ func TestTheBinaryServesAListOfVaults(t *testing.T) {
 		t.Errorf("yomihon vaults lists %s, want %s and %s", out, address, handed)
 	}
 	waitForPage(t, address)
-	if exit, out, _ = runYomihonBinary(t, binary, []string{"vaults", "remove", second}, env); exit != 0 || !strings.Contains(out, stillServed) {
-		t.Fatalf("yomihon vaults remove = exit %d, %q; want it to say that the vault is still served", exit, out)
+	if exit, _, errOut = runYomihonBinary(t, binary, []string{"vaults", "remove", second}, env); exit != 0 || !strings.Contains(errOut, stillServed) {
+		t.Fatalf("yomihon vaults remove = exit %d, %q; want it to say that the vault is still served", exit, errOut)
 	}
 	waitForPage(t, handed)
 

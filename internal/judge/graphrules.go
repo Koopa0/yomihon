@@ -9,7 +9,6 @@ import (
 
 	"github.com/koopa0/yomihon/internal/graph"
 	"github.com/koopa0/yomihon/internal/render"
-	"github.com/koopa0/yomihon/internal/schema"
 	"github.com/koopa0/yomihon/internal/vault"
 )
 
@@ -29,8 +28,6 @@ func runGraphRules(a *action, idx *graph.Index, paths *fragmentPaths) []Finding 
 	slugs := slugIndex(notes, authority)
 	planned := plannedNamesSet(notes, authority)
 	aliases := aliasCollisions(notes, authority)
-	roles := authority.contract.NavigationRoles()
-	unitType, _ := authority.contract.LessonType()
 	return slices.Concat(
 		linkHealth(notes, idx, titles, planned, authority, a.partialCorpus()),
 		paths.fragmentFindings(notes),
@@ -38,8 +35,8 @@ func runGraphRules(a *action, idx *graph.Index, paths *fragmentPaths) []Finding 
 		collisionName(notes, idx, aliases, authority, a.partialCorpus()),
 		provenanceUnresolved(notes, idx, slugs),
 		aliasResolvedBasedOn(notes, idx, authority),
-		courseDiskMismatch(notes, idx, roles, unitType),
-		pathFindings(notes, roles),
+		courseDiskMismatch(notes, idx, authority),
+		pathFindings(notes, authority.contract.NavigationRoles()),
 	)
 }
 
@@ -484,48 +481,38 @@ func aliasResolvedFinding(n *note, value, resolved string) Finding {
 // unit another parallel course owns is not unlisted. The second walk emits one
 // finding per such unit, attached to the first course of the domain in check
 // order — the file the reader opens next to add the unit. A unit declared a
-// draft is expected work in progress and is not reported at all.
-func courseDiskMismatch(
-	notes []note,
-	idx *graph.Index,
-	roles schema.NavigationRoles,
-	unitType string,
-) []Finding {
-	byDomain := unitsByDomain(notes, unitType)
-	listedByDomain := make(map[string]map[string]bool)
+// draft is expected work in progress and is not reported at all. A withheld
+// course is no course here, since what it lists would show in which units are
+// reported.
+func courseDiskMismatch(notes []note, idx *graph.Index, authority scanAuthority) []Finding {
+	roles := authority.contract.NavigationRoles()
 	var out []Finding
+	var first []*note
+	listed := make(map[string]map[string]bool)
 	for i := range notes {
 		course := &notes[i]
-		if !roles.IsPathType(course.noteType) {
+		if !roles.IsPathType(course.noteType) || !authority.gate.Allows(course.path) {
 			continue
 		}
-		listed, mismatches := reconcileCourse(course, idx)
+		units, mismatches := reconcileCourse(course, idx)
 		out = append(out, mismatches...)
-		if course.domain == "" {
-			continue
+		switch union := listed[course.domain]; {
+		case course.domain == "":
+		case union == nil:
+			listed[course.domain] = units
+			first = append(first, course)
+		default:
+			maps.Copy(union, units)
 		}
-		union := listedByDomain[course.domain]
-		if union == nil {
-			listedByDomain[course.domain] = listed
-			continue
-		}
-		maps.Copy(union, listed)
 	}
-	seenDomain := make(map[string]bool)
-	for i := range notes {
-		course := &notes[i]
-		if !roles.IsPathType(course.noteType) || course.domain == "" {
-			continue
+	unitType, _ := authority.contract.LessonType()
+	byDomain := unitsByDomain(notes, unitType)
+	for _, course := range first {
+		for _, unit := range byDomain[course.domain] {
+			if !listed[course.domain][unit.path] && !unit.draft {
+				out = append(out, diskUnlisted(course, unit))
+			}
 		}
-		if seenDomain[course.domain] {
-			continue
-		}
-		seenDomain[course.domain] = true
-		out = append(out, unlistedUnits(
-			course,
-			byDomain[course.domain],
-			listedByDomain[course.domain],
-		)...)
 	}
 	return out
 }
@@ -572,24 +559,6 @@ func reconcileCourse(course *note, idx *graph.Index) (map[string]bool, []Finding
 		}
 	}
 	return listed, out
-}
-
-// unlistedUnits reports each unit of the course's domain that no course of
-// that domain lists and that is not a draft. The listed set is the domain
-// union, already collected. The caller invokes this once per domain, against
-// the first course in check order, so one unlisted unit is one finding.
-func unlistedUnits(
-	course *note,
-	units []*note,
-	listed map[string]bool,
-) []Finding {
-	var out []Finding
-	for _, unit := range units {
-		if !listed[unit.path] && !unit.draft {
-			out = append(out, diskUnlisted(course, unit))
-		}
-	}
-	return out
 }
 
 // courseListsMissing is a course entry that resolves to nothing — a course

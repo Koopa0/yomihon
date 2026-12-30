@@ -44,7 +44,7 @@ A selected descriptor survives a rename, but does not freeze bytes another progr
 | Rules file loads, but a policy is invalid | The affected capability is withheld rather than treating missing authority as permission. |
 | Rules file bytes change after loading | Source-bound artifact and privacy authorities are revoked; restart loads the new declarations. |
 
-The contract is loaded at startup, not hot-reloaded alongside notes. Policy checks can refuse a transiently unreadable source for one operation; observing changed bytes latches the old authority closed. This avoids combining old rules with a newly edited policy. See [startup][site], [artifact authority][artifact-policy], and [privacy authority][privacy].
+The contract is loaded at startup, not hot-reloaded alongside notes. Policy checks can refuse a transiently unreadable source for one operation; observing changed bytes latches the old authority closed. This avoids combining old rules with a newly edited policy. Home, the courses, the indexes and My marks each say in their own body why the rules file could not be used, since it decides what they list. See [startup][site], [artifact authority][artifact-policy], and [privacy authority][privacy].
 
 ## 3. Reading generations
 

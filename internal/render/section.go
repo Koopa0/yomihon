@@ -349,7 +349,7 @@ func headingSourceText(raw string, level int) string {
 // how wide a block reference reaches, so the narrow reading is taken.
 func blockSlice(body strippedBody, block string) (string, bool) {
 	lines := strings.Split(body.text, "\n")
-	at := blockMarkerLine(lines, body.address, UnanchorableLines(body.text), block)
+	at := blockMarkerLine(lines, body.address, unanchorableLines(body.text), block)
 	if at < 0 {
 		return "", false
 	}
@@ -370,7 +370,7 @@ func blockSlice(body strippedBody, block string) (string, bool) {
 // a code span owns is the same kind of quoted text, asked of the one predicate
 // the page and the check share, over the line geometry its author wrote rather
 // than over whatever the comment strip left. unanchorable is
-// UnanchorableLines over the same lines.
+// unanchorableLines over the same lines.
 func blockMarkerLine(lines, address []string, unanchorable func(int, string) bool, block string) int {
 	want := graph.FoldFragment("^" + block)
 	owned := CodeSpanOwnedAddresses(address)

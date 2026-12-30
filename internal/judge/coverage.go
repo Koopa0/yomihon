@@ -189,12 +189,12 @@ func renderCoverage(c *coverageReport) string {
 	}
 	for _, d := range c.Domains {
 		fmt.Fprintf(&s, "  %-16s %d concepts: %d mounted, %d pending-mount, %d orphan\n",
-			d.Domain, d.Concepts, d.Mounted, d.PendingMount, d.Orphan)
+			egress.Line(d.Domain), d.Concepts, d.Mounted, d.PendingMount, d.Orphan)
 	}
 	if len(c.Orphans) > 0 {
 		fmt.Fprintf(&s, "orphans (%d):\n", len(c.Orphans))
 		for _, p := range c.Orphans {
-			fmt.Fprintf(&s, "  %s\n", p)
+			fmt.Fprintf(&s, "  %s\n", egress.Line(p))
 		}
 	}
 	return s.String()

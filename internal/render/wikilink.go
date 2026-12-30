@@ -818,7 +818,7 @@ func (r *Pipeline) tryConsumeCallout(st *preprocessState, allowEmbed embedPolicy
 		// it empty, and the author did write something there, so the body's
 		// geometry is the note's own for these lines rather than what the cut
 		// left.
-		address: BlockAddressLines(st.address[opened:st.i], bodySource),
+		address: blockAddressLines(st.address[opened:st.i], bodySource),
 		quoted:  r.indentedCodeLines(bodySource),
 		marks:   st.marks,
 	}

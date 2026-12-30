@@ -13,6 +13,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/koopa0/yomihon/internal/egress"
+	"github.com/koopa0/yomihon/internal/judge"
 	"github.com/koopa0/yomihon/internal/mark/confdir"
 	"github.com/koopa0/yomihon/internal/mark/machinemarks"
 	"github.com/koopa0/yomihon/internal/schema"
@@ -138,7 +139,8 @@ func withheldFolder(t *testing.T, rules string) (root, configDir string) {
 		"Head.md":                   "# Head\n\n## About [[Private/Secret plan]]\n\ntext\n",
 		"Inside/Open.md":            thoughtNote("Open thought", 1),
 		"Inside/Cites.md":           strings.Replace(thoughtNote("Cites quietly", 3), "Source#Chapter", "Private/Secret plan#Hidden heading", 1),
-		"Private/Secret plan.md":    "# Secret plan\n\n## Hidden heading\n\nwords\n",
+		"Private/Secret plan.md":    "# Secret plan\n\n## Hidden heading\n\nSECRET-EMBEDDED\n",
+		"Shows.md":                  "# Shows\n\n![[Secret plan]]\n\n## Hidden heading\n\nOWN-QUOTE\n",
 		"Private/Hidden thought.md": thoughtNote("Hidden thought", 2),
 		"Café/Café menu.md":         "# Café menu\n",
 	})
@@ -150,6 +152,9 @@ func withheldFolder(t *testing.T, rules string) (root, configDir string) {
 		question("Private/Gone.md", "", 5),
 		question("Head.md", "about-private-secret-plan", 6),
 		question("Deleted.md", "about-private-secret-plan", 9),
+		question("Shows.md", "hidden-heading-2", 8),
+		{Kind: machinemarks.Highlight, Path: "Shows.md", Anchor: "hidden-heading-2", Quote: "OWN-QUOTE", At: marksDay(6)},
+		{Kind: machinemarks.Highlight, Path: "Shows.md", Quote: "SECRET-EMBEDDED", At: marksDay(6)},
 		{Kind: machinemarks.Thought, Path: "Source.md", Quote: "PUBLIC-QUOTE", Body: "PUBLIC-WORDS", At: marksDay(1)},
 		{Kind: machinemarks.Thought, Path: "Private/Secret plan.md", Quote: "SECRET-QUOTE", Body: "SECRET-BODY", At: marksDay(2)},
 		{Kind: machinemarks.Thought, Path: "Source.md", Body: "see Private/Secret plan.md SECRET-PATH", At: marksDay(3)},
@@ -175,8 +180,8 @@ func TestMarksSaysNothingOfWithheldGround(t *testing.T) {
 		public, control []string
 	}{
 		{[]string{"--format=json"}, []string{"Inside/Open.md", `"anchor":"chapter"`, "Deleted.md"}, []string{"Private/Hidden thought.md", "Inside/Cites.md", "about-private", "Inside/Raw 0.md", `"Raw 5.md"`}},
-		{[]string{"--format=human"}, []string{"Inside/Open.md", "Source.md  Chapter", "Deleted.md"}, []string{"Private/Hidden thought.md", "Inside/Cites.md", "Hidden heading"}},
-		{[]string{"--export"}, []string{"PUBLIC-QUOTE", "PUBLIC-WORDS"}, []string{"SECRET-QUOTE", "SECRET-BODY", "SECRET-PATH", "SECRET-LINK", "SECRET-CITED", "<Raw 5.md>"}},
+		{[]string{"--format=human"}, []string{"Inside/Open.md", "Source.md  Chapter", "Deleted.md", "Shows.md  (location not found)"}, []string{"Private/Hidden thought.md", "Inside/Cites.md", "Shows.md  Hidden heading"}},
+		{[]string{"--export"}, []string{"PUBLIC-QUOTE", "PUBLIC-WORDS", "OWN-QUOTE\n\n— [Shows](Shows.md)\n"}, []string{"SECRET-EMBEDDED", "(Shows.md), Hidden heading", "SECRET-QUOTE", "SECRET-BODY", "SECRET-PATH", "SECRET-LINK", "SECRET-CITED", "<Raw 5.md>"}},
 	} {
 		got := runMarksCommand(t, root, configDir, form.args...)
 		if got.exit != 0 || got.stderr != "" {
@@ -247,7 +252,7 @@ func TestMarksRefusesWhenTheRulesChangeWhileItReads(t *testing.T) {
 		for _, export := range []bool{false, true} {
 			root, configDir := withheldFolder(t, tt.was)
 			change := func() { writeFile(t, root, tt.rel, tt.now) }
-			request := marksRequest{root: root, configDir: confdir.At(configDir), format: formatJSON, export: export, afterAssemble: change}
+			request := marksRequest{root: root, configDir: confdir.At(configDir), format: judge.FormatJSON, export: export, afterAssemble: change}
 			if tt.beforeTheScan {
 				request.afterRules, request.afterAssemble = change, nil
 			}
@@ -512,11 +517,11 @@ func TestMarksGivesATerminalNothingItActsOn(t *testing.T) {
 	keep(t, root, configDir, machinemarks.Mark{Kind: machinemarks.Thought, Path: "Escapes.md", Anchor: "sec-tion", Quote: "q\x1b[31mred\u0085x\u2028y", Body: "w\x1b]0;title\x07 w\u202ex\rline", At: marksDay(1)})
 	out := runMarksCommand(t, root, configDir, "--export").stdout
 	for _, r := range out {
-		if r != '\n' && actsOnTerminal(r) {
+		if r != '\n' && egress.ActsOnTerminal(r) {
 			t.Fatalf("the export holds %U, which acts on a terminal:\n%q", r, out)
 		}
 	}
-	if !strings.Contains(out, `\u001b[31mred`) || !strings.Contains(out, `\u202etitle`) || !strings.Contains(out, `\u202etion`) {
+	if !strings.Contains(out, `\u001b[31mred`) || !strings.Contains(out, `[Esc\u202etitle]`) || !strings.Contains(out, `, Sec\u202etion`) {
 		t.Errorf("the export does not show what it left out:\n%s", out)
 	}
 }

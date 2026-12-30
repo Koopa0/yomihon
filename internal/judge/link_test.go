@@ -180,12 +180,13 @@ Fenced under
 		{"T#^gone", false, false},
 		{"T^gone#Real section", false, false},
 		{"BOM#First", true, true},
-		// An embedded note brings its headings, one level deep. Where it is
-		// embedded by section, only a path of headings is narrowed to it.
+		// An embedded note brings its headings, one level deep, and one embedded
+		// by section brings that section's.
 		{"Host#Inside", true, false},
 		{"Host#Deep", false, false},
 		{"Host#Own#Right", false, false},
-		{"Host#Right", true, false},
+		{"Host#Low", true, false},
+		{"Host#Right", false, false},
 		// Another rule's to report, or nobody's.
 		{"Ghost#Part", true, true},
 		{"Dup#Part", true, true},
@@ -340,7 +341,9 @@ func TestPlannedNames(t *testing.T) {
 		"## 缺口帳\n- 甲\n## L4 待補範圍\n- 乙\n## 【待補】清單\n- 丙\n## L4：待寫\n- 丁\n": {"甲", "乙", "丙", "丁"},
 		"## 產品化缺口與事故 缺口\n- 甲\n":                                         {"甲"},
 	} {
-		if diff := cmp.Diff(want, extractPlannedNamesWith(body, defaultPlannedMarks())); diff != "" {
+		marks := defaultPlannedMarks()
+		facts := inspectBody(body, marks.heading)
+		if diff := cmp.Diff(want, extractPlannedNames(body, marks, &facts)); diff != "" {
 			t.Errorf("%s\n(-want +got):\n%s", body, diff)
 		}
 	}

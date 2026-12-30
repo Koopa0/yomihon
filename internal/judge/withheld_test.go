@@ -16,43 +16,40 @@ import (
 
 	"github.com/koopa0/yomihon/internal/egress"
 	"github.com/koopa0/yomihon/internal/schema"
+	"github.com/koopa0/yomihon/internal/vault"
 )
 
 var everyCommand = []string{"check", "coverage", "exists"}
 
-// run drives one command the way the binary does, with the moments inside it in
-// the test's hands. beforeOutput is after the payload exists and before the
-// rules file is asked a last time. A refused run has published nothing.
-func run(ctx context.Context, tb testing.TB, command, root, name string, hooks actionHooks, beforeOutput func()) (string, error) {
+// run drives one command, calling reached at each moment inside it. A refused
+// run has published nothing.
+func run(ctx context.Context, tb testing.TB, command, root, name string, reached func(moment)) (string, error) {
 	tb.Helper()
-	var prepared preparedCommand
+	var payload egress.Payload
+	var exit int
 	var err error
 	switch command {
 	case "check":
-		prepared, err = prepareCheckWithHooks(ctx, &CheckOptions{Root: root}, hooks)
+		payload, exit, err = RunCheck(ctx, &CheckOptions{Root: root, reached: reached})
 	case "coverage":
-		prepared, err = prepareCoverageWithHooks(ctx, &CoverageOptions{Root: root}, hooks)
+		payload, exit, err = RunCoverage(ctx, &CoverageOptions{Root: root, reached: reached})
 	default:
-		prepared, err = prepareExistsWithHooks(ctx, &ExistsOptions{Root: root, Name: name}, hooks)
-	}
-	if err != nil {
-		if prepared.stdout != nil {
-			tb.Errorf("%s hands over %q beside its refusal", command, prepared.stdout)
-		}
-		return "", err
-	}
-	if beforeOutput != nil {
-		beforeOutput()
-	}
-	payload, exit, err := sealPrepared(prepared, nil)
-	if err != nil {
-		if written, _ := written(tb, payload, 0, nil); written != "" {
-			tb.Errorf("%s publishes %q beside its refusal", command, written)
-		}
-		return "", err
+		payload, exit, err = RunExists(ctx, &ExistsOptions{Root: root, Name: name, reached: reached})
 	}
 	out, _ := written(tb, payload, exit, nil)
-	return out, nil
+	if err != nil && out != "" {
+		tb.Errorf("%s publishes %q beside its refusal", command, out)
+	}
+	return out, err
+}
+
+// at calls do when a run reaches when.
+func at(when moment, do func()) func(moment) {
+	return func(m moment) {
+		if m == when {
+			do()
+		}
+	}
 }
 
 // TestNoCommandShowsWithheldGround fills a withheld folder with everything a
@@ -71,9 +68,7 @@ func TestNoCommandShowsWithheldGround(t *testing.T) {
 		"Notes/title.md": "%%\n# Hush heading\n%%\n",
 		"Notes/cites.md": front + "based_on: [unit-slug]\n---\n[[pair]] [[lone]] [[Shared title]] [[Hush's title]] [[Planned there]] [[Hush#Gone]] [x](../Private/unit.md#gone) [y](../Private/none.md)\n" +
 			"![](../Private/hush.png) ![[Private/none.png]] ![](/Priv%61te/none.png) `Private/none.md`\n",
-		"Notes/relay.md":  front + "---\n![[Hush]]\n\n[a](#absent) [b](#^absent)\n",
-		"Notes/relay2.md": front + "---\n![[relay]]\n\n[a](#absent)\n",
-		"Notes/twin.md":   "", "Lab/twin.md": "",
+		"Notes/twin.md": "", "Lab/twin.md": "",
 		"Notes/idea.md":   "---\ntype: concept\nsource_locator: p\ncreated: 2026-01-01\n---\n",
 		"Private/pair.md": front + "aliases: [shared, mine]\n---\n# Shared title\n",
 		"Private/lone.md": "", "Private/deep/Hush.md": "---\ntype: hush\n---\n# Hush's title\n\n[[Hush missing]] [z](../../Notes/hush-missing.md) ![](hush-image.png) [[lone#Hush]] [[twin]]\n\n> [!note] **Hush**\n\n[hush]: u\n",
@@ -165,6 +160,44 @@ func TestALinkIntoWithheldGroundIsNeverAnswered(t *testing.T) {
 	}
 }
 
+// TestNoAnswerDependsOnWhatAWithheldNoteHolds holds every command to one answer
+// about readable notes whatever is written in the withheld ones they reach: a
+// note they embed, whose headings and block addresses would land on their pages,
+// and a course of their own domain.
+func TestNoAnswerDependsOnWhatAWithheldNoteHolds(t *testing.T) {
+	t.Parallel()
+
+	answers := func(hush, course string) (checked, covered string) {
+		root := folder{withheld: []string{"Private", "Concepts/go/Aside", "Concepts/go/Zen"}, files: map[string]string{
+			"Private/Hush.md": hush, "Concepts/go/Aside/Path.md": course, "Concepts/go/Zen/Path.md": course,
+			"Notes/relay.md": "![[Hush]]\n\n## Own\n\n[a](#absent) [b](#absent-1) [c](#own#absent) [d](#^absent)\n",
+			"Notes/part.md":  "![[Hush#Absent]] ![[Hush#^absent]]\n\n[[Hush#Absent]]\n",
+			"Notes/twice.md": "![[relay]]\n\n[a](#absent)\n",
+			"Notes/cites.md": "[[relay#Absent]] [[relay#absent-1]] [[relay#Own#Absent]] [[relay#^absent]] [[relay#Own]] [[part#Absent]] ![[relay#Absent]]\n" +
+				"[x](relay.md#absent) [y](relay.md#own#absent) [z](relay.md#^absent)\n",
+			"Concepts/go/Course.md": "---\ntype: study-path\n---\n## A {sequence=primary}\n\n- [[One]]\n", "Concepts/go/One.md": "---\ntype: lesson\n---\n", "Concepts/go/Two.md": "---\ntype: lesson\n---\n",
+		}}.write(t)
+		checked, _ = check(t, &CheckOptions{Root: root, All: true})
+		return checked, coverage(t, &CoverageOptions{Root: root})
+	}
+	checked, covered := answers("", "")
+	for _, held := range [][2]string{
+		{"## Absent\n\n### Absent\n\nwords ^absent\n", "---\ntype: study-path\n---\n## A {sequence=primary}\n\n- [[Two]]\n"},
+		{"## Own\n\nwords\n\n## Absent\n", "---\ntype: study-path\n---\n"},
+	} {
+		if again, counted := answers(held[0], held[1]); again != checked || counted != covered {
+			t.Errorf("the answer changes with %q (-empty +held):\n%s%s", held, cmp.Diff(checked, again), cmp.Diff(covered, counted))
+		}
+	}
+	want := []string{"link.block_missing #^absent", "link.block_missing relay#^absent", "link.block_missing relay.md#^absent", "embed.section_missing relay#Absent", "link.section_missing #absent"}
+	if diff := cmp.Diff(want, said(decode(t, checked), "link.", "embed."), sorted); diff != "" {
+		t.Errorf("(-want +got):\n%s", diff)
+	}
+	if got := said(decode(t, checked), "course.disk"); len(got) != 1 {
+		t.Errorf("the unit no readable course lists is not reported once: %v", got)
+	}
+}
+
 // TestARunWithoutItsRulesPublishesNothing holds every command to refusing when
 // the rules file cannot be honoured, at the start or at any moment before the
 // output, and to a refusal that shows nothing the rules close.
@@ -177,7 +210,7 @@ func TestARunWithoutItsRulesPublishesNothing(t *testing.T) {
 	replace := func(text string) func(string) {
 		return func(root string) { write(t, root, schema.ContractRelPath, text) }
 	}
-	vault := func(rules string) map[string]string {
+	holding := func(rules string) map[string]string {
 		return map[string]string{note: "# Secret Plan\n", "Notes/a.md": "", schema.ContractRelPath: rules}
 	}
 	nested := map[string]string{"v/" + schema.ContractRelPath: hushed, "v/" + note: "# Secret Plan\n"}
@@ -191,29 +224,30 @@ func TestARunWithoutItsRulesPublishesNothing(t *testing.T) {
 		files map[string]string
 		from  string // the folder below the root the command is given
 
-		afterRules, afterScan, beforeOutput func(root string)
+		when   moment
+		change func(root string) // what happens to the folder then
 
 		want  error
 		names string // the path below the root the refusal has to name
 	}{
 		{name: "no folder", from: "none", want: errVaultScan},
-		{name: "no privacy table", files: vault(strings.Replace(open, "[privacy]\nnever_egress_dirs = []\n", "", 1)), want: egress.ErrUnavailable},
-		{name: "a refused privacy table", files: vault(strings.Replace(open, "dirs = []", `dirs = ["."]`, 1)), want: egress.ErrUnavailable},
-		{name: "rules that are not TOML", files: vault(open + "\n[malformed"), want: egress.ErrUnavailable},
+		{name: "no privacy table", files: holding(strings.Replace(open, "[privacy]\nnever_egress_dirs = []\n", "", 1)), want: egress.ErrUnavailable},
+		{name: "a refused privacy table", files: holding(strings.Replace(open, "dirs = []", `dirs = ["."]`, 1)), want: egress.ErrUnavailable},
+		{name: "rules that are not TOML", files: holding(open + "\n[malformed"), want: egress.ErrUnavailable},
 		{name: "inside a vault", files: nested, from: "v/Hushed", want: egress.ErrRulesFileNearby, names: "v"},
 		{name: "above a vault", files: nested, want: egress.ErrRulesFileNearby, names: "v"},
 		{
 			name: "a vault moved in", files: map[string]string{"Notes/a.md": ""}, want: egress.ErrRulesFileNearby,
-			afterRules: func(root string) {
+			when: rulesRead, change: func(root string) {
 				write(t, root, "Later/"+schema.ContractRelPath, hushed)
 				write(t, root, "Later/"+note, "# Secret Plan\n")
 			},
 		},
-		{name: "rules that appear", files: map[string]string{note: ""}, afterScan: replace(hushed), want: egress.ErrUnavailable},
-		{name: "rules narrowed", files: vault(open), afterScan: replace(hushed), want: egress.ErrUnavailable},
-		{name: "rules narrowed once the output exists", files: vault(open), beforeOutput: replace(hushed), want: egress.ErrUnavailable},
-		{name: "rules narrowed, and a note lost", files: vault(open), afterScan: func(root string) { replace(hushed)(root); lose(root) }, want: egress.ErrUnavailable},
-		{name: "a withheld note lost", files: vault(hushed), afterScan: lose, want: errWithheldUnreadable},
+		{name: "rules that appear", files: map[string]string{note: ""}, when: scanned, change: replace(hushed), want: egress.ErrUnavailable},
+		{name: "rules narrowed", files: holding(open), when: scanned, change: replace(hushed), want: egress.ErrUnavailable},
+		{name: "rules narrowed once the output exists", files: holding(open), when: answered, change: replace(hushed), want: egress.ErrUnavailable},
+		{name: "rules narrowed, and a note lost", files: holding(open), when: scanned, change: func(root string) { replace(hushed)(root); lose(root) }, want: egress.ErrUnavailable},
+		{name: "a withheld note lost", files: holding(hushed), when: scanned, change: lose, want: errWithheldUnreadable},
 	} {
 		for _, command := range everyCommand {
 			t.Run(tt.name+"/"+command, func(t *testing.T) {
@@ -222,15 +256,11 @@ func TestARunWithoutItsRulesPublishesNothing(t *testing.T) {
 				for rel, text := range tt.files {
 					write(t, root, rel, text)
 				}
-				at := func(do func(string)) func() {
-					return func() {
-						if do != nil {
-							do(root)
-						}
+				_, err := run(t.Context(), t, command, filepath.Join(root, filepath.FromSlash(tt.from)), "Secret Plan", at(tt.when, func() {
+					if tt.change != nil {
+						tt.change(root)
 					}
-				}
-				hooks := actionHooks{afterAuthority: at(tt.afterRules), afterScan: at(tt.afterScan)}
-				_, err := run(t.Context(), t, command, filepath.Join(root, filepath.FromSlash(tt.from)), "Secret Plan", hooks, at(tt.beforeOutput))
+				}))
 				if !errors.Is(err, tt.want) {
 					t.Fatalf("error = %v, want %v", err, tt.want)
 				}
@@ -322,7 +352,7 @@ func TestAWithheldFileThatCannotBeReadIsNotDescribed(t *testing.T) {
 	} {
 		root := tt.write(t)
 		for _, command := range everyCommand {
-			_, err := run(t.Context(), t, command, root, "nothing", actionHooks{}, nil)
+			_, err := run(t.Context(), t, command, root, "nothing", nil)
 			switch {
 			case command == "check" && !tt.refused:
 				if err != nil {
@@ -348,21 +378,26 @@ func TestAWithheldFileThatCannotBeReadIsNotDescribed(t *testing.T) {
 func TestAScanFailureNamesOnlyAPathTheRulesCanAnswerFor(t *testing.T) {
 	t.Parallel()
 
-	a, err := openAction(t.Context(), folder{withheld: []string{"Hushed"}, files: map[string]string{"Notes/a.md": ""}}.write(t), actionHooks{})
+	root := folder{withheld: []string{"Hushed"}, files: map[string]string{"Notes/a.md": ""}}.write(t)
+	reader, err := vault.Open(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := a.close(); err != nil {
-			t.Error(err)
+		if closeErr := reader.Close(); closeErr != nil {
+			t.Error(closeErr)
 		}
 	})
+	authority, err := loadScanAuthority(t.Context(), reader)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for path, want := range map[string]error{
 		".": errVaultScan, "": errVaultScan, "/etc/passwd": errVaultScan, "../elsewhere": errVaultScan, `Hushed\a.md`: errVaultScan,
 		"Hushed/a.md": errWithheldUnreadable,
 	} {
 		cause := fmt.Errorf("list: %w", &fs.PathError{Op: "openat", Path: path, Err: fs.ErrPermission})
-		if got := scanStopped(cause, a.authority); !errors.Is(got, want) {
+		if got := scanStopped(cause, authority); !errors.Is(got, want) {
 			t.Errorf("scanStopped(%q) = %v, want %v", path, got, want)
 		}
 	}
@@ -395,7 +430,7 @@ func TestARunReadsOneFolder(t *testing.T) {
 				},
 			} {
 				root := folder{files: files}.write(t)
-				_, err := run(t.Context(), t, command, root, "One", actionHooks{afterScan: func() { swap(root) }}, nil)
+				_, err := run(t.Context(), t, command, root, "One", at(scanned, func() { swap(root) }))
 				if err == nil || !strings.Contains(err.Error(), "no longer names the observed file") {
 					t.Errorf("%s swapped under the run: %v, want a refusal", what, err)
 				}
@@ -403,26 +438,21 @@ func TestARunReadsOneFolder(t *testing.T) {
 
 			root := folder{files: files}.write(t)
 			moved := filepath.Join(t.TempDir(), "moved")
-			out, err := run(t.Context(), t, command, root, "Late", actionHooks{afterScan: func() {
+			out, err := run(t.Context(), t, command, root, "Late", at(scanned, func() {
 				write(t, root, "Notes/Late.md", "")
 				rename(root, moved)
 				write(t, root, "Notes/Other.md", "[[Nowhere]]\n")
-			}}, nil)
+			}))
 			if err != nil || strings.Contains(out, "Other") || command == "check" && !strings.Contains(out, "Late.md") || strings.Contains(out, "Notes/Late.md\",") {
 				t.Errorf("the vault moved away and another took its place: %q, %v, want the answer about the first as it was scanned", out, err)
 			}
 
 			ctx, cancel := context.WithCancel(t.Context())
-			read := 0
-			_, err = run(ctx, t, command, folder{files: files}.write(t), "One", actionHooks{parseNote: func(rel string, data []byte, marks plannedMarks) note {
-				read++
-				cancel()
-				return parseNoteWithMarks(rel, data, marks)
-			}}, nil)
-			if !errors.Is(err, context.Canceled) || errors.Is(err, egress.ErrUnavailable) || read != 1 {
-				t.Errorf("stopped after one of three notes: %v after %d, want the stop", err, read)
+			_, err = run(ctx, t, command, folder{files: files}.write(t), "One", at(scanned, cancel))
+			if !errors.Is(err, context.Canceled) || errors.Is(err, egress.ErrUnavailable) {
+				t.Errorf("stopped after the scan: %v, want the stop", err)
 			}
-			if _, err = run(ctx, t, command, folder{files: files}.write(t), "One", actionHooks{}, nil); !errors.Is(err, context.Canceled) || errors.Is(err, egress.ErrUnavailable) {
+			if _, err = run(ctx, t, command, folder{files: files}.write(t), "One", nil); !errors.Is(err, context.Canceled) || errors.Is(err, egress.ErrUnavailable) {
 				t.Errorf("stopped before it began: %v, want the stop", err)
 			}
 		})

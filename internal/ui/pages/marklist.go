@@ -104,6 +104,8 @@ func ParseMarkOrder(value string) MarkOrder {
 type MarksView struct {
 	Sidebar Sidebar
 	List    MarkList
+	// Fault is why the rules file could not say which notes belong in the list.
+	Fault Fault
 	// MarkRoutes is where a mark is read, changed and copied.
 	MarkRoutes string
 	Kind       MarkKind

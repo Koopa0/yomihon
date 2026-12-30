@@ -70,7 +70,7 @@ func existsLookup(notes []note, query string, authority scanAuthority) existsRep
 	withheld := false
 	for i := range notes {
 		n := &notes[i]
-		exact := noteMatches(n, key)
+		exact := noteMatches(n, key, graph.NormalizeKey)
 		if !authority.gate.Allows(n.path) {
 			// A contract-private note never describes itself here: no path, no
 			// field, no value. That it answers to the name is still reported,
@@ -83,7 +83,7 @@ func existsLookup(notes []note, query string, authority scanAuthority) existsRep
 			continue
 		}
 		matches = append(matches, exact...)
-		near = append(near, withoutExact(noteMatchesFolded(n, foldKey), exact)...)
+		near = append(near, withoutExact(noteMatches(n, foldKey, lexical.Fold), exact)...)
 	}
 	sortExistsMatches(matches)
 	sortExistsMatches(near)
@@ -125,19 +125,9 @@ func appendExistsPaths(report *existsReport, notes []note, idx *graph.Index, aut
 	sortExistsMatches(report.Matches)
 }
 
-// noteMatches returns every field of n that exposes the normalized key: its
-// filename stem, full filename, title and each alias.
-func noteMatches(n *note, key string) []existsMatch {
-	return collectFieldMatches(n, key, graph.NormalizeKey)
-}
-
-// noteMatchesFolded is the second pass: the same fields, keyed through the
-// search index's fold rather than the resolver key.
-func noteMatchesFolded(n *note, key string) []existsMatch {
-	return collectFieldMatches(n, key, lexical.Fold)
-}
-
-func collectFieldMatches(n *note, key string, fold func(string) string) []existsMatch {
+// noteMatches returns every field of n that exposes the key: its filename stem,
+// full filename, title and each alias, each keyed by fold as the key was.
+func noteMatches(n *note, key string, fold func(string) string) []existsMatch {
 	var matches []existsMatch
 	stem := graph.FileStem(n.path)
 	if fold(stem) == key {
@@ -205,31 +195,30 @@ func notesAmong(matches []existsMatch) int {
 	return len(seen)
 }
 
-// renderExists renders an existence query for a terminal reader. The query is
-// echoed inside literal quotes and never escaped, so its own bytes read back
-// unchanged.
+// renderExists renders an existence query for a terminal reader.
 func renderExists(r existsReport) string {
 	var s strings.Builder
+	query := egress.Line(r.Query)
 	if r.NoRules {
 		s.WriteString(egress.NoRulesFile + "\n")
 	}
 	if !r.found() {
-		fmt.Fprintf(&s, "\"%s\" does not exist\n", r.Query)
+		fmt.Fprintf(&s, "\"%s\" does not exist\n", query)
 	}
 	if len(r.Matches) > 0 {
-		fmt.Fprintf(&s, "\"%s\" exists in %d note(s):\n", r.Query, notesAmong(r.Matches))
+		fmt.Fprintf(&s, "\"%s\" exists in %d note(s):\n", query, notesAmong(r.Matches))
 		for _, m := range r.Matches {
-			fmt.Fprintf(&s, "  %s (matched %s)\n", m.Path, m.Field)
+			fmt.Fprintf(&s, "  %s (matched %s)\n", egress.Line(m.Path), m.Field)
 		}
 	}
 	if len(r.NearMatches) > 0 {
-		fmt.Fprintf(&s, "\"%s\" is near %d note(s):\n", r.Query, notesAmong(r.NearMatches))
+		fmt.Fprintf(&s, "\"%s\" is near %d note(s):\n", query, notesAmong(r.NearMatches))
 		for _, m := range r.NearMatches {
-			fmt.Fprintf(&s, "  %s (matched %s)\n", m.Path, m.Field)
+			fmt.Fprintf(&s, "  %s (matched %s)\n", egress.Line(m.Path), m.Field)
 		}
 	}
 	if r.Withheld {
-		fmt.Fprintf(&s, "\"%s\" also answers to a note in a directory this vault withholds; it cannot be named here\n", r.Query)
+		fmt.Fprintf(&s, "\"%s\" also answers to a note in a directory this vault withholds; it cannot be named here\n", query)
 	}
 	return s.String()
 }

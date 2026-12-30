@@ -26,8 +26,7 @@ import (
 func main() {
 	if text, handled, err := helpRequest(os.Args[1:]); handled {
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "yomihon: %v\n", err)
-			os.Exit(2)
+			os.Exit(commandError(os.Stderr, err))
 		}
 		if _, err := fmt.Fprint(os.Stdout, text); err != nil {
 			fmt.Fprintf(os.Stderr, "yomihon: write help: %v\n", err)
@@ -40,57 +39,35 @@ func main() {
 	case "serve":
 		root, err := serveRoot(args)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "yomihon: %v\n", err)
-			os.Exit(2)
+			os.Exit(commandError(os.Stderr, err))
 		}
 		log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 		if err := run(log, root, os.Stdout); err != nil {
 			if fault := operatorFault(err); fault != nil {
-				fmt.Fprintf(os.Stderr, "yomihon: %v\n", fault)
-				os.Exit(2)
+				os.Exit(commandError(os.Stderr, fault))
 			}
 			log.Error("yomihon exited", "error", err)
 			os.Exit(1)
 		}
 	case "check", "coverage", "exists":
-		// A whole-vault scan is the slow part of these three, and the reader
-		// who presses Ctrl-C in the middle of one is asking for it to stop.
-		// The scan checks this at the contract load, the file walk and every
-		// note read, so the interrupt lands rather than being noticed once the
-		// work is already done.
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		exit := runCommand(ctx, command, args, os.Stdout, os.Stderr, stdoutIsTerminal())
-		stop()
-		os.Exit(exit)
+		os.Exit(interruptible(func(ctx context.Context) int {
+			return runCommand(ctx, command, args, os.Stdout, os.Stderr, stdoutIsTerminal())
+		}))
 	case marksCommand:
-		// The reader's marks live under the platform's configuration directory,
-		// which is resolved here, before the command runs. Without one the marks
-		// cannot be found, and the command says so rather than list thoughts
-		// alone.
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		exit := runMarks(ctx, args, userConfig(), os.Stdout, os.Stderr, stdoutIsTerminal())
-		stop()
-		os.Exit(exit)
+		os.Exit(interruptible(func(ctx context.Context) int {
+			return runMarks(ctx, args, userConfig(), os.Stdout, os.Stderr, stdoutIsTerminal())
+		}))
 	case vaultsCommand:
-		// The list of vaults is the reader's own file under the configuration
-		// directory, resolved here with the others.
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		exit := runVaults(ctx, args, userConfig(), os.Stdout, os.Stderr, stdoutIsTerminal())
-		stop()
-		os.Exit(exit)
+		os.Exit(runVaults(args, userConfig(), os.Stdout, os.Stderr, stdoutIsTerminal()))
 	case approveFigureCommand, revokeFigureCommand:
-		// These two speak about the reader, so they open the reader's own
-		// directory, resolved here like the server's. Without one they say so,
-		// whatever the reason the platform gave.
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		exit := runFigureCommand(ctx, command, args, &figureIO{
-			in:          os.Stdin,
-			out:         os.Stdout,
-			errOut:      os.Stderr,
-			interactive: isTerminal(os.Stdin) && isTerminal(os.Stdout),
-		}, userConfig().configDir, time.Now)
-		stop()
-		os.Exit(exit)
+		os.Exit(interruptible(func(ctx context.Context) int {
+			return runFigureCommand(ctx, command, args, &figureIO{
+				in:          os.Stdin,
+				out:         os.Stdout,
+				errOut:      os.Stderr,
+				interactive: isTerminal(os.Stdin) && isTerminal(os.Stdout),
+			}, userConfig().configDir, time.Now)
+		}))
 	case versionCommand:
 		os.Exit(runVersion(args, os.Stdout, os.Stderr))
 	default:
@@ -100,9 +77,15 @@ func main() {
 	}
 }
 
+// interruptible runs a command that Ctrl-C stops in the middle of its work.
+func interruptible(command func(context.Context) int) int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return command(ctx)
+}
+
 // userConfig is the reader's configuration directory as the platform names it,
-// or why there is none. confdir.Platform is the one place it is asked, and the
-// command asks it here and in loadConfig.
+// or why there is none.
 func userConfig() config {
 	configDir, err := confdir.Platform()
 	if err != nil {
@@ -141,16 +124,17 @@ func dispatch(argv []string) (command string, args []string) {
 // question between them, and a third is only somewhere for them to disagree.
 func serveRoot(args []string) (string, error) {
 	parsed, err := parseCommandArgs(args)
+	if err == nil {
+		err = parsed.only("serve", "--root")
+	}
 	if err != nil {
 		return "", err
 	}
-	if parsed.format != nil || parsed.all || len(parsed.deny) > 0 || parsed.baseline != "" || parsed.adopt != "" || parsed.export ||
-		parsed.rootCount > 1 || len(parsed.positionals) > 1 ||
-		(parsed.rootCount > 0 && len(parsed.positionals) > 0) {
+	if len(parsed.positionals) > 1 || (parsed.root != "" && len(parsed.positionals) > 0) {
 		return "", errors.New("usage: yomihon [dir] — or yomihon serve [dir] — or yomihon serve --root <dir>")
 	}
 	switch {
-	case parsed.rootCount > 0:
+	case parsed.root != "":
 		return parsed.root, nil
 	case len(parsed.positionals) == 1:
 		return parsed.positionals[0], nil
@@ -271,15 +255,11 @@ func rootRefusal(root string, err error) error {
 func notAFolder(root string) error { return &refusal{msg: fmt.Sprintf("%q is not a folder", root)} }
 
 func loadConfig(root string) (config, error) {
-	cfg := config{root: root, port: os.Getenv("YOMIHON_PORT")}
+	cfg := userConfig()
+	cfg.root, cfg.port = root, os.Getenv("YOMIHON_PORT")
 	cfg.portSet = cfg.port != ""
 	if cfg.port == "" {
 		cfg.port = defaultPort
-	}
-	if configDir, dirErr := confdir.Platform(); dirErr != nil {
-		cfg.noConfigDir = dirErr.Error()
-	} else {
-		cfg.configDir = configDir
 	}
 	info, err := os.Stat(cfg.root) // #nosec G703 -- root is the operator's own vault path from local config
 	if err != nil {

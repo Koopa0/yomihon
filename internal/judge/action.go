@@ -1,6 +1,7 @@
 package judge
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -24,23 +25,23 @@ var errWithheldUnreadable = errors.New(
 	"vault scan failed: a file under a directory this vault's rules file withholds from agent-facing output could not be read; naming it or the reason would describe ground the rules file closed",
 )
 
-// actionHooks are the seams a test drives an observation through: after the
-// scan is pinned, after each note is read, and in place of the parse a note's
-// bytes go through. Nothing in production sets any of them, and no caller
-// outside this package can — the moments they name are inside the observation,
-// which is why the coverage they buy cannot be had from the binary that drives
-// it. The parse seam exists because no third-party parser panics on demand.
-type actionHooks struct {
-	afterAuthority func()
-	afterScan      func()
-	parseNote      func(rel string, data []byte, marks plannedMarks) note
-}
+// moment is a point in a run at which the folder may have changed under it.
+type moment int
+
+const (
+	rulesRead moment = iota
+	scanned
+	answered
+)
 
 // action is one complete, pinned observation used by a judge command. The
 // reader, contract authority, file membership, and parsed notes all belong to
 // the same selected vault directory.
 type action struct {
-	reader    *vault.Reader
+	reader *vault.Reader
+	// reached is told each moment. Only a test sets it, to change the folder
+	// then.
+	reached   func(moment)
 	scan      vault.Scan
 	authority scanAuthority
 	notes     []note
@@ -75,34 +76,47 @@ func (a *action) unreadableRefusal() error {
 	return entryUnreadable(first.path, first.cause, a.authority)
 }
 
-func openAction(ctx context.Context, root string, hooks actionHooks) (*action, error) {
+// judgeVault runs one command: it opens root, observes it whole, and hands the
+// observation to answer, whose bytes leave only through end.
+func judgeVault(ctx context.Context, root string, reached func(moment), answer func(a *action) (stdout []byte, exit int, err error)) (egress.Payload, int, error) {
 	reader, err := vault.Open(root)
 	if err != nil {
 		// Opening the folder fails before one vault byte is read, so there is
 		// nothing observed to withhold, and the folder and the reason are
 		// already the reader's: the folder they typed and the machine's answer
 		// about it, which is what a mistyped directory needs to be corrected.
-		return nil, fmt.Errorf("%w: %w", errVaultScan, err)
+		return egress.Payload{}, 0, fmt.Errorf("%w: %w", errVaultScan, err)
 	}
-	a := &action{reader: reader}
-	a.authority, err = loadScanAuthority(ctx, reader)
+	if reached == nil {
+		reached = func(moment) {}
+	}
+	a := &action{reader: reader, reached: reached}
+	var stdout []byte
+	exit := 0
+	if err = a.observe(ctx); err == nil {
+		stdout, exit, err = answer(a)
+	}
+	a.reached(answered)
+	payload, err := a.end(stdout, err)
 	if err != nil {
-		return nil, a.abort(err)
+		return egress.Payload{}, 0, err
 	}
-	if hooks.afterAuthority != nil {
-		hooks.afterAuthority()
+	return payload, exit, nil
+}
+
+func (a *action) observe(ctx context.Context) (err error) {
+	if a.authority, err = loadScanAuthority(ctx, a.reader); err != nil {
+		return err
 	}
-	reader.SetBoundary(a.authority.contract.ScanBoundary())
-	a.scan, err = reader.ScanComplete(ctx)
-	if err != nil {
-		return nil, a.abort(scanStopped(err, a.authority))
+	a.reached(rulesRead)
+	a.reader.SetBoundary(a.authority.contract.ScanBoundary())
+	if a.scan, err = a.reader.ScanComplete(ctx); err != nil {
+		return scanStopped(err, a.authority)
 	}
 	a.authority.scan = a.scan
-	if hooks.afterScan != nil {
-		hooks.afterScan()
-	}
-	if err = a.readNotes(ctx, hooks); err != nil {
-		return nil, a.abort(err)
+	a.reached(scanned)
+	if err := a.readNotes(ctx); err != nil {
+		return err
 	}
 	// A judgement needs something to be about. Where every read failed there is
 	// nothing in hand to judge, and the caller is owed the refusal rather than a
@@ -110,9 +124,9 @@ func openAction(ctx context.Context, root string, hooks actionHooks) (*action, e
 	// success. A root taken away under the run arrives here too, since a read
 	// through it then fails for every file at once.
 	if len(a.notes) == 0 && a.partialCorpus() {
-		return nil, a.abort(a.unreadableRefusal())
+		return a.unreadableRefusal()
 	}
-	return a, nil
+	return nil
 }
 
 // readNotes reads every Markdown file the scan listed into a note, and files
@@ -120,13 +134,9 @@ func openAction(ctx context.Context, root string, hooks actionHooks) (*action, e
 // parse panicked, is the same hole in the observation: nothing was read from
 // it, so nothing is judged from it and the rules that answer from the whole
 // vault stand down. A read that voids the observation ends it.
-func (a *action) readNotes(ctx context.Context, hooks actionHooks) error {
+func (a *action) readNotes(ctx context.Context) error {
 	marks := plannedMarksFrom(a.authority.contract)
 	domains := a.authority.contract.Domains()
-	parse := parseNoteWithMarks
-	if hooks.parseNote != nil {
-		parse = hooks.parseNote
-	}
 	for _, entry := range a.scan.Files() {
 		relPath := entry.Path()
 		if !vault.IsMarkdown(relPath) || a.authority.contract.SkipsBasename(relPath) {
@@ -141,7 +151,7 @@ func (a *action) readNotes(ctx context.Context, hooks actionHooks) error {
 			a.unreadable = append(a.unreadable, unreadableEntry{path: relPath, cause: err})
 			continue
 		}
-		parsed, err := parseContained(parse, relPath, data, marks)
+		parsed, err := parseContained(relPath, data, marks)
 		if err != nil {
 			a.unreadable = append(a.unreadable, unreadableEntry{path: relPath, cause: err})
 			continue
@@ -157,19 +167,14 @@ func (a *action) readNotes(ctx context.Context, hooks actionHooks) error {
 // survive costs that file rather than the run. Every panic is contained,
 // runtime errors included: an unhashable map key or a nil dereference inside a
 // parser is what this is for.
-func parseContained(
-	parse func(rel string, data []byte, marks plannedMarks) note,
-	rel string,
-	data []byte,
-	marks plannedMarks,
-) (parsed note, err error) {
+func parseContained(rel string, data []byte, marks plannedMarks) (parsed note, err error) {
 	defer func() {
 		if rec := recover(); rec != nil {
 			parsed = note{}
 			err = fmt.Errorf("panic while parsing this note: %v", rec)
 		}
 	}()
-	return parse(rel, data, marks), nil
+	return parseNote(rel, data, &marks), nil
 }
 
 // readVoidsTheObservation reports whether a failed read ended the observation
@@ -232,56 +237,23 @@ func nameableVaultPath(relPath string) bool {
 	return relPath != vaultRoot && !strings.Contains(relPath, `\`) && fs.ValidPath(relPath)
 }
 
-// seal ends the observation and makes its payload: the gate looks at the rules
-// file again now that the output exists, since what the run read it read under
-// the rules file it began with, and the observation is closed whatever the
-// answer.
-func (a *action) seal(stdout []byte) (egress.Payload, error) {
-	payload, sealErr := a.authority.gate.Seal(stdout)
-	closeErr := a.close()
-	if sealErr != nil {
-		return egress.Payload{}, sealErr
+// end closes the observation and makes stdout its payload, or passes on why the
+// run failed. The rules file is looked at again either way: the output was made
+// under the rules the run began with, and a failure may name a file that they
+// have closed since, so a run that fails says no more about the folder than one
+// that succeeds. Rules that were never read have nothing to be asked again, and
+// their own refusal is what the caller is owed.
+func (a *action) end(stdout []byte, cause error) (payload egress.Payload, err error) {
+	switch {
+	case cause == nil:
+		payload, err = a.authority.gate.Seal(stdout)
+	case a.authority.gate == nil:
+		err = cause
+	default:
+		err = cmp.Or(a.authority.gate.Check(), cause)
 	}
-	if closeErr != nil {
-		return egress.Payload{}, closeErr
+	if closeErr := a.reader.Close(); closeErr != nil {
+		err = errors.Join(err, fmt.Errorf("%w: %w", errVaultScan, closeErr))
 	}
-	return payload, nil
-}
-
-// abort ends a run that failed. The cause was built from the authority the run
-// started with, and it may name a file: the contract can have been narrowed
-// since that name was taken, in which case saying it would describe ground the
-// contract has closed. So the same source a finished payload is checked against
-// is checked again here, and a run that fails says no more about the folder
-// than a run that succeeds would.
-//
-// Authority that never loaded has nothing to recheck, and its own refusal is
-// what the caller is owed rather than a privacy authority it never had.
-func (a *action) abort(cause error) error {
-	if a.authority.gate != nil {
-		if authorityErr := a.authority.gate.Check(); authorityErr != nil {
-			cause = authorityErr
-		}
-	}
-	if closeErr := a.close(); closeErr != nil {
-		// Both are kept: the cause is why the run failed, and errors.Is still
-		// finds a refusal in it once the close failure is beside it.
-		return errors.Join(cause, closeErr)
-	}
-	return cause
-}
-
-// close releases the vault capability once. The reader field is the idempotency
-// latch: seal closes, and an abort on the way out of a finished run closes
-// again, so the second call has to be a no-op rather than a double close.
-func (a *action) close() error {
-	if a.reader == nil {
-		return nil
-	}
-	reader := a.reader
-	a.reader = nil
-	if err := reader.Close(); err != nil {
-		return fmt.Errorf("%w: %w", errVaultScan, err)
-	}
-	return nil
+	return payload, err
 }

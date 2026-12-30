@@ -22,11 +22,25 @@ import (
 const maxCiteBytes = 256 << 10
 
 // Citer writes the marks of one generation as the citations they are handed out
-// as, each note read and rendered once however many marks it holds. The function
-// it returns is not safe to call from more than one goroutine.
-func Citer(snap *snapshot.Generation, lang wording.Lang) func(*machinemarks.Mark) Citation {
-	places := newPlaceResolver(snap, lang)
-	return func(m *machinemarks.Mark) Citation { return places.citation(m) }
+// as, each note read and rendered once however many marks it holds. ok is false
+// for a mark that may not leave: its note is one allowed refuses, or the note
+// embeds such a one and the words marked are not in what is left of the page
+// without it, so they may be the withheld note's. The function it returns is not
+// safe to call from more than one goroutine.
+func Citer(snap *snapshot.Generation, allowed func(rel string) bool, lang wording.Lang) func(*machinemarks.Mark) (c Citation, ok bool) {
+	places := newPlaceResolver(snap.Within(allowed), lang)
+	return func(m *machinemarks.Mark) (Citation, bool) {
+		if !allowed(m.Path) || !places.holds(m.Path, m.Quote) && !snap.EmbedsWithin(m.Path, allowed) {
+			return Citation{}, false
+		}
+		return places.citation(m), true
+	}
+}
+
+// holds reports whether the page of rel shows words, however the lines break.
+func (p *placeResolver) holds(rel, words string) bool {
+	oneLine := func(text string) string { return strings.Join(strings.Fields(text), " ") }
+	return words == "" || strings.Contains(oneLine(p.text(rel)), oneLine(words))
 }
 
 func (p *placeResolver) citation(m *machinemarks.Mark) Citation {
@@ -67,11 +81,11 @@ func (h *Handler) copyMark(w http.ResponseWriter, r *http.Request) {
 	}
 	snap := h.sources.Snapshot().Capture()
 	m := &kept[at]
-	if !egress.Allowed(r.Context(), h.sources.Source, m.Path) {
+	cite, ok := Citer(snap, egress.Allowing(r.Context(), h.sources.Source), lang)(m)
+	if !ok {
 		http.Error(w, wording.CopyWithheld.In(lang), http.StatusForbidden)
 		return
 	}
-	cite := Citer(snap, lang)(m)
 	h.sendText(w, r, writeCitation(snap, &cite, lang)+"\n")
 }
 
@@ -90,7 +104,14 @@ func (h *Handler) copyMarks(w http.ResponseWriter, r *http.Request) {
 	}
 	orderMarks(listed, pages.MarksOldest)
 	asked := pages.ParseMarkKind(r.URL.Query().Get("kind"))
-	cited := Citer(snap, lang)
+	cited := Citer(snap, allowed, lang)
+	citation := func(item *listedMark) (Citation, bool) {
+		if item.mark != nil {
+			return cited(item.mark)
+		}
+		rel, _, _ := item.identity()
+		return Citation{Path: rel, Title: snap.DeclaredTitle(rel)}, allowed(rel)
+	}
 	var b strings.Builder
 	for _, kind := range pages.MarkKinds {
 		if asked != "" && asked != kind {
@@ -98,17 +119,16 @@ func (h *Handler) copyMarks(w http.ResponseWriter, r *http.Request) {
 		}
 		headed := false
 		for i := range listed {
-			rel, _, _ := listed[i].identity()
-			if listed[i].kind() != kind || !allowed(rel) {
+			if listed[i].kind() != kind {
+				continue
+			}
+			cite, ok := citation(&listed[i])
+			if !ok {
 				continue
 			}
 			if !headed {
 				b.WriteString("\n## " + kind.Heading().In(lang) + "\n")
 				headed = true
-			}
-			cite := Citation{Path: rel, Title: snap.DeclaredTitle(rel)}
-			if m := listed[i].mark; m != nil {
-				cite = cited(m)
 			}
 			b.WriteString("\n" + writeCitation(snap, &cite, lang) + "\n")
 		}
@@ -160,11 +180,11 @@ func (h *Handler) citeSelection(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, wording.NoteNotFound.In(lang), http.StatusNotFound)
 		return
 	}
-	if !egress.Allowed(r.Context(), h.sources.Source, request.Path) {
+	cite, ok := Citer(snap, egress.Allowing(r.Context(), h.sources.Source), lang)(&machinemarks.Mark{Path: request.Path, Anchor: request.Anchor, Quote: request.Quote})
+	if !ok {
 		http.Error(w, wording.CopyWithheld.In(lang), http.StatusForbidden)
 		return
 	}
-	cite := Citer(snap, lang)(&machinemarks.Mark{Path: request.Path, Anchor: request.Anchor})
 	cite.Quote, cite.Code, cite.Language = request.Quote, request.Code, request.Language
 	h.sendText(w, r, writeCitation(snap, &cite, lang)+"\n")
 }

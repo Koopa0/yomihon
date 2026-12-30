@@ -558,7 +558,7 @@ func (r *Pipeline) renderBody(input *bodyInput, allowEmbed embedPolicy, page *co
 	body, address := input.text, input.address
 	col := &collector{page: page, relPath: input.path, body: input.original, onPage: input.onPage}
 	body = neutralizeRendererMarks(body)
-	source, marks := r.preprocess(body, BlockAddressLines(address, body), allowEmbed, col)
+	source, marks := r.preprocess(body, blockAddressLines(address, body), allowEmbed, col)
 	source = expandInlineFootnotes(source)
 
 	// Parse and render as two steps rather than one Convert call, which is

@@ -1,29 +1,21 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
 
-// outputFormat is the shape a command prints its answer in.
-type outputFormat int
-
-const (
-	// formatJSON is the machine format.
-	formatJSON outputFormat = iota
-	// formatHuman is the terminal format for a person.
-	formatHuman
-	// formatMarkdown is check's markdown report body; no other command has one.
-	formatMarkdown
+	"github.com/koopa0/yomihon/internal/judge"
 )
 
 // parseFormat maps a --format value to its format, reporting false for a value
 // that is none of json, human or md.
-func parseFormat(s string) (outputFormat, bool) {
+func parseFormat(s string) (judge.Format, bool) {
 	switch s {
 	case "json":
-		return formatJSON, true
+		return judge.FormatJSON, true
 	case "human":
-		return formatHuman, true
+		return judge.FormatHuman, true
 	case "md":
-		return formatMarkdown, true
+		return judge.FormatMarkdown, true
 	default:
 		return 0, false
 	}
@@ -32,20 +24,20 @@ func parseFormat(s string) (outputFormat, bool) {
 // resolveFormat picks the output format: an explicit flag wins; otherwise the
 // machine format for a pipe and the human format for a terminal, so an agent
 // reading a pipe gets JSON and a person at a terminal gets the readable view.
-func resolveFormat(explicit *outputFormat, isTTY bool) outputFormat {
+func resolveFormat(explicit *judge.Format, isTTY bool) judge.Format {
 	if explicit != nil {
 		return *explicit
 	}
 	if isTTY {
-		return formatHuman
+		return judge.FormatHuman
 	}
-	return formatJSON
+	return judge.FormatJSON
 }
 
 // refuseMarkdown is the refusal for --format md on a command that has no
 // markdown view.
-func refuseMarkdown(command string, explicit *outputFormat) error {
-	if explicit != nil && *explicit == formatMarkdown {
+func refuseMarkdown(command string, explicit *judge.Format) error {
+	if explicit != nil && *explicit == judge.FormatMarkdown {
 		return fmt.Errorf("%s does not accept --format md; use json or human", command)
 	}
 	return nil

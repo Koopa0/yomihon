@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/koopa0/yomihon/internal/egress"
 	"github.com/koopa0/yomihon/internal/render"
 	"github.com/koopa0/yomihon/internal/wording"
 )
@@ -235,10 +236,10 @@ func inVault(rel string) string {
 func destination(rel string) string {
 	var b strings.Builder
 	for _, r := range rel {
-		// A control character cannot stand in a line, and a number sign, a
-		// question mark and a percent sign would be read as the start of a
-		// fragment, a query and an escape: the name of a note is neither.
-		if unicode.IsControl(r) || r == '#' || r == '?' || r == '%' {
+		// A control or direction character cannot stand in a line, and a number
+		// sign, a question mark and a percent sign would be read as the start of
+		// a fragment, a query and an escape: the name of a note is neither.
+		if egress.ActsOnTerminal(r) || r == '#' || r == '?' || r == '%' {
 			for _, by := range []byte(string(r)) {
 				fmt.Fprintf(&b, "%%%02X", by)
 			}

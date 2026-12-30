@@ -48,14 +48,14 @@ func UnanchorableLine(line string) bool {
 	return strings.HasPrefix(strings.TrimLeft(quotePrefix.ReplaceAllString(line, ""), " \t"), "|")
 }
 
-// UnanchorableLines is UnanchorableLine asked of the lines of body, numbered
+// unanchorableLines is UnanchorableLine asked of the lines of body, numbered
 // as strings.Split(body, "\n") numbers them. A line an indented code block
 // holds is shown as written, so a callout opener or a table row on it is text
 // on display rather than something taken apart, and the address at its end is
 // stamped like any other. Which lines that is depends on the container around
 // them, so it is the reading page's own parse that is asked, and only once a
 // line the line test refuses makes the answer matter.
-func UnanchorableLines(body string) func(i int, line string) bool {
+func unanchorableLines(body string) func(i int, line string) bool {
 	var code map[int]bool
 	parsed := false
 	return func(i int, line string) bool {
@@ -76,7 +76,7 @@ func UnanchorableLines(body string) func(i int, line string) bool {
 // which no reader and no parser sees.
 const blockAddressFiller = "\u200b"
 
-// BlockAddressLines is transformed's lines as the block-address pass has to
+// blockAddressLines is transformed's lines as the block-address pass has to
 // read them: a line its author filled and the transformation left empty is put
 // back as a line that is not blank. The run that pass widens over is bounded by
 // blank lines and by nothing else, so an emptied line would otherwise hand it a
@@ -87,7 +87,7 @@ const blockAddressFiller = "\u200b"
 // a callout's body out of its quote empties a line that carried only the
 // marker. authored is the same body one step earlier, one entry per line, and
 // may itself already be a slice this made.
-func BlockAddressLines(authored []string, transformed string) []string {
+func blockAddressLines(authored []string, transformed string) []string {
 	lines := strings.Split(transformed, "\n")
 	for i := 0; i < len(lines) && i < len(authored); i++ {
 		if graph.BlankLine(lines[i]) && !graph.BlankLine(authored[i]) {
@@ -121,7 +121,7 @@ func BlockAddressLines(authored []string, transformed string) []string {
 // into a span goldmark would not draw, and the ordinary paragraph between them
 // keeps its address on all three faces.
 //
-// lines is what BlockAddressLines makes, not whatever a strip happened to
+// lines is what blockAddressLines makes, not whatever a strip happened to
 // leave: the blank lines that bound the run have to be the author's own. The
 // three readers hide a comment with different scans, so a line one of them
 // empties another keeps, and a run edge taken from the emptying would be a

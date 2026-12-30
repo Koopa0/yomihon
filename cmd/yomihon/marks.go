@@ -10,7 +10,6 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -150,7 +149,7 @@ type marksRequest struct {
 	// adopt is the path this folder had before it moved, when the marks kept for
 	// that path are to be brought across before the list is made.
 	adopt  string
-	format outputFormat
+	format judge.Format
 	// export says the reader asked for their own words: the marks with what they
 	// wrote, as Markdown. It is the one way this command prints them.
 	export bool
@@ -182,13 +181,10 @@ func parseMarksArgs(args []string, stdoutIsTerminal bool) (marksRequest, error) 
 	if err != nil {
 		return marksRequest{}, err
 	}
+	if err := parsed.only(marksCommand, "--root", "--format", "--adopt", "--export"); err != nil {
+		return marksRequest{}, err
+	}
 	switch {
-	case parsed.all:
-		return marksRequest{}, errors.New(marksCommand + " does not accept --all")
-	case len(parsed.deny) > 0:
-		return marksRequest{}, errors.New(marksCommand + " does not accept --deny")
-	case parsed.baseline != "":
-		return marksRequest{}, errors.New(marksCommand + " does not accept --baseline")
 	case len(parsed.positionals) > 0:
 		return marksRequest{}, errors.New(marksCommand + " takes no positional arguments")
 	case parsed.export && parsed.adopt != "":
@@ -198,23 +194,11 @@ func parseMarksArgs(args []string, stdoutIsTerminal bool) (marksRequest, error) 
 	case parsed.export && parsed.format != nil:
 		return marksRequest{}, errors.New("--export writes Markdown and does not accept --format")
 	}
-	if refusal := refuseMarkdown(marksCommand, parsed.format); refusal != nil {
-		return marksRequest{}, refusal
-	}
-	if parsed.root == "" {
-		if parsed.root, err = os.Getwd(); err != nil {
-			return marksRequest{}, fmt.Errorf("resolve working directory: %w", err)
-		}
+	if err := refuseMarkdown(marksCommand, parsed.format); err != nil {
+		return marksRequest{}, err
 	}
 	format := resolveFormat(parsed.format, stdoutIsTerminal)
-	return marksRequest{root: parsed.root, adopt: parsed.adopt, format: format, export: parsed.export}, nil
-}
-
-// rulesRead calls the test's seam between the rules and the list when it set one.
-func (r *marksRequest) rulesRead() {
-	if r.afterRules != nil {
-		r.afterRules()
-	}
+	return marksRequest{root: parsed.folder(), adopt: parsed.adopt, format: format, export: parsed.export}, nil
 }
 
 func (r *marksRequest) run(ctx context.Context, stdout, stderr io.Writer) int {
@@ -231,103 +215,69 @@ func (r *marksRequest) run(ctx context.Context, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// produce is the sealed output of the request, and the lines to say beside it
-// on stderr: the list, or with --export the reader's marks and their words.
-func (r *marksRequest) produce(ctx context.Context) (payload egress.Payload, notices []string, err error) {
-	if r.export {
-		return r.exportMarks(ctx)
-	}
-	return r.list(ctx)
-}
-
-// list builds the payload under the privacy gate and seals it, which looks at
-// the rules file again once the payload exists. notices are the lines that say
-// the earlier path's marks were brought across before the list was made, why no
-// marked location is listed, that some marks could not be read, and which notes
-// the list could not place.
-func (r *marksRequest) list(ctx context.Context) (payload egress.Payload, notices []string, err error) {
-	opened, err := r.openVault(ctx)
-	if err != nil {
-		return egress.Payload{}, nil, err
-	}
-	source, snap, gate, allowed := opened.source, opened.snap, opened.gate, opened.allowed
-	defer func() {
-		if closeErr := source.Close(); closeErr != nil && err == nil {
-			payload, notices, err = egress.Payload{}, nil, errMarksScan
-		}
-	}()
-	if incomplete := refuseIncomplete(snap, allowed); incomplete != nil {
-		return egress.Payload{}, nil, incomplete
-	}
-	adopted, err := r.adoptEarlier(ctx, source, snap, allowed)
-	if err != nil {
-		return egress.Payload{}, nil, err
-	}
-	if adopted {
-		notices = append(notices, adoptedNotice)
-	}
-	kept, err := r.marks(source)
-	if err != nil {
-		return egress.Payload{}, nil, err
-	}
-	entries := listedEntries(snap, gate, kept.questions, allowed)
-	if r.afterAssemble != nil {
-		r.afterAssemble()
-	}
-	data, err := encodeMarks(entries, r.format)
-	if err != nil {
-		return egress.Payload{}, nil, err
-	}
-	if gate.WithoutRules() && r.format != formatJSON {
-		data = append([]byte(egress.NoRulesFile+"\n"), data...)
-	}
-	// The list was assembled under the rules file read at the start. If it
-	// changed since, what it withholds may have changed with it, so the list
-	// is handed over only while that same source still stands.
-	payload, err = gate.Seal(data)
-	if err != nil {
-		return egress.Payload{}, nil, err
-	}
-	if notice := noLocationNotice(entries, kept.stored); notice != "" {
-		notices = append(notices, notice)
-	}
-	if kept.incomplete {
-		notices = append(notices, marksIncompleteNotice)
-	}
-	return payload, append(notices, unplacedNotices(snap, allowed)...), nil
-}
-
 // openedVault is a vault read under the privacy gate: what both the list and
 // the export begin with.
 type openedVault struct {
-	// source is open, and the caller closes it.
 	source  *vault.Reader
 	gate    *egress.Gate
 	snap    *snapshot.Generation
 	allowed func(string) bool
 }
 
-// openVault opens the folder, reads the rules file for the gate and scans the
-// vault within the rules' boundary. On an error nothing is left open.
-func (r *marksRequest) openVault(ctx context.Context) (*openedVault, error) {
+// produce is the sealed output of the request, and the lines to say beside it
+// on stderr: the list, or with --export the reader's marks and their words.
+func (r *marksRequest) produce(ctx context.Context) (payload egress.Payload, notices []string, err error) {
+	if r.configDir.IsZero() {
+		return egress.Payload{}, nil, fmt.Errorf("no configuration directory, so the marks for this folder cannot be found: %s", r.noConfigDir)
+	}
 	source, err := vault.Open(r.root)
 	if err != nil {
-		return nil, errMarksRoot
+		return egress.Payload{}, nil, errMarksRoot
 	}
+	defer func() {
+		if closeErr := source.Close(); closeErr != nil && err == nil {
+			payload, notices, err = egress.Payload{}, nil, errMarksScan
+		}
+	}()
+	opened, err := r.read(ctx, source)
+	if err != nil {
+		return egress.Payload{}, nil, err
+	}
+	answer := r.list
+	if r.export {
+		answer = r.exportMarks
+	}
+	data, notices, err := answer(ctx, opened)
+	if err != nil {
+		return egress.Payload{}, nil, err
+	}
+	if r.afterAssemble != nil {
+		r.afterAssemble()
+	}
+	// The answer was made under the rules file read at the start. If that has
+	// changed since, what it withholds may have too, and the seal is refused.
+	if payload, err = opened.gate.Seal(data); err != nil {
+		return egress.Payload{}, nil, err
+	}
+	return payload, notices, nil
+}
+
+// read reads the rules file for the gate and scans the vault within the rules'
+// boundary.
+func (r *marksRequest) read(ctx context.Context, source *vault.Reader) (*openedVault, error) {
 	gate, err := egress.Open(ctx, source, judge.LinkTargets)
 	if err != nil {
-		closeRefused(source)
 		return nil, err
 	}
-	r.rulesRead()
+	if r.afterRules != nil {
+		r.afterRules()
+	}
 	rules := gate.Rules()
 	source.SetBoundary(rules.ScanBoundary())
 	// The generation logs what it reads by path, private ground included, and
-	// this face's stderr goes to the program that called it. Nothing it would
-	// say is this command's answer, so it says it to no one.
+	// this command's stderr goes to the program that called it.
 	store, err := snapshot.New(ctx, source, slog.New(slog.DiscardHandler), rules, rules.Governance(), nil)
 	if err != nil {
-		closeRefused(source)
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
 		}
@@ -337,10 +287,39 @@ func (r *marksRequest) openVault(ctx context.Context) (*openedVault, error) {
 	return &openedVault{source: source, gate: gate, snap: snap, allowed: gate.Readable(snap)}, nil
 }
 
-// closeRefused closes source for a command that is already refusing, whose
-// refusal is the one told.
-func closeRefused(source *vault.Reader) {
-	_ = source.Close() //nolint:errcheck // the command is already refusing, and says why
+// list is the open questions and thoughts. notices are the lines that say the
+// earlier path's marks were brought across before the list was made, why no
+// marked location is listed, that some marks could not be read, and which notes
+// the list could not place.
+func (r *marksRequest) list(ctx context.Context, v *openedVault) (data []byte, notices []string, err error) {
+	if incomplete := refuseIncomplete(v.snap, v.allowed); incomplete != nil {
+		return nil, nil, incomplete
+	}
+	if r.adopt != "" {
+		if refused := r.adoptEarlier(ctx, v); refused != nil {
+			return nil, nil, refused
+		}
+		notices = append(notices, adoptedNotice)
+	}
+	kept, err := r.questions(v.source)
+	if err != nil {
+		return nil, nil, err
+	}
+	entries := listedEntries(v.snap, v.gate, kept.marks, v.allowed)
+	data, err = encodeMarks(entries, r.format)
+	if err != nil {
+		return nil, nil, err
+	}
+	if v.gate.WithoutRules() && r.format != judge.FormatJSON {
+		data = append([]byte(egress.NoRulesFile+"\n"), data...)
+	}
+	if notice := noLocationNotice(entries, kept.stored); notice != "" {
+		notices = append(notices, notice)
+	}
+	if kept.incomplete {
+		notices = append(notices, marksIncompleteNotice)
+	}
+	return data, append(notices, unplacedNotices(v.snap, v.allowed)...), nil
 }
 
 // noLocationNotice is the line for a list that holds no location, decided on what
@@ -375,9 +354,9 @@ func refuseIncomplete(snap *snapshot.Generation, allowed func(string) bool) erro
 			continue
 		}
 		if !isFile {
-			return fmt.Errorf("%s could not be listed, so whether it holds a thought still open is unknown; nothing was listed", escapeTerminal(blocked.Path))
+			return fmt.Errorf("%s could not be listed, so whether it holds a thought still open is unknown; nothing was listed", blocked.Path)
 		}
-		return fmt.Errorf("%s could not be read, so whether it is a thought still open is unknown; nothing was listed", escapeTerminal(blocked.Path))
+		return fmt.Errorf("%s could not be read, so whether it is a thought still open is unknown; nothing was listed", blocked.Path)
 	}
 	return nil
 }
@@ -405,7 +384,7 @@ func unplacedNotices(snap *snapshot.Generation, allowed func(string) bool) []str
 	var unread []string
 	for _, file := range snap.Files() {
 		if rel := file.Path(); vault.IsMarkdown(rel) && held(rel) && unreadableThought(snap, rel) {
-			unread = append(unread, escapeTerminal(rel))
+			unread = append(unread, egress.Line(rel))
 		}
 	}
 	oversize, unnamed := passedOver(snap, held)
@@ -435,9 +414,9 @@ func passedOver(snap *snapshot.Generation, held func(string) bool) (oversize, un
 		}
 		switch {
 		case skipped.Kind == vault.SkipNotUTF8, skipped.Kind == vault.SkipSameName:
-			unnamed = append(unnamed, escapeTerminal(skipped.Path))
+			unnamed = append(unnamed, egress.Line(skipped.Path))
 		case skipped.Kind == 0 && vault.IsMarkdown(skipped.Path):
-			oversize = append(oversize, escapeTerminal(skipped.Path))
+			oversize = append(oversize, egress.Line(skipped.Path))
 		}
 	}
 	return oversize, unnamed
@@ -466,52 +445,44 @@ func unreadableThought(snap *snapshot.Generation, rel string) bool {
 // refused in the list: what another folder's marks say of ground this folder
 // withholds, or of notes it has not got, never becomes part of this folder's
 // output.
-func (r *marksRequest) adoptEarlier(ctx context.Context, source *vault.Reader, snap *snapshot.Generation, allowed func(string) bool) (adopted bool, err error) {
-	vaultRoot := source.Name()
-	if r.adopt == "" {
-		return false, nil
-	}
-	if r.configDir.IsZero() {
-		reason := cmp.Or(r.noConfigDir, "the environment names none")
-		return false, fmt.Errorf(`no configuration directory, so the marks for the earlier path cannot be found: %s; nothing was adopted`, reason)
-	}
+func (r *marksRequest) adoptEarlier(ctx context.Context, v *openedVault) error {
 	// Adopting writes this folder's marks, into a configuration directory that
 	// must not be inside the folder, nor the folder inside it: it is refused
 	// unless the two are known to be apart.
 	if notApart := r.configDir.Classify(r.root); notApart != nil {
-		return false, fmt.Errorf("%w; nothing was adopted", notApart)
+		return fmt.Errorf("%w; nothing was adopted", notApart)
 	}
 	allowedThere, err := earlierRules(ctx, r.adopt)
 	if err != nil {
-		return false, err
+		return err
 	}
-	store, err := mark.Open(r.configDir, vaultRoot)
+	store, err := mark.Open(r.configDir, v.source.Name())
 	if err != nil {
-		return false, errAdoptFailed
+		return errAdoptFailed
 	}
-	kept := mark.OpenVaultMarks(store, source, slog.New(slog.DiscardHandler))
+	kept := mark.OpenVaultMarks(store, v.source, slog.New(slog.DiscardHandler))
 	adoptErr := kept.Adopt(ctx, r.adopt, func(rel string) bool {
-		_, held := snap.Note(rel)
-		return held && allowed(rel) && allowedThere(rel)
+		_, held := v.snap.Note(rel)
+		return held && v.allowed(rel) && allowedThere(rel)
 	})
 	err = errors.Join(adoptErr, kept.Close())
 	switch {
 	case err == nil:
-		return true, nil
+		return nil
 	case errors.Is(err, mark.ErrOwnPath):
-		return false, errAdoptOwn
+		return errAdoptOwn
 	case errors.Is(err, mark.ErrNothingKept):
-		return false, errAdoptNothing
+		return errAdoptNothing
 	case errors.Is(err, mark.ErrOtherVault):
-		return false, errAdoptOther
+		return errAdoptOther
 	case errors.Is(err, mark.ErrEarlierUnreadable):
-		return false, errAdoptUnreadable
+		return errAdoptUnreadable
 	case errors.Is(err, mark.ErrUnreadable):
-		return false, errMarksUnreadable
+		return errMarksUnreadable
 	case errors.Is(err, mark.ErrInvalid):
-		return false, errAdoptFull
+		return errAdoptFull
 	default:
-		return false, errAdoptFailed
+		return errAdoptFailed
 	}
 }
 
@@ -529,7 +500,7 @@ func earlierRules(ctx context.Context, earlier string) (allowed func(rel string)
 	if err != nil {
 		return nil, errAdoptRules
 	}
-	defer closeRefused(source)
+	defer source.Close() //nolint:errcheck // nothing was written, and the rules are read by then
 	gate, err := egress.Open(ctx, source, judge.LinkTargets)
 	switch {
 	case err == nil:
@@ -545,20 +516,16 @@ func earlierRules(ctx context.Context, earlier string) (allowed func(rel string)
 
 // keptQuestions is what the reader's marks say to the list.
 type keptQuestions struct {
-	questions []machinemarks.Mark
+	marks []machinemarks.Mark
 	// stored tells no marks from marks that were all taken away.
 	stored bool
 	// incomplete says some marks could not be read.
 	incomplete bool
 }
 
-// marks reads the reader's marked locations for this vault, never writing a
+// questions reads the reader's marked locations for this vault, never writing a
 // file: the vault's machine files are read, and nothing is made.
-func (r *marksRequest) marks(source *vault.Reader) (kept keptQuestions, err error) {
-	if r.configDir.IsZero() {
-		reason := cmp.Or(r.noConfigDir, "the environment names none")
-		return keptQuestions{}, fmt.Errorf(`no configuration directory, so the marks for this folder cannot be found: %s; nothing was listed`, reason)
-	}
+func (r *marksRequest) questions(source *vault.Reader) (kept keptQuestions, err error) {
 	store, err := mark.Open(r.configDir, source.Name())
 	if err != nil {
 		return keptQuestions{}, errMarksUnreadable
@@ -575,7 +542,7 @@ func (r *marksRequest) marks(source *vault.Reader) (kept keptQuestions, err erro
 	}
 	kept.incomplete = view.Incomplete()
 	kept.stored = kept.incomplete || view.MachineID() != "" || len(view.Entries(mark.AllMarks)) > 0
-	if kept.questions, err = reader.Questions(); err != nil {
+	if kept.marks, err = reader.Questions(); err != nil {
 		return keptQuestions{}, errMarksUnreadable
 	}
 	return kept, nil
@@ -590,9 +557,12 @@ type listedEntry struct {
 // listedEntries is the shelf's own selection, each item kept only when its path
 // is allowed. That gate runs before the item is resolved any further: a
 // location's anchor is its heading's words made into an id, so resolving one
-// in withheld ground and then hiding the heading would still have said it.
+// in withheld ground and then hiding the heading would still have said it. A
+// location is looked up on the page without the withheld notes it embeds: a
+// heading they share a name with takes another anchor there, which would tell.
 func listedEntries(snap *snapshot.Generation, gate *egress.Gate, kept []machinemarks.Mark, allowed func(string) bool) []listedEntry {
 	var entries []listedEntry
+	locate := note.MarkLocator(snap.Within(allowed), wording.En)
 	for _, item := range snap.MarkItems(markedQuestions(kept)) {
 		if !allowed(item.Path()) {
 			continue
@@ -603,7 +573,7 @@ func listedEntries(snap *snapshot.Generation, gate *egress.Gate, kept []machinem
 			}
 			continue
 		}
-		if location, ok := locationEntry(snap, gate, item.Question); ok {
+		if location, ok := locationEntry(snap, gate, item.Question, locate(item.Question.RelPath, item.Question.Anchor)); ok {
 			entries = append(entries, listedEntry{location: &location})
 		}
 	}
@@ -628,10 +598,7 @@ func thoughtEntry(snap *snapshot.Generation, gate *egress.Gate, reading *snapsho
 	return entry, true
 }
 
-func locationEntry(snap *snapshot.Generation, gate *egress.Gate, kept *snapshot.MarkedQuestion) (listedLocation, bool) {
-	// The command speaks English, so a card with no pattern of its own is named
-	// in the English the page would use.
-	located := note.LocateMark(snap, kept.RelPath, kept.Anchor, wording.En)
+func locationEntry(snap *snapshot.Generation, gate *egress.Gate, kept *snapshot.MarkedQuestion, located note.MarkedLocation) (listedLocation, bool) {
 	reading, _ := snap.Note(kept.RelPath)
 	title := ""
 	if located.Lost != note.LostNote {
@@ -667,9 +634,9 @@ func locationEntry(snap *snapshot.Generation, gate *egress.Gate, kept *snapshot.
 	return entry, true
 }
 
-func encodeMarks(entries []listedEntry, format outputFormat) ([]byte, error) {
+func encodeMarks(entries []listedEntry, format judge.Format) ([]byte, error) {
 	switch format {
-	case formatJSON:
+	case judge.FormatJSON:
 		var buf bytes.Buffer
 		enc := json.NewEncoder(&buf)
 		enc.SetEscapeHTML(false)
@@ -685,7 +652,7 @@ func encodeMarks(entries []listedEntry, format outputFormat) ([]byte, error) {
 			}
 		}
 		return buf.Bytes(), nil
-	case formatHuman:
+	case judge.FormatHuman:
 		var b strings.Builder
 		for _, entry := range entries {
 			if entry.location != nil {
@@ -696,7 +663,7 @@ func encodeMarks(entries []listedEntry, format outputFormat) ([]byte, error) {
 		}
 		return []byte(b.String()), nil
 	default:
-		panic(fmt.Sprintf("main: unknown outputFormat: %d", int(format)))
+		panic(fmt.Sprintf("main: marks has no view for judge.Format %d", format))
 	}
 }
 
@@ -712,12 +679,12 @@ const (
 // humanLocationLine is one location as a person at a terminal reads it: the
 // day it was marked, the kind, the path, then what names the location.
 func humanLocationLine(e *listedLocation) string {
-	line := fmt.Sprintf("%s  %-8s  %s", e.CreateTime[:len(time.DateOnly)], e.Kind, escapeTerminal(e.Path))
+	line := fmt.Sprintf("%s  %-8s  %s", e.CreateTime[:len(time.DateOnly)], e.Kind, egress.Line(e.Path))
 	switch {
 	case e.AnchorText != "":
-		line += "  " + escapeTerminal(e.AnchorText)
+		line += "  " + egress.Line(e.AnchorText)
 	case e.Anchor != nil && *e.Anchor != "":
-		line += "  #" + escapeTerminal(*e.Anchor)
+		line += "  #" + egress.Line(*e.Anchor)
 	}
 	switch e.Lost {
 	case listedLostNote:
@@ -732,45 +699,11 @@ func humanLocationLine(e *listedLocation) string {
 // declared date, the kind, the path and its title.
 func humanThoughtLine(e *listedThought) string {
 	date := cmp.Or(e.CreateDate, humanDateless)
-	line := fmt.Sprintf("%s  %-8s  %s", date, e.Kind, escapeTerminal(e.Path))
+	line := fmt.Sprintf("%s  %-8s  %s", date, e.Kind, egress.Line(e.Path))
 	if e.Title != "" {
-		line += "  " + escapeTerminal(e.Title)
+		line += "  " + egress.Line(e.Title)
 	}
 	return line + "\n"
-}
-
-// escapeTerminal makes text one line a terminal shows as written: a C0 or C1
-// control, DELETE, a Unicode line or paragraph separator, a direction mark
-// (LRM, RLM, ALM), or a direction embedding, override or isolate is written as a visible escape — \n, \r and
-// \t by name, any other as \u and four hex digits, as JSON writes them —
-// rather than handed to the terminal to act on. A path, a title and a heading
-// are the vault's words, and the view must not let them forge a line or send
-// an escape sequence.
-func escapeTerminal(text string) string {
-	if !strings.ContainsFunc(text, actsOnTerminal) {
-		return text
-	}
-	var b strings.Builder
-	for _, r := range text {
-		switch {
-		case r == '\n':
-			b.WriteString(`\n`)
-		case r == '\r':
-			b.WriteString(`\r`)
-		case r == '\t':
-			b.WriteString(`\t`)
-		case actsOnTerminal(r):
-			fmt.Fprintf(&b, `\u%04x`, r)
-		default:
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
-}
-
-func actsOnTerminal(r rune) bool {
-	return vault.EndsALine(r) || r == 0x200e || r == 0x200f || r == 0x061c ||
-		(r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069)
 }
 
 // markedQuestions is the reader's questions as the list of marks reads them.

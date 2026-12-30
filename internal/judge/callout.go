@@ -17,10 +17,10 @@ type calloutTitle struct {
 	line  int
 }
 
-// extractCalloutTitlesFrom reads the title of every recognised callout in
+// extractCalloutTitles reads the title of every recognised callout in
 // body whose opening line starts outside the comment zones, a fence and an
 // indented code block, each with its file line.
-func extractCalloutTitlesFrom(body string, bodyStartLine int, comments []byteRange) []calloutTitle {
+func extractCalloutTitles(body string, bodyStartLine int, comments []byteRange) []calloutTitle {
 	var out []calloutTitle
 	var fence fenceTracker
 	offset := 0

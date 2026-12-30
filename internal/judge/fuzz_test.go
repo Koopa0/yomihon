@@ -14,8 +14,9 @@ func FuzzParseNote(f *testing.F) {
 	} {
 		f.Add([]byte(seed))
 	}
+	marks := defaultPlannedMarks()
 	f.Fuzz(func(t *testing.T, data []byte) {
-		n := parseNoteWithMarks("Concepts/fuzz.md", data, defaultPlannedMarks())
+		n := parseNote("Concepts/fuzz.md", data, &marks)
 		states := 0
 		for _, is := range []bool{n.noFrontmatter, n.badFrontmatter, n.frontmatter != nil} {
 			if is {
@@ -37,8 +38,9 @@ func FuzzExtractLinks(f *testing.F) {
 	} {
 		f.Add(seed)
 	}
+	marks := defaultPlannedMarks()
 	f.Fuzz(func(t *testing.T, body string) {
-		n := parseNoteWithMarks("Notes/fuzz.md", []byte(body), defaultPlannedMarks())
+		n := parseNote("Notes/fuzz.md", []byte(body), &marks)
 		last := 1 + strings.Count(body, "\n")
 		for _, link := range n.wikilinks {
 			if link.line < 1 || link.line > last || !strings.Contains(n.body, link.target) {
