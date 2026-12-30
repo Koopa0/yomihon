@@ -66,7 +66,7 @@ second way, `os.UserHomeDir`, in the one file of `internal/vault` that spells a
 path under it as `~/…` for a person; the same test refuses it anywhere else,
 and the read changes how a path is written and nothing the program does.
 Search queries are capped at 4,096 bytes and reject control characters. A rules file over 16 KiB is
-refused before it is decoded; within that bound the worst one costs about two seconds and a gigabyte
+refused before it is decoded; within that bound the worst one costs a few seconds and a gigabyte
 of memory when it is read. Go dependencies are pinned by
 `go.mod`/`go.sum` and checked by `govulncheck`; the tests above read this module's code and not theirs.
 Redistributed assets carry their LICENSE files inside `assets/` (fonts/LICENSE.txt, js/mermaid/LICENSE).

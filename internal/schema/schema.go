@@ -205,7 +205,7 @@ func LoadForAgents(ctx context.Context, reader *vault.Reader) (*Contract, Privac
 
 // maxContractBytes bounds the rules file the decoder is handed, whose cost grows
 // with the square of its size when it nests or dots its keys as deep as it can.
-// At this bound the worst such file takes about two seconds and a gigabyte, and
+// At this bound the worst such file takes a few seconds and a gigabyte, and
 // one written for a vault is a few kilobytes: the starter in examples/vault,
 // comments and all, is under a third of it.
 const maxContractBytes = 16 << 10
@@ -273,7 +273,7 @@ func rulesFileNearby(ctx context.Context, reader *vault.Reader) error {
 
 // loadEntry reads and decodes the contract file a lookup has already found.
 func loadEntry(ctx context.Context, reader *vault.Reader, entry vault.Entry) (*Contract, error) {
-	data, err := reader.ReadFile(ctx, entry)
+	data, err := reader.ReadPrefix(ctx, entry, maxContractBytes+1)
 	if err != nil {
 		return nil, fmt.Errorf("read rules file: %w", err)
 	}

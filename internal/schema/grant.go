@@ -198,8 +198,8 @@ type Capabilities struct {
 //
 // Each withheld capability carries the vault-level sentence rather than
 // silence. Language and Dated are the exceptions: neither has a claim to
-// carry, so each returns the "not declared" zero value. Journal is optional: an unclaimed directory is an
-// empty shelf.
+// carry, so each returns the "not declared" zero value. Journal is optional: an
+// unclaimed directory is an empty shelf.
 func (c *Contract) Capabilities(g Governance) Capabilities {
 	if !g.Trustworthy() {
 		return Capabilities{

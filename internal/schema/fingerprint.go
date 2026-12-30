@@ -27,7 +27,7 @@ func (s *policySource) reread() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	data, err := s.reader.ReadFile(context.Background(), current)
+	data, err := s.reader.ReadPrefix(context.Background(), current, maxContractBytes+1)
 	if err != nil {
 		return false, err
 	}
