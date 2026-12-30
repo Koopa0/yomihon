@@ -113,7 +113,7 @@ func TestVaultsRemoveTakesOneOutByNameOrPathAndKeepsItsMarks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if exit, stdout, stderr := runVaultsCommand(t, configDir, false, "remove", "gamma"); exit != 0 || stdout != string(want)+"\n" || stderr != "" {
+	if exit, stdout, stderr := runVaultsCommand(t, configDir, true, "--format", "json", "remove", "gamma"); exit != 0 || stdout != string(want)+"\n" || stderr != "" {
 		t.Errorf("remove for a program = exit %d, %q, %q; want the vault as the list writes it, %s", exit, stdout, stderr, want)
 	}
 	if exit, _, stderr := runVaultsCommand(t, configDir, true, "remove", "notes"); exit != 2 || !strings.Contains(stderr, one) || !strings.Contains(stderr, two) {

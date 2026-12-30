@@ -26,7 +26,7 @@ const removeVerb = "remove"
 // stillServed is said after a removal while a yomihon is running: a vault it
 // serves is served until it ends. It may not serve this one, whose port was taken
 // or whose folder it refused, which is a reason to remove a vault.
-const stillServed = "if the yomihon that is running serves it, it does until you stop yomihon"
+const stillServed = "a yomihon is running; if it serves this vault, it goes on until you stop it"
 
 // vaultsLine is one vault as the command prints it as JSON.
 type vaultsLine struct {
@@ -38,13 +38,13 @@ type vaultsLine struct {
 // runVaults is the command. It works with or without a running yomihon, since
 // both read the same list.
 func runVaults(args []string, cfg config, stdout, stderr io.Writer, stdoutIsTerminal bool) int {
-	removing := len(args) > 0 && args[0] == removeVerb
-	if removing {
-		args = args[1:]
-	}
 	parsed, err := parseCommandArgs(args)
 	if err != nil {
 		return commandError(stderr, err)
+	}
+	removing := len(parsed.positionals) > 0 && parsed.positionals[0] == removeVerb
+	if removing {
+		parsed.positionals = parsed.positionals[1:]
 	}
 	if err = checkVaultsArgs(&parsed, removing); err != nil {
 		return commandError(stderr, err)
