@@ -72,30 +72,16 @@ const (
 	stateOff = "off"
 )
 
-// Dependencies is what this face needs from the composition root. It is a
-// short list because the page reads nothing from the vault: what it shows is
-// the request's own cookies and the words for them.
-type Dependencies struct {
-	Log *slog.Logger
-}
-
 // Handler answers for the reading choices this browser stores. It holds none
 // of them: a choice lives in the request that carries it and in the cookie
 // that request goes back with.
 type Handler struct {
-	deps Dependencies
+	log *slog.Logger
 }
 
-// New wires the preferences face. Every reference must be non-nil: a wiring
-// bug fails here rather than on the first request.
-func New(d *Dependencies) *Handler {
-	if d == nil {
-		panic("preference: New requires a non-nil Dependencies")
-	}
-	if d.Log == nil {
-		panic("preference: New requires a non-nil Log")
-	}
-	return &Handler{deps: *d}
+// New wires the preferences face.
+func New(log *slog.Logger) *Handler {
+	return &Handler{log: log}
 }
 
 // Register mounts the page and the form it posts to. Both patterns name their

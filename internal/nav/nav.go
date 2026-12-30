@@ -321,9 +321,6 @@ func New(
 	articleLang schema.ArticleLanguage,
 	dated schema.AuthoredDate,
 ) *Model {
-	if resolver == nil {
-		panic("nav: New requires a non-nil *graph.Index")
-	}
 
 	inOrder := slices.SortedFunc(slices.Values(entries), func(a, b vault.Entry) int { return vault.ComparePaths(a.Path(), b.Path()) })
 	files := make([]capturedFile, 0, len(entries))

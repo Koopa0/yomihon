@@ -62,18 +62,6 @@ type Handler struct {
 // NewHandler wires the routes around a Store, the marks of the vault and
 // the vault whose notes a mark may name.
 func NewHandler(store *Store, vaultMarks *VaultMarks, places Places, log *slog.Logger) *Handler {
-	if store == nil {
-		panic("mark: NewHandler requires a non-nil Store")
-	}
-	if vaultMarks == nil {
-		panic("mark: NewHandler requires a non-nil VaultMarks")
-	}
-	if places == nil {
-		panic("mark: NewHandler requires a non-nil Places")
-	}
-	if log == nil {
-		panic("mark: NewHandler requires a non-nil logger")
-	}
 	return &Handler{store: store, vaultMarks: vaultMarks, places: places, log: log}
 }
 

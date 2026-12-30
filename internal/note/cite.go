@@ -64,9 +64,6 @@ type Citation struct {
 // no line of the quote can end the quotation. The reader's words are Markdown
 // of their own and are written as they are, after a blank line.
 func Cite(c *Citation, lang wording.Lang, htmlOf func(markdown string) string) string {
-	if htmlOf == nil {
-		panic("note: Cite needs the renderer the page draws with")
-	}
 	var b strings.Builder
 	if quote := trimBlank(splitLines(c.Quote)); len(quote) > 0 {
 		b.WriteString(quotation(quote, c, htmlOf))

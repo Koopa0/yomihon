@@ -95,29 +95,8 @@ type Handler struct {
 	vaultID string
 }
 
-// New wires the reading feature. It defensively copies the startup-owned
-// record so later field reassignment by the caller cannot rewire a live
-// handler. Every required reference and function must be non-nil: a wiring
-// bug fails here, not on the first request three calls deep inside show().
+// New wires the reading feature.
 func New(d *Sources) *Handler {
-	if d == nil {
-		panic("note: New requires a non-nil Sources")
-	}
-	if d.Source == nil {
-		panic("note: New requires a non-nil Source")
-	}
-	if d.Authority == nil {
-		panic("note: New requires a non-nil Authority")
-	}
-	if d.Snapshot == nil {
-		panic("note: New requires a non-nil Snapshot provider")
-	}
-	if d.Bookmark == nil {
-		panic("note: New requires a non-nil Bookmark provider")
-	}
-	if d.Log == nil {
-		panic("note: New requires a non-nil Log")
-	}
 	return &Handler{sources: *d, vaultID: confdir.VaultID(d.Source.Name())}
 }
 

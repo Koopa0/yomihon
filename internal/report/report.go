@@ -24,15 +24,8 @@ type Handler struct {
 	log     *slog.Logger
 }
 
-// New wires the reports feature. Every dependency must be non-nil: a nil is a
-// wiring bug that must fail here, not on the first request.
+// New wires the reports feature.
 func New(provider func() Request, log *slog.Logger) *Handler {
-	if provider == nil {
-		panic("report: New requires a non-nil Request provider")
-	}
-	if log == nil {
-		panic("report: New requires a non-nil Log")
-	}
 	return &Handler{current: provider, log: log}
 }
 

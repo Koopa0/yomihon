@@ -43,12 +43,6 @@ type Handler struct {
 // NewHandler wires the search HTTP surface. snapshot must return both values
 // from one store read so a request cannot combine two scanner generations.
 func NewHandler(snapshotProvider func() RequestSnapshot, log *slog.Logger) *Handler {
-	if snapshotProvider == nil {
-		panic("search: NewHandler requires a non-nil snapshot provider")
-	}
-	if log == nil {
-		panic("search: NewHandler requires a non-nil logger")
-	}
 	return &Handler{snapshot: snapshotProvider, log: log}
 }
 

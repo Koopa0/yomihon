@@ -13,6 +13,7 @@ import (
 	"github.com/koopa0/yomihon/internal/nav"
 	"github.com/koopa0/yomihon/internal/origin"
 	"github.com/koopa0/yomihon/internal/render"
+	"github.com/koopa0/yomihon/internal/schema"
 	"github.com/koopa0/yomihon/internal/snapshot"
 	"github.com/koopa0/yomihon/internal/ui/layouts"
 	"github.com/koopa0/yomihon/internal/ui/pages"
@@ -40,18 +41,8 @@ type RequestSnapshot struct {
 	// process has nowhere to keep them.
 	Finished map[string]bool
 
-	// Authority answers which note type this vault files its course members
-	// as. It may be absent, and the listening page then teaches nothing rather
-	// than guessing at the name.
-	Authority LessonTypes
-}
-
-// LessonTypes is the sliver of the contract authority this face needs,
-// declared at the consumer.
-type LessonTypes interface {
-	// IsLessonType reports whether noteType is the type the vault files its
-	// course members as.
-	IsLessonType(noteType string) bool
+	// Authority answers which note type this vault files its course members as.
+	Authority schema.Authority
 }
 
 // Handler serves the study-path page and the same course read aloud.
@@ -60,15 +51,8 @@ type Handler struct {
 	log     *slog.Logger
 }
 
-// New wires the course feature. Every dependency must be non-nil: a nil
-// is a wiring bug that must fail here, not on the first request.
+// New wires the course feature.
 func New(current func() RequestSnapshot, log *slog.Logger) *Handler {
-	if current == nil {
-		panic("course: New requires a non-nil current-generation provider")
-	}
-	if log == nil {
-		panic("course: New requires a non-nil Log")
-	}
 	return &Handler{current: current, log: log}
 }
 

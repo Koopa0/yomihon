@@ -246,24 +246,11 @@ type Pipeline struct {
 }
 
 // New builds a rendering pipeline from one generation's link resolver and
-// captured transclusion bodies, both of which describe the same generation and
-// must not be nil. It enables GFM, footnotes, the inert authored-markup subset
+// captured transclusion bodies, both of which describe the same generation. It enables GFM, footnotes, the inert authored-markup subset
 // the Japanese lessons use, and the ==highlight== inline extension. Footnotes
 // are enabled so "[^name]" is not read as an ordinary reference link, which
 // resolved the reference against the definition's prose.
 func New(idx *graph.Index, transclusions Transclusions, titles Titles, files Files) *Pipeline {
-	if idx == nil {
-		panic("render: New requires a non-nil *graph.Index")
-	}
-	if transclusions == nil {
-		panic("render: New requires a non-nil Transclusions")
-	}
-	if titles == nil {
-		panic("render: New requires a non-nil Titles")
-	}
-	if files == nil {
-		panic("render: New requires a non-nil Files")
-	}
 	return &Pipeline{
 		idx:           idx,
 		transclusions: transclusions,

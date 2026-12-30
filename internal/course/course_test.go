@@ -220,10 +220,6 @@ func TestTheCourseOffersListeningWhereThereIsSomethingToHear(t *testing.T) {
 		if offers := strings.Contains(get(t, h, "/courses/Maps/Path.md", http.StatusOK), `href="/listen/Maps/Path.md"`); offers != tt.plays {
 			t.Errorf("%s: the course offers listening = %v, want %v", name, offers, tt.plays)
 		}
-		unknown := courses(t, files, rules(t), func(request *course.RequestSnapshot) { request.Authority = nil })
-		if strings.Contains(get(t, unknown, "/listen/Maps/Path.md", http.StatusOK), "data-tts=") {
-			t.Errorf("%s: a paragraph is read aloud where nothing says what a lesson is", name)
-		}
 	}
 }
 

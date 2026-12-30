@@ -54,9 +54,6 @@ type VaultMarks struct {
 // OpenVaultMarks names the marks of the vault source holds, whose directory under
 // the configuration directory is store's. It reads and writes nothing.
 func OpenVaultMarks(store *Store, source *vault.Reader, log *slog.Logger) *VaultMarks {
-	if store == nil || source == nil || log == nil {
-		panic("mark: OpenVaultMarks requires a Store, a vault and a logger")
-	}
 	return &VaultMarks{store: store, folder: machinefile.Of(source), log: log}
 }
 

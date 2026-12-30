@@ -231,7 +231,7 @@ func composeReadingSite(ctx context.Context, source *vault.Reader, configDir con
 	if marks != nil {
 		mark.NewHandler(marks, kept, readers, log).Register(mux)
 	}
-	preference.New(&preference.Dependencies{Log: log}).Register(mux)
+	preference.New(log).Register(mux)
 	search.NewHandler(searchProvider, log).Register(mux)
 	course.New(pathProvider, log).Register(mux)
 	report.New(func() report.Request {

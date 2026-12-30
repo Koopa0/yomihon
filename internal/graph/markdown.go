@@ -41,12 +41,6 @@ type MarkdownResolution struct {
 // ResolveMarkdown resolves only the note-relative path using exact captured
 // membership. Target authorization finishes before membership is observed.
 func ResolveMarkdown(source, destination string, allowed, contains func(string) bool) MarkdownResolution {
-	if allowed == nil {
-		panic("graph: ResolveMarkdown requires a non-nil allowed")
-	}
-	if contains == nil {
-		panic("graph: ResolveMarkdown requires a non-nil contains")
-	}
 	result := ParseMarkdownPath(source, destination)
 	if !result.Local || result.Invalid || result.Outside {
 		return result

@@ -39,7 +39,7 @@ var choices = map[string]choice{
 func answer(t *testing.T, r *http.Request) *httptest.ResponseRecorder {
 	t.Helper()
 	mux := http.NewServeMux()
-	preference.New(&preference.Dependencies{Log: slog.New(slog.DiscardHandler)}).Register(mux)
+	preference.New(slog.New(slog.DiscardHandler)).Register(mux)
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
 	return w
