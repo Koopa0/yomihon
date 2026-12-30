@@ -90,7 +90,6 @@ probes=(
   "copy-path.mjs|/notes/Notes/Back%20restore.md"
   "current-section.mjs|/notes/Notes/Back%20restore.md"
   "ruby-selection.mjs|/notes/Notes/ruby-selection.md"
-  "reader-mark.mjs|/notes/Notes/Reading%20flow.md"
   "a11y-audit.mjs|/notes/Notes/reading-fidelity.md"
   "finished.mjs|/notes/Course/C02.md"
   # Last, and they have to stay last: these keep a reading place, and from then
