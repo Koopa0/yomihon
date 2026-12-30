@@ -12,7 +12,7 @@ const READING_CHOICES = ['serif', 'sans', 'kai'];
 const EXCLUDED = 'code, pre, kbd, samp, button, input, select, textarea, code *, pre *, kbd *, samp *, button *, select *, textarea *';
 const FAMILY_SELECTOR = `.y-prose :where(p, rt, [data-level], [lang]):lang(ja):not(:where(${EXCLUDED}))`;
 const RESET_SELECTOR = `:where(.y-prose [lang]:not(:lang(ja), ${EXCLUDED}))`;
-const SANS_PROSE_SELECTOR = '.y-prose :where(.footnotes, th, td, figcaption, .embed__source, .embed__note, .callout-title):lang(ja)';
+const SANS_PROSE_SELECTOR = '.y-prose :where(.footnotes, th, td, figcaption, .embed__source, .embed__note, .callout-title, .y-fold__name):lang(ja)';
 const SERIF_PROSE_SELECTOR = '.y-prose :where(.callout-body):lang(ja)';
 const PROSE_FACES = [
   ['.callout-body', 'serif'],
@@ -20,6 +20,7 @@ const PROSE_FACES = [
   ['.embed__note', 'sans'],
   ['.embed__source', 'sans'],
   ['.footnotes', 'sans'],
+  ['.y-fold__name', 'sans'],
   ['figcaption', 'sans'],
   ['td', 'sans'],
   ['th', 'sans'],

@@ -6965,7 +6965,7 @@ samp,
 
 /* Prose components keep their declared serif or sans role when their
    authored language asks for Japanese glyph shapes. */
-.y-prose :where(.footnotes, th, td, figcaption, .embed__source, .embed__note, .callout-title):lang(ja) {
+.y-prose :where(.footnotes, th, td, figcaption, .embed__source, .embed__note, .callout-title, .y-fold__name):lang(ja) {
   font-family: var(--font-sans-ja);
 }
 
