@@ -43,7 +43,7 @@ func railFoot(v nav.Vault, lang wording.Lang) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"y-railsep\" aria-hidden=\"true\"></div><div class=\"y-railfoot\" data-rail-foot><p class=\"y-railfoot__name\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"y-railsep\" aria-hidden=\"true\"></div><div class=\"y-railfoot\"><p class=\"y-railfoot__name\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

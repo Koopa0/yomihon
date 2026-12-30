@@ -96,6 +96,19 @@ try {
     await page.keyboard.press('Escape');
     await closed(page);
   }
+  // A link Tab brings into the window has its card once it is there.
+  await page.evaluate(() => {
+    document.activeElement.blur();
+    scrollTo(0, document.body.scrollHeight);
+    const all = [...document.querySelectorAll('a, button, summary, input')].filter((element) => element.checkVisibility() && element.tabIndex >= 0);
+    all[all.indexOf([...document.querySelectorAll('.y-prose a')].find((each) => each.textContent === 'back to the material')) - 1].focus({ preventScroll: true });
+  });
+  await page.waitForTimeout(200);
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'back to the material');
+  await opened(page);
+  await page.keyboard.press('Escape');
+  await closed(page);
   await material.blur();
   await material.scrollIntoViewIfNeeded();
   await page.waitForTimeout(200);

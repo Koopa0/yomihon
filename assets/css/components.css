@@ -1912,7 +1912,6 @@ html[data-js][data-arrival='kept'] .y-main {
 @media (pointer: fine) {
   .y-code:not(:hover, :focus-within) .y-code__head .y-xbtn {
     box-shadow: none;
-    color: var(--fg-faint);
   }
 }
 
@@ -3606,7 +3605,7 @@ button.y-freshness__action {
 }
 
 .y-slotout rt {
-  color: var(--c);
+  color: color-mix(in srgb, var(--c), var(--fg) 30%);
 }
 
 .y-slotgloss {

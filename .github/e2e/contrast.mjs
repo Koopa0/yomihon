@@ -16,11 +16,7 @@ const PAGES = [
   '/compare/Notes/cutover.md?with=Notes%2Fcutover-zh-tw.md',
 ];
 
-// Two places fall a little short today, and are held where they are: the
-// readings over the answers on a drill card, and the copy button on washi.
-const SHORT = '.y-slotout rt, [data-codecopy-button]';
-
-const weak = (short) => {
+const weak = () => {
   const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
   // Any colour the browser knows, as the numbers it paints; the alpha apart.
   const channels = (colour) => {
@@ -60,7 +56,7 @@ const weak = (short) => {
     const [light, dark] = [luminance(over({ rgb: words.rgb, alpha: words.alpha * opacity }, ground)), luminance(ground)].sort((a, b) => b - a);
     const ratio = (light + 0.05) / (dark + 0.05);
     const size = Number.parseFloat(fontSize);
-    const want = size >= 24 || (size >= 18.66 && Number(fontWeight) >= 700) ? 3 : element.matches(short) ? 3.9 : 4.5;
+    const want = size >= 24 || (size >= 18.66 && Number(fontWeight) >= 700) ? 3 : 4.5;
     found.read += 1;
     if (ratio < want - 0.01) found.weak.push(`${ratio.toFixed(2)} ${element.localName}.${element.className} ${walker.currentNode.data.trim().slice(0, 30)}`);
   }
@@ -83,13 +79,13 @@ for (const [name, cookies, colorScheme] of [
   const page = await open('/', { cookies: { rail: 'open', ...cookies }, colorScheme, width: 1600 });
   for (const path of name === 'system dark' ? ['/'] : cookies.paper ? PAPERED : PAGES) {
     await visit(page, path);
-    const { read, weak: faint, ground } = await page.evaluate(weak, SHORT);
+    const { read, weak: faint, ground } = await page.evaluate(weak);
     grounds[name] = String(ground);
     assert.ok(read > 5, `${path} shows ${read} pieces of text`);
     assert.deepEqual(faint, [], `${path} in ${name}`);
     if (!path.startsWith('/search')) continue;
     await page.locator('.y-searchresults').evaluate((results) => { results.setAttribute('aria-busy', 'true'); });
-    assert.deepEqual((await page.evaluate(weak, SHORT)).weak, [], `${path} in ${name} while it is searching`);
+    assert.deepEqual((await page.evaluate(weak)).weak, [], `${path} in ${name} while it is searching`);
   }
   await page.context().close();
 }

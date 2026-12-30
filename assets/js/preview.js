@@ -204,11 +204,15 @@ export function initPreview() {
     if (event.key === 'Escape') close();
   });
   // Scrolling the page moves the link out from under the card, so the card
-  // goes; scrolling inside the card is the reader reading it.
+  // goes; scrolling inside the card is the reader reading it. A link Tab brings
+  // into the window scrolls the page too, and is still asked about.
   document.addEventListener(
     'scroll',
     (event) => {
-      if (!card.contains(event.target)) close();
+      if (card.contains(event.target)) return;
+      const link = timer !== null && document.activeElement.matches(':focus-visible') ? document.activeElement : null;
+      close();
+      if (links.includes(link)) schedule(link, openDelay);
     },
     { capture: true, passive: true },
   );

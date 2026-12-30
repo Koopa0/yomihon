@@ -69,8 +69,11 @@ func TestReadAloud(t *testing.T) {
 			t.Errorf("%s: MayMarkReadAloud = false, so the mark would never be looked for", tt.name)
 		}
 	}
-	const cited = "<!-- read-aloud: en -->\nCited[^1].\n\n[^1]: x\n"
-	if got := strings.Join(render.MarkedParagraphs(page(cited).HTML, wording.En), ""); !strings.HasSuffix(got, `<p lang="en">Cited<sup>1</sup>.</p></div>`) {
+	const cited = "<!-- read-aloud: en -->\nCited[^1] by [[Ghost]].\n\n[^1]: x\n"
+	if got := render.InjectTTS(page(cited).HTML, wording.En); !strings.Contains(got, `data-tts="Cited by Ghost."`) {
+		t.Errorf("what the page adds to the words is read aloud: %s", got)
+	}
+	if got := strings.Join(render.MarkedParagraphs(page(cited).HTML, wording.En), ""); !strings.Contains(got, `<p lang="en">Cited<sup>1</sup> by <span`) {
 		t.Errorf("a paragraph read away from its page still leads to its footnote: %s", got)
 	}
 	for body, may := range map[string]bool{"Plain [[Other]].": false, "![[a.png]] ![[b.pdf|x]]": false, "![[a.png]] ![[Other#Dose|x]]": true} {
