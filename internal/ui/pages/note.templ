@@ -140,6 +140,9 @@ type NoteView struct {
 	// The control for keeping one then says so, so a reader who comes back to
 	// the note is told it already holds their place and not asked to guess.
 	PlaceKept bool
+	// BookmarkSet is whether a bookmark is kept at all, in this note or another,
+	// so that the control says a press moves it.
+	BookmarkSet bool
 	// FinishedAddress is where the page says the note is finished or is not,
 	// empty where this process keeps no such thing, and Finished whether the
 	// reader has said so.

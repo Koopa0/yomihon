@@ -159,12 +159,22 @@ type ReadingNote struct {
 // an address with no identity keeps a place in a note that may since have been
 // rewritten, and neither is worth anything without somewhere to send it.
 // Kept is whether the place already kept is in this very note, which the
-// control draws as the reader's own mark.
+// control draws as the reader's own mark, and Moves whether one is kept at all,
+// in this note or another, which a press then moves.
 type MarkOffer struct {
 	Path     string
 	Identity string
 	Endpoint string
 	Kept     bool
+	Moves    bool
+}
+
+// markControlWords is what the bookmark's control does when it is pressed.
+func markControlWords(mark *MarkOffer, lang wording.Lang) string {
+	if mark.Moves {
+		return wording.BookmarkMoveControl.In(lang)
+	}
+	return wording.BookmarkSetControl.In(lang)
 }
 
 // documentTitle is the text of the document's <title>: the page's title, then

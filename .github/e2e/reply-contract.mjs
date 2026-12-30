@@ -40,7 +40,7 @@ for (const { name } of SURFACES) {
   if (name !== 'preference') {
     MUTATIONS[`refuse-kept-${name}`] = {
       target: `${name}-kept`, asset: '**/mark.js{,?*}',
-      needle: /said\.dataset\.replyTone = kept \? 'kept' : 'refused';/g,
+      needle: /said\.dataset\.replyTone = tone;/g,
       replacement: "said.dataset.replyTone = 'refused';",
     };
   }
@@ -122,9 +122,9 @@ try {
     let posts = 0;
     if (name !== 'preference') {
       await page.route('**/bookmark', async (route) => {
-        if (route.request().method() !== 'POST') return route.continue();
+        if (route.request().method() !== 'PUT') return route.continue();
         posts += 1;
-        await route.fulfill({ status: kept ? 204 : 503, body: '' });
+        await route.fulfill({ status: kept ? 200 : 503, contentType: 'application/json', body: '{"bookmark":{},"previous":null}' });
       });
     }
     const response = await page.goto(BASE + surface.path, { waitUntil: 'load' });
@@ -148,7 +148,7 @@ try {
       await control.locator('[data-mark-button]').click();
       await page.waitForFunction((selector) => {
         const owner = document.querySelector(selector);
-        return owner?.querySelector('[data-mark-said]')?.textContent === owner?.dataset.markSaved;
+        return owner?.querySelector('[data-mark-said]')?.firstChild?.textContent === owner?.dataset.markSaved;
       }, surface.control);
       if (posts !== 1) throw new Error(`${name}: expected one intercepted mark request, got ${posts}`);
       const saved = await read(reply);

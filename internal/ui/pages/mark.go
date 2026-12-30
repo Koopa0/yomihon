@@ -42,6 +42,8 @@ type ContinueRow struct {
 	// since the mark was set, or that it is gone. Empty where neither is true,
 	// which is the ordinary case and renders nothing.
 	Notice string
+	// Endpoint is where the bookmark is removed and put back.
+	Endpoint string
 }
 
 // around is the words a phrase sets either side of the one value it takes, so

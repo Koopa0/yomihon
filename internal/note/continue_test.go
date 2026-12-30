@@ -71,8 +71,8 @@ func TestADeskWithNoMarkSaysNothingAboutOne(t *testing.T) {
 }
 
 // TestTheDeskOffersTheKeptPlaceBack is the round trip's server half: the row
-// names the note, leads to it, carries the anchor and the distance, and says
-// where the mark is kept.
+// names the note, leads to it, carries the anchor and the distance, and can be
+// told to let the bookmark go.
 func TestTheDeskOffersTheKeptPlaceBack(t *testing.T) {
 	t.Parallel()
 
@@ -87,8 +87,8 @@ func TestTheDeskOffersTheKeptPlaceBack(t *testing.T) {
 	if !strings.Contains(page, "/notes/Notes/alpha.md?at=320#alpha") {
 		t.Errorf("the row does not lead to the anchor and the distance that were kept; page:\n%s", rowOf(page))
 	}
-	if !strings.Contains(page, wording.BookmarkPerDevice.In(wording.ZhHant)) {
-		t.Error("the row does not say that the place is kept on this device only")
+	if !strings.Contains(rowOf(page), "data-bookmark-remove") {
+		t.Errorf("the row offers no way to remove the bookmark; row:\n%s", rowOf(page))
 	}
 	if strings.Contains(page, wording.BookmarkNoteChanged.In(wording.ZhHant)) {
 		t.Error("the row says the note changed when its bytes are the ones the mark was taken against")

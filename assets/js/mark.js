@@ -37,6 +37,7 @@
 // Every word this shows comes from the page, which is where the two languages
 // are decided.
 
+import { send } from './marks-send.js';
 import { forgetPosition, positionOn, recallPosition, rememberPosition } from './positions.js';
 
 // The distance below the anchor rides on the address as a query, spent and
@@ -141,12 +142,27 @@ function positionNow() {
 // move ends any reply.
 const saidUntil = new WeakMap();
 
+// The way back from the last change of the bookmark, for as long as the page
+// still offers it.
+let undoOffered = null;
+
 // hush empties a sentence at once, with whatever was waiting to empty it.
 function hush(said) {
   saidUntil.get(said)?.abort();
   saidUntil.delete(said);
+  if (undoOffered?.said === said) undoOffered = null;
   said.textContent = '';
   delete said.dataset.replyTone;
+}
+
+// answersReply is whether an event is the reader reaching for the button a
+// sentence offers rather than doing the next thing: a press or a key on it, the
+// Tab that walks to it, or a key held down for a chord, undo's own among them.
+function answersReply(said, event) {
+  if (!said.querySelector('button')) return false;
+  if (said.contains(event.target)) return true;
+  return event.type === 'keydown'
+    && (event.ctrlKey || event.metaKey || ['Tab', 'Shift', 'Control', 'Meta', 'Alt'].includes(event.key));
 }
 
 export function lapse(said) {
@@ -158,9 +174,11 @@ export function lapse(said) {
   // reader's next one, not this one arriving at the document.
   setTimeout(() => {
     if (next.signal.aborted) return;
-    const end = () => hush(said);
-    document.addEventListener('pointerdown', end, { once: true, signal: next.signal });
-    document.addEventListener('keydown', end, { once: true, signal: next.signal });
+    const end = (event) => {
+      if (!answersReply(said, event)) hush(said);
+    };
+    document.addEventListener('pointerdown', end, { signal: next.signal });
+    document.addEventListener('keydown', end, { signal: next.signal });
   });
 }
 
@@ -172,28 +190,57 @@ function quietRow(except) {
   }
 }
 
-// drawKept says on every face of the control whether the place kept is in this
-// note, the way the server draws it for a note that already held one. A face that
-// is a toggle says so in its pressed state too, which is what a screen reader is
-// told by.
-function drawKept(kept) {
+// drawHeld draws the bookmark as it is kept now, held, which is null where there
+// is none: every face of the control says what a press on it does and whether the
+// bookmark is in this note, and the section that holds it wears its mark, the way
+// the server draws them.
+function drawHeld(held) {
+  let here = false;
   for (const face of document.querySelectorAll('[data-mark-control]')) {
-    face.toggleAttribute('data-mark-kept', kept);
-    face.querySelector('[data-mark-button][aria-pressed]')?.setAttribute('aria-pressed', String(kept));
+    here = held !== null && held.path === face.dataset.markPath;
+    face.toggleAttribute('data-mark-kept', here);
+    const button = face.querySelector('[data-mark-button]');
+    const label = face.querySelector('[data-mark-label]');
+    const words = (held === null ? face.dataset.markAdd : face.dataset.markMove) ?? '';
+    if (label) label.textContent = words;
+    if (!button) continue;
+    button.setAttribute('aria-label', words);
+    button.title = words;
+    if (here) button.setAttribute('aria-description', face.dataset.markHere ?? '');
+    else button.removeAttribute('aria-description');
   }
+  showPlace(here ? held.anchor : '');
 }
 
-// A press that kept the place is also the place now being in this note, so every
-// face of the control draws it.
-function say(control, words, kept) {
-  if (kept) drawKept(true);
-  const said = control.querySelector('[data-mark-said]');
+// say writes what a press did beside the control, in a tone, and offers undo, the
+// way back from it, where there is one.
+function say(said, words, tone, undo = null) {
   if (!said) return;
   quietRow(said);
-  saidUntil.get(said)?.abort();
-  said.dataset.replyTone = kept ? 'kept' : 'refused';
-  said.textContent = words ?? '';
-  if (words) lapse(said);
+  hush(said);
+  if (!words) return;
+  said.dataset.replyTone = tone;
+  said.textContent = words;
+  if (undo) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'y-reply__act';
+    button.textContent = undo.label;
+    button.addEventListener('click', undoBookmark);
+    said.append(' ', button);
+    undoOffered = { said, run: undo.run };
+  }
+  lapse(said);
+}
+
+// undoBookmark takes back the change of the bookmark the page still offers to
+// take back, and answers whether there was one.
+export function undoBookmark() {
+  if (!undoOffered) return false;
+  const { run } = undoOffered;
+  undoOffered = null;
+  run();
+  return true;
 }
 
 // sectionAt is the section the element with the id anchor stands in: the last
@@ -227,28 +274,76 @@ function showPlace(anchor) {
 // that began before a press is older than the press, and is not drawn after it.
 let presses = 0;
 
-async function keep(control) {
+// change asks the server for one change of the bookmark and answers what it said,
+// with status 0 where nothing was heard. A press on it is counted.
+async function change(method, endpoint, body) {
   presses += 1;
-  const place = positionNow();
-  const body = new URLSearchParams({
-    path: control.dataset.markPath ?? '',
-    anchor: place.anchor,
-    offset: String(place.offset),
-    identity: control.dataset.markIdentity ?? '',
-  });
-  let kept = false;
   try {
-    const response = await fetch(control.dataset.markEndpoint ?? '', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body,
-    });
-    kept = response.ok;
+    return await send(method, endpoint, body);
   } catch {
-    kept = false;
+    return { status: 0, json: null };
   }
-  if (kept) showPlace(place.anchor);
-  say(control, kept ? control.dataset.markSaved : control.dataset.markFailed, kept);
+}
+
+async function keep(control) {
+  const said = control.querySelector('[data-mark-said]');
+  const place = { path: control.dataset.markPath ?? '', ...positionNow() };
+  const { status, json } = await change('PUT', control.dataset.markEndpoint ?? '', { ...place, identity: control.dataset.markIdentity ?? '' });
+  if (status !== 200) {
+    say(said, control.dataset.markFailed, 'refused');
+    return;
+  }
+  drawHeld(place);
+  say(said, json?.previous ? control.dataset.markMoved : control.dataset.markSaved, 'kept', {
+    label: control.dataset.markUndo ?? '',
+    run: () => takeBack(control, said, json),
+  });
+}
+
+// takeBack undoes a press: the bookmark it replaced is put back, and where it
+// replaced none the one it added is removed. Either happens only while the
+// bookmark is still the one that press kept, so an undo pressed late does not
+// take away a place another page has kept since.
+async function takeBack(control, said, made) {
+  const endpoint = control.dataset.markEndpoint ?? '';
+  const focused = said.contains(document.activeElement);
+  const previous = made?.previous ?? null;
+  let answer;
+  if (previous) {
+    answer = await change('PUT', endpoint, { ...asSent(previous), replaces: made.bookmark.at });
+  } else {
+    const held = await bookmarkNow(endpoint);
+    answer = held && held.at === made?.bookmark?.at ? await change('DELETE', endpoint) : { status: 409 };
+  }
+  // The button that was pressed goes with its sentence, so a reader on the
+  // keyboard is put on the control it stood beside.
+  if (focused) control.querySelector('[data-mark-button]')?.focus({ preventScroll: true });
+  if (answer.status === 200) {
+    drawHeld(previous);
+    say(said, previous ? control.dataset.markRestored : control.dataset.markRemoved, 'kept');
+  } else {
+    say(said, answer.status === 409 ? control.dataset.markElsewhere : control.dataset.markFailed, 'refused');
+    recall();
+  }
+}
+
+// asSent is a bookmark the server answered, as putting it back sends it. One
+// kept before bookmarks carried a time is answered with the year one, which no
+// bookmark is put back at, so it goes back at the time it is put back.
+function asSent({ path, anchor, offset, identity, at }) {
+  return { path, anchor, offset, identity, at: Date.parse(at) > 0 ? at : undefined };
+}
+
+// bookmarkNow asks the server where the bookmark is: null where there is none,
+// and undefined where it could not be asked.
+async function bookmarkNow(endpoint) {
+  try {
+    const { status, json } = await send('GET', endpoint);
+    if (status === 204) return null;
+    return status === 200 ? json : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 // recall draws the place as the server holds it now. A page is drawn from the
@@ -266,21 +361,9 @@ async function recall() {
   const endpoint = face?.dataset.markEndpoint;
   if (!endpoint) return;
   const asked = presses;
-  let held;
-  try {
-    const response = await fetch(endpoint, {
-      cache: 'no-store',
-      headers: { Accept: 'application/json' },
-    });
-    if (!response.ok) return;
-    held = response.status === 204 ? null : await response.json();
-  } catch {
-    return;
-  }
-  if (presses !== asked) return;
-  const here = held !== null && held.path === face.dataset.markPath;
-  drawKept(here);
-  showPlace(here ? held.anchor : '');
+  const held = await bookmarkNow(endpoint);
+  if (held === undefined || presses !== asked) return;
+  drawHeld(held);
 }
 
 // afterBrowserPlacement calls back once the browser has finished moving the
@@ -575,9 +658,43 @@ async function copyPath(control) {
   }, { signal: done.signal });
 }
 
+// initRemove gives the desk's way back a control that removes the bookmark, and
+// the way back from that. The plate stays in the page, hidden, while the undo is
+// offered, so putting the bookmark back shows it again as it was.
+function initRemove() {
+  const plate = document.querySelector('[data-home-continue]');
+  const button = plate?.querySelector('[data-bookmark-remove]');
+  const said = document.querySelector('[data-bookmark-removed]');
+  if (!button || !said) return;
+  const endpoint = said.dataset.bookmarkEndpoint ?? '';
+  button.addEventListener('click', async () => {
+    const { status, json } = await change('DELETE', endpoint);
+    if (status !== 200 && status !== 404) {
+      say(said, said.dataset.failed, 'refused');
+      return;
+    }
+    plate.hidden = true;
+    say(said, said.dataset.removed, 'kept', status === 200 && json ? {
+      label: said.dataset.undo ?? '',
+      run: async () => {
+        const answer = await change('PUT', endpoint, { ...asSent(json), replaces: null });
+        if (answer.status !== 200) {
+          say(said, answer.status === 409 ? said.dataset.elsewhere : said.dataset.failed, 'refused');
+          return;
+        }
+        hush(said);
+        plate.hidden = false;
+        button.focus({ preventScroll: true });
+      },
+    } : null);
+    said.querySelector('button')?.focus({ preventScroll: true });
+  });
+}
+
 export function initMark() {
   land();
   recall();
+  initRemove();
   window.addEventListener('pageshow', (event) => {
     if (event.persisted) recall();
   });

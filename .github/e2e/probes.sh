@@ -147,6 +147,7 @@ probes=(
   # either would meet a page the fixture alone does not explain.
   "course-cover.mjs|/courses/Maps/branches.md"
   "reader-mark.mjs|/notes/Notes/reading-fidelity.md"
+  "bookmark-undo.mjs|/notes/Notes/reading-fidelity.md"
   "bookmark-size.mjs|/"
   "bookmark-first-frame.mjs|/"
   "bookmark-after-back.mjs|/"
@@ -162,6 +163,7 @@ probes=(
 leaves_a_place=(
   "course-cover.mjs"
   "reader-mark.mjs"
+  "bookmark-undo.mjs"
   "bookmark-size.mjs"
   "bookmark-first-frame.mjs"
   "bookmark-after-back.mjs"

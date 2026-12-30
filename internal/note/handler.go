@@ -553,6 +553,7 @@ func (h *Handler) reading(
 		MarkAddress:       h.sources.MarkAddress,
 		VaultID:           h.vaultID,
 		PlaceKept:         marked && kept.RelPath == n.RelPath,
+		BookmarkSet:       marked,
 		FinishedAddress:   finishedAddress,
 		Finished:          sidebar.Finished[n.RelPath],
 		ThoughtDoor:       door,

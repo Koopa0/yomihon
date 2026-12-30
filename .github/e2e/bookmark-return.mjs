@@ -70,11 +70,11 @@ try {
     if (issue) throw new Error(`BROKEN bookmark-return: ${one.name}: ${issue}`);
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const kept = await page.evaluate(() => Math.round(window.scrollY));
-    const posted = page.waitForResponse((answer) => new URL(answer.url()).pathname === '/bookmark' && answer.request().method() === 'POST', { timeout: 4000 });
+    const posted = page.waitForResponse((answer) => new URL(answer.url()).pathname === '/bookmark' && answer.request().method() === 'PUT', { timeout: 4000 });
     await page.locator('[data-mark-control] [data-mark-button]').click();
     const post = await posted;
-    if (post.status() !== 204) throw new Error(`BROKEN bookmark-return: keeping the place answered ${post.status()}, want 204`);
-    const form = new URLSearchParams(post.request().postData() ?? '');
+    if (post.status() !== 200) throw new Error(`BROKEN bookmark-return: keeping the place answered ${post.status()}, want 200`);
+    const form = new URLSearchParams(JSON.parse(post.request().postData() ?? '{}'));
 
     await page.goto(`${BASE}/`, { waitUntil: 'load' });
     await arrived(page);

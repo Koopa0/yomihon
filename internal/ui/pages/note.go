@@ -312,6 +312,7 @@ func (v *NoteView) markOffer() *layouts.MarkOffer {
 		Identity: v.ContentIdentity,
 		Endpoint: v.MarkAddress,
 		Kept:     v.PlaceKept,
+		Moves:    v.BookmarkSet,
 	}
 }
 

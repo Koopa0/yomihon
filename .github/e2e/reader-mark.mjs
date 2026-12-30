@@ -130,21 +130,21 @@ const rewriteDesk = (pattern, replacement, label) => async (page) => {
   return () => (matches >= 1 ? '' : `${label} needle matched nothing, want at least 1`);
 };
 
-// dropSecondPost lets the first mark through and refuses the one that should
+// dropSecondPut lets the first mark through and refuses the one that should
 // replace it, which is the shape of a replacement that silently does not
 // happen.
-const dropSecondPost = () => async (page) => {
+const dropSecondPut = () => async (page) => {
   let seen = 0;
   await page.route('**/bookmark', async (route) => {
     // The page also reads the place from this address when it loads, and that
     // read is neither the first mark nor its replacement.
-    if (route.request().method() !== 'POST') {
+    if (route.request().method() !== 'PUT') {
       await route.continue();
       return;
     }
     seen += 1;
     if (seen >= 2) {
-      await route.fulfill({ status: 204, body: '' });
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '{"bookmark":{},"previous":{}}' });
       return;
     }
     await route.continue();
@@ -167,9 +167,9 @@ const MUTATIONS = {
   'never-post-the-mark': {
     target: 'bookmark-is-offered-back',
     apply: rewriteModule(
-      "    const response = await fetch(control.dataset.markEndpoint ?? '', {",
-      "    const response = await fetch('/bookmark-nowhere', {",
-      'the post that keeps the place',
+      "await change('PUT', control.dataset.markEndpoint ?? '', { ...place,",
+      "await change('PUT', '/bookmark-nowhere', { ...place,",
+      'the request that keeps the place',
     ),
   },
   'keep-a-hidden-anchor': {
@@ -226,7 +226,7 @@ const MUTATIONS = {
   },
   'keep-the-previous-mark': {
     target: 'keeping-another-replaces-it',
-    apply: dropSecondPost(),
+    apply: dropSecondPut(),
   },
   'keep-the-header-face-hidden': {
     target: 'a-narrow-reader-can-keep-a-place',
@@ -401,7 +401,7 @@ const keepThePlace = async (page, path, { tamperIdentity = false, narrow = null,
     });
   }
   const posted = page.waitForResponse(
-    (response) => new URL(response.url()).pathname === '/bookmark' && response.request().method() === 'POST',
+    (response) => new URL(response.url()).pathname === '/bookmark' && response.request().method() === 'PUT',
     { timeout: 4000 },
   ).catch(() => null);
   await button.click();
@@ -414,7 +414,7 @@ const keepThePlace = async (page, path, { tamperIdentity = false, narrow = null,
     }
   }
   if (narrow) reached.after = Number(await button.getAttribute('data-probe-scroll-at-press') ?? 'NaN');
-  reached.anchor = new URLSearchParams(response?.request().postData() ?? '').get('anchor');
+  reached.anchor = new URLSearchParams(JSON.parse(response?.request().postData() ?? '{}')).get('anchor');
   // The confirmation is the page's own word that the round trip finished, so
   // the desk is not asked before the file exists. The element itself is in
   // every rendering of the control, so waiting for it to exist waits for
@@ -520,16 +520,16 @@ try {
           node.dataset.probeOffset = String(top - anchorTop);
         }, { capture: true, once: true });
       }, expectedAnchor);
-      const posted = page.waitForResponse((response) => new URL(response.url()).pathname === '/bookmark' && response.request().method() === 'POST');
+      const posted = page.waitForResponse((response) => new URL(response.url()).pathname === '/bookmark' && response.request().method() === 'PUT');
       await button.click();
       const response = await posted;
       checkProof(proof);
-      const submitted = new URLSearchParams(response.request().postData() ?? '');
+      const submitted = new URLSearchParams(JSON.parse(response.request().postData() ?? '{}'));
       const anchor = submitted.get('anchor');
       const offset = Number(submitted.get('offset'));
       expected.offset = Number(await button.getAttribute('data-probe-offset'));
-      if (response.status() !== 204 || anchor !== expectedAnchor || offset !== expected.offset) {
-        fail(site, `${viewport.width}px POST /bookmark = ${response.status()}, anchor ${JSON.stringify(anchor)}, offset ${offset}; want 204, ${JSON.stringify(expectedAnchor)}, ${expected.offset}`);
+      if (response.status() !== 200 || anchor !== expectedAnchor || offset !== expected.offset) {
+        fail(site, `${viewport.width}px PUT /bookmark = ${response.status()}, anchor ${JSON.stringify(anchor)}, offset ${offset}; want 200, ${JSON.stringify(expectedAnchor)}, ${expected.offset}`);
       }
       await control.locator('[data-mark-said]:not(:empty)').waitFor({ state: 'attached' });
       const { row, present } = await deskRow(page);
@@ -540,7 +540,7 @@ try {
       if (decodeURIComponent(saved.hash.slice(1)) !== expectedAnchor || Number(saved.searchParams.get('at')) !== expected.offset) {
         fail(site, `persisted place ${href} differs from the accepted predecessor and offset`);
       }
-      console.log(`PASS reader-mark: ${site} ${viewport.width}px HTTP204 anchor=${JSON.stringify(anchor)} offset=${offset}`);
+      console.log(`PASS reader-mark: ${site} ${viewport.width}px HTTP200 anchor=${JSON.stringify(anchor)} offset=${offset}`);
       await context.close();
     }
   }
@@ -558,9 +558,9 @@ try {
     // either way, so only what the control just said tells this press apart
     // from one that reached nowhere.
     const control = page.locator('[data-mark-control]:visible');
-    const said = await control.locator('[data-mark-said]').textContent();
-    const savedWord = await control.getAttribute('data-mark-saved');
-    if (said !== savedWord) {
+    const said = await control.locator('[data-mark-said]').evaluate((line) => line.firstChild.textContent);
+    const savedWord = await control.evaluate((face) => [face.dataset.markSaved, face.dataset.markMoved]);
+    if (!savedWord.includes(said)) {
       fail(
         'bookmark-is-offered-back',
         `the control said ${JSON.stringify(said)} after being pressed, want the word for a kept place `

@@ -67,6 +67,7 @@ func (h *Handler) home(w http.ResponseWriter, r *http.Request) {
 	privacyFault, privacyRestart := statedAsFaults(lang, faultCause{privacy.Diagnostic(), privacy.Reason()})
 	kept, hasMark := h.sources.Bookmark()
 	keptRow := continueRow(&kept, hasMark, snap, visibleNav, lang)
+	keptRow.Endpoint = h.sources.MarkAddress
 	if keptRow.Show && !kept.At.IsZero() {
 		keptRow.Age, keptRow.AgeAt = pages.Ago(kept.At, now, lang), kept.At.Format(time.RFC3339)
 	}

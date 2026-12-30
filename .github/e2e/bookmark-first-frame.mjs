@@ -218,11 +218,11 @@ try {
     await page.evaluate((y) => window.scrollTo(0, y), view.y);
     const control = page.locator('[data-mark-control]:visible');
     if (await control.count() !== 1) broken(`${NOTE} shows ${await control.count()} mark controls at ${view.width}px, want exactly 1`);
-    const posted = page.waitForResponse((response) => new URL(response.url()).pathname === '/bookmark' && response.request().method() === 'POST', { timeout: 4000 });
+    const posted = page.waitForResponse((response) => new URL(response.url()).pathname === '/bookmark' && response.request().method() === 'PUT', { timeout: 4000 });
     await control.locator('[data-mark-button]').click();
     const response = await posted;
-    if (response.status() !== 204) broken(`keeping the place at ${view.width}px answered ${response.status()}, want 204`);
-    const form = new URLSearchParams(response.request().postData() ?? '');
+    if (response.status() !== 200) broken(`keeping the place at ${view.width}px answered ${response.status()}, want 200`);
+    const form = new URLSearchParams(JSON.parse(response.request().postData() ?? '{}'));
     const anchor = form.get('anchor');
     const offset = Number(form.get('offset'));
     if (!anchor) broken(`the place kept at ${view.width}px has no anchor, so there is no fragment for the browser to act on`);

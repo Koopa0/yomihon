@@ -1,24 +1,25 @@
 package wording
 
-// BookmarkSetControl names the control a reader presses to keep the place they
-// stopped at. It is a verb about what the press does, not a noun for the thing
-// it leaves behind: a reader looking for a way to stop is looking for an
-// action.
-var BookmarkSetControl = both("加書籤", "Add bookmark")
-
-// BookmarkSaved is what the page says once the place has been kept. The control
-// stays where it is and this sentence appears beside it, because a control
-// that renamed itself would leave nothing to press a second time.
-var BookmarkSaved = both("已加書籤。", "Bookmark added.")
-
-// BookmarkPerDevice is the sentence that says where the place is kept. A mark
-// lives in a file on this machine, so one left on a laptop is not on a phone
-// and nothing syncs. It is said in words rather than left for a reader to
-// discover on the second machine.
-var BookmarkPerDevice = both(
-	"書籤只留在這台裝置上，不會同步。",
-	"Your bookmark stays on this device only, and nothing syncs.",
+// BookmarkSetControl and BookmarkMoveControl name the control that keeps the
+// place the reader stopped at. There is one bookmark, so a press adds it while
+// there is none and moves it once there is, and the control says which.
+var (
+	BookmarkSetControl  = both("加書籤", "Add bookmark")
+	BookmarkMoveControl = both("移動書籤", "Move bookmark")
 )
+
+// BookmarkSaved and BookmarkMoved are what the page says beside the control
+// once a press has added the bookmark or moved it. BookmarkRestored and
+// BookmarkRemoved are what it says once either was undone.
+var (
+	BookmarkSaved    = both("已加書籤。", "Bookmark added.")
+	BookmarkMoved    = both("書籤移到這裡了。", "Bookmark moved here.")
+	BookmarkRestored = both("已復原書籤。", "Bookmark put back.")
+	BookmarkRemoved  = both("已移除書籤。", "Bookmark removed.")
+)
+
+// BookmarkRemoveControl is on the desk, beside the way back to the bookmark.
+var BookmarkRemoveControl = both("移除書籤", "Remove bookmark")
 
 // MarkFormUnreadable is what the mark route answers a submission it cannot
 // parse at all.

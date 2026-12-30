@@ -341,17 +341,15 @@ templ runningHead(head *RunningHead, lang wording.Lang) {
 
 // headerMark is the control for keeping a place: a bookmark with its words
 // beside it where the row has the width, and the bookmark alone where it does
-// not, its words then being its name. Its pressed state says whether the place
-// already kept is in this very note, and a press on it while pressed keeps the
-// place again, where the reader now is.
+// not, its words then being its name. It is filled where the bookmark is in this
+// very note, and its words say whether a press adds the one bookmark there is or
+// moves it to where the reader now is.
 //
 // The sentence a press earns is a small label that hangs under the row, or over
-// the wordmark where the row is narrow, and stays until the reader's next press
-// or key.
+// the wordmark where the row is narrow, with the undo of the press beside it,
+// and stays until the reader's next press or key.
 // It is positioned out of the row's flow, so it neither covers the title nor
-// moves the search entry beside it, and it is said once here: the sentence about
-// a place living on one machine is said on the desk, beside the place it
-// describes, where the reader is asking the question it answers.
+// moves the search entry beside it.
 templ headerMark(mark *MarkOffer, lang wording.Lang) {
 	<div
 		class="y-headermark"
@@ -359,13 +357,30 @@ templ headerMark(mark *MarkOffer, lang wording.Lang) {
 		data-mark-path={ mark.Path }
 		data-mark-identity={ mark.Identity }
 		data-mark-endpoint={ mark.Endpoint }
+		data-mark-add={ wording.BookmarkSetControl.In(lang) }
+		data-mark-move={ wording.BookmarkMoveControl.In(lang) }
+		data-mark-here={ wording.BookmarkKeptHere.In(lang) }
 		data-mark-saved={ wording.BookmarkSaved.In(lang) }
+		data-mark-moved={ wording.BookmarkMoved.In(lang) }
+		data-mark-undo={ wording.MarksUndo.In(lang) }
+		data-mark-restored={ wording.BookmarkRestored.In(lang) }
+		data-mark-removed={ wording.BookmarkRemoved.In(lang) }
+		data-mark-elsewhere={ wording.BookmarkMovedElsewhere.In(lang) }
 		data-mark-failed={ wording.BookmarkNotStored.In(lang) }
 		data-mark-kept?={ mark.Kept }
 	>
-		<button class="y-iconbtn y-headermark__button" type="button" data-mark-button aria-pressed={ strconv.FormatBool(mark.Kept) } aria-label={ wording.BookmarkSetControl.In(lang) } title={ wording.BookmarkSetControl.In(lang) }>
+		<button
+			class="y-iconbtn y-headermark__button"
+			type="button"
+			data-mark-button
+			aria-label={ markControlWords(mark, lang) }
+			title={ markControlWords(mark, lang) }
+			if mark.Kept {
+				aria-description={ wording.BookmarkKeptHere.In(lang) }
+			}
+		>
 			<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M6 3h12v18l-6-4.5L6 21z"></path></svg>
-			<span class="y-headermark__label" aria-hidden="true">{ wording.BookmarkSetControl.In(lang) }</span>
+			<span class="y-headermark__label" aria-hidden="true" data-mark-label>{ markControlWords(mark, lang) }</span>
 		</button>
 		@Reply("y-headermark__said", templ.Attributes{"data-mark-said": true})
 	</div>

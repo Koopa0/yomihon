@@ -76,7 +76,7 @@ const MUTATIONS = {
   // Pressing the control keeps the place and draws it nowhere.
   'draw-the-place-in-no-section-when-it-is-kept': {
     target: 'the-place-is-drawn-where-it-is-kept',
-    apply: rewrite('**/mark.js{,?*}', 'if (kept) showPlace(place.anchor);', ''),
+    apply: rewrite('**/mark.js{,?*}', 'drawHeld(place);', ''),
   },
   // Coming back puts the note at its top.
   'put-the-note-at-its-top-when-it-returns': {
@@ -123,7 +123,7 @@ try {
   // answered here and not stored, so the page is as the reader finds it the moment
   // the control says the place is kept.
   await page.route('**/bookmark', async (route) => {
-    if (route.request().method() === 'POST') await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    if (route.request().method() === 'PUT') await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
     else await route.continue();
   });
   const placed = () => page.evaluate(() => [...document.querySelectorAll('.y-prose .y-sect')]

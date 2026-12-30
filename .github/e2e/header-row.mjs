@@ -275,12 +275,16 @@ const MUTATIONS = {
     on: 'note',
     apply: (page) => injectRule(page, '.y-searchfield', '.y-searchfield { min-width: 400px; } .y-brand__name { flex: 0 1 auto; min-width: 24px; } .y-brand__word { overflow: hidden; }'),
   },
-  // The bookmark loses the attribute that tells a screen reader it is a
-  // toggle and whether it is on.
-  'drop-the-pressed-state': {
+  // A bookmark in this note is drawn filled and told to no screen reader.
+  'leave-the-kept-bookmark-undescribed': {
     target: 'bookmark-says-whether-it-is-set',
     on: 'note',
-    apply: (page) => changeOne(page, MARK, { name: 'aria-pressed', remove: true }),
+    before: (page) => rewriteScript(
+      page,
+      '**/mark.js{,?*}',
+      "if (here) button.setAttribute('aria-description'",
+      "if (false) button.setAttribute('aria-description'",
+    ),
   },
   // The sentence goes back on a timer, so a slow reader loses it before they
   // have read it.
@@ -320,8 +324,8 @@ const MUTATIONS = {
     before: (page) => rewriteScript(
       page,
       '**/mark.js{,?*}',
-      "?.setAttribute('aria-pressed', String(kept));",
-      ';',
+      "face.toggleAttribute('data-mark-kept', here);",
+      '',
     ),
   },
   // The settings link loses its name, which on a phone is the only one it
@@ -377,8 +381,8 @@ const open = async (context, kind, path) => {
   // No mark is written to the fixture vault: every press here is answered as
   // the server answers a kept place, without reaching it.
   await page.route('**/bookmark', async (route) => {
-    if (route.request().method() !== 'POST') return route.continue();
-    await route.fulfill({ status: 204, body: '' });
+    if (route.request().method() !== 'PUT') return route.continue();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: '{"bookmark":{},"previous":null}' });
   });
   if (mutation?.on === kind && mutation.before) proveRewrite = await mutation.before(page);
   const response = await page.goto(BASE + path, { waitUntil: 'load' });
@@ -588,8 +592,8 @@ try {
       }
     }
 
-    // The bookmark is a toggle: a name, and a pressed state that is on once
-    // the place kept is in this note.
+    // The bookmark has a name, and once the place kept is in this note it is
+    // filled and described as being there.
     await note.setViewportSize({ width: 390, height: 800 });
     const before = await note.evaluate((selector) => {
       const buttons = [...document.querySelectorAll(selector)];
@@ -599,11 +603,11 @@ try {
         count: 1,
         tag: button.tagName,
         name: (button.getAttribute('aria-label') || '').trim(),
-        pressed: button.getAttribute('aria-pressed'),
+        described: button.hasAttribute('aria-description'),
       };
     }, MARK);
-    if (before.count !== 1 || before.tag !== 'BUTTON' || !before.name || !['true', 'false'].includes(before.pressed)) {
-      fail('bookmark-says-whether-it-is-set', `${language}: the row's bookmark reads ${JSON.stringify(before)}, want one named button with a pressed state`);
+    if (before.count !== 1 || before.tag !== 'BUTTON' || !before.name || before.described) {
+      fail('bookmark-says-whether-it-is-set', `${language}: the row's bookmark reads ${JSON.stringify(before)}, want one named button that does not say the bookmark is here`);
     }
     // At this width the search and the settings are drawn as marks alone, so
     // the label each carries is the only name a screen reader can say. The
@@ -641,10 +645,10 @@ try {
     }
     const after = await note.evaluate((selector) => {
       const button = document.querySelector(selector);
-      return { pressed: button.getAttribute('aria-pressed'), fill: getComputedStyle(button.querySelector('svg')).fill };
+      return { described: button.hasAttribute('aria-description'), fill: getComputedStyle(button.querySelector('svg')).fill };
     }, MARK);
-    if (after.pressed !== 'true' || after.fill === 'none') {
-      fail('bookmark-says-whether-it-is-set', `${language}: after the place was kept the bookmark reads ${JSON.stringify(after)}, want pressed and filled`);
+    if (!after.described || after.fill === 'none') {
+      fail('bookmark-says-whether-it-is-set', `${language}: after the place was kept the bookmark reads ${JSON.stringify(after)}, want filled, and described as holding it`);
     }
     // Wide, the label hangs under the row at its right end and never covers the
     // title, and nothing in the row — the field, the grounds, the link to My
@@ -675,7 +679,7 @@ try {
       fail('saved-label-stays-out-of-the-row', `${language}: the saved label had gone five and a half seconds after the place was kept, with the reader doing nothing, want it there until their next press or key`);
     }
     // The reader's next key takes it away: one that does nothing else.
-    await note.keyboard.press('Shift');
+    await note.keyboard.press('ArrowLeft');
     await note.waitForFunction(() => document.querySelector('.y-headermark__said').textContent === '', null, { timeout: 2000 }).catch(() => {
       fail('saved-label-stays-out-of-the-row', `${language}: the saved label was still on the page after the reader's next key`);
     });

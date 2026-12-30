@@ -145,7 +145,7 @@ const drawn = () => {
   const faces = [...document.querySelectorAll('[data-mark-control]')];
   return {
     faces: faces.length,
-    pressed: faces.map((face) => face.querySelector('[data-mark-button]')?.getAttribute('aria-pressed') ?? null),
+    described: faces.map((face) => face.querySelector('[data-mark-button]')?.hasAttribute('aria-description') ?? null),
     kept: faces.map((face) => face.hasAttribute('data-mark-kept')),
     ribbons: [...document.querySelectorAll('.y-article [data-section-bookmark]')]
       .filter((label) => !label.hidden)
@@ -160,7 +160,7 @@ const recorder = () => {
 };
 
 const says = (state, kept) => state.faces > 0
-  && state.pressed.every((value) => value === String(kept))
+  && state.described.every((value) => value === kept)
   && state.kept.every((value) => value === kept);
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
@@ -198,12 +198,12 @@ const keepHere = async (page, y) => {
   await page.evaluate((to) => window.scrollTo(0, to), y);
   const control = page.locator('[data-mark-control]:visible');
   if (await control.count() !== 1) broken(`${page.url()} shows ${await control.count()} mark controls, want exactly 1`);
-  const posted = page.waitForResponse((response) => new URL(response.url()).pathname === '/bookmark' && response.request().method() === 'POST', { timeout: 4000 });
+  const posted = page.waitForResponse((response) => new URL(response.url()).pathname === '/bookmark' && response.request().method() === 'PUT', { timeout: 4000 });
   await control.locator('[data-mark-button]').click();
   const response = await posted;
-  if (response.status() !== 204) broken(`keeping a place in ${page.url()} answered ${response.status()}, want 204`);
+  if (response.status() !== 200) broken(`keeping a place in ${page.url()} answered ${response.status()}, want 200`);
   await control.locator('[data-mark-said]:not(:empty)').waitFor({ state: 'attached', timeout: 4000 });
-  return new URLSearchParams(response.request().postData() ?? '');
+  return new URLSearchParams(JSON.parse(response.request().postData() ?? '{}'));
 };
 
 const opened = async (page, path) => {
@@ -324,7 +324,7 @@ try {
       const real = window.fetch.bind(window);
       window.fetch = (input, init) => {
         const url = typeof input === 'string' ? input : input.url;
-        if (new URL(url, location.href).pathname === '/bookmark' && !init?.method) {
+        if (new URL(url, location.href).pathname === '/bookmark' && (init?.method ?? 'GET') === 'GET') {
           return new Promise((resolve) => {
             window.__letThrough = () => resolve(new Response(null, { status: 204 }));
           });

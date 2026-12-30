@@ -14,35 +14,38 @@ func offer() *MarkOffer {
 	return &MarkOffer{Path: "Notes/alpha.md", Identity: "abc123", Endpoint: "/bookmark"}
 }
 
-// TestTheHeaderMarkIsOneBookmarkThatSaysWhetherItIsSet holds the row's face of
-// the control: one button, named by the verb rather than drawn as a bare icon,
-// whose pressed state is whether the place already kept is in this note. A
-// press on a pressed bookmark keeps the place again, so the state is the
-// server's answer about the note and nothing the button toggles away.
-func TestTheHeaderMarkIsOneBookmarkThatSaysWhetherItIsSet(t *testing.T) {
+// TestTheHeaderMarkSaysWhatAPressDoes holds the row's face of the control: one
+// button, named by what a press on it does. There is one bookmark, so with one
+// kept anywhere a press moves it, and where it is in this very note the control
+// says that too.
+func TestTheHeaderMarkSaysWhatAPressDoes(t *testing.T) {
 	t.Parallel()
-	for _, kept := range []bool{false, true} {
+	for name, tt := range map[string]struct {
+		moves, kept bool
+		want        wording.Phrase
+	}{
+		"no bookmark":           {want: wording.BookmarkSetControl},
+		"bookmark in a note":    {moves: true, want: wording.BookmarkMoveControl},
+		"bookmark in this note": {moves: true, kept: true, want: wording.BookmarkMoveControl},
+	} {
 		mark := offer()
-		mark.Kept = kept
+		mark.Moves, mark.Kept = tt.moves, tt.kept
 		var buf bytes.Buffer
 		if err := header(Chrome{Mark: mark}).Render(t.Context(), &buf); err != nil {
 			t.Fatalf("render header: %v", err)
 		}
 		html := buf.String()
 		if got := strings.Count(html, "data-mark-button"); got != 1 {
-			t.Fatalf("the header draws %d reading-place buttons, want 1; html = %q", got, html)
+			t.Fatalf("%s: the header draws %d bookmark buttons, want 1; html = %q", name, got, html)
 		}
 		_, button, _ := strings.Cut(html, "data-mark-button")
-		button, _, _ = strings.Cut(button, ">")
-		want := `aria-pressed="false"`
-		if kept {
-			want = `aria-pressed="true"`
+		button, _, _ = strings.Cut(button, "</button>")
+		words := tt.want.In(wording.ZhHant)
+		if !strings.Contains(button, `aria-label="`+words+`"`) || !strings.Contains(button, "data-mark-label>"+words+"<") {
+			t.Errorf("%s: the bookmark is not named %q; button = %q", name, words, button)
 		}
-		if !strings.Contains(button, want) {
-			t.Errorf("kept=%v: the bookmark does not carry %s; button = %q", kept, want, button)
-		}
-		if !strings.Contains(button, `aria-label="`+wording.BookmarkSetControl.In(wording.ZhHant)+`"`) {
-			t.Errorf("kept=%v: the bookmark is not named by its verb; button = %q", kept, button)
+		if got := strings.Contains(button, "aria-description="); got != tt.kept {
+			t.Errorf("%s: the bookmark is described as being in this note = %v, want %v; button = %q", name, got, tt.kept, button)
 		}
 	}
 }
@@ -85,6 +88,8 @@ func TestTheHeaderMarkSpeaksTheInterfaceLanguage(t *testing.T) {
 		for _, want := range []string{
 			wording.BookmarkSetControl.In(lang),
 			wording.BookmarkSaved.In(lang),
+			wording.BookmarkMoved.In(lang),
+			wording.MarksUndo.In(lang),
 			wording.BookmarkNotStored.In(lang),
 		} {
 			if !strings.Contains(html, want) {

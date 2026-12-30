@@ -735,8 +735,9 @@ samp {
    drops under it while the reader types. On a phone it gives way to the glass,
    which opens the search over the whole screen. */
 .y-searchfield {
+  container: search-field / inline-size;
   flex: 0 1000 var(--field-w);
-  min-width: 120px;
+  min-width: 104px;
   position: relative;
 }
 
@@ -792,6 +793,13 @@ samp {
 
 .y-searchfield__form:focus-within .ui-kbd {
   display: none;
+}
+
+/* A field at its narrowest has room for its own words and not for the key. */
+@container search-field (width < 160px) {
+  .y-searchfield__form .ui-kbd {
+    display: none;
+  }
 }
 
 .y-searchfield .y-live-search__status {
@@ -2751,6 +2759,39 @@ html[data-js][data-arrival='kept'] .y-main {
 
 .y-reply:empty {
   margin: 0;
+}
+
+/* The undo a reply offers, in the sentence's own line: a word to press, with
+   the ground it needs to be pressed on taken from the line's height. */
+.y-reply__act {
+  background: none;
+  border: 0;
+  color: var(--fg);
+  cursor: pointer;
+  font-family: var(--font-sans);
+  font-size: var(--fs-13);
+  line-height: 24px;
+  margin: 0;
+  padding: 0 var(--sp-2);
+  pointer-events: auto;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 0.2em;
+}
+
+.y-reply__act:hover {
+  text-decoration-color: currentcolor;
+}
+
+.y-reply__act:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+@media (pointer: coarse) {
+  .y-reply__act {
+    min-height: 44px;
+  }
 }
 
 @keyframes y-reply-in {
@@ -9772,10 +9813,8 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
 
 /* In the row it is a bookmark: an outline while the place kept is elsewhere,
    filled in the reader's blue once it is in this note, with its words staying
-   the ink: blue is the bookmark's shape and nothing written beside it. The
-   pressed state is the one attribute both the eye and a screen reader are told
-   by. */
-.y-headermark__button[aria-pressed='true'] svg {
+   the ink: blue is the bookmark's shape and nothing written beside it. */
+[data-mark-kept] .y-headermark__button svg {
   color: var(--reader);
   fill: currentcolor;
 }
@@ -9785,8 +9824,8 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
    covers the title: under the row at its right end where the row is wide, and
    over the wordmark where it is narrow, which is the one thing in the row that
    be covered for a moment without losing a control. It takes no pointer, so
-   nothing under it is hard to press, and the reader's next press or key
-   empties it. */
+   nothing under it is hard to press, except on the undo it offers, and the
+   reader's next press or key empties it. */
 .y-headermark__said,
 .y-headerpath__said {
   inset-block-start: calc(100% + 4px);
@@ -9806,6 +9845,12 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
 }
 
 @media (max-width: 720px) {
+  .y-headermark__said:not(:empty) {
+    align-items: center;
+    display: flex;
+    padding-block: 0;
+  }
+
   .y-headermark__said {
     inset-block-start: 50%;
     inset-inline: var(--sp-7) auto;
@@ -9976,6 +10021,14 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
 
 /* The way back is the one filled control on the desk: the paper's colour on
    the ink, as wide as its words. */
+.y-continue__acts {
+  align-items: center;
+  column-gap: var(--sp-5);
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: var(--sp-5);
+}
+
 .y-continue__note[href] {
   align-items: center;
   background: var(--fg);
@@ -9987,7 +10040,6 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
   font-family: var(--font-sans);
   font-size: var(--fs-14);
   letter-spacing: 0.02em;
-  margin-top: var(--sp-5);
   min-height: 40px;
   padding: 0 var(--sp-5);
   text-decoration: none;
@@ -10006,16 +10058,41 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
   outline-offset: 2px;
 }
 
-.y-continue__device {
-  color: var(--fg-faint);
+/* The one other thing to do with the bookmark, in the quiet ink beside the way
+   back to it. */
+.y-continue__remove {
+  background: none;
+  border: 0;
+  border-radius: var(--r-sm);
+  color: var(--fg-muted);
+  cursor: pointer;
+  display: none;
   font-family: var(--font-sans);
-  font-size: var(--fs-12);
-  line-height: 20px;
-  margin: var(--sp-3) 0 0;
+  font-size: var(--fs-13);
+  min-height: 40px;
+  padding: 0;
+}
+
+[data-js] .y-continue__remove {
+  display: inline-block;
+}
+
+.y-continue__remove:hover {
+  color: var(--fg);
+}
+
+.y-continue__remove:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.y-continue__removed:not(:empty) {
+  margin: 0 0 var(--sp-6);
 }
 
 @media (pointer: coarse), (max-width: 720px) {
-  .y-continue__note[href] {
+  .y-continue__note[href],
+  .y-continue__remove {
     min-height: 44px;
   }
 }

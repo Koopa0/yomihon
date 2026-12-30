@@ -148,7 +148,7 @@ const MUTATIONS = {
   // The picture waits for the script to say it may be drawn.
   'ribbon-needs-script': { target: 'ribbon-without-script', plant: rewriteStyle(KEPT_RULE, ":root[data-js='on']:has([data-mark-control][data-mark-kept]) .y-ribbon__cloth {") },
   // The control stops writing its state where the picture reads it.
-  'ribbon-deaf-to-the-control': { target: 'ribbon-follows-the-control', plant: rewriteModule("    face.toggleAttribute('data-mark-kept', kept);\n", '') },
+  'ribbon-deaf-to-the-control': { target: 'ribbon-follows-the-control', plant: rewriteModule("    face.toggleAttribute('data-mark-kept', here);\n", '') },
   'ribbon-snaps': { target: 'ribbon-falls-at-its-tempo', plant: appendStyle('.y-ribbon__cloth.y-ribbon__cloth{transition:none}') },
   'ribbon-moves-under-reduce': { target: 'ribbon-falls-at-its-tempo', plant: appendStyle('@media (prefers-reduced-motion: reduce){.y-ribbon__cloth.y-ribbon__cloth{transition-duration:420ms!important}}') },
   'ribbon-takes-the-pointer': { target: 'ribbon-is-a-picture', plant: appendStyle('.y-ribbon.y-ribbon{pointer-events:auto;cursor:pointer}') },

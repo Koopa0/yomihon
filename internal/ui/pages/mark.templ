@@ -15,7 +15,8 @@ import (
 // The line over the name says what the plate is — the bookmark — then where
 // the note sits and how long ago the bookmark was added; the heading it was
 // added under is said as where the reader stopped, in the interface's words
-// round the author's.
+// round the author's. Beside the way back is the press that removes the
+// bookmark, and after the plate the sentence it leaves in its place.
 //
 // A row whose note is gone is a sentence and offers no link.
 templ continueRow(row ContinueRow, lang wording.Lang) {
@@ -46,14 +47,24 @@ templ continueRow(row ContinueRow, lang wording.Lang) {
 			if row.Notice != "" {
 				<p class="y-continue__notice">{ row.Notice }</p>
 			}
-			if row.Href != "" {
-				<a class="y-continue__note" href={ templ.URL(row.Href) } aria-describedby="home-continue-title" data-continue-link>
-					<span class="y-cover__verb">{ wording.ContinueReading.In(lang) }</span>
-					<span class="y-continue__arrow" aria-hidden="true">→</span>
-				</a>
-			}
-			<p class="y-continue__device">{ wording.BookmarkPerDevice.In(lang) }</p>
+			<div class="y-continue__acts">
+				if row.Href != "" {
+					<a class="y-continue__note" href={ templ.URL(row.Href) } aria-describedby="home-continue-title" data-continue-link>
+						<span class="y-cover__verb">{ wording.ContinueReading.In(lang) }</span>
+						<span class="y-continue__arrow" aria-hidden="true">→</span>
+					</a>
+				}
+				<button class="y-continue__remove" type="button" data-bookmark-remove>{ wording.BookmarkRemoveControl.In(lang) }</button>
+			</div>
 		</section>
+		@layouts.Reply("y-continue__removed", templ.Attributes{
+			"data-bookmark-removed":  true,
+			"data-bookmark-endpoint": row.Endpoint,
+			"data-removed":           wording.BookmarkRemoved.In(lang),
+			"data-undo":              wording.MarksUndo.In(lang),
+			"data-elsewhere":         wording.BookmarkMovedElsewhere.In(lang),
+			"data-failed":            wording.BookmarkNotStored.In(lang),
+		})
 	}
 }
 

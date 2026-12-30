@@ -11,7 +11,7 @@ import { initFreshness } from './freshness.js';
 import { initLangForm } from './langform.js';
 import { initLesson } from './lesson.js';
 import { initList } from './list.js';
-import { initMark } from './mark.js';
+import { initMark, undoBookmark } from './mark.js';
 import { initMarks } from './marks.js';
 import { initMarksList } from './marks-list.js';
 import { initPreferences } from './preferences.js';
@@ -45,7 +45,7 @@ function init() {
   // The reader's marks are laid out before the reading position is put back, so
   // what stands in the margin is where it will stand when the page is read.
   const marks = initMarks() ?? initMarksList();
-  initShortcuts({ drawer, rail, sidebar, search, marks });
+  initShortcuts({ drawer, rail, sidebar, search, marks, undoBookmark });
   const enhanceCodeCopy = initCodeCopy();
   initLesson(enhanceCodeCopy);
   initList();

@@ -172,10 +172,9 @@ func (h *Handler) getBookmark(w http.ResponseWriter, r *http.Request) {
 }
 
 // postBookmark keeps the place this submission names, replacing whatever was
-// kept before. It answers no content on success: the page that posted knows what
-// it sent, and there is nothing to render — the row that offers the bookmark
-// back is built by the server on the desk, from the file rather than from a
-// reply.
+// kept before. It is what a page drawn by an earlier version sends, which may
+// still be open; a page drawn now sets the bookmark with putBookmark, whose
+// answer names what was replaced. It answers no content on success.
 func (h *Handler) postBookmark(w http.ResponseWriter, r *http.Request) {
 	lang := origin.Language(r)
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
