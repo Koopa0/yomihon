@@ -60,6 +60,10 @@ level=WARN msg="rules file unavailable"
   error="decode rules file: fields.common: \"nosuchkey\" is not a field yomihon defines (the fields are \"type\", \"aliases\", \"draft\", \"based_on\", \"lang\", \"created\", \"slug\", \"level\", \"prerequisites\", \"verified_on\", \"verified_with\"; title and domain are derived)"
 ```
 
+The fields are YAML between two `---` lines. A block of TOML between `+++`
+lines is left out of the note's text and none of it is read; the note's page
+says so under Note health.
+
 ### Two things a note does not write
 
 A note writes no `title` and no `domain`; writing either is

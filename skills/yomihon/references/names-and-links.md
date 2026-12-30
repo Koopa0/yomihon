@@ -182,8 +182,10 @@ stand in for the authored relative path. The raw query and fragment retain
 their authored spelling; encoded delimiters remain filename characters.
 
 An existing Markdown note target leads to `/notes/`; an existing resource leads
-to `/raw/`. Embedded bodies use their own source directory. No Markdown link
-adds a wikilink graph edge.
+to `/raw/`. Embedded bodies use their own source directory. A Markdown link to
+a note is a citation of it: the note lists the one that links to it, and the
+Health page does not call it a note no other note links to. It does not place a
+lesson on a course, or a note on a map; those rows are wikilinks.
 
 The page and `check` diagnose valid relative Markdown-note paths only. A missing
 target draws `link.broken.path`; a valid note path climbing out of the vault
