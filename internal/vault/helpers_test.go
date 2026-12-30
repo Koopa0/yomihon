@@ -71,7 +71,11 @@ func forbid(t *testing.T, path string, mode os.FileMode) {
 	if err := os.Chmod(path, mode); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(path, 0o700) }) //nolint:errcheck,gosec // so that the folder can be removed
+	t.Cleanup(func() {
+		if err := os.Chmod(path, 0o700); err != nil { // #nosec G302 -- the test's own folder, so that it can be removed
+			t.Error(err)
+		}
+	})
 }
 
 // scans are both scans of the vault, which list the same where nothing fails.

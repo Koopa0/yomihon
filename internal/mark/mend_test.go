@@ -97,7 +97,11 @@ func TestMendSaysWhatItCannotMendOnce(t *testing.T) {
 				if err := spoil(file); err != nil {
 					t.Fatal(err)
 				}
-				t.Cleanup(func() { _ = os.Chmod(filepath.Dir(file), 0o700) }) //nolint:errcheck,gosec // so that the folder can be removed
+				t.Cleanup(func() {
+					if err := os.Chmod(filepath.Dir(file), 0o700); err != nil { // #nosec G302 -- so that the folder can be removed
+						t.Log(err)
+					}
+				})
 				root := filepath.Join(filepath.Dir(file), "..", "..", "..")
 				before := tree(t, root)
 				for range 3 {

@@ -59,8 +59,3 @@ func Leave(tb testing.TB, root string, configDir confdir.ConfigDir, marks ...mac
 		}
 	}
 }
-
-// Question is a question of a whole section.
-func Question(path, anchor string, at time.Time) machinemarks.Mark {
-	return machinemarks.Mark{Kind: machinemarks.Question, Path: path, Anchor: anchor, At: at}
-}
