@@ -48,17 +48,24 @@ var (
 	MarksNowResolved  = both("已標為已解決", "Marked as resolved")
 	MarksCancelled    = both("已取消", "Cancelled")
 	MarksDeleted      = both("已刪除", "Deleted")
+	MarksNowLit       = both("已劃線", "Highlighted")
 	MarksUndo         = both("復原", "Undo")
+	// MarksRedo is offered beside what an undo took back, so that no undo loses
+	// what the reader wrote.
+	MarksRedo = both("重做", "Redo")
 	// MarksUndoneFmt says what an undo took back; the argument is one of the
 	// nouns below.
 	MarksUndoneFmt = both("已復原：%s", "Undone: %s")
 	// MarksNothingToUndo and MarksCannotUndo answer an undo with nothing to do.
 	MarksNothingToUndo = both("沒有可以復原的", "Nothing to undo")
 	MarksCannotUndo    = both("這一步已經不能復原了", "This step can no longer be undone")
+	MarksCannotRedo    = both("這一步已經不能重做了", "This step can no longer be redone")
 	// MarksNotKeptFmt is a field's own line when the words were not kept; the
 	// argument is a reason below.
 	MarksNotKeptFmt = both("剛寫的字沒有留下來：%s", "The words you just wrote were not kept: %s")
 	MarksRetry      = both("再試一次", "Try again")
+	// MarksKept is said when a field with new words in it closes.
+	MarksKept = both("留下來了", "Kept")
 	// MarksNotDeletedFmt and MarksNotUndoneFmt answer a delete and an undo that
 	// did not happen; the argument is a reason.
 	MarksNotDeletedFmt = both("沒有刪除：%s", "Not deleted: %s")

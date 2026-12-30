@@ -56,7 +56,7 @@ const MODES = {
   // A question made as a thought.
   'question-made-a-thought': script("const result = await keep(captured, 'question');", "const result = await keep(captured, 'thought');", 'a-question-is-kept'),
   // Answering a question changes nothing.
-  'resolve-does-nothing': script("const result = await change('PATCH', id, { resolved });", 'const result = { ok: true };', 'a-state-changes'),
+  'resolve-does-nothing': script("const result = await change('PATCH', id, { resolved });", 'const result = { ok: true, was: asOf(id) };', 'a-state-changes'),
   // A thought turned to a question loses its words.
   'turn-drops-the-words': script("    const patch = { kind };\n    if (kind === 'highlight') patch.body = '';", "    const patch = { kind, body: '' };", 'a-state-changes'),
   // The word that brings a deleted mark back does nothing.
@@ -85,8 +85,6 @@ const MODES = {
   'leaving-write-not-keepalive': script('const answer = await send(method, `\x24{endpoint}/\x24{id}`, { seen: base, ...patch }, { keepalive });', 'const answer = await send(method, `\x24{endpoint}/\x24{id}`, { seen: base, ...patch }, {});', 'a-leaving-write-is-sent-at-once'),
   // Taking a step back writes over what another tab has since changed.
   'undo-rebases': script("if (reason === 'stale' && !rebase) return { ok: false, stale: true };", '', 'an-undo-does-not-rebase'),
-  // A mark taken back from inside its own field leaves the field open.
-  'deleted-here-leaves-the-field': script("if (method === 'DELETE' && field?.id === id && !field.closing) closeNow(field);", '', 'a-mark-deleted-here-is-not-brought-back'),
   // An earlier send that is told it is stale is sent again over the newer.
   'older-send-is-sent-again': script("if (reason === 'stale' && older()) return { ok: true, silent: true };", '', 'an-older-send-never-wins'),
   // A page that is left waits for the thought that is being made.
@@ -98,7 +96,7 @@ const MODES = {
   // Two presses before the first field is open make two fields.
   'two-fields-open': script('    if (claimed) return;\n', '', 'one-field-is-open-at-a-time'),
   // A section's thought that was thrown away cannot be got back.
-  'cancelled-thought-is-lost': script("undoMade = record(strings.whatWords, () => change('PUT', id, {}, { rebase: false }));", 'undoMade = null;', 'a-cancelled-section-thought-comes-back'),
+  'cancelled-thought-is-lost': script("} else if (id && typed.trim() !== '' && typed !== (before.body ?? '')) {", '} else if (false) {', 'a-cancelled-section-thought-comes-back'),
   // A passage whose words hold a replacement pattern is named by something else.
   'name-eats-the-dollar-signs': script("const fmt = (text, value) => text.replace('%s', () => value);", "const fmt = (text, value) => text.replace('%s', value);", 'a-name-keeps-the-words-as-they-are'),
   // A write that is twice as long as the page allows is told as not kept for no reason.

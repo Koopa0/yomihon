@@ -139,7 +139,7 @@ export function initMarks() {
   // change is one change to one mark, made on top of what the page last read of
   // it. A page that is told it has not read the newest takes the newest from the
   // answer and sends the change again once, quietly: both changes are kept and
-  // the newer is what is shown.
+  // the newer is what is shown. The answer says what the mark was before it.
   function change(method, id, patch, options = {}) {
     const { rebase = true, keepalive = false, immediate = false } = options;
     // The newest send of each editing session: an older one that is told it is
@@ -150,12 +150,11 @@ export function initMarks() {
       let base = bases.get(id) ?? (await ensure(id, { keepalive }))?.seen;
       if (!base) return { ok: false, gone: true };
       for (let attempt = 0; attempt < 2; attempt++) {
+        const was = asOf(id);
         const answer = await send(method, `${endpoint}/${id}`, { seen: base, ...patch }, { keepalive });
         if (answer.status === 200) {
           draw(answer.json);
-          // A mark taken away from inside its own field is not written in again.
-          if (method === 'DELETE' && field?.id === id && !field.closing) closeNow(field);
-          return { ok: true, mark: answer.json };
+          return { ok: true, was };
         }
         if (answer.status === 409) {
           const reason = answer.json?.reason;
@@ -163,6 +162,13 @@ export function initMarks() {
           if (reason === 'stale' && older()) return { ok: true, silent: true };
           if (reason === 'stale' && attempt === 0) {
             base = answer.json.seen;
+            // What the change is made over is read too, since taking it back goes
+            // back to that. A page that is being left has no time for it.
+            const now = keepalive ? null : await send('GET', `${endpoint}/${id}`);
+            if (now?.status === 200) {
+              remember(now.json);
+              base = now.json.seen;
+            }
             continue;
           }
           if (reason === 'superseded') return { ok: true, silent: true };
@@ -188,7 +194,8 @@ export function initMarks() {
 
   // --- drawing what the server answered ------------------------------------
 
-  const stateOf = (mark) => (mark.kind === 'question' && mark.resolved && !mark.resolved.startsWith('0001') ? 'resolved' : mark.kind);
+  const isResolved = (mark) => Boolean(mark.kind === 'question' && mark.resolved && !mark.resolved.startsWith('0001'));
+  const stateOf = (mark) => (isResolved(mark) ? 'resolved' : mark.kind);
 
   function fragmentOf(html) {
     const template = document.createElement('template');
@@ -327,39 +334,104 @@ export function initMarks() {
 
   // --- the line at the bottom and what can be taken back -------------------
 
+  // A step is one mark as it was before a change and as the change left it.
+  // Taking it back puts the first there and doing it again the second, and
+  // either is done only while the mark is what the other end says: a later
+  // change of the same mark, here or in another tab, is not written over.
   const undoable = [];
-  function record(label, run) {
-    const entry = { label, run };
+  const NOTHING = { deleted: true };
+  const asOf = (id) => {
+    const mark = known.get(id);
+    return !mark || mark.deleted ? NOTHING : { kind: mark.kind, body: mark.body, resolved: isResolved(mark) };
+  };
+  const same = (a, b) => Boolean(a.deleted) === Boolean(b.deleted) && a.kind === b.kind && a.body === b.body && a.resolved === b.resolved;
+
+  // record keeps a change that was just made. what names it once it is taken
+  // back, said is what the line says when it is made.
+  function record({ id, what, said, before }) {
+    const entry = { id, what, said, before, after: asOf(id) };
     undoable.unshift(entry);
     undoable.length = Math.min(undoable.length, UNDO_STEPS);
     return entry;
   }
 
+  // did records a change and says it, with the way back: the line on screen is
+  // always about the last thing done.
+  function did(step) {
+    sayWithUndo(record(step));
+  }
+
+  function sayWithUndo(entry) {
+    status.say(entry.said, { action: { label: strings.undo, run: () => inTurn(() => takeBack(entry)) } });
+  }
+
   const reasonOf = (_result, size = 0) => (size > TOO_LONG ? strings.reasonTooLong : strings.reasonNotWrite);
 
-  async function undoEntry(entry) {
-    const at = undoable.indexOf(entry);
-    if (at >= 0) undoable.splice(at, 1);
-    const result = await entry.run();
-    if (result?.ok) {
-      status.say(fmt(strings.undone, entry.label));
+  // One step is taken back or done again at a time, each on what the one before
+  // it left.
+  let stepping = Promise.resolve();
+  const inTurn = (run) => {
+    stepping = stepping.then(run, run);
+    return stepping;
+  };
+
+  // restore makes a mark what it was, its words with it.
+  async function restore(id, to) {
+    if (to.deleted) return change('DELETE', id, {}, { rebase: false });
+    if (asOf(id).deleted) {
+      const back = await change('PUT', id, {}, { rebase: false });
+      if (!back.ok || same(asOf(id), to)) return back;
+    }
+    const patch = { kind: to.kind, body: to.body };
+    if (to.kind === 'question') patch.resolved = to.resolved;
+    return change('PATCH', id, patch, { rebase: false });
+  }
+
+  // step moves a mark from one end of a change to the other, and leaves the
+  // keyboard on it, or where it stood when it is there no more.
+  async function step(id, from, to) {
+    if (!same(asOf(id), from)) return { ok: false, stale: true };
+    const place = placeOf(id);
+    const result = await restore(id, to);
+    if (result.ok) focusFrom(place);
+    return result;
+  }
+
+  async function takeBack(entry) {
+    const result = await step(entry.id, entry.after, entry.before);
+    const cannot = result.gone || result.stale;
+    if (result.ok || cannot) {
+      const at = undoable.indexOf(entry);
+      if (at >= 0) undoable.splice(at, 1);
+    }
+    if (result.ok) {
+      status.say(fmt(strings.undone, entry.what), { action: { label: strings.redo, run: () => inTurn(() => doAgain(entry)) } });
       return;
     }
-    const cannot = result?.gone || result?.stale;
     status.say(cannot ? strings.cannotUndo : fmt(strings.notUndone, reasonOf(result)), { failed: !cannot });
   }
 
+  async function doAgain(entry) {
+    const result = await step(entry.id, entry.before, entry.after);
+    if (result.ok) {
+      undoable.unshift(entry);
+      sayWithUndo(entry);
+      return;
+    }
+    const cannot = result.gone || result.stale;
+    status.say(cannot ? strings.cannotRedo : fmt(strings.notChanged, reasonOf(result)), { failed: !cannot });
+  }
+
   async function undoLast() {
+    // What an open field holds is the last thing done.
+    if (field) await finish(field);
+    if (field) return;
     const entry = undoable[0];
     if (!entry) {
       status.say(strings.nothingToUndo);
       return;
     }
-    await undoEntry(entry);
-  }
-
-  function sayWithUndo(text, entry) {
-    status.say(text, { action: { label: strings.undo, run: () => undoEntry(entry) } });
+    await takeBack(entry);
   }
 
   // --- making a mark -------------------------------------------------------
@@ -419,8 +491,8 @@ export function initMarks() {
       return;
     }
     const id = result.mark.id;
-    record(strings.whatHighlight, () => change('DELETE', id, {}, { rebase: false }));
-    openField(id, { fresh: true });
+    record({ id, what: strings.whatHighlight, said: strings.nowLit, before: NOTHING });
+    openField(id);
   }
 
   async function ask(captured) {
@@ -437,9 +509,7 @@ export function initMarks() {
       failedToKeep(result, captured);
       return;
     }
-    const id = result.mark.id;
-    const entry = record(strings.whatQuestion, () => change('DELETE', id, {}, { rebase: false }));
-    sayWithUndo(strings.askedUndo, entry);
+    did({ id: result.mark.id, what: strings.whatQuestion, said: strings.askedUndo, before: NOTHING });
   }
 
   function failedToKeep(result, captured) {
@@ -465,36 +535,42 @@ export function initMarks() {
 
   // --- changing one --------------------------------------------------------
 
+  const TURNED = {
+    question: [strings.whatQuestion, strings.askedUndo],
+    thought: [strings.whatThought, strings.nowThought],
+    highlight: [strings.whatToHighlight, strings.nowHighlight],
+  };
+
   async function turn(id, kind) {
-    const before = await ensure(id);
-    if (!before) return;
-    if (before.kind === kind) {
+    const mark = await ensure(id);
+    if (!mark) return;
+    if (mark.kind === kind) {
       if (kind === 'question') status.say(strings.alreadyAsked);
       return;
     }
     const patch = { kind };
     if (kind === 'highlight') patch.body = '';
+    if (kind === 'question') patch.resolved = false;
     const result = await change('PATCH', id, patch);
     if (!result.ok) {
       if (!result.gone) status.say(fmt(strings.notChanged, reasonOf(result)), { failed: true });
       return;
     }
-    const back = { kind: before.kind, body: before.body };
-    const entry = record(kind === 'highlight' ? strings.whatToHighlight : kind === 'thought' ? strings.whatThought : strings.whatQuestion, () => change('PATCH', id, back, { rebase: false }));
-    const said = kind === 'question' ? strings.askedUndo : kind === 'thought' ? strings.nowThought : strings.nowHighlight;
-    sayWithUndo(said, entry);
+    const [what, said] = TURNED[kind];
+    did({ id, what, said, before: result.was });
     focusMark(id);
   }
 
   async function resolve(id, resolved) {
-    const before = await ensure(id);
-    if (!before || before.kind !== 'question') return;
+    const mark = await ensure(id);
+    if (!mark || mark.kind !== 'question') return;
     const result = await change('PATCH', id, { resolved });
     if (!result.ok) {
       if (!result.gone) status.say(fmt(strings.notChanged, reasonOf(result)), { failed: true });
       return;
     }
-    record(resolved ? strings.whatResolve : strings.whatQuestion, () => change('PATCH', id, { resolved: !resolved }, { rebase: false }));
+    if (resolved) did({ id, what: strings.whatResolve, said: strings.nowResolved, before: result.was });
+    else did({ id, what: strings.whatReopen, said: strings.askedUndo, before: result.was });
     focusMark(id);
   }
 
@@ -507,9 +583,21 @@ export function initMarks() {
 
   // --- taking one away -----------------------------------------------------
 
-  // After a mark goes, the keyboard goes to the next one, or the one before, or
-  // the paragraph it was in: never to the page.
-  function focusAfter(order, id, carrier) {
+  // placeOf is where a mark stands before it is changed, so that the keyboard has
+  // somewhere to go when it is there no more.
+  function placeOf(id) {
+    const piece = piecesOf(id)[0] ?? noteOf(id);
+    return { id, stood: Boolean(piece), order: stops(), carrier: piece?.closest('p, li, pre, blockquote, td, th, h1, h2, h3, h4, h5, h6, div') };
+  }
+
+  // focusFrom leaves the keyboard on the mark. After a mark goes, it goes to the
+  // next one, or the one before, or the paragraph it was in: never to the page.
+  function focusFrom({ id, stood, order, carrier }) {
+    if (piecesOf(id).length > 0 || noteOf(id)) {
+      focusMark(id);
+      return;
+    }
+    if (!stood) return;
     const ours = (element) => (element.dataset.mark ?? element.dataset.mnote) === id;
     const index = order.findIndex(ours);
     const around = order.filter((element) => !ours(element) && element.isConnected);
@@ -526,21 +614,14 @@ export function initMarks() {
   }
 
   async function remove(id) {
-    const piece = piecesOf(id)[0] ?? noteOf(id);
-    const carrier = piece?.closest('p, li, pre, blockquote, td, th, h1, h2, h3, h4, h5, h6, div');
-    const order = stops();
+    const place = placeOf(id);
     const result = await change('DELETE', id, {});
     if (!result.ok) {
       if (!result.gone) status.say(fmt(strings.notDeleted, reasonOf(result)), { failed: true });
       return;
     }
-    focusAfter(order, id, carrier);
-    const entry = record(strings.whatDelete, async () => {
-      const back = await change('PUT', id, {}, { rebase: false });
-      if (back.ok) focusMark(id);
-      return back;
-    });
-    sayWithUndo(strings.deleted, entry);
+    focusFrom(place);
+    did({ id, what: strings.whatDelete, said: strings.deleted, before: result.was });
   }
 
   // --- the field the words are written in ----------------------------------
@@ -595,7 +676,7 @@ export function initMarks() {
     }
   }
 
-  async function openOne(id, { fresh = false, anchor = '' } = {}) {
+  async function openOne(id, { anchor = '' } = {}) {
     if (field) {
       await finish(field);
       if (field) return;
@@ -607,7 +688,6 @@ export function initMarks() {
     const session = {
       id,
       anchor: id ? mark.anchor : anchor,
-      fresh,
       parts,
       edit: { id: newId(), seq: 0 },
       // A thought on a section is not made yet, and is made under this id each
@@ -615,9 +695,9 @@ export function initMarks() {
       draftId: id ? null : newId(),
       creating: null,
       making: null,
-      createdEntry: null,
-      before: mark ? { kind: mark.kind, body: mark.body } : null,
-      sent: mark?.body ?? '',
+      // The mark as it was when the field opened, which cancelling goes back to
+      // and the step that closing it leaves is made from.
+      before: mark ? asOf(id) : NOTHING,
       timer: 0,
       composing: false,
       failed: false,
@@ -631,6 +711,9 @@ export function initMarks() {
     field = session;
     wireField(session);
     layout.relayout();
+    // The line is about what was done before this, and its way back would run
+    // while the field is written in.
+    status.clear();
     parts.text.focus();
   }
 
@@ -747,7 +830,6 @@ export function initMarks() {
       return result;
     }
     session.failed = false;
-    session.sent = session.parts.text.value;
     return result;
   }
 
@@ -797,13 +879,10 @@ export function initMarks() {
     if (hidden()) setShown(true);
     session.id = id;
     session.parts.element.dataset.mfield = id;
-    session.before = { kind: 'thought', body: '' };
-    session.created = true;
     draw(answer.json);
     // The note drawn for it is the field's own, hidden while the field is open.
     session.note = noteOf(id);
     if (session.note) session.note.hidden = true;
-    session.createdEntry = record(strings.whatWords, () => change('DELETE', id, {}, { rebase: false }));
     return { ok: true, mark: answer.json };
   }
 
@@ -829,71 +908,61 @@ export function initMarks() {
     layout.relayout();
   }
 
-  // finish closes the field, unless what was written has not been kept.
-  async function finish(session) {
+  // finish closes the field, unless what was written has not been kept. A field
+  // that is left while it is being finished is finished once.
+  function finish(session) {
+    session.finishing ??= finishOnce(session).finally(() => {
+      session.finishing = null;
+    });
+    return session.finishing;
+  }
+
+  async function finishOnce(session) {
     if (session.closing) return;
     const result = await flush(session, { final: true });
     if (!result.ok && !result.gone) {
       session.parts.text.focus();
       return;
     }
-    const now = known.get(session.id);
+    // A mark that was not there any more closed the field on the way.
+    if (session.closing) return;
     closeNow(session);
-    if (!now || now.deleted) return;
-    const was = session.before;
-    if (was && !session.created && (now.kind !== was.kind || now.body !== was.body)) {
-      const id = session.id;
-      const entry = record(now.kind === 'highlight' ? strings.whatToHighlight : strings.whatWords, () => change('PATCH', id, { kind: was.kind, body: was.body }, { rebase: false }));
-      if (now.kind === 'highlight') sayWithUndo(strings.nowHighlight, entry);
+    const { id, before } = session;
+    const now = asOf(id);
+    if (now.deleted) return;
+    if (!same(now, before)) {
+      const emptied = now.kind === 'highlight';
+      did({ id, what: emptied ? strings.whatToHighlight : strings.whatWords, said: emptied ? strings.nowHighlight : strings.kept, before });
     }
-    focusMark(session.id);
+    focusMark(id);
   }
 
   // abandon throws away what was written since the field opened, and says so with
-  // a way back.
+  // a way back to it.
   async function abandon(session) {
     if (session.closing) return;
     clearTimeout(session.timer);
-    if (session.creating) await session.creating;
-    const typed = session.parts.text.value;
     session.closing = true;
-    const id = session.id;
+    if (session.creating) await session.creating;
+    const { id, before } = session;
+    if (queues.has(id)) await queues.get(id);
+    const typed = session.parts.text.value;
     // Going back is made only on a mark that is as the field left it: another
     // tab's change since is not written over.
-    let stale = false;
-    let undoMade = null;
-    if (id && session.before && !session.created) {
-      const had = known.get(id);
-      if (had && (had.kind !== session.before.kind || had.body !== session.before.body)) {
-        const result = await change('PATCH', id, { kind: session.before.kind, body: session.before.body }, { rebase: false });
-        stale = Boolean(result.stale);
-      }
-    } else if (session.created) {
-      const result = await change('DELETE', id, {}, { rebase: false });
-      stale = Boolean(result.stale);
-      if (result.ok) {
-        // The step that made the thought is gone with it, and what is left to
-        // take back is that it was thrown away.
-        const at = undoable.indexOf(session.createdEntry);
-        if (at >= 0) undoable.splice(at, 1);
-        undoMade = record(strings.whatWords, () => change('PUT', id, {}, { rebase: false }));
-      }
-    }
+    const result = id && !same(asOf(id), before) ? await restore(id, before) : { ok: true };
     if (session.note?.isConnected) session.note.hidden = false;
     session.parts.element.remove();
     if (field === session) field = null;
     layout.relayout();
-    if (stale) {
-      status.say(strings.cannotUndo);
-    } else if (id && typed !== (session.before?.body ?? '') && !session.created) {
-      const entry = record(strings.whatWords, () => change('PATCH', id, { kind: 'thought', body: typed }, { rebase: false }));
-      sayWithUndo(strings.cancelled, entry);
-    } else if (undoMade) {
-      sayWithUndo(strings.cancelled, undoMade);
+    const written = before.kind === 'question' ? before : { kind: 'thought', resolved: false };
+    if (!result.ok) {
+      status.say(result.gone || result.stale ? strings.cannotUndo : fmt(strings.notUndone, reasonOf(result)), { failed: !(result.gone || result.stale) });
+    } else if (id && typed.trim() !== '' && typed !== (before.body ?? '')) {
+      did({ id, what: strings.whatCancel, said: strings.cancelled, before: { ...written, body: typed } });
     } else {
       status.say(strings.cancelled);
     }
-    if (id && known.get(id) && !known.get(id).deleted) focusMark(id);
+    if (id && !asOf(id).deleted) focusMark(id);
   }
 
   // What is typed and not yet sent goes when the page is hidden or left.
@@ -1102,7 +1171,7 @@ export function initMarks() {
   };
 
   marks.undo = () => {
-    undoLast();
+    inTurn(undoLast);
     return true;
   };
 
