@@ -1953,8 +1953,9 @@ html[data-js][data-arrival='kept'] .y-main {
    wider edge beside them and the text sitting off to the left of the space it
    was given. Counted from the reading size, it follows the reader's size
    choice. An article that declares no language, and every CJK article, keep
-   the full measure. */
-.y-article[lang]:not(:lang(zh)):not(:lang(ja)):not(:lang(ko)) {
+   the full measure. The line over a note being compared follows its note. */
+.y-article[lang]:not(:lang(zh)):not(:lang(ja)):not(:lang(ko)),
+.y-compare__head:has(+ .y-article[lang]:not(:lang(zh)):not(:lang(ja)):not(:lang(ko))) {
   --measure-read: calc(var(--fs-ed-17) * 31);
 }
 
@@ -7200,8 +7201,15 @@ samp,
    ============================================================ */
 /* One column at a time, the document scrolling, and the strip pinned under the
    header so the other note is always one press away. Levelling two columns
-   that are no longer beside one another means nothing, so that control goes. */
+   that are no longer beside one another means nothing, so that control goes.
+   The strip and the line over each note start where the text does, and a note
+   gone to stops clear of the strip as well as of the header, its own top rule
+   under the strip's. */
 @media (max-width: 1100px) {
+  .y-compare-shell {
+    --strip-h: 46px;
+  }
+
   .y-compare {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -7209,6 +7217,12 @@ samp,
   .y-compare__column {
     max-height: none;
     overflow: visible;
+    scroll-margin-top: calc(var(--hdr-h) + var(--strip-h) - 1px);
+  }
+
+  .y-compare__head {
+    margin: 0 auto;
+    max-width: calc(var(--measure-read) + 2 * var(--gutter-read));
   }
 
   .y-compare__column + .y-compare__column {
@@ -7217,12 +7231,22 @@ samp,
   }
 
   .y-compare__tabs {
+    align-items: center;
     background: var(--bg);
+    block-size: var(--strip-h);
     border-bottom: 1px solid var(--line);
+    box-sizing: border-box;
+    gap: var(--sp-5);
     justify-content: flex-start;
+    padding-inline: max(var(--gutter-read), (100% - var(--measure-read)) / 2);
     position: sticky;
     top: var(--hdr-h);
     z-index: 5;
+  }
+
+  .y-compare__tabs [data-ruby-toggle] {
+    flex: none;
+    margin-inline-start: auto;
   }
 
   .y-compare__tab {
@@ -7230,9 +7254,9 @@ samp,
     display: inline-flex;
     font-family: var(--font-serif);
     font-size: var(--fs-ed-14);
-    max-width: 50%;
+    min-width: 0;
     overflow: hidden;
-    padding: var(--sp-3);
+    padding-block: var(--sp-3);
     text-overflow: ellipsis;
     white-space: nowrap;
   }

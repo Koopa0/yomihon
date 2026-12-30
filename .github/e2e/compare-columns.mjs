@@ -549,9 +549,12 @@ try {
     fail('narrow-tabs-switch-columns', `${guard} presses of Tab from the top of the page never reached the link to the other note`);
   }
   await page.keyboard.press('Enter');
-  const landed = await page.evaluate(() => document.getElementById('compare-b').getBoundingClientRect().top);
-  if (landed > 200) {
-    fail('narrow-tabs-switch-columns', `pressing the link left the other note ${Math.round(landed)}px below the top of the window`);
+  const landed = await page.evaluate(() => {
+    const strip = document.querySelector('.y-compare__tabs').getBoundingClientRect().bottom;
+    return { strip, note: document.getElementById('compare-b').getBoundingClientRect().top };
+  });
+  if (landed.note > 200 || landed.note < landed.strip - 2) {
+    fail('narrow-tabs-switch-columns', `pressing the link left the other note at ${Math.round(landed.note)}px, want it just under the strip, which ends at ${Math.round(landed.strip)}px`);
   }
 
   await context.close();

@@ -120,7 +120,8 @@ func TestEveryPageShellTakesItsOwnMeasure(t *testing.T) {
 // rather than a cap on the paragraphs leaving a second, wider one; it carries
 // the whole guard, so an untagged article keeps the safe wide line and a CJK
 // one keeps the width its characters were sized to; and it is counted in
-// reading ems, so it follows the reader's size choice.
+// reading ems, so it follows the reader's size choice. The line over a note
+// being compared is outside the article and takes the measure with it.
 func TestALatinArticleStopsItsTextAtAMeasureOfItsOwn(t *testing.T) {
 	t.Parallel()
 
@@ -131,8 +132,8 @@ func TestALatinArticleStopsItsTextAtAMeasureOfItsOwn(t *testing.T) {
 	for _, rule := range componentRules(t) {
 		for _, value := range rule.values("--measure-read") {
 			declared++
-			if rule.selector != ".y-article"+guard {
-				t.Errorf("rule %q redeclares the reading measure; want it only on .y-article%s, the article tagged as Latin text", rule.selector, guard)
+			if rule.selector != ".y-article"+guard+", .y-compare__head:has(+ .y-article"+guard+")" {
+				t.Errorf("rule %q redeclares the reading measure; want it only on .y-article%s, the article tagged as Latin text, and on the line over one being compared", rule.selector, guard)
 			}
 			match := count.FindStringSubmatch(value)
 			if match == nil {
