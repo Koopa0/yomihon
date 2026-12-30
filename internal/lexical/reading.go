@@ -123,7 +123,7 @@ func (e *entry) besideReadings(i, start, end int) Landing {
 // alone is the landing inside one block written as text, where at maps each
 // offset of the note's words to its place.
 func (e *entry) alone(b *block, at func(int) int, text string, start, end int) Landing {
-	only := entry{plainText: text, blocks: []block{{Block: render.Block{End: len(text)}}}}
+	only := entry{plainText: text, blocks: []block{{End: len(text)}}}
 	for _, c := range e.cuts {
 		if b.Start <= c.At && c.At <= b.End && !c.Reading {
 			c.At = at(c.At)
