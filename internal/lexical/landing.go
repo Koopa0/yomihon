@@ -79,8 +79,7 @@ func (e *entry) markedRunFrom(start, end, blockEnd int, tokens []string) (markSt
 }
 
 // landingAt is the landing on the match [start, end), which begins in block
-// first and ends in block last. A match the page interrupts is named up to the
-// interruption.
+// first and ends in block last.
 //
 // The run of words ahead of the match is cut at the start of its own block. It
 // is not named at all among readings, which the page shows between other words,
@@ -88,13 +87,7 @@ func (e *entry) markedRunFrom(start, end, blockEnd int, tokens []string) (markSt
 // A stretch is grown to whole words, inside its own block, wherever no run stands
 // beside it to release that edge.
 func (e *entry) landingAt(first, last, start, end int) Landing {
-	if i := slices.IndexFunc(e.cuts, func(c render.Cut) bool { return start < c.At && c.At < end }); i >= 0 {
-		end = e.cuts[i].At
-		for last > first && e.blocks[last].Start >= end {
-			last--
-		}
-		end = min(end, e.blocks[last].End)
-	}
+	last, end = e.unbroken(first, last, start, end)
 	b := &e.blocks[first]
 	if first == last && b.Level > 0 {
 		if at := e.headingLanding(first); at.Start != "" {
@@ -139,6 +132,20 @@ func (e *entry) landingAt(first, last, start, end int) Landing {
 		at.Suffix = landingSuffix(e.plainText, stop, e.runAfter(b, stop, false))
 	}
 	return at
+}
+
+// unbroken cuts the match [start, end) at the first place the page interrupts
+// it, and says which block it ends in then.
+func (e *entry) unbroken(first, last, start, end int) (block, stop int) {
+	i := slices.IndexFunc(e.cuts, func(c render.Cut) bool { return start < c.At && c.At < end })
+	if i < 0 {
+		return last, end
+	}
+	end = e.cuts[i].At
+	for last > first && e.blocks[last].Start >= end {
+		last--
+	}
+	return last, min(end, e.blocks[last].End)
 }
 
 // runBefore is where the words the page shows up to end as one run begin,

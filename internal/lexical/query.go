@@ -63,11 +63,11 @@ func isFilterKey(key string) bool {
 // colon; every other token is a folded bare token. A filter value is folded
 // here, once, the way a token is; a "folder:" value instead drops a trailing
 // slash and stays as written, because matching folds it a directory name at a
-// time. A span in matched quotes — ASCII or the full-width pairs —
+// time. A span in matched quotes — ASCII, curly or the corner brackets —
 // is one bare token, whitespace and all, so its words match only where they sit
 // together, and a run of whitespace in it matches any run in the note; an
-// opening quote with no partner is dropped. Quoting a key asks for those characters as
-// text, while quoting only the value leaves a filter standing.
+// opening quote with no partner is dropped. Quoting a key asks for those
+// characters as text, while quoting only the value leaves a filter standing.
 func Parse(q string) *Query {
 	var out Query
 	for _, field := range quoteFields(q) {
