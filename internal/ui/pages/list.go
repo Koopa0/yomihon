@@ -203,11 +203,8 @@ func listDate(at, now time.Time) string {
 // on a night the clocks change. at is read in that zone whatever zone it was
 // stored in. A clock that runs a little behind the moment it is asked about
 // still says one minute; a moment well ahead of it is not made into an age and
-// is given as its day. The zero time has no age and says nothing.
+// is given as its day.
 func Ago(at, now time.Time, lang wording.Lang) string {
-	if at.IsZero() {
-		return ""
-	}
 	at = at.In(now.Location())
 	since := now.Sub(at)
 	if since < -time.Minute {

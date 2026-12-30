@@ -30,8 +30,7 @@ type ContinueRow struct {
 	// the note as a whole or the heading is gone.
 	Section RowPlace
 	// Age is how long ago the bookmark was added, already in words, and AgeAt
-	// the moment itself in RFC 3339. Both are empty for a bookmark that carries
-	// no time.
+	// the moment itself in RFC 3339.
 	Age   string
 	AgeAt string
 	// Href is where the row leads: the note, the anchor the mark named, and

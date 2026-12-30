@@ -245,7 +245,7 @@ func between(t *testing.T, s, open, closing string) string {
 
 // The plate says where the reader stopped in a sentence of the interface's own
 // round the heading's words, which keep their author's language, in both of the
-// interface's languages; a bookmark with no heading or no time says neither.
+// interface's languages; a bookmark with no heading names none.
 func TestTheBookmarkPlateSaysWhereAndWhenInEitherLanguage(t *testing.T) {
 	t.Parallel()
 
@@ -269,11 +269,11 @@ func TestTheBookmarkPlateSaysWhereAndWhenInEitherLanguage(t *testing.T) {
 	}
 
 	bare := keptView()
-	bare.Continue.Section, bare.Continue.Age, bare.Continue.AgeAt = RowPlace{}, "", ""
+	bare.Continue.Section = RowPlace{}
 	section := between(t, renderHome(t, bare, wording.ZhHant), `<section class="y-continue"`, "</section>")
-	for _, absent := range []string{"y-continue__section", "停在", "y-continue__age", "<time"} {
+	for _, absent := range []string{"y-continue__section", "停在"} {
 		if strings.Contains(section, absent) {
-			t.Errorf("a bookmark with no heading and no time draws %q: %s", absent, section)
+			t.Errorf("a bookmark with no heading draws %q: %s", absent, section)
 		}
 	}
 }

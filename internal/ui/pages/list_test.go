@@ -485,12 +485,3 @@ func TestAgoCountsMinutesHoursThenTheReadersCalendar(t *testing.T) {
 		})
 	}
 }
-
-// A bookmark with no time — one kept before bookmarks carried one — says
-// nothing about its age rather than a day in the year one.
-func TestAgoOfNoTimeIsNothing(t *testing.T) {
-	t.Parallel()
-	if got := Ago(time.Time{}, listNow, wording.ZhHant); got != "" {
-		t.Errorf("Ago(zero, now, zh) = %q, want empty", got)
-	}
-}

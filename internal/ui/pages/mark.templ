@@ -35,9 +35,7 @@ templ continueRow(row ContinueRow, lang wording.Lang) {
 				if row.Kicker != "" {
 					<p class="y-continue__kicker" { authoredLanguageAttrs(row.KickerLanguage)... }>{ row.Kicker }</p>
 				}
-				if row.Age != "" {
-					<p class="y-continue__age"><time datetime={ row.AgeAt }>{ row.Age }</time></p>
-				}
+				<p class="y-continue__age"><time datetime={ row.AgeAt }>{ row.Age }</time></p>
 			</div>
 			<h2 class="y-continue__title" id="home-continue-title" { authoredLanguageAttrs(row.Language)... }>{ row.Title }</h2>
 			if row.Section.Text != "" {
