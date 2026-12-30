@@ -79,11 +79,9 @@ The interface speaks Traditional Chinese and English, and a reader chooses
 between them with one cookie. A sentence a reader sees is therefore not written
 where it is used: it lives in `internal/wording`, built from both languages at
 once with `both(zhHant, en)`, and resolved with `In` by the surface that knows
-who is reading. Three checks in `internal/archlock` hold that shape. One turns
-red when a response carries a sentence written in its own source rather than
-taken from `internal/wording`; one when a phrase picks its language before the
-request says which; and one when a script carries Chinese or Japanese text of
-its own.
+who is reading. Two checks in `internal/archlock` hold that shape. One turns
+red when a phrase picks its language before the request says which, and one when
+a script carries Chinese or Japanese text of its own.
 
 ## Build and run it
 
@@ -170,10 +168,9 @@ Beyond those, the gate needs:
 templ needs no installation. It is a tool directive in `go.mod`, so
 `go tool templ` is already the version this module builds with.
 
-Three stages reach the network: `mod-check`, `vuln`, which fetches the
-vulnerability database, and `frontend-check`, which runs `npm ci`. One stage
-drives a browser: `browser-check`, which installs those npm dependencies first
-and leaves the lint to `frontend-check`.
+Four stages reach the network: `mod-check`; `vuln`, which fetches the
+vulnerability database; and `frontend-check` and `browser-check`, which run
+`npm ci`. Only `browser-check` drives a browser.
 
 Read its exit code, not its last screen. `make verify | tail` reports the exit
 code of `tail`, and a gate whose red you piped away has told you nothing. If you
@@ -395,7 +392,7 @@ templates, regenerates, and formats the Go in one step.
 
 The judge's output — the JSON Lines fields, their order, and the reason
 strings — is recorded in the golden files under `internal/judge/testdata/`, and
-its exit codes in the test tables in `internal/judge` that read those goldens.
+its exit codes in the tests of `internal/judge` and `cmd/yomihon`.
 That output may change when the change is intended: regenerate the goldens, and
 in the pull request explain each changed line by the fixture and the rule that
 produced it. An unintended difference is a defect, not a golden to regenerate.

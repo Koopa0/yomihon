@@ -1,18 +1,12 @@
 #!/bin/sh
 
 # Pins the finding set two fixture vaults must produce from `yomihon check`,
-# so a contract edit that silently drops privacy coverage, or introduces a new
-# unreviewed schema or link fault, is caught here instead of only surfacing as
-# a changed screenshot or a browser probe that happens to touch the same note.
+# so an edit to a rules file or a note that adds or loses a finding is reviewed.
 #
 # Neither fixture is expected to come back clean. The e2e vault exercises the
 # reading faces without conforming to every field on purpose — see the comment
-# at the top of its own contract for what that covers. The example vault keeps
-# two small faults on display because they are the worked example a reader
-# opens to see what a diagnostic looks like. Either way, this compares the
-# exact rule_id+path set `check` reports against the pinned list below, so a
-# change to it is reviewed rather than silently waved through, whatever
-# prompted it.
+# at the top of its rules file. The example vault keeps three small faults on
+# display, so a reader can see what a finding looks like.
 set -eu
 
 root=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
@@ -46,8 +40,8 @@ compare() {
 # check --deny denies the command a clean exit at that severity or above, but
 # still reports every finding regardless of --deny; the e2e vault's pinned
 # findings are why 1 is an accepted exit here, not just 0. Exit 2 means the
-# command could not run at all — most notably, the fail-closed refusal this
-# gate exists to catch — and stays a hard failure either way.
+# command could not run at all, as when it refuses the rules file, and stays a
+# hard failure either way.
 if "$tmp/yomihon" check --root .github/e2e/vault --format json --deny warn \
     >"$tmp/e2e-vault.json" 2>"$tmp/e2e-vault.err"; then
     status=0

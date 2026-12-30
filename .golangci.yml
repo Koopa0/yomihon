@@ -148,9 +148,8 @@ linters:
       enable-all: true
       disable:
         # fieldalignment fights the project's readable-struct convention
-        # (fields ordered logically, not by size — go-types skill) and every
-        # table-driven test struct (name/input/want/wantErr). Memory packing
-        # is a manual go-performance call for proven-hot structs, not a gate.
+        # (fields ordered logically, not by size) and every table-driven test
+        # struct (name/input/want/wantErr).
         - fieldalignment
 
     gosec:
@@ -223,15 +222,15 @@ linters:
               desc: log/slog only
             - pkg: github.com/sirupsen/logrus
               desc: log/slog only
-            # Config / DI (std lib config, manual wiring in cmd/app)
+            # Config / DI (std lib config, manual wiring in cmd/yomihon)
             - pkg: github.com/spf13/viper
-              desc: config via env vars + std lib (config-management skill)
+              desc: config via one env var and the standard library
             - pkg: github.com/google/wire
-              desc: manual wiring in cmd/app — no DI frameworks
+              desc: manual wiring in cmd/yomihon — no DI frameworks
             - pkg: go.uber.org/dig
-              desc: manual wiring in cmd/app — no DI frameworks
+              desc: manual wiring in cmd/yomihon — no DI frameworks
             - pkg: go.uber.org/fx
-              desc: manual wiring in cmd/app — no DI frameworks
+              desc: manual wiring in cmd/yomihon — no DI frameworks
         # The packages under internal/mark keep the reader's files and their bytes,
         # below the routes: none of them knows a request or a page, and a rule
         # about paths belongs in internal/vault.

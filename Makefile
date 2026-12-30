@@ -63,7 +63,8 @@ build: gen
 build-check:
 	go build ./assets ./cmd/... ./internal/...
 
-# Serve a fresh private example copy, so a status change cannot edit the checkout.
+# Serve a fresh private example copy, so marks made while reading it stay out of
+# the checkout.
 # Edits to examples/vault reach this copy only after restarting make run.
 run: gen
 	@set -eu; \
@@ -218,38 +219,21 @@ workflow-check:
 tracked-paths-check:
 	sh tools/check-tracked-paths.sh
 
-# The agent-facing check command is only ever driven against real vaults by
-# hand; nothing else in this file points it at either fixture vault. Without
-# this, a fixture contract can drift out of the shape check needs — the way
-# .github/e2e/vault once did, silently, until nothing but a person running
-# check by hand would have noticed.
+# Nothing else in this file runs the check command over the two fixture vaults,
+# so a fixture's rules file that check refuses would go unnoticed without this.
 check-fixtures:
 	sh tools/check-fixtures.sh
 
 gen:
 	go tool templ generate -path internal/ui
 
-
-
-
-
-
-
 mod-check:
 	go mod tidy -diff
 	go mod verify
 
-
-
-
-
-
-
 # The frontend tools are pinned in .github/package-lock.json and land in
-# .github/node_modules. Installing them is a target of its own because three
-# gates need those tools and only one of them lints: when the browser gates
-# depend on the lint instead, every job that drives a browser lints the same
-# sources again and one answer is reported three times per run.
+# .github/node_modules. Installing them is a target of its own because the
+# browser probes need them without the lint.
 frontend-deps:
 	npm ci --prefix .github --ignore-scripts --no-audit --fund=false
 
@@ -257,17 +241,12 @@ frontend-check: frontend-deps
 	npm exec --prefix .github -- biome lint --error-on-warnings assets/js/*.js .github/e2e/*.mjs .github/e2e/support/*.mjs .github/*.mjs
 	@$(MAKE) --no-print-directory stylelint-check
 
-# Regenerates the README's pictures from the example vault. The script sits
-# beside .github/package.json rather than under e2e/, because everything in that
-# directory is a probe the runner drives and a tool parked among them is a file
-# nothing runs — which the probe runner refuses, correctly. A screenshot the
-# repository can retake is a screenshot that can be kept current; one taken by
-# hand goes stale the first time the interface moves and nobody can tell when.
-# Each picture belongs to one README, so it opens a note written in that
-# README's language: an English note under the English interface, a Traditional
-# Chinese note under the Chinese one. The script refuses to write a picture
-# where those two disagree. Both notes are lessons inside a study path, so one
-# screen carries the course, the running head and the reading column together.
+# Regenerates the README's pictures from the example vault. The script is not
+# under e2e/, because every .mjs directly in that directory is run as a probe.
+# Each picture belongs to one README and opens a note in that README's language;
+# the script refuses to write a picture where the two disagree. Both notes are
+# units of a course, so one screen carries the course, the running head and the
+# reading column together.
 screenshots:
 	@set -eu; \
 	tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/yomihon-shot.XXXXXX"); \

@@ -61,8 +61,7 @@ jobs:
           head="${{ github.event.pull_request.head.sha }}"
           sh tools/check-commit-attribution-trailers.sh "${base}..${head}"
 
-  # Mirrors the local gate: build, vet, lint, and race-enabled tests in the
-  # same order a developer runs before pushing.
+  # Every stage of make verify that no job below runs, in the same order.
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -221,8 +220,6 @@ jobs:
           done
           go test ./cmd/yomihon -run '^(TestReadsWriteNothingInTheVault|TestNoRouteWritesIntoTheVaultOutsideTheMarksFolder)$' -count=1
 
-
-
   # Regenerating the checked-in generated files must produce no change. A
   # difference means a generated file was edited by hand, or a source changed
   # without its output being regenerated.
@@ -265,8 +262,8 @@ jobs:
       - name: Lint the frontend sources
         run: make frontend-check
 
-  # Builds the server, drives each reading face against a small fixture vault,
-  # and checks the live listening socket is bound to loopback and nothing else.
+  # Builds the server, asks it for pages of a small fixture vault, and checks
+  # the live listening socket is bound to loopback and nothing else.
   e2e-http:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -313,9 +310,8 @@ jobs:
   # browser shows.
   e2e-behavior:
     runs-on: ubuntu-latest
-    # Measured 8 to 9 minutes on main on 2026-10-07, and three branches were
-    # cancelled at 10 with every probe that had run passing. A cancelled run is
-    # no verdict at all, so the ceiling must sit well above the measured length.
+    # A cancelled run is no verdict at all, so the ceiling sits well above the
+    # length of a run.
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
