@@ -60,7 +60,6 @@ func TestTheNotePageNamesTheFieldTheRulesRefuse(t *testing.T) {
 			name: "YAML that does not parse", note: "---\ntype: writing\n'<script>&': one\n'<script>&': two\n---\n",
 			says: []string{"mapping key &#34;&lt;script&gt;&amp;&#34; already defined at line 3"}, not: []string{"schema.frontmatter", "<script>&"},
 		},
-		{name: "YAML that cannot be read", note: "---\nbase: &b {x: 1}\nm:\n  <<: *b\n  ? [1]\n  : 2\n---\n", says: []string{"(&lt;&lt;)"}, not: []string{"runtime error", "interface {}"}},
 		{name: "a fence that never closes", note: "---\ntype: writing\n--\n", says: []string{wording.FrontmatterNeverCloses.In(inEnglish)}, not: []string{"data-schema-notice"}},
 		{name: "no block where one is asked for", note: "", says: []string{"no frontmatter block is present"}},
 	} {

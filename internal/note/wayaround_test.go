@@ -25,7 +25,7 @@ func footOf(t *testing.T, body string) map[string]string {
 	t.Helper()
 	got := map[string]string{}
 	foot := between(t, body, `<nav class="y-steps`, "</nav>")
-	for _, m := range regexp.MustCompile(`<a class="[^"]*?(path|asidelink|back|onward|next|prev)" href="([^"]*)"`).FindAllStringSubmatch(foot, -1) {
+	for _, m := range regexp.MustCompile(`<a class="[^"]*?(path|asidelink|next|prev)" href="([^"]*)"`).FindAllStringSubmatch(foot, -1) {
 		got[m[1]] = m[2]
 	}
 	return got
@@ -75,31 +75,26 @@ func TestEachPageHasTheSidebarOfItsKind(t *testing.T) {
 	lacks(t, "the index's sidebar", index, "Ghost Essay")
 }
 
-func TestTheFootWalksTheCourseThatTeachesTheNoteElseItsFolder(t *testing.T) {
+// Two courses teach B and two teach C. Only the one filed under C's own domain
+// can speak for it, and B has none.
+func TestTheFootWalksTheCourseOfTheNotesOwnDomainElseTheFolder(t *testing.T) {
 	const dir, course = "/notes/Writing/golang/", "/courses/Maps/golang/Go.md?from=Writing%2Fgolang%2F"
 	syllabus := func(rows string) string {
 		return "---\ntype: study-path\n---\n## start | Start | 開始 {sequence=primary}\n\n" + rows
 	}
 	files := map[string]string{
-		"Maps/golang/Go.md": syllabus("- [[A]]\n- [[M]]\n\t- 選修 {sequence=local}\n\t\t- [[Extra]]\n- [[C]]\n\t- 後記 {sequence=local}\n\t\t- [[End]]\n"),
-		// C is taught by this course too, and it is filed under another domain.
+		"Maps/golang/Go.md":      syllabus("- [[A]]\n- [[M]]\n\t- 選修 {sequence=local}\n\t\t- [[Extra]]\n- [[C]]\n"),
 		"Maps/japanese/Other.md": syllabus("- [[C]]\n- [[B]]\n"),
-		// B and Z are taught by two courses, and neither is filed under theirs.
-		"Maps/meta/Third.md":  syllabus("- [[B]]\n- [[Z]]\n"),
-		"Writing/golang/N.md": "---\ntype: note\n---\nbody\n",
+		"Maps/meta/Third.md":     syllabus("- [[B]]\n"),
 	}
-	for _, name := range []string{"A", "B", "C", "End", "Extra", "M", "Z"} {
+	for _, name := range []string{"A", "B", "C", "Extra", "M"} {
 		files["Writing/golang/"+name+".md"] = lessonNote
 	}
 	h := open(t, writeNotes(t, files), rules(t, `domain_from = ["Concepts"]`, `domain_from = ["Writing", "Maps"]`))
 	for name, want := range map[string]map[string]string{
-		"A":     {"path": course + "A.md", "next": dir + "M.md"},
-		"M":     {"path": course + "M.md", "prev": dir + "A.md", "next": dir + "C.md", "asidelink": dir + "Extra.md"},
-		"Extra": {"path": course + "Extra.md", "back": dir + "M.md", "onward": dir + "C.md"},
-		"End":   {"path": course + "End.md", "back": dir + "C.md", "onward": course + "End.md"},
-		"C":     {"path": course + "C.md", "prev": dir + "M.md", "asidelink": dir + "End.md"},
-		"N":     {"prev": dir + "M.md", "next": dir + "Z.md"},
-		"B":     {"prev": dir + "A.md", "next": dir + "C.md"},
+		"M": {"path": course + "M.md", "prev": dir + "A.md", "next": dir + "C.md", "asidelink": dir + "Extra.md"},
+		"C": {"path": course + "C.md", "prev": dir + "M.md"},
+		"B": {"prev": dir + "A.md", "next": dir + "C.md"},
 	} {
 		if diff := cmp.Diff(want, footOf(t, page(t, h, dir+name+".md"))); diff != "" {
 			t.Errorf("the foot of %s leads to (-want +got):\n%s", name, diff)

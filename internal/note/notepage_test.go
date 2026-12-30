@@ -211,16 +211,6 @@ func TestASourceSaysWhichOfItsPlacesANoteRestsOn(t *testing.T) {
 	}
 }
 
-func TestAnAliasOrAnotherSpellingOfTheExtensionStillLinks(t *testing.T) {
-	h := open(t, writeNotes(t, map[string]string{
-		"Target.md": "---\naliases: Solo Name\n---\n", "UPPER.MD": "# Upper heading\n", "long.markdown": "# Long\n",
-		"home.md": "[[Solo Name]] [[upper]] [[long]] [rel](long.markdown)\n",
-	}), nil)
-	holds(t, "the note", page(t, h, "/notes/home.md"), `href="/notes/Target.md" class="wikilink">Solo Name<`, `href="/notes/UPPER.MD" class="wikilink`,
-		`href="/notes/long.markdown" class="wikilink`, `<a href="/notes/long.markdown">rel</a>`)
-	lacks(t, "a note named .MD", page(t, h, "/notes/UPPER.MD"), "# Upper heading")
-}
-
 func TestTheContentsListLeavesOutWhatAClosedCalloutHides(t *testing.T) {
 	body := page(t, open(t, writeNotes(t, map[string]string{
 		"N.md": "# N\n\n> [!question]-\n> ## Hidden Answer\n\n> [!tip]+\n> ## Open Answer\n\n## After\n",

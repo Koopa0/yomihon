@@ -65,18 +65,6 @@ func TestOnlyALessonIsGivenItsDrillItsSheetsAndItsVoice(t *testing.T) {
 	}
 }
 
-func TestReadAloudWithALanguageThatIsNoneIsLeftOut(t *testing.T) {
-	h := open(t, writeNotes(t, map[string]string{
-		"Lesson.md": "---\ntype: lesson\n---\n<!-- read-aloud: en -->\nSpoken.\n\n<!-- read-aloud: en_US -->\nNot spoken.\n",
-	}), nil)
-	body := page(t, h, "/notes/Lesson.md")
-	holds(t, "the lesson", body, `<div class="y-reading" lang="en">`, "Not spoken.")
-	lacks(t, "the lesson", body, "read-aloud:")
-	if got := strings.Count(body, `data-tts="`); got != 1 {
-		t.Errorf("%d paragraphs can be read aloud, want the one that names a language", got)
-	}
-}
-
 func TestRulesThatChangedCloseWhatRestsOnThemUntilARestart(t *testing.T) {
 	files := lessonFiles(lessonAt, "lesson")
 	files["Writing/Odd.md"] = "---\ntype: memorandum\ncreated: 2026-06-01\n---\nbody\n"

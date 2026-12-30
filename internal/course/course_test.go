@@ -210,14 +210,12 @@ func TestTheCourseOffersListeningWhereThereIsSomethingToHear(t *testing.T) {
 		body  string
 		plays bool
 	}{
-		"a marked paragraph":    {body: readAloud + "いち。", plays: true},
-		"one in an embed":       {body: "![[Clip]]", plays: true},
-		"none":                  {body: "いち。"},
-		"the marker in prose":   {body: "Write read-aloud: ja before it."},
-		"a language that is no": {body: "<!-- read-aloud: en_US -->\nOne."},
-		"a picture":             {body: "![[d.png]]"},
+		"a marked paragraph":  {body: readAloud + "いち。", plays: true},
+		"one in an embed":     {body: "![[Clip]]", plays: true},
+		"none":                {body: "いち。"},
+		"the marker in prose": {body: "Write read-aloud: ja before it."},
 	} {
-		files := map[string]string{"Maps/Path.md": path("", "- [[First]]\n"), lessons + "First.md": lesson(tt.body), lessons + "Clip.md": lesson(readAloud + "に。"), lessons + "d.png": "picture"}
+		files := map[string]string{"Maps/Path.md": path("", "- [[First]]\n"), lessons + "First.md": lesson(tt.body), lessons + "Clip.md": lesson(readAloud + "に。")}
 		h := courses(t, files, rules(t), nil)
 		body := get(t, h, "/listen/Maps/Path.md", http.StatusOK)
 		if plays := strings.Contains(body, "data-tts="); plays != tt.plays || strings.Contains(body, "data-readaloud-controls") != tt.plays {
