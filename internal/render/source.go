@@ -101,7 +101,7 @@ func SourceHTML(filename, source string) string {
 
 func sourceMarkup(filename, source string) string {
 	lexer := lexerFor(filename)
-	iterator, err := chroma.Coalesce(lexer).Tokenise(nil, source)
+	iterator, err := chroma.Coalesce(lexer).Tokenise(source)
 	if err != nil {
 		return plainSource(source)
 	}

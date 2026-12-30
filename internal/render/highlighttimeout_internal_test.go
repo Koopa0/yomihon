@@ -2,7 +2,6 @@ package render
 
 import (
 	"fmt"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -25,44 +24,19 @@ func TestReshapeHighlighterFailureDropsTheInput(t *testing.T) {
 	}
 }
 
-// TestRecoveredHighlighterFailureLetsRuntimePanicsThrough is the other half of
-// the recover: a timeout is decoration, a nil pointer is not.
-func TestRecoveredHighlighterFailureLetsRuntimePanicsThrough(t *testing.T) {
+// TestALexerThatPanicsLeavesNoHalfWrittenBlock holds the plain fence to what
+// it replaces: no HTML from the attempt, and a reason without the code in it.
+func TestALexerThatPanicsLeavesNoHalfWrittenBlock(t *testing.T) {
 	t.Parallel()
-	if got := recoveredHighlighterFailure("unknown state root"); got != "" {
-		t.Errorf("string panic was treated as a highlighter failure: %q", got)
-	}
-	rec := recoverRuntimeError(t)
-	if got := recoveredHighlighterFailure(rec); got != "" {
-		t.Errorf("runtime error was treated as a highlighter failure: %q", got)
-	}
-}
-
-func recoverRuntimeError(t *testing.T) (rec any) {
-	t.Helper()
-	defer func() { rec = recover() }()
-	var z int
-	_ = 1 / z
-	t.Fatal("integer divide by zero did not panic")
-	return nil
-}
-
-// TestHighlightCodeReraisesRuntimePanics watches the recover around Format
-// re-raise a runtime panic, so a bug in highlighting still fails the request
-// rather than being dressed as a plain code block.
-func TestHighlightCodeReraisesRuntimePanics(t *testing.T) {
-	t.Parallel()
-	defer func() {
-		rec := recover()
-		if rec == nil {
-			t.Fatal("runtime panic was swallowed")
-		}
-		if _, ok := rec.(runtime.Error); !ok {
-			t.Fatalf("re-raised %T %v, want runtime.Error", rec, rec)
-		}
-	}()
-	_, _ = highlightCode(func(func(chroma.Token) bool) {
-		var z int
-		_ = 1 / z
+	const secret = "secret-fence-input-must-not-leak"
+	out, reason := highlightCode(func(yield func(chroma.Token) bool) {
+		yield(chroma.Token{Type: chroma.Text, Value: "written before"})
+		panic("unknown state " + secret)
 	})
+	if out != nil {
+		t.Errorf("highlightCode() left %q", out)
+	}
+	if reason != highlightFailedReason {
+		t.Errorf("highlightCode() reason = %q, want %q", reason, highlightFailedReason)
+	}
 }

@@ -9,7 +9,6 @@ package render
 import (
 	"bytes"
 	"iter"
-	"runtime"
 	"strings"
 	"sync"
 
@@ -261,7 +260,7 @@ func fencedPre(n ast.Node, lang, src string) string {
 			lexer = l
 		}
 	}
-	iterator, err := chroma.Coalesce(lexer).Tokenise(nil, src)
+	iterator, err := chroma.Coalesce(lexer).Tokenise(src)
 	if err != nil {
 		return plainSource(src)
 	}
@@ -282,46 +281,16 @@ const (
 	highlightFailedReason  = "highlighter failed; code shown unhighlighted"
 )
 
-// highlightCode buffers one highlighting attempt. Chroma's HTML formatter
-// collects iterator tokens without the recover its own Formatter contract
-// promises, and a match timeout panics with the code input in the text. A
-// handled failure returns a bounded reason and no HTML, so the caller can
-// write the plain fence; a destination writer is not involved here. Runtime
-// panics are re-raised.
+// highlightCode buffers one highlighting attempt, so that a lexer that fails
+// part way leaves no HTML behind and the caller can write the plain fence.
+// Chroma's formatter turns an iterator's panic, a match timeout among them, into
+// the error.
 func highlightCode(iterator iter.Seq[chroma.Token]) (out []byte, reason string) {
-	defer func() {
-		if rec := recover(); rec != nil {
-			handled := recoveredHighlighterFailure(rec)
-			if handled == "" {
-				panic(rec)
-			}
-			out = nil
-			reason = handled
-		}
-	}()
 	var buf bytes.Buffer
 	if err := chromaFormatter.Format(&buf, markupStyle(), iterator); err != nil {
 		return nil, reshapeHighlighterFailure(err)
 	}
 	return buf.Bytes(), ""
-}
-
-// recoveredHighlighterFailure returns a page-safe reason for a chroma iterator
-// panic, or empty if the panic is not a highlighter failure and must still
-// escape. Chroma's timeout wraps an error whose text includes the input.
-func recoveredHighlighterFailure(rec any) string {
-	switch err := rec.(type) {
-	case runtime.Error:
-		return ""
-	case error:
-		return reshapeHighlighterFailure(err)
-	default:
-		// chroma regexp.go:210 panics with the string "unknown state "+name
-		// when a lexer rule names a state the lexer does not have. That is a
-		// broken lexer, not a match timeout, so this guard does not cover it:
-		// recovering it would dress a programming error as a plain code block.
-		return ""
-	}
 }
 
 // reshapeHighlighterFailure names the failure without chroma's input-bearing
