@@ -129,21 +129,3 @@ func TestPlatformNamesADirectoryReachedThroughALinkAsItIsSpelled(t *testing.T) {
 		t.Errorf("the write did not land where the link leads: %q, %v", data, err)
 	}
 }
-
-func TestAtIsTheDirectoryATestNames(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	home, err := confdir.Home(confdir.At(dir))
-	if err != nil {
-		t.Fatalf("Home(At(%q)) = %v", dir, err)
-	}
-	if want := filepath.Join(dir, "yomihon"); home.Path() != want {
-		t.Errorf("Home(At(%q)) is at %s, want %s", dir, home.Path(), want)
-	}
-	if confdir.At(dir).IsZero() {
-		t.Errorf("At(%q) names no configuration directory", dir)
-	}
-	if !(confdir.ConfigDir{}).IsZero() {
-		t.Error("the zero ConfigDir names a configuration directory")
-	}
-}

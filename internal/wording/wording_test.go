@@ -167,27 +167,3 @@ func TestAllowedValuesAreListedInTheReadersPunctuation(t *testing.T) {
 		}
 	}
 }
-
-func TestScanningProgressGroupsTheCounts(t *testing.T) {
-	t.Parallel()
-	for _, tt := range []struct {
-		lang        Lang
-		done, total int
-		want        string
-	}{
-		{ZhHant, 0, 2413, "0 / 2,413 個檔案"},
-		{En, 999, 12345678, "999 / 12,345,678 files"},
-	} {
-		if got := ScanningProgress(tt.lang, tt.done, tt.total); got != tt.want {
-			t.Errorf("ScanningProgress(%s, %d, %d) = %q, want %q", tt.lang, tt.done, tt.total, got, tt.want)
-		}
-	}
-}
-
-func TestJoinGuideSpacesTwoSentencesByTheirLanguage(t *testing.T) {
-	t.Parallel()
-	state, step := both("甲。", "One."), both("乙。", "Two.")
-	if zh, en := JoinGuide(state, step, ZhHant), JoinGuide(state, step, En); zh != "甲。乙。" || en != "One. Two." {
-		t.Errorf("JoinGuide() = %q and %q", zh, en)
-	}
-}

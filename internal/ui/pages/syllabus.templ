@@ -75,7 +75,7 @@ templ syllabusHead(v PathView, rubyOn bool, lang wording.Lang) {
 		// here.
 		if note := v.DraftsNote(lang); note != "" {
 			<span aria-hidden="true">·</span>
-			<span class="y-syl-drafts" data-course-drafts>{ note }</span>
+			<span class="y-syl-drafts">{ note }</span>
 		}
 	</div>
 	// The ways in belong to a path that has something to walk. The condition is
