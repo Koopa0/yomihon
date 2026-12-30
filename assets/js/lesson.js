@@ -81,7 +81,8 @@ function japaneseCellSpeech(cell) {
 export function initLesson(enhanceCodeCopy) {
   let speechRate = 0.8;
   let speechGeneration = 0;
-  let activeSpeakButton = null;
+  // What the voice has been given, and the button it was asked for from.
+  let reading = null;
   let speechStatus = null;
   let voiceReadiness = null;
 
@@ -212,18 +213,17 @@ export function initLesson(enhanceCodeCopy) {
   }
 
   function resetSpeakButton() {
-    if (!activeSpeakButton) return;
-    activeSpeakButton.removeAttribute('data-speaking');
+    if (!reading) return;
+    const button = reading.trigger;
+    button.removeAttribute('data-speaking');
     // The server labelled this button; putting its own label back is one
     // fewer copy of the same sentence than carrying a second one here.
-    if (activeSpeakButton.dataset.readaloudIdle) {
-      activeSpeakButton.setAttribute('aria-label', activeSpeakButton.dataset.readaloudIdle);
-    }
+    if (button.dataset.readaloudIdle) button.setAttribute('aria-label', button.dataset.readaloudIdle);
     // The colour stands for the voice this button started, so the two are let
     // go in the same breath. Left behind, it points at a paragraph nothing is
     // reading and the reader follows it.
     markReading(null);
-    activeSpeakButton = null;
+    reading = null;
   }
 
   function announce(text) {
@@ -249,7 +249,7 @@ export function initLesson(enhanceCodeCopy) {
     if (!text || !('speechSynthesis' in window)) return;
     if (!fromBar) {
       endRun();
-      if (trigger && trigger === activeSpeakButton) {
+      if (trigger && trigger === reading?.trigger) {
         stopSpeech();
         return;
       }
@@ -262,7 +262,7 @@ export function initLesson(enhanceCodeCopy) {
     utterance.lang = speechLanguage(passage);
     utterance.rate = speechRate;
     if (trigger) {
-      activeSpeakButton = trigger;
+      reading = { text, trigger, passage };
       trigger.setAttribute('data-speaking', '');
       trigger.dataset.readaloudIdle ??= trigger.getAttribute('aria-label') ?? '';
       if (stopThisLabel) trigger.setAttribute('aria-label', stopThisLabel);
@@ -402,10 +402,15 @@ export function initLesson(enhanceCodeCopy) {
     });
     if (headEntry) toolbar.append(previousButton, nextButton, stopButton);
     else toolbar.append(playAllButton, previousButton, nextButton, stopButton);
+    const speed = document.createElement('span');
+    speed.className = 'y-ttsbar__speed';
+    speed.setAttribute('role', 'group');
+    speed.setAttribute('aria-labelledby', '_y-tts-speed');
     const label = document.createElement('span');
     label.className = 'y-ttsbar__label';
+    label.id = '_y-tts-speed';
     label.textContent = speedLabel;
-    toolbar.append(label);
+    speed.append(label);
     [0.8, 1, 1.25, 1.5].forEach((rate) => {
       const rateButton = document.createElement('button');
       rateButton.type = 'button';
@@ -415,16 +420,18 @@ export function initLesson(enhanceCodeCopy) {
       rateButton.setAttribute('aria-pressed', String(rate === speechRate));
       rateButton.addEventListener('click', () => {
         speechRate = rate;
-        toolbar.querySelectorAll('button[data-speech-rate]').forEach((candidate) => {
+        speed.querySelectorAll('button[data-speech-rate]').forEach((candidate) => {
           candidate.setAttribute('aria-pressed', String(candidate === rateButton));
         });
-        endRun();
-        stopSpeech();
+        // An utterance keeps the speed it was started at, so what is being read
+        // is started again, and whether the walk goes on is left as it was.
+        if (reading) speakText(reading.text, reading.trigger, reading.passage, true);
         announce(rateTemplate.replace('{rate}', String(rate)));
       });
       rateButton.dataset.speechRate = String(rate);
-      toolbar.append(rateButton);
+      speed.append(rateButton);
     });
+    toolbar.append(speed);
     if (speechStatus) toolbar.append(speechStatus);
     // What the voice cannot be asked for, said where a reader would look for
     // the controls that are missing. Only a page that offers it carries the

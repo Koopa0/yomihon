@@ -33,6 +33,7 @@ const SITES = [
   'the-speaking-paragraph-is-marked',
   'the-region-counts-the-paragraphs',
   'stop-ends-the-reading',
+  'a-new-speed-reads-on',
 ];
 
 class LockFired extends Error {
@@ -111,6 +112,15 @@ const MUTATIONS = {
       'the cancel inside stop',
     ),
   },
+  // A new speed that ends the reading instead of carrying it.
+  'stop-at-a-new-speed': {
+    target: 'a-new-speed-reads-on',
+    apply: rewriteScript(
+      'if (reading) speakText(reading.text, reading.trigger, reading.passage, true);',
+      'endRun(); stopSpeech();',
+      'the reading started again at the new speed',
+    ),
+  },
   // Next stays live on the last paragraph. Nothing then happens when it is
   // pressed, which is a control offering a move the note does not have.
   'next-stays-live-at-the-end': {
@@ -153,6 +163,7 @@ const settle = (page) => page.evaluate(() => new Promise((resolve) => { setTimeo
 
 const observe = (page) => page.evaluate((selectors) => ({
   spoken: [...window.__spoken],
+  rates: [...window.__rates],
   calls: [...window.__calls],
   marked: document.querySelector('[data-reading] [data-tts]')?.getAttribute('data-tts') ?? null,
   markedCount: document.querySelectorAll('[data-reading]').length,
@@ -176,11 +187,13 @@ try {
   // an ordinary one has somewhere to show it.
   await page.addInitScript(() => {
     window.__spoken = [];
+    window.__rates = [];
     window.__calls = [];
     window.__pending = null;
     speechSynthesis.speak = (utterance) => {
       window.__calls.push('speak');
       window.__spoken.push(utterance.text);
+      window.__rates.push(utterance.rate);
       window.__pending = utterance;
       setTimeout(() => utterance.dispatchEvent(new Event('start')), 0);
     };
@@ -326,6 +339,24 @@ try {
     fail('the-ends-refuse-rather-than-wrap', `pressing previous back to the first paragraph left the keyboard on ${JSON.stringify(landed.on)}, want a control still inside the bar: the reader's place in the page goes with the control that switched off under them`);
   }
 
+  // A new speed is for what the reader is listening to: the paragraph starts
+  // again at it, and a note being read through is still being read through.
+  await page.click(PLAY);
+  await settle(page);
+  const beforeFaster = await observe(page);
+  await page.click('.y-ttsbar [data-speech-rate="1.5"]');
+  await settle(page);
+  const faster = await observe(page);
+  const heardAgain = faster.spoken.slice(beforeFaster.spoken.length);
+  if (heardAgain.join('␟') !== beforeFaster.spoken.at(-1) || faster.rates.at(-1) !== 1.5) {
+    fail('a-new-speed-reads-on', `a new speed mid-paragraph spoke ${JSON.stringify(heardAgain)} at ${faster.rates.at(-1)}, want the same paragraph again at 1.5`);
+  }
+  await page.evaluate(() => window.__end());
+  await settle(page);
+  const onward = await observe(page);
+  if (onward.spoken.length !== faster.spoken.length + 1 || onward.rates.at(-1) !== 1.5) {
+    fail('a-new-speed-reads-on', `after the paragraph read at the new speed ${onward.spoken.length - faster.spoken.length} more were spoken, want the walk to go on to the next`);
+  }
   console.log('PASS read-aloud-run: the note reads through in the author\'s order, marks the paragraph the voice is on and no other, counts each one aloud and says so at the end, refuses at both ends rather than wrapping, and stops the voice itself');
 } catch (err) {
   if (err instanceof NotApplied) {

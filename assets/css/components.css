@@ -4344,6 +4344,14 @@ button.y-colophon__door {
   margin: var(--sp-5) 0 var(--sp-2);
 }
 
+/* The speeds are one control: a narrow column moves the whole of it to the next
+   line rather than breaking it between two speeds. */
+.y-ttsbar__speed {
+  align-items: center;
+  display: inline-flex;
+  white-space: nowrap;
+}
+
 .y-ttsbar__label {
   color: var(--fg-subtle);
   font-size: var(--fs-13);
@@ -4379,10 +4387,6 @@ button.y-colophon__door {
   border-end-start-radius: var(--r-sm);
   border-start-start-radius: var(--r-sm);
   box-shadow: inset 1px 0 0 var(--line), inset 0 1px 0 var(--line), inset 0 -1px 0 var(--line);
-}
-
-.y-ttsbar button[data-speech-rate] + button[data-speech-rate] {
-  margin-inline-start: calc(-1 * var(--sp-1));
 }
 
 .y-ttsbar button[data-speech-rate]:not(:has(+ button[data-speech-rate])) {
