@@ -317,8 +317,8 @@ func noteName(relPath string) string {
 // reading that names a section names it as its own table of contents does.
 func ExcerptHeading(slice string) string {
 	lines := strings.SplitN(slice, "\n", 3)
-	if len(lines) == 0 {
-		return ""
+	for i := range lines[:min(len(lines), 2)] {
+		lines[i] = strings.TrimSuffix(lines[i], "\r")
 	}
 	if m := graph.ATXHeading.FindStringSubmatch(lines[0]); m != nil {
 		return headingSourceText(m[2], len(m[1]))

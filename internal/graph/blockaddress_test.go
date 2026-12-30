@@ -36,7 +36,7 @@ func TestBlockAddressExtractsOnlySupportedAuthoredTokens(t *testing.T) {
 		{name: "interior tab", line: "Para ^a\tb"},
 		{name: "nonbreaking boundary", line: "Para\u00a0^abc-1"},
 		{name: "newline boundary", line: "Para\n^abc-1"},
-		{name: "carriage return tail", line: "Para ^abc-1\r"},
+		{name: "carriage return ending the line", line: "Para ^abc-1\r", want: "^abc-1"},
 		{name: "newline tail", line: "Para ^abc-1\n"},
 		{name: "nonbreaking tail", line: "Para ^abc-1\u00a0"},
 		{name: "adjacent wikilink", line: "Some text ^ref[[Note]]"},

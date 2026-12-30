@@ -14,32 +14,36 @@ import (
 // blockMarkerTail is the token grammar read only by BlockAddress.
 var blockMarkerTail = regexp.MustCompile(`(?:\A|[ \t])(\^[A-Za-z0-9-]+)\z`)
 
+// lineTail is what may follow an address: spaces and tabs, and the carriage
+// return that belongs to the line end of a CRLF file.
+const lineTail = " \t\r"
+
 // headingOpening is what can stand before the text of an ATX heading: its
 // indentation, any quote marks around it and its hashes.
 var headingOpening = regexp.MustCompile(`\A[ \t>]*#{1,6}[ \t]*\z`)
 
 // BlockAddress returns the authored caret and nonempty ASCII letter, digit,
 // or hyphen token at the end of line, preserving its case. The caret starts
-// the line or follows an ASCII space or tab; only spaces and tabs may follow
-// the token. It returns an empty string when no supported address is present.
-// A heading line whose whole text is the token has nothing to address, so the
-// token is its words and not an address. Code zones and other structural
-// exclusions belong to the caller.
+// the line or follows an ASCII space or tab; only spaces, tabs and a CRLF
+// file's carriage return may follow the token. It returns an empty string when
+// no supported address is present. A heading line whose whole text is the token
+// has nothing to address, so the token is its words and not an address. Code
+// zones and other structural exclusions belong to the caller.
 func BlockAddress(line string) string {
 	address, start := addressToken(line)
-	if address == "" || headingOpening.MatchString(strings.TrimRight(line, " \t")[:start]) {
+	if address == "" || headingOpening.MatchString(strings.TrimRight(line, lineTail)[:start]) {
 		return ""
 	}
 	return address
 }
 
 // addressToken is the token grammar alone: the address that ends text and where
-// it starts in the text with its trailing spaces and tabs cut off.
+// it starts in the text with its lineTail cut off.
 func addressToken(text string) (address string, start int) {
 	if strings.IndexByte(text, '^') < 0 {
 		return "", 0
 	}
-	trimmed := strings.TrimRight(text, " \t")
+	trimmed := strings.TrimRight(text, lineTail)
 	m := blockMarkerTail.FindStringSubmatchIndex(trimmed)
 	if m == nil {
 		return "", 0
@@ -54,8 +58,8 @@ func WithoutBlockAddress(line string) string {
 	if address == "" {
 		return line
 	}
-	trimmed := strings.TrimRight(line, " \t")
-	return strings.TrimRight(trimmed[:len(trimmed)-len(address)], " \t")
+	trimmed := strings.TrimRight(line, lineTail)
+	return strings.TrimRight(trimmed[:len(trimmed)-len(address)], lineTail)
 }
 
 // WithoutBlockAddresses is WithoutBlockAddress for each line of the words of a
@@ -71,7 +75,7 @@ func WithoutBlockAddresses(text string) string {
 	for i, line := range lines {
 		address, start := addressToken(line)
 		if address != "" {
-			lines[i] = strings.TrimRight(strings.TrimRight(line, " \t")[:start], " \t")
+			lines[i] = strings.TrimRight(strings.TrimRight(line, lineTail)[:start], lineTail)
 		}
 	}
 	stripped := strings.Join(lines, "\n")

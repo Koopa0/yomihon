@@ -195,6 +195,11 @@ func TestAnExcerptNamesTheBranchItOpensOn(t *testing.T) {
 			want:  "基本觀念",
 		},
 		{
+			name:  "an underlined heading in a file with CRLF line ends",
+			slice: "Sub head\r\n---\r\n\r\n文字。\r\n",
+			want:  "Sub head",
+		},
+		{
 			name:  "a level-one heading opens no branch",
 			slice: "# 基本觀念 {sequence=primary}\n\n文字。\n",
 			want:  "基本觀念 {sequence=primary}",

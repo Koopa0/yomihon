@@ -15,7 +15,7 @@ func blockAddressIn(line string) (trimmed string, m []int) {
 	if address == "" {
 		return "", nil
 	}
-	trimmed = strings.TrimRight(line, " \t")
+	trimmed = strings.TrimRight(line, " \t\r")
 	start, end := len(trimmed)-len(address), len(trimmed)
 	boundary := start
 	if boundary > 0 {

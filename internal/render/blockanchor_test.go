@@ -44,6 +44,7 @@ func TestSupportedBlockAddressesOnPageAndExcerpt(t *testing.T) {
 		{name: "marker only", line: "^abc-1", fragment: "^abc-1", span: `<span id="^abc-1"></span>`, cut: "^abc-1", found: true},
 		{name: "tab boundary", line: "Para\t^abc-1", fragment: "^abc-1", span: `<span id="^abc-1"></span>`, cut: "Para\t^abc-1", found: true},
 		{name: "trailing spaces and tabs", line: "Para ^abc-1 \t", fragment: "^abc-1", span: `<span id="^abc-1"></span>`, cut: "Para ^abc-1 \t", found: true},
+		{name: "carriage return ending the line", line: "Para ^abc-1\r", fragment: "^abc-1", span: `<span id="^abc-1"></span>`, cut: "Para ^abc-1\r", found: true},
 		{name: "ASCII case", line: "Para ^AbC-1", fragment: "^abc-1", span: `<span id="^abc-1"></span>`, cut: "Para ^AbC-1", found: true},
 		{name: "hyphen is significant", line: "Para ^abc-1", fragment: "^abc1", span: `<span id="^abc-1"></span>`},
 		{name: "underscore", line: "Para ^a_b", fragment: "^a_b", literal: `<p>Para ^a_b</p>`},
