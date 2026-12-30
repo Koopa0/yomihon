@@ -44,8 +44,9 @@ var textSizeRoots = [...]struct {
 
 const (
 	// latinArticle is the rule components.css gives a Latin article its
-	// measure in.
-	latinArticle = ".y-article[lang]:not(:lang(zh)):not(:lang(ja)):not(:lang(ko))"
+	// measure in, with the line over a compared one.
+	latinArticle = ".y-article[lang]:not(:lang(zh)):not(:lang(ja)):not(:lang(ko)),\n" +
+		".y-compare__head:has(+ .y-article[lang]:not(:lang(zh)):not(:lang(ja)):not(:lang(ko)))"
 	// wideLatin and wideFull are the two articles the wide rule tells apart,
 	// spelled as it spells them: a Latin one, and one that is Chinese,
 	// Japanese or Korean or declares no language.

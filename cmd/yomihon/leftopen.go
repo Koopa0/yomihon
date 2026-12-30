@@ -256,12 +256,8 @@ func (r *openRequest) list(ctx context.Context) (payload egress.Payload, notices
 			payload, notices, err = egress.Payload{}, nil, errOpenScan
 		}
 	}()
-	// A rules file that changed since it was read is the gate's to refuse.
-	if templates := snap.ArtifactPolicy().Claim(); !templates.Trustworthy() && templates.Reason() == schema.ReasonUnstated {
-		return egress.Payload{}, nil, errOpenTemplates
-	}
-	if missing := openUnreadable(snap, allowed); missing != nil {
-		return egress.Payload{}, nil, missing
+	if incomplete := openIncomplete(snap, allowed); incomplete != nil {
+		return egress.Payload{}, nil, incomplete
 	}
 	adopted, err := r.adoptEarlier(ctx, source, snap, allowed)
 	if err != nil {
@@ -358,12 +354,16 @@ func openNotice(entries []openEntry, stored bool) string {
 	}
 }
 
-// openUnreadable refuses a list that could be missing a thought it has no way
-// to tell the reader about: a note the scan saw and could not read, or a folder
-// it could not enter. An empty answer would read as nothing left open. What is
+// openIncomplete refuses a list that could be missing a thought it has no way
+// to tell the reader about: templates that cannot be told from notes, a note
+// the scan saw and could not read, or a folder it could not enter. An empty answer would read as nothing left open. What is
 // in withheld ground is passed over in silence, so whether it could be read
 // changes neither the answer nor the exit.
-func openUnreadable(snap *snapshot.Generation, allowed func(string) bool) error {
+func openIncomplete(snap *snapshot.Generation, allowed func(string) bool) error {
+	// A rules file that changed since it was read is the gate's to refuse.
+	if templates := snap.ArtifactPolicy().Claim(); !templates.Trustworthy() && templates.Reason() == schema.ReasonUnstated {
+		return errOpenTemplates
+	}
 	for _, blocked := range snap.Freshness().Blocked {
 		// A path the scan could not go into is the one it lists no file for.
 		_, isFile := snap.Entry(blocked.Path)
@@ -397,40 +397,46 @@ func openUnplaced(snap *snapshot.Generation, allowed func(string) bool) []string
 		return nil
 	}
 	policy := snap.ArtifactPolicy()
-	asked := func(rel string) bool {
-		return vault.IsMarkdown(rel) && allowed(rel) && !policy.IsNonInstance(rel)
-	}
-	var unread, oversize, unnamed []string
-	for _, skipped := range snap.Skipped() {
-		switch skipped.Kind {
-		case vault.SkipNotUTF8, vault.SkipSameName:
-			if allowed(skipped.Path) && !policy.IsNonInstance(skipped.Path) {
-				unnamed = append(unnamed, escapeTerminal(skipped.Path))
-			}
-		case 0:
-			if asked(skipped.Path) {
-				oversize = append(oversize, escapeTerminal(skipped.Path))
-			}
-		default:
-			// A link the scan passed over is no note of this folder's.
-		}
-	}
+	held := func(rel string) bool { return allowed(rel) && !policy.IsNonInstance(rel) }
+	var unread []string
 	for _, file := range snap.Files() {
-		if rel := file.Path(); asked(rel) && unreadableThought(snap, rel) {
+		if rel := file.Path(); vault.IsMarkdown(rel) && held(rel) && unreadableThought(snap, rel) {
 			unread = append(unread, escapeTerminal(rel))
 		}
 	}
+	oversize, unnamed := openPassedOver(snap, held)
 	var lines []string
-	if len(unread) > 0 {
-		lines = append(lines, openUnplacedFrontmatter+strings.Join(unread, ", "))
-	}
-	if len(oversize) > 0 {
-		lines = append(lines, openUnplacedOversize+strings.Join(oversize, ", "))
-	}
-	if len(unnamed) > 0 {
-		lines = append(lines, openUnplacedName+strings.Join(unnamed, ", "))
+	for _, reason := range []struct {
+		says  string
+		notes []string
+	}{
+		{openUnplacedFrontmatter, unread},
+		{openUnplacedOversize, oversize},
+		{openUnplacedName, unnamed},
+	} {
+		if len(reason.notes) > 0 {
+			lines = append(lines, reason.says+strings.Join(reason.notes, ", "))
+		}
 	}
 	return lines
+}
+
+// openPassedOver is what the scan left unread among what held admits: the notes
+// over the size that is read, and the names that cannot be. Such a name may be a
+// folder's, which has no note's ending. A link is no note of this folder's.
+func openPassedOver(snap *snapshot.Generation, held func(string) bool) (oversize, unnamed []string) {
+	for _, skipped := range snap.Skipped() {
+		if !held(skipped.Path) {
+			continue
+		}
+		switch {
+		case skipped.Kind == vault.SkipNotUTF8, skipped.Kind == vault.SkipSameName:
+			unnamed = append(unnamed, escapeTerminal(skipped.Path))
+		case skipped.Kind == 0 && vault.IsMarkdown(skipped.Path):
+			oversize = append(oversize, escapeTerminal(skipped.Path))
+		}
+	}
+	return oversize, unnamed
 }
 
 // unreadableThought reports whether the note at rel may be a thought still open
