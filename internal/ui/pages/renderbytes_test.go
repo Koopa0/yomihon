@@ -346,7 +346,7 @@ func recordedNothingHomeView(lang wording.Lang) HomeView {
 	// interface writes inside a sentence.
 	declaredTypes := []string{"concept", "map"}
 	return HomeView{
-		PrivacyFault:   `never_egress_dirs = ["/"]`,
+		PrivacyFault:   Fault{Quoted: `never_egress_dirs = ["/"]`},
 		Degraded:       fmt.Sprintf(wording.DegradedNoticeOne.In(lang), 1),
 		DegradedDetail: "Sources/articles/Raw.md: permission denied",
 		Blocks: []DeskBlock{
@@ -671,8 +671,7 @@ const courseRelPath = "Maps/Go path.md"
 
 func recordedHomeView(model *nav.Model) HomeView {
 	return HomeView{
-		Fault:          "",
-		PrivacyFault:   "the contract declares no privacy scope",
+		PrivacyFault:   Fault{Quoted: "the contract declares no privacy scope"},
 		Degraded:       "有檔案讀不進來",
 		DegradedDetail: "permission denied",
 		Blocks:         NewDeskBlocks(model, schema.NavigationRoles{}, ContractGoverning, recordedChrome().Lang, nil),
@@ -756,7 +755,7 @@ func recordedMarksView(lang wording.Lang) MarksView {
 func recordedWithheldHomeView(model *nav.Model) HomeView {
 	model = model.WithoutInstanceProjections(nav.Close(schema.Rejected("the contract could not be read")))
 	view := recordedHomeView(model)
-	view.Fault = "the contract could not be read"
+	view.Fault = Fault{Quoted: "the contract could not be read"}
 	return view
 }
 
@@ -851,7 +850,7 @@ func recordedWithheldIndexView() ListIndexView {
 // the view.
 func recordedFaultedFolderIndexView(model *nav.Model) FolderIndexView {
 	view := NewFolderIndexView(model, ContractGoverning, ListQuery{}, recordedNow, recordedChrome().Lang)
-	view.Fault = "artifact unavailable"
+	view.Fault = Fault{Quoted: "artifact unavailable"}
 	return view
 }
 

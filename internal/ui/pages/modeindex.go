@@ -30,19 +30,13 @@ const (
 // a withheld projection lists nothing, and its shelf then says neither how much
 // it holds nor that it holds none, because a vault whose declaration could not
 // be read is not a vault that declared nothing.
-//
-// Restart is the one cause the page says in the reader's own words rather than
-// quoting: the contract changed after yomihon read it, and what follows is to
-// start yomihon again. It stands where Fault would, so the operator's English
-// line is not printed beside a sentence that already says it.
 type ListIndexView struct {
 	// Sidebar is the column beside the page, or the drawer it is where the page
 	// has no column.
 	Sidebar Sidebar
 	Mode    string
 	Count   string
-	Fault   string
-	Restart string
+	Fault   Fault
 	Shelf   Shelf
 }
 
@@ -74,7 +68,7 @@ func NewPathIndex(paths []nav.Course, roles schema.NavigationRoles, closure nav.
 	view := listIndex(courseMode, wording.Courses.In(lang),
 		plural(len(paths), wording.PathCountOne, wording.PathCountMany, lang),
 		"", emptySentence(contract, declarationSentence(roles.PathTypes(), lang), lang), rows)
-	view.Fault, view.Restart = FaultOf(closure.Diagnostic(), closure.Reason(), lang)
+	view.Fault = FaultOf(lang, closure.Claim())
 	withholdListing(&view, closure)
 	return view
 }
@@ -205,7 +199,7 @@ func NewMapIndex(maps []nav.Map, roles schema.NavigationRoles, closure nav.Closu
 	view := listIndex(mapMode, wording.Maps.In(lang),
 		plural(len(maps), wording.MapCountOne, wording.MapCountMany, lang),
 		"", emptySentence(contract, declarationSentence(roles.MapTypes(), lang), lang), rows)
-	view.Fault, view.Restart = FaultOf(closure.Diagnostic(), closure.Reason(), lang)
+	view.Fault = FaultOf(lang, closure.Claim())
 	withholdListing(&view, closure)
 	return view
 }
@@ -545,11 +539,9 @@ type FolderIndexView struct {
 	// has no column.
 	Sidebar Sidebar
 	Title   string
-	// Fault and Restart say why the page may be missing something, as every
-	// index states it.
-	Fault   string
-	Restart string
-	List    List
+	// Fault says why the page may be missing something, as every index states it.
+	Fault Fault
+	List  List
 }
 
 // topLevelHidden is the folder yomihon keeps its own files in, which the

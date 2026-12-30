@@ -32,8 +32,8 @@ func TestHealthIsNotCleanWhileAnyListHasSomethingInIt(t *testing.T) {
 		{"a path that is not a file", HealthView{Skipped: []HealthSkippedSource{{}}}},
 		{"frontmatter that cannot be read", HealthView{FrontmatterUnreadable: found}},
 		{"frontmatter the schema rejects", HealthView{SchemaFaults: found}},
-		{"a scope that could not be worked out", HealthView{InstanceScopeUnknown: "why"}},
-		{"a vocabulary that could not be read", HealthView{SchemaScopeUnknown: "why"}},
+		{"a scope that could not be worked out", HealthView{InstanceScopeUnknown: Fault{Quoted: "why"}}},
+		{"a vocabulary that could not be read", HealthView{SchemaScopeUnknown: Fault{Quoted: "why"}}},
 		{"changes that are not being published", HealthView{Notices: []FolderNotice{{}}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -51,6 +51,12 @@ var (
 		"請重新啟動 yomihon。",
 		"Restart yomihon.",
 	)
+	// RestartOnceMended is the step for a rules file refused at start: it has to
+	// be mended first, and a mended one is read only by starting again.
+	RestartOnceMended = both(
+		"修好之後，請重新啟動 yomihon。",
+		"Once it is mended, restart yomihon.",
+	)
 	ReportIndexLede = both(
 		"寫下的報告。",
 		"Written reports.",

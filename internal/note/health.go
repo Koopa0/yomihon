@@ -47,15 +47,9 @@ func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
 		NavigationFaults:      healthNavigationFaults(found.NavigationFaults, articleLang),
 		UnmappedConcepts:      noteRefs(found.UnmappedConcepts, articleLang),
 		EmptyBranches:         healthEmptyBranches(found.EmptyBranches, articleLang),
-		InstanceScopeUnknown:  found.InstanceScopeUnknown,
-		// A folder that declared no vocabulary has no schema findings to
-		// report, and that is an answer rather than a failure — the view says
-		// nothing in that case, which is why this reads the diagnostic instead
-		// of the closed flag. What it carries is whatever actually failed: a
-		// contract that could not be read, or one that read and named a
-		// folder its artifacts section may not name.
-		SchemaScopeUnknown: authority.Diagnostic(),
-		LastComplete:       lastCompleteBuild(found.LastComplete),
+		InstanceScopeUnknown:  pages.FaultOf(lang, found.InstanceScopeUnknown),
+		SchemaScopeUnknown:    schemaScopeUnknown(authority, pages.ContractStateFrom(pageShell.Governed, snap), lang),
+		LastComplete:          lastCompleteBuild(found.LastComplete),
 		// A word the table cannot order by leaves the page in its default
 		// order: the reader asked for this page, and the ordering is how it is
 		// laid out rather than what it is about.
@@ -69,6 +63,17 @@ func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
 	if err := pages.Health(view, layouts.ChromeFromRequest(r, wording.HealthTitle.In(lang))).Render(r.Context(), w); err != nil {
 		h.sources.Log.Log(r.Context(), origin.WriteFailureLevel(r, err), "write health page", "error", err)
 	}
+}
+
+// schemaScopeUnknown is why the notes' frontmatter was not held against the
+// rules file. A folder that has none states nothing, because there were no rules
+// to hold it against; one whose rules file arrived after yomihon started has
+// rules that nothing has read.
+func schemaScopeUnknown(authority schema.Authority, contract pages.ContractState, lang wording.Lang) pages.Fault {
+	if contract == pages.ContractUnloaded {
+		return pages.Fault{Said: wording.JoinGuide(wording.IndexContractUnloaded, wording.RestartYomihon, lang)}
+	}
+	return pages.FaultOf(lang, authority.Claim())
 }
 
 // healthEmptyBranches carries each map that has a heading no note stands under

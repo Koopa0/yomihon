@@ -10,8 +10,9 @@ import (
 	"github.com/koopa0/yomihon/internal/ui/layouts"
 )
 
-// SearchView is everything the search results page needs. Diagnostic names a
-// metadata capability failure and is distinct from an ordinary empty result.
+// SearchView is everything the search results page needs. Unavailable is the
+// sentence that stands in for an answer the index could not give, and Fault why;
+// both are distinct from an ordinary empty result.
 // Its fields are plain values, so the search handler maps its own results onto
 // them and the import stays one-directional.
 type SearchView struct {
@@ -21,8 +22,9 @@ type SearchView struct {
 	// Total is how many hits the query truly has. Results holds one page of
 	// them, or — on a face with no strip under the rows — the bounded opening
 	// stretch, and the count line says which of the two it is looking at.
-	Total      int
-	Diagnostic string
+	Total       int
+	Unavailable string
+	Fault       Fault
 
 	// Sort is the two orders the answer can be read in, the one in use marked.
 	// Each carries the address that reads the same answer in that order.
@@ -208,9 +210,9 @@ type SearchPanelView struct {
 	Total   int
 	AllHref string
 	Near    SearchNear
-	// Diagnostic is the sentence standing in for an answer the index could not
+	// Unavailable is the sentence standing in for an answer the index could not
 	// give; the panel shows no rows then.
-	Diagnostic bool
+	Unavailable string
 }
 
 // SearchPanelNote is one row of the panel: the title cut near the hit, and the
@@ -322,12 +324,14 @@ templ SearchResults(v SearchView, lang wording.Lang) {
 					{ wording.UnknownFilterEnd.In(lang) }
 				</p>
 			}
-			if v.Diagnostic != "" {
+			if v.Unavailable != "" {
 				<div class="y-searchpage__empty" data-search-diagnostic>
-					<p>{ wording.MetadataSearchUnavailable.In(lang) }</p>
-					<p class="y-searchpage__hint">
-						@browserDiagnostic(wording.GovernanceUnavailable.In(lang), v.Diagnostic)
-					</p>
+					<p>{ v.Unavailable }</p>
+					if v.Fault.Stated() {
+						<p class="y-searchpage__hint">
+							@faultWords(v.Fault)
+						</p>
+					}
 				</div>
 			} else if len(v.Results) > 0 {
 				<div class="y-countline y-countline--search">
@@ -539,8 +543,8 @@ templ SearchPanel(v SearchPanelView, lang wording.Lang) {
 	<div class="y-sp" data-live-search-results data-result-count={ strconv.Itoa(v.Total) } aria-busy="false">
 		if v.Query == "" {
 			@recentSearches(lang)
-		} else if v.Diagnostic {
-			<p class="y-sp__status" data-search-diagnostic>{ wording.MetadataSearchUnavailable.In(lang) }</p>
+		} else if v.Unavailable != "" {
+			<p class="y-sp__status" data-search-diagnostic>{ v.Unavailable }</p>
 		} else if v.Total == 0 && len(v.Folders) == 0 {
 			<p class="y-sp__status" data-search-none>{ fmt.Sprintf(wording.SearchNoneFmt.In(lang), v.Query) }</p>
 			if v.Near.Word != "" {

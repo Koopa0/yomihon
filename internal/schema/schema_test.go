@@ -390,7 +390,7 @@ func TestAnUnreadableSourceRefusesOneRequestWithoutLatching(t *testing.T) {
 				t.Fatalf("Rename(%q, %q) = %v", path, away, err)
 			}
 			available, claim := check()
-			if available || claim.Trustworthy() || claim.Diagnostic() == "" || claim.Reason() != schema.ReasonContractUnreadable {
+			if available || claim.Trustworthy() || claim.Diagnostic() == "" || claim.Reason() != schema.ReasonContractOutOfReach {
 				t.Errorf("while the source cannot be read = (%t, trustworthy %t, %q, %v), want a refusal that says the file could not be read",
 					available, claim.Trustworthy(), claim.Diagnostic(), claim.Reason())
 			}

@@ -29,8 +29,9 @@ templ sidebar(s Sidebar, c layouts.Chrome) {
 				<section class="y-navdiag" data-sidebar-group="navigation-diagnostics" aria-labelledby="_y-sidebar-navigation-diagnostics-title">
 					<h2 class="y-railsummary y-railsummary--label" id="_y-sidebar-navigation-diagnostics-title">{ wording.CoursesAndMaps.In(c.Lang) }</h2>
 					for _, fault := range faults {
+						<p>{ fault.Summary }</p>
 						<p>
-							@browserDiagnostic(fault.Summary, fault.Detail)
+							@faultWords(fault.Fault)
 						</p>
 					}
 				</section>
@@ -77,9 +78,14 @@ templ libraryBody(s Sidebar, lang wording.Lang) {
 	if s.Model != nil && !s.FaultsStated && s.Model.JournalClosure().Closed() {
 		<section class="y-navdiag" data-sidebar-group="journal-diagnostics" aria-labelledby="_y-sidebar-journal-diagnostics-title">
 			<h2 class="y-railsummary y-railsummary--label" id="_y-sidebar-journal-diagnostics-title">{ wording.Journal.In(lang) }</h2>
-			<p>
-				@browserDiagnostic(wording.JournalUnavailable.In(lang), s.Model.JournalClosure().Diagnostic())
-			</p>
+			<p>{ wording.JournalUnavailable.In(lang) }</p>
+			// One refused rules file closes the journal and everything above it,
+			// and its reason stands above already.
+			if fault := FaultOf(lang, s.Model.JournalClosure().Claim()); fault != FaultOf(lang, s.Model.NavigationClosure().Claim()) {
+				<p>
+					@faultWords(fault)
+				</p>
+			}
 		</section>
 	}
 }

@@ -128,6 +128,10 @@ var (
 	ParenClose = both("）", ")")
 )
 
+// CoursesClosedTitle is for the page a course's address answers with while the
+// rules that name the courses cannot be used.
+var CoursesClosedTitle = both("課程目前打不開", "Courses cannot be opened right now")
+
 // AssetNotFound and CourseNotFound are what the two address-shaped routes say
 // when they answer with nothing. Each names what was looked for, because the
 // address alone does not say which route refused it.

@@ -32,21 +32,17 @@ func TestAContractEditedUnderARunningInstanceSaysToRestart(t *testing.T) {
 
 	root := t.TempDir()
 	writeRecoverySiteFixture(t, root)
-	site, err := newReadingSite(t.Context(), root, confdir.At(t.TempDir()), slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatalf("newReadingSite: %v", err)
-	}
-	t.Cleanup(func() {
-		if closeErr := site.close(); closeErr != nil {
-			t.Errorf("readingSite.close() error = %v", closeErr)
-		}
-	})
+	site := openReadingSite(t, root)
 
 	surfaces := []struct{ name, target string }{
 		{"the course page", "/courses/Maps/study.md"},
 		{"the course read aloud", "/listen/Maps/study.md"},
 		{"the course index", "/courses"},
 		{"the maps index", "/indexes"},
+		{"the folder index", "/folders"},
+		{"a note's own page", "/notes/Maps/study.md"},
+		{"the Health page", "/health"},
+		{"a search by field", "/search?q=type:study-path"},
 		{"the desk", "/"},
 	}
 	restartIn := func(lang wording.Lang) string {
@@ -110,4 +106,94 @@ func TestAContractEditedUnderARunningInstanceSaysToRestart(t *testing.T) {
 			})
 		}
 	}
+}
+
+// TestARefusedRulesFileNamesTheRestartEverywhere holds each page that states
+// the refusal to the step that ends it. A rules file refused at start is not
+// read again, so an author who has mended it sees the old refusal until the
+// restart, on whichever page they happen to be reading.
+func TestARefusedRulesFileNamesTheRestartEverywhere(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeRecoverySiteFixture(t, root)
+	contractPath := filepath.Join(root, filepath.FromSlash(schema.ContractRelPath))
+	if err := os.WriteFile(contractPath, []byte("not_a_key = 1\n"), 0o600); err != nil { // #nosec G703 -- fixed contract path under t.TempDir
+		t.Fatalf("write a rules file nothing accepts: %v", err)
+	}
+	site := openReadingSite(t, root)
+
+	for _, lang := range []wording.Lang{wording.ZhHant, wording.En} {
+		for _, target := range []string{
+			"/", "/courses", "/indexes", "/journal", "/folders", "/health",
+			"/courses/Maps/study.md", "/listen/Maps/study.md", "/notes/Maps/study.md", "/search?q=type:study-path",
+		} {
+			t.Run(string(lang)+target, func(t *testing.T) {
+				t.Parallel()
+
+				code, page := pageIn(t, site, target, lang)
+				said := words(page)
+				if want := wording.RestartOnceMended.In(lang); !strings.Contains(said, want) {
+					t.Errorf("the page does not say %q; status %d", want, code)
+				}
+				if !strings.Contains(said, "not_a_key") {
+					t.Error("the page does not quote what was wrong with the file")
+				}
+				if strings.Contains(page, `data-nothing="notfound"`) {
+					t.Errorf("the page blames the address the reader typed; status %d", code)
+				}
+			})
+		}
+	}
+}
+
+// TestARulesFileOutOfReachAsksForNoRestart is the case a restart does not mend.
+// A rules file that was read at start and cannot be read just now is read again
+// for the next page, so a reader sent to restart would do it for nothing.
+func TestARulesFileOutOfReachAsksForNoRestart(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeRecoverySiteFixture(t, root)
+	site := openReadingSite(t, root)
+	contractPath := filepath.Join(root, filepath.FromSlash(schema.ContractRelPath))
+	if err := os.Rename(contractPath, contractPath+".away"); err != nil {
+		t.Fatalf("move the rules file away: %v", err)
+	}
+
+	for _, lang := range []wording.Lang{wording.ZhHant, wording.En} {
+		for _, target := range []string{"/", "/courses", "/indexes", "/courses/Maps/study.md"} {
+			code, page := pageIn(t, site, target, lang)
+			said := words(page)
+			if want := wording.ContractOutOfReach.In(lang); !strings.Contains(said, want) {
+				t.Errorf("GET %s in %s does not say %q; status %d", target, lang, want, code)
+			}
+			for _, step := range []wording.Phrase{wording.RestartYomihon, wording.RestartOnceMended} {
+				if strings.Contains(said, step.In(lang)) {
+					t.Errorf("GET %s in %s says %q about a file the next request reads again", target, lang, step.In(lang))
+				}
+			}
+		}
+	}
+
+	if err := os.Rename(contractPath+".away", contractPath); err != nil {
+		t.Fatalf("put the rules file back: %v", err)
+	}
+	if code, page := pageIn(t, site, "/courses", wording.En); code != http.StatusOK || strings.Contains(page, "data-home-fault") {
+		t.Errorf("the course index still states a fault once the file is back; status %d", code)
+	}
+}
+
+func openReadingSite(t *testing.T, root string) *readingSite {
+	t.Helper()
+	site, err := newReadingSite(t.Context(), root, confdir.At(t.TempDir()), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("newReadingSite: %v", err)
+	}
+	t.Cleanup(func() {
+		if closeErr := site.close(); closeErr != nil {
+			t.Errorf("readingSite.close() error = %v", closeErr)
+		}
+	})
+	return site
 }

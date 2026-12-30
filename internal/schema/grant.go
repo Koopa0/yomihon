@@ -22,20 +22,25 @@ const (
 )
 
 // Reason names, in a value a caller can branch on, why a declaration could not
-// be honoured. Most rejections carry only an operator's sentence; the
-// vault-level one and the contract-changed one reach an ordinary reader's page,
-// which is written in a language chosen per request rather than when the
-// contract was loaded.
+// be honoured. Most rejections carry only an operator's sentence; the ones
+// named here are about the whole file and reach an ordinary reader's page, which
+// is written in a language chosen per request rather than when the contract was
+// loaded.
 type Reason uint8
 
 const (
 	// ReasonUnstated is a rejection with no machine-readable reason: the
 	// diagnostic sentence is the whole of what is known.
 	ReasonUnstated Reason = iota
-	// ReasonContractUnreadable is a contract file that exists and could not be
-	// loaded. Cause carries the loader's own error, so a surface can name the
-	// fault in whichever language it is speaking.
+	// ReasonContractUnreadable is a contract file that exists and was refused
+	// when yomihon started, so nothing reads it again until the process is
+	// started again. Cause carries the loader's own error, so a surface can name
+	// the fault in whichever language it is speaking.
 	ReasonContractUnreadable
+	// ReasonContractOutOfReach is a contract that loaded and whose file cannot
+	// be read just now. The next capture reads it again, so nothing has to be
+	// restarted. Cause carries the reader's error.
+	ReasonContractOutOfReach
 	// ReasonContractChanged is a declaration whose source bytes moved after
 	// yomihon read them. The latch holds until the process is started again,
 	// even if the bytes are put back, so the only thing a reader can do about it
@@ -54,6 +59,8 @@ func (r Reason) String() string {
 		return "unstated"
 	case ReasonContractUnreadable:
 		return "contract-unreadable"
+	case ReasonContractOutOfReach:
+		return "contract-out-of-reach"
 	case ReasonContractChanged:
 		return "contract-changed"
 	default:
@@ -140,17 +147,19 @@ func Ungoverned() Governance { return Governance{} }
 // sentence: a contract loads at startup, before any reader has asked for
 // anything, so only the surface knows which language to say it in.
 func Unreadable(err error) Governance {
-	return Governance{claim: unreadableClaim(err)}
+	return Governance{claim: unreadableClaim(ReasonContractUnreadable, err)}
 }
 
-// unreadableClaim is the outcome for a contract file that exists and could not
-// be read, wherever that is discovered: at load, or later when a capability
-// re-reads the bytes it was derived from. Both carry the reader's error so a
-// surface can name the fault in its own words.
-func unreadableClaim(err error) Claim {
+// outOfReachClaim is the outcome when the file a declaration was derived from
+// cannot be read again.
+func outOfReachClaim(err error) Claim {
+	return unreadableClaim(ReasonContractOutOfReach, err)
+}
+
+func unreadableClaim(reason Reason, err error) Claim {
 	return Claim{
 		outcome:    grantUnresolved,
-		reason:     ReasonContractUnreadable,
+		reason:     reason,
 		cause:      err,
 		diagnostic: unreadableDiagnostic(err),
 	}

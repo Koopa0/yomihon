@@ -195,8 +195,8 @@ func TestHealthShapeLineIsAbsentWithNoRowsToCount(t *testing.T) {
 		view HealthView
 	}{
 		{"nothing to report", HealthView{}},
-		{"citations could not be evaluated", HealthView{InstanceScopeUnknown: "the index was not built"}},
-		{"the vocabulary could not be read", HealthView{SchemaScopeUnknown: "the contract could not be read"}},
+		{"citations could not be evaluated", HealthView{InstanceScopeUnknown: Fault{Quoted: "the index was not built"}}},
+		{"the vocabulary could not be read", HealthView{SchemaScopeUnknown: Fault{Quoted: "the contract could not be read"}}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

@@ -516,14 +516,14 @@ func TestAnUnreadableContractSpeaksTheReadersLanguage(t *testing.T) {
 	}{
 		{
 			name:   "the default reader reads the default language",
-			want:   wording.ContractUnreadablePrefix.In(wording.ZhHant) + loaderFault,
-			absent: wording.ContractUnreadablePrefix.In(wording.En),
+			want:   wording.JoinGuide(wording.ContractUnreadable, wording.RestartOnceMended, wording.ZhHant),
+			absent: wording.ContractUnreadable.In(wording.En),
 		},
 		{
 			name:   "a reader who chose english reads english",
 			lang:   string(wording.En),
-			want:   wording.ContractUnreadablePrefix.In(wording.En) + loaderFault,
-			absent: wording.ContractUnreadablePrefix.In(wording.ZhHant),
+			want:   wording.JoinGuide(wording.ContractUnreadable, wording.RestartOnceMended, wording.En),
+			absent: wording.ContractUnreadable.In(wording.ZhHant),
 		},
 	}
 	for _, tt := range tests {

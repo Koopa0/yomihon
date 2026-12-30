@@ -194,7 +194,7 @@ func TestARulesFileWithAKeyNothingReadsIsRefusedNamingTheKey(t *testing.T) {
 		t.Fatalf("GET / status = %d, want %d", home.Code, http.StatusOK)
 	}
 	body := home.Body.String()
-	for _, want := range []string{`<html lang="en"`, "could not be read", "unknown keys", "unread_key"} {
+	for _, want := range []string{`<html lang="en"`, wording.ContractUnreadable.In(wording.En), "unknown keys", "unread_key"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the desk does not carry %q", want)
 		}

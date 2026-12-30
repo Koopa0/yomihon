@@ -57,15 +57,14 @@ type HealthView struct {
 	UnmappedConcepts []nav.NoteRef
 	EmptyBranches    []snapshot.HealthEmptyBranch
 	// InstanceScopeUnknown and SchemaScopeUnknown are why a group of the lists
-	// above could not be worked out, empty where it could: an empty list under
+	// above could not be worked out, unstated where it could: an empty list under
 	// a silent heading reads as "nothing found", which is a different and here
 	// a false statement. They are filled in different places because the facts
 	// are met in different places — which files are instances is settled while
 	// a generation is built, whether the vocabulary can be read is settled per
-	// request. Each carries the diagnostic of the claim that actually failed,
-	// never a sentence chosen in advance.
-	InstanceScopeUnknown string
-	SchemaScopeUnknown   string
+	// request.
+	InstanceScopeUnknown Fault
+	SchemaScopeUnknown   Fault
 	// LastComplete is when the folder was last read whole, which is not always
 	// when this page's generation was built: a reading that lost some sources
 	// carries the last copy of each. Empty means no whole read since startup.
@@ -145,8 +144,13 @@ templ Health(v HealthView, c layouts.Chrome) {
 						}
 						@healthCoverage(v, c)
 					} else {
-						@templ.Join(healthNotices(v.Notices), healthUnknown(wording.HealthInstanceScopeUnknown.In(c.Lang), v.InstanceScopeUnknown))
-						@healthUnknown(wording.HealthSchemaScopeUnknown.In(c.Lang), v.SchemaScopeUnknown)
+						@healthNotices(v.Notices)
+						if v.InstanceScopeUnknown == v.SchemaScopeUnknown {
+							@healthUnknown(wording.HealthScopesUnknown.In(c.Lang), v.SchemaScopeUnknown)
+						} else {
+							@healthUnknown(wording.HealthInstanceScopeUnknown.In(c.Lang), v.InstanceScopeUnknown)
+							@healthUnknown(wording.HealthSchemaScopeUnknown.In(c.Lang), v.SchemaScopeUnknown)
+						}
 						@healthFindings(v, c)
 					}
 				</article>
@@ -367,14 +371,14 @@ templ healthNotice(n FolderNotice) {
 }
 
 // healthUnknown states that a group of findings could not be worked out, and
-// why, rendering nothing where the group was evaluated. The reason is the
-// diagnostic of whatever claim failed, shown as written: rewording it would put
-// this page's guess in front of the account the contract gave.
-templ healthUnknown(title, reason string) {
-	if reason != "" {
+// why, rendering nothing where the group was evaluated.
+templ healthUnknown(title string, fault Fault) {
+	if fault.Stated() {
 		<section class="y-healthsection">
 			<h2 class="y-healthsection__title">{ title }</h2>
-			<p class="y-healthsection__lede">{ reason }</p>
+			<p class="y-healthsection__lede">
+				@faultWords(fault)
+			</p>
 		</section>
 	}
 }

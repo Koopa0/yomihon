@@ -571,7 +571,7 @@ func (v *HealthView) clean() bool {
 		len(v.Collisions) == 0 && len(v.Blocked) == 0 && len(v.Skipped) == 0 &&
 		len(v.FrontmatterUnreadable) == 0 && len(v.SchemaFaults) == 0 &&
 		len(v.Notices) == 0 &&
-		v.InstanceScopeUnknown == "" && v.SchemaScopeUnknown == ""
+		!v.InstanceScopeUnknown.Stated() && !v.SchemaScopeUnknown.Stated()
 }
 
 // blockedLede states what the blocked list means for the reader.

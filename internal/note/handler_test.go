@@ -261,9 +261,9 @@ func TestShowUsesOneAuthorityViewAndClosesTheNextRequestAfterDrift(t *testing.T)
 	if code != http.StatusOK {
 		t.Fatalf("second GET lesson status = %d, want 200", code)
 	}
-	const diagnostic = "vault artifact policy source changed after startup; instance projections disabled until restart"
+	diagnostic := wording.JoinGuide(wording.ContractChanged, wording.RestartYomihon, wording.ZhHant)
 	if !strings.Contains(page, diagnostic) {
-		t.Error("next reading request is missing the latched authority diagnostic")
+		t.Error("next reading request does not say to restart")
 	}
 	for _, leaked := range []string{
 		`data-tts=`,
@@ -339,9 +339,9 @@ func TestShowClosesInstanceProjectionsForEitherAuthorityCaptureOrder(t *testing.
 			if code != http.StatusOK {
 				t.Fatalf("GET lesson status = %d, want 200", code)
 			}
-			const diagnostic = "vault artifact policy source changed after startup; instance projections disabled until restart"
+			diagnostic := wording.JoinGuide(wording.ContractChanged, wording.RestartYomihon, wording.ZhHant)
 			if !strings.Contains(page, diagnostic) {
-				t.Error("reading page is missing the authority diagnostic")
+				t.Error("reading page does not say to restart")
 			}
 			for _, leaked := range []string{
 				`data-tts=`,
@@ -1601,7 +1601,7 @@ body
 	if code != http.StatusOK {
 		t.Fatalf("second GET /folders status = %d, want 200", code)
 	}
-	const diagnostic = "vault artifact policy source changed after startup; instance projections disabled until restart"
+	diagnostic := wording.JoinGuide(wording.ContractChanged, wording.RestartYomihon, wording.ZhHant)
 	page := html.UnescapeString(body)
 	assertCauseStatedOnce(t, page, diagnostic)
 	// The folder listing still offers the way down to the note: ordinary

@@ -7,6 +7,20 @@ templ browserDiagnostic(summary, detail string) {
 	<span>{ summary }</span>
 	if detail != "" {
 		<span aria-hidden="true">— </span>
-		<code class="y-diagdetail" lang="en">{ detail }</code>
+		@quotedDiagnostic(detail)
+	}
+}
+
+templ quotedDiagnostic(detail string) {
+	<code class="y-diagdetail" lang="en">{ detail }</code>
+}
+
+// faultWords says why something is withheld. A cause the dictionary has no
+// words for is quoted alone.
+templ faultWords(f Fault) {
+	if f.Said != "" {
+		@browserDiagnostic(f.Said, f.Quoted)
+	} else {
+		@quotedDiagnostic(f.Quoted)
 	}
 }

@@ -81,7 +81,7 @@ func (p ArtifactPolicy) ValidateSource() ArtifactPolicy {
 	if err != nil {
 		return ArtifactPolicy{state: &artifactPolicyState{
 			nonInstanceDirs: p.state.nonInstanceDirs,
-			claim:           unreadableClaim(err),
+			claim:           outOfReachClaim(err),
 		}}
 	}
 	if !same {

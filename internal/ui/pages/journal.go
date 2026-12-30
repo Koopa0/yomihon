@@ -163,7 +163,7 @@ type JournalView struct {
 	Count   string
 	Title   string
 	Lede    string
-	Fault   string
+	Fault   Fault
 	Grid    MonthGrid
 	Entries Shelf
 	Undated Shelf
@@ -198,7 +198,7 @@ func NewJournalIndex(entries []nav.JournalEntry, month Month, closure nav.Closur
 			Rows:  journalRows(undated, lang, articleLang),
 		},
 	}
-	view.Fault = closure.Diagnostic()
+	view.Fault = FaultOf(lang, closure.Claim())
 	withholdJournal(&view, closure)
 	return view
 }

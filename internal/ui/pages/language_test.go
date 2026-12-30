@@ -132,9 +132,9 @@ func TestBrowserCopyUsesTraditionalChinese(t *testing.T) {
 		{
 			name: "search",
 			render: func(buf *bytes.Buffer) error {
-				return SearchResults(SearchView{Query: "needle", Diagnostic: "technical diagnostic"}, wording.ZhHant).Render(t.Context(), buf)
+				return SearchResults(SearchView{Query: "needle", Unavailable: wording.MetadataSearchUnavailable.In(wording.ZhHant), Fault: Fault{Quoted: "technical diagnostic"}}, wording.ZhHant).Render(t.Context(), buf)
 			},
-			want:      []string{"依欄位篩選目前無法使用", "狀態與類型資料目前無法使用", `lang="en"`},
+			want:      []string{"依欄位篩選目前無法使用", `lang="en"`},
 			forbidden: []string{"Metadata search unavailable", "Search is temporarily unavailable"},
 		},
 		{

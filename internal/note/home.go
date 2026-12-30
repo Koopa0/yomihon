@@ -6,14 +6,12 @@ import (
 	"fmt"
 	"net/http"
 	"path"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/koopa0/yomihon/internal/mark"
 	"github.com/koopa0/yomihon/internal/nav"
 	"github.com/koopa0/yomihon/internal/origin"
-	"github.com/koopa0/yomihon/internal/schema"
 	"github.com/koopa0/yomihon/internal/snapshot"
 	"github.com/koopa0/yomihon/internal/ui/layouts"
 	"github.com/koopa0/yomihon/internal/ui/pages"
@@ -55,16 +53,11 @@ func (h *Handler) home(w http.ResponseWriter, r *http.Request) {
 	//
 	// The rail no longer carries this on every page, because the rail is now
 	// the book being read, which makes this the only place it is said.
-	//
-	// One cause is not quoted: a contract that changed after yomihon read it is
-	// said in the reader's own words, once, whichever of the three carries it.
-	fault, restart := statedAsFaults(lang,
-		faultCause{authority.Diagnostic(), authority.Claim().Reason()},
-		faultCause{visibleNav.NavigationClosure().Diagnostic(), visibleNav.NavigationClosure().Reason()},
-		faultCause{visibleNav.ArtifactClosure().Diagnostic(), visibleNav.ArtifactClosure().Reason()},
+	fault := pages.FaultOf(lang,
+		authority.Claim(),
+		visibleNav.NavigationClosure().Claim(),
+		visibleNav.ArtifactClosure().Claim(),
 	)
-	privacy := snap.PrivacyPolicy().Claim()
-	privacyFault, privacyRestart := statedAsFaults(lang, faultCause{privacy.Diagnostic(), privacy.Reason()})
 	kept, hasMark := h.sources.Bookmark()
 	keptRow := continueRow(&kept, hasMark, snap, visibleNav, lang)
 	keptRow.Endpoint = h.sources.MarkAddress
@@ -75,10 +68,8 @@ func (h *Handler) home(w http.ResponseWriter, r *http.Request) {
 		VaultName:      visible.Vault.Name,
 		VaultPath:      vault.Tilde(h.sources.Source.Name()),
 		Fault:          fault,
-		Restart:        restart,
 		Marks:          h.newestMarks(snap, authority, lang),
-		PrivacyFault:   privacyFault,
-		PrivacyRestart: privacyRestart,
+		PrivacyFault:   pages.FaultOf(lang, snap.PrivacyPolicy().Claim()),
 		Degraded:       degradedNotice(&fresh, lang),
 		DegradedDetail: blockedDetail(fresh.Blocked),
 		Notices:        folderNotices(fresh.Root, lang),
@@ -175,54 +166,4 @@ func blockedDetail(blocked []snapshot.BlockedSource) string {
 		parts = append(parts, source.Path+": "+source.Reason)
 	}
 	return strings.Join(parts, "; ")
-}
-
-// statedOnce joins the distinct reasons a page withheld something, in the order
-// they were given, dropping the empty ones.
-//
-// A single cause usually closes several projections — a contract that cannot be
-// read closes the distribution and the study paths alike — and printing its
-// sentence once per empty block is what buried the reader's own content. A
-// rejected navigation declaration closes the courses and the maps, and its
-// sentence is a different one, so a page that carries only the write
-// authority's reason empties a block without ever saying why.
-//
-// Which causes a page passes here is settled by one rule: a page states the
-// reasons that could empty or degrade something it actually draws, and no
-// others. A reason for a projection the page never shows is a fault the reader
-// is asked to hold against a page that has nothing to do with it. The desk is
-// the one page that states several, because it draws all four ways in at once,
-// and what it states is the union of what those four pages state.
-func statedOnce(causes ...string) string {
-	distinct := make([]string, 0, len(causes))
-	for _, cause := range causes {
-		if cause == "" || slices.Contains(distinct, cause) {
-			continue
-		}
-		distinct = append(distinct, cause)
-	}
-	return strings.Join(distinct, "; ")
-}
-
-// faultCause is one reason a page withheld something: the operator's sentence
-// for it, and the reason behind that sentence, which is the value a page
-// branches on when the dictionary has words of its own for the cause.
-type faultCause struct {
-	diagnostic string
-	reason     schema.Reason
-}
-
-// statedAsFaults is statedOnce for causes that may have words of their own.
-// Each cause is divided by pages.FaultOf, the one place that decides which are
-// said in the reader's language and which are quoted; the quoted ones are
-// stated once as statedOnce states them, and the reader's sentence is returned
-// once however many of the causes carry it.
-func statedAsFaults(lang wording.Lang, causes ...faultCause) (quoted, said string) {
-	quotes := make([]string, 0, len(causes))
-	for _, c := range causes {
-		q, s := pages.FaultOf(c.diagnostic, c.reason, lang)
-		quotes = append(quotes, q)
-		said = cmp.Or(said, s)
-	}
-	return statedOnce(quotes...), said
 }

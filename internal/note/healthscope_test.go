@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/koopa0/yomihon/internal/schema"
+	"github.com/koopa0/yomihon/internal/wording"
 )
 
 // scopeVault holds a template carrying a placeholder citation and one ordinary
@@ -48,7 +49,7 @@ func TestHealthSaysWhenItCouldNotEvaluate(t *testing.T) {
 		if strings.Contains(page, "PLACEHOLDER-SLOT") {
 			t.Error("a template's placeholder is reported as a citation someone owes")
 		}
-		if strings.Contains(page, "無法評估") {
+		if strings.Contains(page, wording.HealthInstanceScopeUnknown.In(wording.ZhHant)) || strings.Contains(page, wording.HealthScopesUnknown.In(wording.ZhHant)) {
 			t.Error("the page says it could not evaluate while holding a contract it read")
 		}
 	})
@@ -63,10 +64,10 @@ func TestHealthSaysWhenItCouldNotEvaluate(t *testing.T) {
 		if strings.Contains(page, "PLACEHOLDER-SLOT") {
 			t.Error("the placeholder is still reported, so the page is answering from a scope it does not know")
 		}
-		if !strings.Contains(page, "引用與沒人引用的筆記無法評估") {
+		if !strings.Contains(page, wording.HealthScopesUnknown.In(wording.ZhHant)) {
 			t.Error("the page does not say the citation lists could not be evaluated")
 		}
-		if strings.Contains(page, "yomihon check") {
+		if strings.Contains(page, wording.HealthAllClear.In(wording.ZhHant)) {
 			t.Error("the page says the folder has nothing to answer for while unable to evaluate it")
 		}
 	})
@@ -82,8 +83,32 @@ func TestHealthSaysWhenItCouldNotEvaluate(t *testing.T) {
 		if !strings.Contains(page, "PLACEHOLDER-SLOT") {
 			t.Error("the placeholder is withheld, so an undeclared exclusion was treated as one that failed")
 		}
-		if strings.Contains(page, "無法評估") {
+		if strings.Contains(page, wording.HealthInstanceScopeUnknown.In(wording.ZhHant)) || strings.Contains(page, wording.HealthScopesUnknown.In(wording.ZhHant)) {
 			t.Error("a folder that declared nothing is told its lists could not be evaluated")
+		}
+	})
+
+	// A rules file is read once, at start. One added since is in the folder and
+	// was held against nothing, so the page may not say the frontmatter is fine.
+	t.Run("a rules file that arrived after yomihon started", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		for rel, body := range map[string]string{"A.md": "[[B]]\n", "B.md": "[[A]]\n", schema.ContractRelPath: "# rules\n"} {
+			full := filepath.Join(root, filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
+				t.Fatalf("mkdir %s: %v", rel, err)
+			}
+			if err := os.WriteFile(full, []byte(body), 0o600); err != nil {
+				t.Fatalf("write %s: %v", rel, err)
+			}
+		}
+		srv := newServerWithGovernance(t, root, nil, schema.Ungoverned())
+		_, page := get(t, srv.Client(), srv.URL+"/health")
+		if want := wording.JoinGuide(wording.IndexContractUnloaded, wording.RestartYomihon, wording.ZhHant); !strings.Contains(page, want) {
+			t.Errorf("the page does not say %q", want)
+		}
+		if strings.Contains(page, wording.HealthAllClear.In(wording.ZhHant)) {
+			t.Error("the page says the frontmatter was checked, against rules nothing has read")
 		}
 	})
 }
@@ -103,7 +128,7 @@ func TestHealthNamesTheClaimThatActuallyFailed(t *testing.T) {
 	if !strings.Contains(page, `templates contains &#34;../outside&#34;`) && !strings.Contains(page, `templates contains "../outside"`) {
 		t.Error("the page does not name what actually failed")
 	}
-	if strings.Contains(page, "無法讀取") {
+	if strings.Contains(page, wording.ContractUnreadable.In(wording.ZhHant)) {
 		t.Error("the page says the contract could not be read, about a contract it read")
 	}
 }

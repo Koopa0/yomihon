@@ -484,11 +484,10 @@ func branchKey(mapRelPath string, headings []string) string {
 }
 
 // CapabilityFault is one closed navigation projection stated in the rail: what
-// is unavailable, in the reader's language, and the detail written by whoever
-// refused. Detail is empty where the refusal has no sentence of its own.
+// is unavailable, and why.
 type CapabilityFault struct {
 	Summary string
-	Detail  string
+	Fault   Fault
 }
 
 // ModelCapabilityFaults is the shared closure logic for any rail that carries
@@ -497,23 +496,19 @@ func ModelCapabilityFaults(model *nav.Model, lang wording.Lang) []CapabilityFaul
 	if model == nil {
 		return nil
 	}
-	navigation := model.NavigationClosure()
-	artifact := model.ArtifactClosure()
-	switch {
-	case navigation.Closed() && artifact.Closed() && navigation.Diagnostic() == artifact.Diagnostic():
-		return []CapabilityFault{{Summary: wording.CoursesMapsAndArtifactsUnavailable.In(lang), Detail: navigation.Diagnostic()}}
-	case navigation.Closed() && artifact.Closed():
-		return []CapabilityFault{
-			{Summary: wording.CoursesAndMapsUnavailable.In(lang), Detail: navigation.Diagnostic()},
-			{Summary: wording.ArtifactsUnavailable.In(lang), Detail: artifact.Diagnostic()},
-		}
-	case navigation.Closed():
-		return []CapabilityFault{{Summary: wording.CoursesAndMapsUnavailable.In(lang), Detail: navigation.Diagnostic()}}
-	case artifact.Closed():
-		return []CapabilityFault{{Summary: wording.ArtifactsUnavailable.In(lang), Detail: artifact.Diagnostic()}}
-	default:
-		return nil
+	navigation := FaultOf(lang, model.NavigationClosure().Claim())
+	artifact := FaultOf(lang, model.ArtifactClosure().Claim())
+	if navigation == artifact && navigation.Stated() {
+		return []CapabilityFault{{Summary: wording.CoursesMapsAndArtifactsUnavailable.In(lang), Fault: navigation}}
 	}
+	var faults []CapabilityFault
+	if navigation.Stated() {
+		faults = append(faults, CapabilityFault{Summary: wording.CoursesAndMapsUnavailable.In(lang), Fault: navigation})
+	}
+	if artifact.Stated() {
+		faults = append(faults, CapabilityFault{Summary: wording.ArtifactsUnavailable.In(lang), Fault: artifact})
+	}
+	return faults
 }
 
 // Foot is the way onward the foot of an article offers: the notes either side

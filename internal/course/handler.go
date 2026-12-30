@@ -14,7 +14,6 @@ import (
 	"github.com/koopa0/yomihon/internal/nav"
 	"github.com/koopa0/yomihon/internal/origin"
 	"github.com/koopa0/yomihon/internal/render"
-	"github.com/koopa0/yomihon/internal/schema"
 	"github.com/koopa0/yomihon/internal/snapshot"
 	"github.com/koopa0/yomihon/internal/ui/layouts"
 	"github.com/koopa0/yomihon/internal/ui/pages"
@@ -135,20 +134,17 @@ func (h *Handler) show(w http.ResponseWriter, r *http.Request) {
 }
 
 // refuseCourse answers a request for a course the navigation model does not
-// hold. Two causes empty the model of a course the reader was just reading, and
-// only one of them is an address that names nothing: a contract whose bytes
-// changed after yomihon read it stops yomihon projecting any course until it is
-// started again, and a 404 that suggests a mistyped address sends the author
-// who has just edited the contract looking in the wrong place. That cause is
-// read from the closure's reason, never from its words, and says to restart.
+// hold. The model holds none while the rules that name the courses cannot be
+// used, and then the address may be right: the page says what is wrong with the
+// rules file instead of a 404 that suggests a mistyped address.
 //
 // face names the route for the log line a failed write leaves behind, and rel
 // is the course name the reader asked for, as the log has always recorded it.
 func (h *Handler) refuseCourse(w http.ResponseWriter, r *http.Request, shell *nav.Shell, lang wording.Lang, face, rel string) {
-	if shell.Nav.DeclaredClosure().Reason() == schema.ReasonContractChanged {
-		chrome := layouts.ChromeFromRequest(r, wording.ContractChangedTitle.In(lang))
-		if err := pages.WriteContractChanged(r.Context(), w, chrome); err != nil {
-			h.log.Log(r.Context(), origin.WriteFailureLevel(r, err), "write "+face+" contract-changed page", "path", rel, "error", err)
+	if closure := shell.Nav.DeclaredClosure(); closure.Closed() {
+		chrome := layouts.ChromeFromRequest(r, wording.CoursesClosedTitle.In(lang))
+		if err := pages.WriteCoursesClosed(r.Context(), w, pages.FaultOf(lang, closure.Claim()), chrome); err != nil {
+			h.log.Log(r.Context(), origin.WriteFailureLevel(r, err), "write "+face+" courses-closed page", "path", rel, "error", err)
 		}
 		return
 	}

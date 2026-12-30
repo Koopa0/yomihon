@@ -22,9 +22,9 @@ type Health struct {
 	NavigationFaults []nav.CoreFault
 
 	// InstanceScopeUnknown is why the citation and island lists could not be
-	// worked out, and empty when they could: the artifact policy this
+	// worked out, and trustworthy when they could: the artifact policy this
 	// generation was handed was declared and could not be honoured.
-	InstanceScopeUnknown string
+	InstanceScopeUnknown schema.Claim
 
 	// Unwritten are citations to names no file carries and nothing tracks as
 	// owed. A name the vault has planned, or a link under a gap heading, is
@@ -194,7 +194,7 @@ func newHealth(notes []*vault.Note, links map[string]cited, idx *graph.Index, pl
 	// scope looks exactly like a real one. A vault that declared nothing is a
 	// different case and keeps its answers.
 	if !policy.Trustworthy() {
-		h.InstanceScopeUnknown = policy.Diagnostic()
+		h.InstanceScopeUnknown = policy.Claim()
 		h.Collisions = collisions(idx, links)
 		sortHealth(&h)
 		return h

@@ -19,8 +19,8 @@ const titleLead = 14
 // panelView is the answer as a field shows it: up to six notes, the folders
 // whose names match, and the way to every note the query has.
 func panelView(snap *RequestSnapshot, a *answer, q string, lang wording.Lang) pages.SearchPanelView {
-	view := pages.SearchPanelView{Query: strings.TrimSpace(q), Total: a.found.Total, Diagnostic: a.diagnostic != ""}
-	if view.Query == "" || view.Diagnostic {
+	view := pages.SearchPanelView{Query: strings.TrimSpace(q), Total: a.found.Total, Unavailable: a.unavailable}
+	if view.Query == "" || view.Unavailable != "" {
 		return view
 	}
 	view.AllHref = pages.SearchState{Query: q}.Address()

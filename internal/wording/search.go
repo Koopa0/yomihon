@@ -27,7 +27,6 @@ func SearchTitleFor(lang Lang, query string) string {
 // What the results say about their own limits.
 var (
 	MetadataSearchUnavailable = both("依欄位篩選目前無法使用。", "Filtering by field is unavailable right now.")
-	GovernanceUnavailable     = both("狀態與類型資料目前無法使用。", "Status and type data are unavailable right now.")
 )
 
 // The empty result, and the way back out of it.

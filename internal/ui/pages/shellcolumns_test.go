@@ -30,7 +30,7 @@ func TestTwoColumnShellsUseOnlyTheirDeclaredColumns(t *testing.T) {
 		page     func(layouts.Chrome) templ.Component
 		children []string
 	}{
-		{"contractchanged.templ", ContractChanged, []string{"main"}},
+		{"coursesclosed.templ", func(c layouts.Chrome) templ.Component { return CoursesClosed(Fault{}, c) }, []string{"main"}},
 		{"folder.templ", func(c layouts.Chrome) templ.Component {
 			return Folder(with(recordedFolderView(model), func(v *FolderView) { v.Sidebar = NewLibrarySidebar(recordedShell(model), LibraryNone, "Writing") }), c)
 		}, []string{"left", "main"}},

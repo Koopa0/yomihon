@@ -14,8 +14,8 @@ templ JournalIndex(v JournalView, c layouts.Chrome) {
 			<main id="_y-main" tabindex="-1" class="y-main y-deskmain" data-index={ journalMode }>
 				<div class="y-home">
 					@indexHead(v.Count, v.Title, v.Lede, c.Lang)
-					if v.Fault != "" {
-						@indexFault(v.Fault, "", c)
+					if v.Fault.Stated() {
+						@indexFault(v.Fault, c)
 					} else {
 						@monthCalendar(v.Grid)
 						if len(v.Entries.Rows) == 0 && v.Entries.Empty != "" {

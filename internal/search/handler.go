@@ -4,7 +4,6 @@
 package search
 
 import (
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -79,15 +78,16 @@ func (h *Handler) search(w http.ResponseWriter, r *http.Request) {
 }
 
 // answer is what one query came to: how it was read, what the index found,
-// the sentence to show in its place when the index could not answer, and the
-// terms the hits matched. It belongs to one request — query builds it,
+// what to say in its place when the index could not answer, and the terms the
+// hits matched. It belongs to one request — query builds it,
 // answerView reads it, and nothing keeps it. It travels by pointer for its
 // size, not so anyone can change it.
 type answer struct {
-	parsed     *lexical.Query
-	found      lexical.Answer
-	diagnostic string
-	tokens     []string
+	parsed      *lexical.Query
+	found       lexical.Answer
+	unavailable string
+	fault       pages.Fault
+	tokens      []string
 }
 
 // answerView is everything the page says about one query: the notes laid out
@@ -105,12 +105,13 @@ func answerView(snap *RequestSnapshot, a *answer, st pages.SearchState, lang wor
 		Query:             q,
 		Results:           viewResults(laid[:shown], a.tokens, snap.Roles, lang),
 		Total:             len(nar.results),
-		Diagnostic:        a.diagnostic,
+		Unavailable:       a.unavailable,
+		Fault:             a.fault,
 		Sort:              sortChoices(st, lang),
 		Kinds:             nar.kinds,
 		Locations:         nar.locations,
 		Shown:             shown,
-		StepBacks:         stepBackViews(snap.Index, q, a.found.Results, a.diagnostic),
+		StepBacks:         stepBackViews(snap.Index, q, a.found.Results, a.unavailable),
 		UnknownFilterKeys: a.parsed.UnknownFilterKeys(),
 		FilterKeys:        lexical.FilterKeys(),
 	}
@@ -125,7 +126,7 @@ func answerView(snap *RequestSnapshot, a *answer, st pages.SearchState, lang wor
 		more.Shown = shown + pages.SearchStep
 		view.More = pages.SearchMore{Count: min(pages.SearchStep, len(laid)-shown), Href: more.Address()}
 	}
-	if a.found.Total == 0 && a.diagnostic == "" {
+	if a.found.Total == 0 && a.unavailable == "" {
 		view.LiteralOperators = a.parsed.LiteralOperatorTerms()
 		for _, s := range snap.Index.FolderSuggestions(q) {
 			view.FolderSuggestions = append(view.FolderSuggestions, pages.SearchStepBack{Query: s.Query, Count: s.Count})
@@ -202,33 +203,20 @@ const panelNotes = 6
 func (h *Handler) query(idx *lexical.Index, q string, lang wording.Lang, ask func(*lexical.Index, *lexical.Query) (lexical.Answer, error)) *answer {
 	parsed := lexical.Parse(q)
 	found, err := ask(idx, parsed)
-	if errors.Is(err, lexical.ErrMetadataUnavailable) {
-		return &answer{parsed: parsed, diagnostic: unavailableSentence(err, lang)}
+	if claim, ok := lexical.MetadataClaim(err); ok {
+		return &answer{parsed: parsed, unavailable: wording.MetadataSearchUnavailable.In(lang), fault: pages.FaultOf(lang, claim)}
 	}
 	if err != nil {
 		h.logQueryError("search query", q, err)
-		return &answer{parsed: parsed, diagnostic: wording.SearchUnavailable.In(lang)}
+		return &answer{parsed: parsed, unavailable: wording.SearchUnavailable.In(lang)}
 	}
 	return &answer{parsed: parsed, found: found, tokens: parsed.Tokens()}
 }
 
-// unavailableSentence says why a metadata query could not be answered, in this
-// reader's language. Every other rejection already carries an operator's line.
-func unavailableSentence(err error, lang wording.Lang) string {
-	claim, ok := lexical.MetadataClaim(err)
-	if !ok || claim.Reason() != schema.ReasonContractUnreadable {
-		return err.Error()
-	}
-	if cause := claim.Cause(); cause != nil {
-		return wording.ContractUnreadablePrefix.In(lang) + cause.Error()
-	}
-	return wording.ContractUnreadable.In(lang)
-}
-
 // stepBackViews computes the loosened offers for an empty answer, and nothing
 // for any other page state.
-func stepBackViews(idx *lexical.Index, q string, results []lexical.Result, diagnostic string) []pages.SearchStepBack {
-	if len(results) > 0 || diagnostic != "" || strings.TrimSpace(q) == "" {
+func stepBackViews(idx *lexical.Index, q string, results []lexical.Result, unavailable string) []pages.SearchStepBack {
+	if len(results) > 0 || unavailable != "" || strings.TrimSpace(q) == "" {
 		return nil
 	}
 	steps := idx.StepBacks(q)

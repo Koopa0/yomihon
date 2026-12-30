@@ -189,7 +189,7 @@ func (p PrivacyPolicy) revalidateAbsence() PrivacyPolicy {
 		return p
 	case errors.Is(err, fs.ErrNotExist):
 	default:
-		return PrivacyPolicy{state: &privacyPolicyState{claim: unreadableClaim(err)}}
+		return PrivacyPolicy{state: &privacyPolicyState{claim: outOfReachClaim(err)}}
 	}
 	held, watchErr := p.state.absence.Watched()
 	switch {
@@ -197,7 +197,7 @@ func (p PrivacyPolicy) revalidateAbsence() PrivacyPolicy {
 		p.state.nearby.Store(&held)
 		p.state.stale.Store(true)
 	case watchErr != nil:
-		return PrivacyPolicy{state: &privacyPolicyState{claim: unreadableClaim(watchErr)}}
+		return PrivacyPolicy{state: &privacyPolicyState{claim: outOfReachClaim(watchErr)}}
 	}
 	return p
 }
@@ -217,7 +217,7 @@ func (p PrivacyPolicy) ValidateSource() PrivacyPolicy {
 	}
 	same, err := p.state.source.reread()
 	if err != nil {
-		return PrivacyPolicy{state: &privacyPolicyState{claim: unreadableClaim(err)}}
+		return PrivacyPolicy{state: &privacyPolicyState{claim: outOfReachClaim(err)}}
 	}
 	if !same {
 		p.state.stale.Store(true)

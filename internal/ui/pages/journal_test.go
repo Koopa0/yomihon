@@ -393,7 +393,7 @@ func TestWithheldJournalClaimsNothingAboutTheMonth(t *testing.T) {
 
 	closure := nav.Close(schema.Rejected("invalid journal directory"))
 	view := NewJournalIndex(nil, julyMonth(t), closure, wording.En, nil)
-	if view.Fault == "" {
+	if !view.Fault.Stated() {
 		t.Error("a withheld journal states no reason")
 	}
 	if view.Count != "" {

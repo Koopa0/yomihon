@@ -118,39 +118,42 @@ var (
 	HealthEmptyBranchesTitle    = both("沒有筆記的索引分支", "Index branches with no notes")
 )
 
-// ContractUnreadable is the one loud sentence for a vault whose contract file
-// exists and could not be loaded: without it, a folder with a broken contract
-// is indistinguishable from a folder with none.
+// What a page says of a rules file that could not be read, before the reader's
+// own error, which it quotes. ContractUnreadable is a file refused when yomihon
+// started, and RestartOnceMended follows it. ContractOutOfReach is one that was
+// read then and cannot be read just now; it is read again for the next page, so
+// no step follows it.
 var (
-	ContractUnreadable       = both("規則檔無法讀取，這個書庫的結構與隱私規則沒有套用。", "The rules file could not be read; its rules for structure and privacy are not applied.")
-	ContractUnreadablePrefix = both("規則檔無法讀取：", "The rules file could not be read: ")
+	ContractUnreadable = both("規則檔讀不進來。", "The rules file cannot be read.")
+	ContractOutOfReach = both("現在讀不到規則檔。", "The rules file cannot be read just now.")
 )
 
 // ContractChanged is what a reader is told when the contract's bytes moved
 // after yomihon read it. yomihon reads the contract once, when it starts, and
 // stops using one it can no longer vouch for until it is started again — even
 // if the bytes are put back. The sentence names the cause; the step that
-// follows is RestartYomihon, which a page joins to it with JoinGuide. Kicker and
-// title are for the page that stands where a course was.
+// follows is RestartYomihon, which a page joins to it with JoinGuide.
 var (
 	ContractChanged = both(
 		"規則檔在 yomihon 啟動之後被改過，依規則而來的內容先停用了。",
 		"The rules file changed after yomihon started, so what depends on it is switched off.",
 	)
-	ContractChangedKicker = both("需要重新啟動", "Restart needed")
-	ContractChangedTitle  = both("規則檔已變動", "The rules file changed")
 )
 
-// The two headings for groups of findings that could not be worked out. Each
+// The headings for groups of findings that could not be worked out, the last
+// for when one cause closed both. Each
 // sits above the reason the failing declaration gave, so the heading says what
 // is missing and the sentence under it says why.
 var (
 	HealthInstanceScopeUnknown = both(
-		"引用與沒人引用的筆記無法評估",
-		"Citations and uncited notes could not be evaluated")
+		"連結和沒人引用的筆記無法檢查",
+		"Links and notes nobody cites could not be checked")
 	HealthSchemaScopeUnknown = both(
-		"schema 相關的檢查無法評估",
-		"The schema checks could not be evaluated")
+		"frontmatter 無法依規則檔檢查",
+		"Frontmatter could not be checked against the rules file")
+	HealthScopesUnknown = both(
+		"連結、沒人引用的筆記和 frontmatter 都無法檢查",
+		"Links, notes nobody cites and frontmatter could not be checked")
 )
 
 // HealthRangeFmt is what a divided findings table says under its own shape:

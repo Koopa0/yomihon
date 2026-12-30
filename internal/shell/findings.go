@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/koopa0/yomihon/internal/nav"
+	"github.com/koopa0/yomihon/internal/schema"
 	"github.com/koopa0/yomihon/internal/snapshot"
 )
 
@@ -43,8 +44,8 @@ type Findings struct {
 	UnmappedConcepts []nav.NoteRef
 	EmptyBranches    []snapshot.HealthEmptyBranch
 	// InstanceScopeUnknown is why the citation and island lists could not be
-	// worked out, empty where they could.
-	InstanceScopeUnknown string
+	// worked out, trustworthy where they could.
+	InstanceScopeUnknown schema.Claim
 	// LastComplete is when the folder was last read whole, zero when no whole
 	// read has happened since start-up.
 	LastComplete time.Time
