@@ -145,6 +145,9 @@ func (s *Store) Add(root string, start int, at time.Time) (entry Entry, added bo
 	if notApart := s.configDir.Classify(root); notApart != nil {
 		return Entry{}, false, notApart
 	}
+	if pathErr := validPath(resolved); pathErr != nil {
+		return Entry{}, false, pathErr
+	}
 	id := confdir.VaultID(resolved)
 
 	s.mu.Lock()
@@ -167,7 +170,7 @@ func (s *Store) Add(root string, start int, at time.Time) (entry Entry, added bo
 		if portErr != nil {
 			return nil, false, portErr
 		}
-		entry = Entry{ID: id, Path: resolved, Name: cleanName("", resolved), LastRead: at, Port: port}
+		entry = Entry{ID: id, Path: resolved, Name: folderName(resolved), LastRead: at, Port: port}
 		added = true
 		return append(list, entry), true, nil
 	})
@@ -187,7 +190,7 @@ func (s *Store) Add(root string, start int, at time.Time) (entry Entry, added bo
 // less than a minute ago, so a page load costs no file access. An empty name
 // leaves the name as it is. It reports whether anything was written.
 func (s *Store) Touch(id, name string, at time.Time) (written bool, err error) {
-	name = cleanName(name, "")
+	name = cleanName(name)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -3,6 +3,7 @@ package vaults
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -255,6 +256,19 @@ func TestTheListIsOrderedByLastReadWithTheLatestFirst(t *testing.T) {
 	}
 }
 
+// A date in a hand-edited list can be one that has no count of nanoseconds.
+func TestAVaultReadCenturiesAgoIsOrderedByItsDate(t *testing.T) {
+	t.Parallel()
+	year := func(y int) Entry { return Entry{LastRead: time.Date(y, 1, 1, 0, 0, 0, 0, time.UTC)} }
+	var got []int
+	for _, e := range recentFirst([]Entry{year(1600), year(2026), year(2400), {}, year(1700)}) {
+		got = append(got, e.LastRead.Year())
+	}
+	if want := []int{2400, 2026, 1700, 1600, 1}; !slices.Equal(got, want) {
+		t.Errorf("order = %v, want %v", got, want)
+	}
+}
+
 // A last-read time that could not be written is written by the next page,
 // and not answered from memory as though it had been.
 func TestALastReadThatWasNotWrittenIsWrittenNextTime(t *testing.T) {
@@ -340,16 +354,75 @@ func TestANameIsKeptAsOneLineOfValidTextThatIsNotTooLong(t *testing.T) {
 		{"bad\xffbytes", "bad�bytes"},
 		{"", ""},
 	} {
-		if got := cleanName(tt.in, ""); got != tt.want {
+		if got := cleanName(tt.in); got != tt.want {
 			t.Errorf("cleanName(%q) = %q, want %q", tt.in, got, tt.want)
 		}
 	}
-	long := cleanName(strings.Repeat("字", 500), "")
+	long := cleanName(strings.Repeat("字", 500))
 	if len(long) > maxNameBytes || len([]rune(long)) == 0 {
 		t.Errorf("a long name is %d bytes, want 1..%d", len(long), maxNameBytes)
 	}
-	if got := cleanName("", "/vaults/notes"); got != "notes" {
-		t.Errorf("an empty name with a path = %q, want the folder's name", got)
+}
+
+// Whatever a folder is called, adding it puts an entry in the list that the next
+// read of the list keeps.
+func TestAFolderWhateverItsNameIsStillInTheListWhenItIsReadBack(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not keep these names")
+	}
+	for name, want := range map[string]string{
+		"My  Notes": "My Notes",
+		"My\tNotes": "My Notes",
+		" Notes":    "Notes",
+		"Notes ":    "Notes",
+		"   ":       `" "`,
+		"\t":        `"\t"`,
+	} {
+		s, _ := storeIn(t, t.TempDir(), nil)
+		added := mustAdd(t, s, folder(t, name))
+		list, err := s.List()
+		if err != nil || len(list) != 1 || list[0].ID != added.ID {
+			t.Errorf("after adding a folder called %q the list reads %+v, %v; want it", name, list, err)
+			continue
+		}
+		if list[0].Name != want {
+			t.Errorf("a folder called %q is listed as %q, want %q", name, list[0].Name, want)
+		}
+	}
+}
+
+// A folder the list could not read back is refused, and not written down.
+func TestAFolderWhosePathCannotBeWrittenDownIsNotAdded(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows writes the name down as valid text")
+	}
+	dir := t.TempDir() + string(filepath.Separator) + "caf\xe9"
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Skipf("this filesystem does not keep a name that is not UTF-8: %v", err)
+	}
+	s, _ := storeIn(t, t.TempDir(), nil)
+	if entry, _, err := s.Add(dir, startPort, firstRead); err == nil {
+		t.Errorf("Add of a folder whose name is not UTF-8 = %+v, want an error", entry)
+	}
+	if _, err := os.Stat(s.dir.Join(listFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the list was written: %v", err)
+	}
+}
+
+// A title is cut to the length the list holds, and one whose cut falls after a
+// space must not leave a name the next read refuses.
+func TestAVaultWhoseLongTitleIsCutAtASpaceStaysInTheList(t *testing.T) {
+	t.Parallel()
+	s, clock := storeIn(t, t.TempDir(), nil)
+	e := mustAdd(t, s, folder(t, "a"))
+	title := strings.Repeat("a", maxNameBytes-1) + " and more"
+	if _, err := s.Touch(e.ID, title, *clock); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := s.List(); err != nil || len(list) != 1 || list[0].Name != title[:maxNameBytes-1] {
+		t.Errorf("the list reads %+v, %v; want the vault under its title, cut", list, err)
 	}
 }
 
@@ -849,6 +922,36 @@ func TestAnOversizedListIsSavedNotLeftToBlockEveryChange(t *testing.T) {
 	}
 	if list, listErr := s.List(); listErr != nil || len(list) != 1 {
 		t.Errorf("after the change the list holds %+v, %v; want the one vault", list, listErr)
+	}
+}
+
+// A list is never written longer than the next read takes in, which would set
+// every vault in it aside as damaged.
+func TestAVaultThatWouldMakeTheListTooLongToReadIsRefused(t *testing.T) {
+	t.Parallel()
+	listOf := func(n int) []Entry {
+		var list []Entry
+		for i := range n {
+			list = append(list, entryAt(fmt.Sprintf("/vaults/%s/%04d", strings.Repeat("n", 3000), i), startPort+i))
+		}
+		return list
+	}
+	one := len(mustEncode(t, listOf(1)))
+	each := len(mustEncode(t, listOf(2))) - one
+	list := listOf(1 + (maxListBytes-one)/each)
+	s := writeList(t, t.TempDir(), string(mustEncode(t, list)))
+	root := t.TempDir()
+	for range 16 { // a longer path than each of the others has
+		root = filepath.Join(root, strings.Repeat("d", 200))
+	}
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Skipf("no path this long here: %v", err)
+	}
+	if _, _, err := s.Add(root, startPort, firstRead); !errors.Is(err, ErrFull) {
+		t.Errorf("Add past the length a read takes in = %v, want ErrFull", err)
+	}
+	if kept, err := s.List(); err != nil || len(kept) != len(list) {
+		t.Errorf("after the refusal the list reads %d vaults, %v; want the %d it had", len(kept), err, len(list))
 	}
 }
 

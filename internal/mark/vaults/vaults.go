@@ -14,13 +14,13 @@ package vaults
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -116,16 +116,13 @@ type Entry struct {
 // against the path rather than trusted, so a hand-edited file cannot give a
 // vault another vault's marks.
 func (e *Entry) valid() error {
+	if err := validPath(e.Path); err != nil {
+		return err
+	}
 	switch {
-	case e.Path == "" || !filepath.IsAbs(e.Path) || filepath.Clean(e.Path) != e.Path:
-		return fmt.Errorf("the path %q is not a clean absolute path", e.Path)
-	case filepath.Dir(e.Path) == e.Path:
-		return fmt.Errorf("the path %q is the top of a filesystem, which is not a vault", e.Path)
-	case len(e.Path) > maxPathBytes || !utf8.ValidString(e.Path):
-		return fmt.Errorf("the path of %q is not one this list holds", e.ID)
 	case e.ID != confdir.VaultID(e.Path):
 		return fmt.Errorf("the id %q is not the id of %q", e.ID, e.Path)
-	case e.Name == "" || cleanName(e.Name, "") != e.Name:
+	case e.Name == "" || cleanName(e.Name) != e.Name:
 		return fmt.Errorf("the name %q of %q is not one this list holds", e.Name, e.ID)
 	case e.Port < MinPort || e.Port > maxPort:
 		return fmt.Errorf("the port %d of %q is not a port", e.Port, e.ID)
@@ -133,11 +130,26 @@ func (e *Entry) valid() error {
 	return nil
 }
 
+// validPath says whether the list can write path down and read the same one
+// back, which JSON does not do for bytes that are not valid text.
+func validPath(path string) error {
+	switch {
+	case path == "" || !filepath.IsAbs(path) || filepath.Clean(path) != path:
+		return fmt.Errorf("the path %q is not a clean absolute path", path)
+	case filepath.Dir(path) == path:
+		return fmt.Errorf("the path %q is the top of a filesystem, which is not a vault", path)
+	case len(path) > maxPathBytes:
+		return fmt.Errorf("the path %q is longer than %d bytes", path, maxPathBytes)
+	case !utf8.ValidString(path):
+		return fmt.Errorf("the path %q is not valid UTF-8 text", path)
+	}
+	return nil
+}
+
 // cleanName is a name as the list keeps it: one line, single spaces, valid
-// text, not longer than the list holds. An empty name is the folder's own name
-// when the path is given and empty when it is not, which is how a caller tells
-// that there was nothing to keep.
-func cleanName(name, path string) string {
+// text, not longer than the list holds. A name that comes to nothing is empty,
+// which is how a caller tells that there was nothing to keep.
+func cleanName(name string) string {
 	name = strings.ToValidUTF8(name, "�")
 	name = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
@@ -146,14 +158,23 @@ func cleanName(name, path string) string {
 		return r
 	}, name)
 	name = strings.Join(strings.Fields(name), " ")
-	if name == "" && path != "" {
-		name = filepath.Base(path)
-	}
 	for len(name) > maxNameBytes {
 		_, size := utf8.DecodeLastRuneInString(name)
 		name = name[:len(name)-size]
 	}
-	return name
+	// The cut can fall just after a space.
+	return strings.TrimSpace(name)
+}
+
+// folderName is what a vault is called by its folder. A folder whose name is
+// only blanks is called by that name in quotation marks, since a list with
+// nothing where the name goes could not be read or typed back.
+func folderName(path string) string {
+	base := filepath.Base(path)
+	if name := cleanName(base); name != "" {
+		return name
+	}
+	return cleanName(strconv.Quote(base))
 }
 
 // decode reads a list, refusing anything it would not have written. A file that
@@ -210,7 +231,8 @@ func decodeEntry(raw json.RawMessage) (Entry, error) {
 	return e, nil
 }
 
-// encode is what a list is written as.
+// encode is what a list is written as. A list longer than a read takes in is
+// full: written, it would be set aside as damaged by the next read.
 func encode(list []Entry) ([]byte, error) {
 	if list == nil {
 		list = []Entry{}
@@ -222,14 +244,18 @@ func encode(list []Entry) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("encode the list of vaults: %w", err)
 	}
-	return append(data, '\n'), nil
+	data = append(data, '\n')
+	if len(data) > maxListBytes {
+		return nil, ErrFull
+	}
+	return data, nil
 }
 
 // recentFirst orders a list by when each vault was last read, latest first, and
 // keeps the order it was written in among vaults read at the same moment.
 func recentFirst(list []Entry) []Entry {
 	ordered := slices.Clone(list)
-	slices.SortStableFunc(ordered, func(a, b Entry) int { return cmp.Compare(b.LastRead.UnixNano(), a.LastRead.UnixNano()) })
+	slices.SortStableFunc(ordered, func(a, b Entry) int { return b.LastRead.Compare(a.LastRead) })
 	return ordered
 }
 
