@@ -163,6 +163,38 @@ func TestVaultsRemoveTakesOneOutByNameOrByPathAndKeepsItsMarks(t *testing.T) {
 	}
 }
 
+// A yomihon that is running serves a vault taken out of the list until it ends,
+// so removing one says so, and only while one is running.
+func TestVaultsRemoveSaysAYomihonThatIsRunningStillServesIt(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name    string
+		running bool
+	}{{"running", true}, {"not running", false}} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			configDir := t.TempDir()
+			store := listOf(t, configDir)
+			port := someFreePort(t)
+			if _, _, err := store.Add(folderNamed(t, t.TempDir(), "notes"), port, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			if tt.running {
+				if err := store.WriteInstance(vaults.Instance{PID: os.Getpid(), Port: port, Started: time.Now().UTC()}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			exit, stdout, stderr := runVaultsCommand(t, configDir, false, removeVerb, "notes")
+			if exit != 0 || stderr != "" || !strings.HasPrefix(stdout, "removed notes  ") {
+				t.Fatalf("exit %d, stdout %q, stderr %q", exit, stdout, stderr)
+			}
+			if said := strings.Contains(stdout, stillServed); said != tt.running {
+				t.Errorf("said that it is still served: %t, want %t\n%s", said, tt.running, stdout)
+			}
+		})
+	}
+}
+
 func TestVaultsRemoveRefusesWhatItCannotChooseBetween(t *testing.T) {
 	t.Parallel()
 	configDir := t.TempDir()

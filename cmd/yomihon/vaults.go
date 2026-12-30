@@ -22,6 +22,10 @@ const vaultsCommand = "vaults"
 
 const removeVerb = "remove"
 
+// stillServed is said after a removal while a yomihon is running, which serves
+// every vault it started with or was given until it ends.
+const stillServed = "The yomihon that is running serves it until you stop it.\n"
+
 // vaultsLine is one vault as the command prints it as JSON.
 type vaultsLine struct {
 	Name    string `json:"name"`
@@ -121,7 +125,11 @@ func removeVault(store *vaults.Store, which string, stdout, stderr io.Writer) in
 	if _, err = store.Remove(chosen.ID); err != nil {
 		return commandError(stderr, fmt.Errorf("remove the vault: %w", err))
 	}
-	if _, err = fmt.Fprintf(stdout, "removed %s  %s\n", chosen.Name, vault.Tilde(chosen.Path)); err != nil {
+	said := fmt.Sprintf("removed %s  %s\n", chosen.Name, vault.Tilde(chosen.Path))
+	if _, running := store.Running(); running {
+		said += stillServed
+	}
+	if _, err = io.WriteString(stdout, said); err != nil {
 		return commandError(stderr, fmt.Errorf("write output: %w", err))
 	}
 	return 0
