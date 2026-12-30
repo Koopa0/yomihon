@@ -30,11 +30,6 @@ type Closure struct {
 // the answer, not a refusal to answer.
 func (c Closure) Closed() bool { return !c.claim.Trustworthy() }
 
-// Diagnostic is the operator-facing sentence, empty when there is none to say
-// here — either because nothing went wrong or because a broader fault already
-// says it.
-func (c Closure) Diagnostic() string { return c.claim.Diagnostic() }
-
 // Claim is the declaration outcome the closure was built from, for a surface
 // that words the cause in its reader's language.
 func (c Closure) Claim() schema.Claim { return c.claim }

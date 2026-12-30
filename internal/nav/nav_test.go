@@ -526,15 +526,15 @@ role = "thought"
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			model := capturedModel(t, root, tt.roles, schema.KnowledgeScope{}, tt.policy, nil)
-			if tt.wantNavigation == "" && model.NavigationClosure().Diagnostic() != "" {
-				t.Errorf("NavigationClosure().Diagnostic() = %q, want exactly empty while artifact policy is unavailable", model.NavigationClosure().Diagnostic())
-			} else if tt.wantNavigation != "" && !strings.Contains(model.NavigationClosure().Diagnostic(), tt.wantNavigation) {
-				t.Errorf("NavigationClosure().Diagnostic() = %q, want substring %q", model.NavigationClosure().Diagnostic(), tt.wantNavigation)
+			if tt.wantNavigation == "" && model.NavigationClosure().Claim().Diagnostic() != "" {
+				t.Errorf("NavigationClosure().Claim().Diagnostic() = %q, want exactly empty while artifact policy is unavailable", model.NavigationClosure().Claim().Diagnostic())
+			} else if tt.wantNavigation != "" && !strings.Contains(model.NavigationClosure().Claim().Diagnostic(), tt.wantNavigation) {
+				t.Errorf("NavigationClosure().Claim().Diagnostic() = %q, want substring %q", model.NavigationClosure().Claim().Diagnostic(), tt.wantNavigation)
 			}
-			if tt.wantArtifact == "" && model.ArtifactClosure().Diagnostic() != "" {
-				t.Errorf("ArtifactClosure().Diagnostic() = %q, want exactly empty while navigation roles are unavailable", model.ArtifactClosure().Diagnostic())
-			} else if tt.wantArtifact != "" && !strings.Contains(model.ArtifactClosure().Diagnostic(), tt.wantArtifact) {
-				t.Errorf("ArtifactClosure().Diagnostic() = %q, want substring %q", model.ArtifactClosure().Diagnostic(), tt.wantArtifact)
+			if tt.wantArtifact == "" && model.ArtifactClosure().Claim().Diagnostic() != "" {
+				t.Errorf("ArtifactClosure().Claim().Diagnostic() = %q, want exactly empty while navigation roles are unavailable", model.ArtifactClosure().Claim().Diagnostic())
+			} else if tt.wantArtifact != "" && !strings.Contains(model.ArtifactClosure().Claim().Diagnostic(), tt.wantArtifact) {
+				t.Errorf("ArtifactClosure().Claim().Diagnostic() = %q, want substring %q", model.ArtifactClosure().Claim().Diagnostic(), tt.wantArtifact)
 			}
 			if len(model.Paths()) != 0 || len(model.Maps()) != 0 {
 				t.Errorf("degraded navigation = %d paths, %d maps; want unavailable", len(model.Paths()), len(model.Maps()))
@@ -564,9 +564,9 @@ func TestUngovernedFolderProjectsOverTheEmptyDeclaredSet(t *testing.T) {
 	capabilities := (*schema.Contract)(nil).Capabilities(schema.Ungoverned())
 	model := capturedModel(t, root, capabilities.Navigation, schema.KnowledgeScope{}, capabilities.Artifacts, nil)
 
-	if model.NavigationClosure().Diagnostic() != "" || model.ArtifactClosure().Diagnostic() != "" {
+	if model.NavigationClosure().Claim().Diagnostic() != "" || model.ArtifactClosure().Claim().Diagnostic() != "" {
 		t.Errorf("ungoverned diagnostics = navigation %q artifact %q, want both silent",
-			model.NavigationClosure().Diagnostic(), model.ArtifactClosure().Diagnostic())
+			model.NavigationClosure().Claim().Diagnostic(), model.ArtifactClosure().Claim().Diagnostic())
 	}
 	if model.NavigationClosure().Closed() || model.ArtifactClosure().Closed() {
 		t.Error("ungoverned projections are closed; an undeclared set is empty, not unanswerable")
@@ -611,15 +611,15 @@ func TestUnreadableContractClosesEveryProjectionWithOneSentence(t *testing.T) {
 	if !model.NavigationClosure().Closed() || !model.ArtifactClosure().Closed() {
 		t.Error("an unreadable contract left a projection open; its declared sets are unknown, not empty")
 	}
-	if model.NavigationClosure().Diagnostic() == "" {
+	if model.NavigationClosure().Claim().Diagnostic() == "" {
 		t.Error("a closed projection says nothing; a surface that can only report through this one would have to invent an answer")
 	}
-	if model.NavigationClosure().Diagnostic() != model.ArtifactClosure().Diagnostic() {
+	if model.NavigationClosure().Claim().Diagnostic() != model.ArtifactClosure().Claim().Diagnostic() {
 		t.Errorf("one cause produced two sentences: navigation %q artifact %q",
-			model.NavigationClosure().Diagnostic(), model.ArtifactClosure().Diagnostic())
+			model.NavigationClosure().Claim().Diagnostic(), model.ArtifactClosure().Claim().Diagnostic())
 	}
-	if !strings.Contains(model.NavigationClosure().Diagnostic(), "line 42") {
-		t.Errorf("the closure does not carry the parse error: %q", model.NavigationClosure().Diagnostic())
+	if !strings.Contains(model.NavigationClosure().Claim().Diagnostic(), "line 42") {
+		t.Errorf("the closure does not carry the parse error: %q", model.NavigationClosure().Claim().Diagnostic())
 	}
 	if got := len(model.KnowledgeNotes()); got != 1 {
 		t.Errorf("KnowledgeNotes = %d, want 1: plain reading survives an unreadable contract", got)
@@ -758,8 +758,8 @@ func TestJournalShelfFollowsTheDeclaredDirectory(t *testing.T) {
 		if model.JournalClosure().Closed() {
 			t.Error("undeclared JournalClosure is shut; an unnamed journal is empty, not withheld")
 		}
-		if model.JournalClosure().Diagnostic() != "" {
-			t.Errorf("undeclared JournalClosure().Diagnostic() = %q, want silent", model.JournalClosure().Diagnostic())
+		if model.JournalClosure().Claim().Diagnostic() != "" {
+			t.Errorf("undeclared JournalClosure().Claim().Diagnostic() = %q, want silent", model.JournalClosure().Claim().Diagnostic())
 		}
 		if model.InJournal("Diary/2026-07-10.md") {
 			t.Error("InJournal is true with no journal_dir")
@@ -1986,8 +1986,8 @@ func TestWithoutInstanceProjectionsPreservesOrdinaryBrowse(t *testing.T) {
 	if degraded.KnowledgeScoped() {
 		t.Error("KnowledgeScoped() = true on a degraded view; the layer is the refused contract's own claim")
 	}
-	if degraded.ArtifactClosure().Diagnostic() != "artifact unavailable" {
-		t.Errorf("ArtifactClosure().Diagnostic() = %q, want %q", degraded.ArtifactClosure().Diagnostic(), "artifact unavailable")
+	if degraded.ArtifactClosure().Claim().Diagnostic() != "artifact unavailable" {
+		t.Errorf("ArtifactClosure().Claim().Diagnostic() = %q, want %q", degraded.ArtifactClosure().Claim().Diagnostic(), "artifact unavailable")
 	}
 	if !degraded.ArtifactClosure().Closed() {
 		t.Error("ArtifactClosure().Closed() = false after WithoutInstanceProjections; a withheld projection must stay distinguishable from an empty one")

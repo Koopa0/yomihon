@@ -47,12 +47,6 @@ func (a Authority) Closed() bool {
 	return !a.policy.Available()
 }
 
-// Diagnostic explains why this captured view is closed. It is empty both when
-// the contract reads cleanly and when nothing ever claimed authority.
-func (a Authority) Diagnostic() string {
-	return a.Claim().Diagnostic()
-}
-
 // IsLessonType reports whether noteType is the type this vault files its
 // course members as. The name comes from the contract layer, which spells it
 // once; whether this folder declares the type is deliberately not asked, since

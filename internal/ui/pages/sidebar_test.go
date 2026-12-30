@@ -220,9 +220,9 @@ func TestSidebarRendersNavigationCapabilityDiagnostics(t *testing.T) {
 		contract.ArtifactPolicy(),
 		contract.JournalDir(),
 		contract.ArticleLanguage(), contract.AuthoredDate())
-	if model.NavigationClosure().Diagnostic() == "" || model.ArtifactClosure().Diagnostic() == "" {
+	if model.NavigationClosure().Claim().Diagnostic() == "" || model.ArtifactClosure().Claim().Diagnostic() == "" {
 		t.Fatalf("fixture produced no capability fault: navigation %q artifact %q",
-			model.NavigationClosure().Diagnostic(), model.ArtifactClosure().Diagnostic())
+			model.NavigationClosure().Claim().Diagnostic(), model.ArtifactClosure().Claim().Diagnostic())
 	}
 	var buf bytes.Buffer
 	if err := sidebar(NewLibrarySidebar(nav.Shell{Nav: model}, LibraryNone, ""), layouts.Chrome{Nonce: "response-nonce"}).Render(t.Context(), &buf); err != nil {
@@ -234,8 +234,8 @@ func TestSidebarRendersNavigationCapabilityDiagnostics(t *testing.T) {
 		"課程與索引",
 		"筆記清單目前無法使用",
 		// The sentences themselves, HTML-escaped exactly as the page writes them.
-		htmlEscape(model.NavigationClosure().Diagnostic()),
-		htmlEscape(model.ArtifactClosure().Diagnostic()),
+		htmlEscape(model.NavigationClosure().Claim().Diagnostic()),
+		htmlEscape(model.ArtifactClosure().Claim().Diagnostic()),
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("rendered degraded sidebar is missing %q", want)
@@ -258,9 +258,9 @@ func TestSidebarRendersRejectedJournalDirDiagnostic(t *testing.T) {
 		contract.ArtifactPolicy(),
 		contract.JournalDir(),
 		contract.ArticleLanguage(), contract.AuthoredDate())
-	if !model.JournalClosure().Closed() || model.JournalClosure().Diagnostic() == "" {
+	if !model.JournalClosure().Closed() || model.JournalClosure().Claim().Diagnostic() == "" {
 		t.Fatalf("fixture produced no journal fault: closed=%t diagnostic=%q",
-			model.JournalClosure().Closed(), model.JournalClosure().Diagnostic())
+			model.JournalClosure().Closed(), model.JournalClosure().Claim().Diagnostic())
 	}
 	var buf bytes.Buffer
 	if err := sidebar(NewLibrarySidebar(nav.Shell{Nav: model}, LibraryNone, ""), layouts.Chrome{Nonce: "response-nonce"}).Render(t.Context(), &buf); err != nil {
@@ -270,7 +270,7 @@ func TestSidebarRendersRejectedJournalDirDiagnostic(t *testing.T) {
 	for _, want := range []string{
 		`data-sidebar-group="journal-diagnostics"`,
 		"日記目前無法使用。",
-		htmlEscape(model.JournalClosure().Diagnostic()),
+		htmlEscape(model.JournalClosure().Claim().Diagnostic()),
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("rendered rejected-journal sidebar is missing %q", want)

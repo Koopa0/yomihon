@@ -147,7 +147,7 @@ func TestProjectClosesInstanceStateWithEitherUnavailableAuthority(t *testing.T) 
 			}
 			// The closure carries the refusing authority's own sentence, so a
 			// surface reading only this model still has something true to say.
-			if got.Nav.ArtifactClosure().Diagnostic() == "" {
+			if got.Nav.ArtifactClosure().Claim().Diagnostic() == "" {
 				t.Error("Project() closed the projection and gave no reason")
 			}
 		})
@@ -203,9 +203,9 @@ func TestProjectKeepsProjectionsOpenForAnUngovernedFolder(t *testing.T) {
 	if got.Nav.ArtifactClosure().Closed() {
 		t.Error("Project() closed instance projections for a folder that declared no exclusions")
 	}
-	if got.Nav.ArtifactClosure().Diagnostic() != "" || got.Nav.NavigationClosure().Diagnostic() != "" {
+	if got.Nav.ArtifactClosure().Claim().Diagnostic() != "" || got.Nav.NavigationClosure().Claim().Diagnostic() != "" {
 		t.Errorf("Project() reported a fault on an ungoverned folder: artifact %q navigation %q",
-			got.Nav.ArtifactClosure().Diagnostic(), got.Nav.NavigationClosure().Diagnostic())
+			got.Nav.ArtifactClosure().Claim().Diagnostic(), got.Nav.NavigationClosure().Claim().Diagnostic())
 	}
 	if len(got.Nav.KnowledgeNotes()) != 1 {
 		t.Errorf("Project() KnowledgeNotes = %d, want 1: nothing was excluded", len(got.Nav.KnowledgeNotes()))

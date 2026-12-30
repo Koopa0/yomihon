@@ -561,7 +561,7 @@ func TestRescanRetainsStartupInstanceCapabilities(t *testing.T) {
 	store, _ := newTestStore(t, root, contract)
 
 	first := store.Current()
-	if len(first.Navigation().Paths()) != 1 || first.Navigation().ArtifactClosure().Diagnostic() != "" || first.Navigation().NavigationClosure().Diagnostic() != "" {
+	if len(first.Navigation().Paths()) != 1 || first.Navigation().ArtifactClosure().Claim().Diagnostic() != "" || first.Navigation().NavigationClosure().Claim().Diagnostic() != "" {
 		t.Fatalf("initial navigation = %+v, want one available path", first.Navigation())
 	}
 	if !first.ArtifactPolicy().IsNonInstance("System/templates/Card.md") {
@@ -579,7 +579,7 @@ func TestRescanRetainsStartupInstanceCapabilities(t *testing.T) {
 	if got == first {
 		t.Fatal("rescan did not publish a new snapshot after the contract file appeared")
 	}
-	if len(got.Navigation().Paths()) != 0 || got.Navigation().ArtifactClosure().Diagnostic() == "" || got.Navigation().NavigationClosure().Diagnostic() != "" {
+	if len(got.Navigation().Paths()) != 0 || got.Navigation().ArtifactClosure().Claim().Diagnostic() == "" || got.Navigation().NavigationClosure().Claim().Diagnostic() != "" {
 		t.Errorf("rescanned navigation = %+v, want artifact-dependent projection unavailable", got.Navigation())
 	}
 	if got.ArtifactPolicy().Available() {
@@ -625,7 +625,7 @@ func TestNewRecoversInstanceProjectionsWhenAnUnreadableContractReturnsUnchanged(
 	store, _ := newTestStore(t, root, contract)
 
 	startup := store.Current()
-	if len(startup.Navigation().Paths()) != 0 || startup.Navigation().ArtifactClosure().Diagnostic() == "" {
+	if len(startup.Navigation().Paths()) != 0 || startup.Navigation().ArtifactClosure().Claim().Diagnostic() == "" {
 		t.Errorf("navigation while New met an unreadable contract = %+v, want instance projections withheld", startup.Navigation())
 	}
 
@@ -646,7 +646,7 @@ func TestNewRecoversInstanceProjectionsWhenAnUnreadableContractReturnsUnchanged(
 	if recovered == startup {
 		t.Fatal("rescan did not publish a new snapshot after the identical contract came back")
 	}
-	if len(recovered.Navigation().Paths()) != 1 || recovered.Navigation().ArtifactClosure().Diagnostic() != "" {
+	if len(recovered.Navigation().Paths()) != 1 || recovered.Navigation().ArtifactClosure().Claim().Diagnostic() != "" {
 		t.Errorf("navigation after the identical contract came back = %+v, want the path restored", recovered.Navigation())
 	}
 	if !recovered.ArtifactPolicy().Available() {
@@ -669,7 +669,7 @@ func TestRescanRecoversInstanceProjectionsWhenAnUnreadableContractReturnsUnchang
 	store, _ := newTestStore(t, root, contract)
 
 	first := store.Current()
-	if len(first.Navigation().Paths()) != 1 || first.Navigation().ArtifactClosure().Diagnostic() != "" {
+	if len(first.Navigation().Paths()) != 1 || first.Navigation().ArtifactClosure().Claim().Diagnostic() != "" {
 		t.Fatalf("initial navigation = %+v, want one available path", first.Navigation())
 	}
 
@@ -684,7 +684,7 @@ func TestRescanRecoversInstanceProjectionsWhenAnUnreadableContractReturnsUnchang
 	if during == first {
 		t.Fatal("rescan did not publish a new snapshot while the contract was unreadable")
 	}
-	if len(during.Navigation().Paths()) != 0 || during.Navigation().ArtifactClosure().Diagnostic() == "" {
+	if len(during.Navigation().Paths()) != 0 || during.Navigation().ArtifactClosure().Claim().Diagnostic() == "" {
 		t.Errorf("navigation while the contract was unreadable = %+v, want instance projections withheld", during.Navigation())
 	}
 
@@ -705,7 +705,7 @@ func TestRescanRecoversInstanceProjectionsWhenAnUnreadableContractReturnsUnchang
 	if recovered == during {
 		t.Fatal("rescan did not publish a new snapshot after the identical contract came back")
 	}
-	if len(recovered.Navigation().Paths()) != 1 || recovered.Navigation().ArtifactClosure().Diagnostic() != "" {
+	if len(recovered.Navigation().Paths()) != 1 || recovered.Navigation().ArtifactClosure().Claim().Diagnostic() != "" {
 		t.Errorf("navigation after the identical contract came back = %+v, want the path restored", recovered.Navigation())
 	}
 	if !recovered.ArtifactPolicy().Available() {
@@ -715,7 +715,7 @@ func TestRescanRecoversInstanceProjectionsWhenAnUnreadableContractReturnsUnchang
 	// A later ordinary change must not revive a refusal that already lifted.
 	writeNote(t, root, "Concepts/Beta.md", "---\ntype: concept\n---\nbody\n")
 	store.rescan(t.Context())
-	if got := store.Current(); len(got.Navigation().Paths()) != 1 || got.Navigation().ArtifactClosure().Diagnostic() != "" {
+	if got := store.Current(); len(got.Navigation().Paths()) != 1 || got.Navigation().ArtifactClosure().Claim().Diagnostic() != "" {
 		t.Errorf("navigation after an unrelated rescan = %+v, want the recovered path to stay", got.Navigation())
 	}
 }
@@ -784,8 +784,8 @@ func TestNewReadsAFolderWithNoRulesFileByTheBuiltInRoles(t *testing.T) {
 	if !snap.ArtifactPolicy().Available() || snap.ArtifactPolicy().IsNonInstance("System/templates/x.md") {
 		t.Fatal("Snapshot.ArtifactPolicy() must be available and hold no directory apart for a folder with no rules file")
 	}
-	if snap.Navigation().NavigationClosure().Diagnostic() != "" || snap.Navigation().ArtifactClosure().Diagnostic() != "" {
-		t.Errorf("snapshot diagnostics = navigation %q artifact %q, want both silent for a folder that claimed nothing", snap.Navigation().NavigationClosure().Diagnostic(), snap.Navigation().ArtifactClosure().Diagnostic())
+	if snap.Navigation().NavigationClosure().Claim().Diagnostic() != "" || snap.Navigation().ArtifactClosure().Claim().Diagnostic() != "" {
+		t.Errorf("snapshot diagnostics = navigation %q artifact %q, want both silent for a folder that claimed nothing", snap.Navigation().NavigationClosure().Claim().Diagnostic(), snap.Navigation().ArtifactClosure().Claim().Diagnostic())
 	}
 	if snap.Navigation().ArtifactClosure().Closed() || snap.Navigation().NavigationClosure().Closed() {
 		t.Error("projections closed for a folder that never claimed governance")
