@@ -79,17 +79,21 @@ func (e *entry) markedRunFrom(start, end, blockEnd int, tokens []string) (markSt
 }
 
 // landingAt is the landing on the match [start, end), which begins in block
-// first and ends in block last. Nothing is offered for a match the page
-// interrupts.
+// first and ends in block last. A match the page interrupts is named up to the
+// interruption.
 //
 // The run of words ahead of the match is cut at the start of its own block. It
-// is not named at all beside ruby, whose readings the page shows between the
-// words, nor in code, whose lines the page breaks: it would match nothing there.
+// is not named at all among readings, which the page shows between other words,
+// nor in code, whose lines the page breaks: it would match nothing there.
 // A stretch is grown to whole words, inside its own block, wherever no run stands
 // beside it to release that edge.
 func (e *entry) landingAt(first, last, start, end int) Landing {
-	if slices.ContainsFunc(e.cuts, func(c render.Cut) bool { return start < c.At && c.At < end }) {
-		return Landing{}
+	if i := slices.IndexFunc(e.cuts, func(c render.Cut) bool { return start < c.At && c.At < end }); i >= 0 {
+		end = e.cuts[i].At
+		for last > first && e.blocks[last].Start >= end {
+			last--
+		}
+		end = min(end, e.blocks[last].End)
 	}
 	b := &e.blocks[first]
 	if first == last && b.Level > 0 {
@@ -114,10 +118,21 @@ func (e *entry) landingAt(first, last, start, end int) Landing {
 		_, stop = wordEdges(e.plainText, b.Start, end, b.Start, e.runAfter(b, end, true))
 		at.End = collapseFields(e.plainText[b.Start:stop])
 	}
-	if closing, _ := utf8.DecodeLastRuneInString(e.plainText[:stop]); joinsAWord(closing) && slices.Contains(e.cuts, render.Cut{At: stop, Joins: true}) {
-		// A footnote's number right after a word makes it another word, which no
-		// run beside it can name; the word alone may still stand elsewhere.
-		return Landing{Start: whole, End: at.End}
+	closing, _ := utf8.DecodeLastRuneInString(e.plainText[:stop])
+	if i := slices.IndexFunc(e.cuts, func(c render.Cut) bool { return c.At == stop && c.Joins }); i >= 0 && joinsAWord(closing) {
+		// What stands right after a word makes it another word: a footnote's
+		// number is named with it, and otherwise the word alone may still stand
+		// elsewhere.
+		number := e.cuts[i].Number
+		switch {
+		case number == "":
+			return Landing{Start: whole, End: at.End}
+		case at.End != "":
+			at.End += number
+		default:
+			at.Start += number
+		}
+		return at
 	}
 	if b.written() {
 		// Measured from the last stretch named, wherever growth left its end.
@@ -172,7 +187,7 @@ func (e *entry) runAfter(b *block, start int, whole bool) int {
 // heading lands the way a hit in any other block does.
 func (e *entry) headingLanding(i int) Landing {
 	b := &e.blocks[i]
-	if !b.written() || slices.ContainsFunc(e.cuts, func(c render.Cut) bool { return b.Start <= c.At && c.At <= b.End }) {
+	if e.interrupted(b) {
 		return Landing{}
 	}
 	heading := collapseFields(e.plainText[b.Start:b.End])
@@ -191,9 +206,14 @@ func (e *entry) headingLanding(i int) Landing {
 	return Landing{}
 }
 
-// written reports a block whose words the page shows side by side as they stand
-// here: not beside readings, and not a line of code.
-func (b *block) written() bool { return !b.Ruby && !b.Code }
+// interrupted reports a block with a cut in it or at its edge.
+func (e *entry) interrupted(b *block) bool {
+	return slices.ContainsFunc(e.cuts, func(c render.Cut) bool { return b.Start <= c.At && c.At <= b.End })
+}
+
+// written reports a block whose words the page shows side by side between its
+// cuts: neither readings nor code.
+func (b *block) written() bool { return !b.Readings && !b.Code }
 
 // prose is a written block that is no heading.
 func (b *block) prose() bool { return b.written() && b.Level == 0 }
@@ -244,21 +264,17 @@ func (e *entry) closingFollowsAnEntry(closing string, prev int) bool {
 		if b.Level > 0 {
 			name := strings.ToLower(collapseFields(e.plainText[b.Start:b.End]))
 			lower := strings.ToLower(closing)
-			return !b.Ruby && !strings.HasSuffix(lower, name) && !strings.HasSuffix(name, lower)
+			return !e.interrupted(b) && !strings.HasSuffix(lower, name) && !strings.HasSuffix(name, lower)
 		}
 	}
 	return false
 }
 
-// landingOpening is the first few words of a block, stopping where a run
-// ends at a certain boundary: before a hard line break, and within the word
-// and character budget a preceding run keeps. A first word over that budget
-// is cut at its first certain boundary instead, the way a following run is.
+// landingOpening is the first few words of a block, within the word and
+// character budget a preceding run keeps. A first word over that budget is cut
+// at its first certain boundary instead, the way a following run is.
 func landingOpening(block string) string {
-	block = strings.TrimLeftFunc(block, unicode.IsSpace)
-	if i := strings.IndexByte(block, '\n'); i >= 0 {
-		block = block[:i]
-	}
+	block = strings.TrimSpace(block)
 	words := strings.Fields(block)
 	if len(words) > landingPrefixWords {
 		words = words[:landingPrefixWords]
@@ -345,13 +361,7 @@ func landingPrefix(run string) string {
 
 // unspacedPrefix is the run a directive names ahead of a match whose last word
 // is over the budget, or empty where that word is not written without spaces.
-// It never reaches back over a hard line break: the page draws a break as a
-// break, not as the white space it becomes once the run is collapsed, so a
-// run spanning one is text the page does not carry in one piece.
 func unspacedPrefix(run string) string {
-	if i := strings.LastIndex(run, "\n"); i >= 0 {
-		run = run[i+1:]
-	}
 	runes := []rune(collapseFields(run))
 	if len(runes) == 0 {
 		return ""
@@ -385,8 +395,7 @@ func unspacedPrefix(run string) string {
 
 // landingSuffix cuts the block after a term, text[from:to], down to the
 // nearest certain boundary, which is the run itself ending where the browser
-// agrees a word ends. A hard line break is one, so the run never reaches over
-// it, and with no other the rest of the block is the run, whose end is one.
+// agrees a word ends. With none the rest of the run is taken, whose end is one.
 // Empty where the term already stands against a boundary. The character
 // before from is read too, because whether a mark joins a word depends on
 // what stands on both sides of it.

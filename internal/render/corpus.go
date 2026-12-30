@@ -30,13 +30,16 @@ type Corpus struct {
 }
 
 // Cut is where the page may show something Text leaves out: a footnote's number,
-// a picture, a word of the interface's own, the reason beside a link that leads
-// nowhere. Words either side of one are not side by side.
+// a reading, a picture, a forced line break, a word of the interface's own, the
+// reason beside a link that leads nowhere. Words either side of one are not side
+// by side.
 type Cut struct {
 	At int
 	// Joins reports that what stands there may be read as one word with the
 	// words beside it: a number, a label, or nothing at all.
 	Joins bool
+	// Number is the footnote's number, where that is what stands there.
+	Number string
 }
 
 // Block is one block of the page: a paragraph, a heading, a cell, a code block.
@@ -46,9 +49,9 @@ type Block struct {
 	Level int
 	// Code reports a code block or a diagram's source.
 	Code bool
-	// Ruby reports words the page shows apart: text that carries readings, and
-	// the line of those readings that follows it.
-	Ruby bool
+	// Readings reports the line of a block's readings, which follows it here and
+	// which the page shows among its words.
+	Readings bool
 }
 
 // corpusPipeline renders a body for its words alone. It resolves no link,
@@ -98,9 +101,11 @@ type corpusReader struct {
 	// block is what is known about it.
 	open  int
 	block Block
-	// skipping is the element whose words are the interface's own.
-	skipping string
-	struck   int
+	// skipping is the element whose words are the interface's own, and numbering
+	// says they are a footnote's number.
+	skipping  string
+	numbering bool
+	struck    int
 	// ruby names the annotation being read, rt or rp, and is empty in the text
 	// it annotates. Readings wait for their block to end, so the phrase a
 	// reader sees stays one run of words.
@@ -133,6 +138,9 @@ func (r *corpusReader) words(text []byte) {
 		text, r.broken = bytes.TrimPrefix(text, []byte("\n")), false
 	}
 	switch {
+	case r.numbering:
+		r.cuts[len(r.cuts)-1].Number += string(text)
+		return
 	case r.skipping != "" || r.ruby == "rp":
 		return
 	case r.ruby == "rt":
@@ -164,18 +172,20 @@ func (r *corpusReader) opens(tokens *html.Tokenizer) {
 	switch name {
 	case "br":
 		if r.open >= 0 {
+			r.cut(false)
 			r.words([]byte("\n"))
 			r.broken = true
 		}
 	case "del":
 		r.struck = len(r.text)
 	case "ruby":
-		r.block.Ruby, r.ruby = true, ""
-	case "rt", "rp":
-		r.ruby = name
-		if name == "rt" && len(r.readings) > 0 {
+		r.ruby = ""
+		if len(r.readings) > 0 {
 			r.readings = append(r.readings, ' ')
 		}
+	case "rt", "rp":
+		r.ruby = name
+		r.cut(true)
 	case "img":
 		r.cut(false)
 		r.words([]byte(tagAttribute(tokens, "alt")))
@@ -184,7 +194,7 @@ func (r *corpusReader) opens(tokens *html.Tokenizer) {
 		if class := tagAttribute(tokens, "class"); ofTheInterface[class] {
 			// An explanation stands in parentheses, which join nothing.
 			r.cut(class != offscreenNoteClass)
-			r.skipping = name
+			r.skipping, r.numbering = name, class == "footnote-ref"
 		}
 	default:
 		if endsALine[name] {
@@ -208,7 +218,7 @@ func blockOf(name string, tokens *html.Tokenizer) Block {
 func (r *corpusReader) closes(name string) {
 	switch name {
 	case r.skipping:
-		r.skipping = ""
+		r.skipping, r.numbering = "", false
 	case "del":
 		if r.struck >= 0 && r.struck < len(r.text) {
 			r.deleted = append(r.deleted, [2]int{r.struck, len(r.text)})
@@ -226,11 +236,15 @@ func (r *corpusReader) closes(name string) {
 }
 
 func (r *corpusReader) cut(joins bool) {
-	if last := len(r.cuts) - 1; last >= 0 && r.cuts[last].At == len(r.text) {
+	at := len(r.text)
+	if r.open < 0 && at > 0 {
+		at++ // the next block opens after a line break
+	}
+	if last := len(r.cuts) - 1; last >= 0 && r.cuts[last].At == at {
 		r.cuts[last].Joins = r.cuts[last].Joins && joins
 		return
 	}
-	r.cuts = append(r.cuts, Cut{At: len(r.text), Joins: joins})
+	r.cuts = append(r.cuts, Cut{At: at, Joins: joins})
 }
 
 // endBlock closes the block being read, without the white space at its end,
@@ -248,7 +262,7 @@ func (r *corpusReader) endBlock() {
 	r.block, r.ruby, r.broken = Block{}, "", false
 	if readings := bytes.TrimSpace(r.readings); len(readings) > 0 {
 		r.readings = nil
-		r.block.Ruby = true
+		r.block.Readings = true
 		r.words(readings)
 		r.endBlock()
 	}

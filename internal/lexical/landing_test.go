@@ -38,7 +38,10 @@ func TestWhereAResultLands(t *testing.T) {
 		{"nothing where a boundary stands before it", "零" + thirty + "。紫陽。\n", "紫陽", Landing{Start: "紫陽"}},
 		{"a katakana dot is no boundary", "カフェオレ・ミルクコーヒー・エスプレッソ・ラテマキアート・カプチーノ紫陽・花。\n", "紫陽", Landing{Prefix: "カフェオレ・ミルクコーヒー・エスプレッソ・ラテマキアート・カプチーノ", Start: "紫陽", Suffix: "・花"}},
 		{"a point inside a number is no boundary", "about 3.14 more\n", "3", Landing{Prefix: "about", Start: "3", Suffix: ".14"}},
-		{"a block the page draws differently", "<ruby>今日<rt>きょう</rt></ruby>は雨模様、窓。\n", "雨模", Landing{Start: "雨模"}},
+		{"after a reading", "<ruby>今日<rt>きょう</rt></ruby>は雨模様、窓。\n", "雨模", Landing{Start: "雨模", Suffix: "様"}},
+		{"beside a footnote's number", "The curlew[^1] called.\n\n[^1]: n\n", "curlew", Landing{Prefix: "The", Start: "curlew1"}},
+		{"across a footnote's number", "白鷺[^1]飛走了。\n\n[^1]: n\n", "白鷺飛走", Landing{Start: "白鷺"}},
+		{"after a callout's label", "> [!tip] 甲乙，丙丁搜尋\n", "搜尋", Landing{Prefix: "，丙丁", Start: "搜尋"}},
 
 		// Words standing together win over an earlier single word.
 		{"together later", single + "Here topic number 45 is.\n", "topic number 45", Landing{Prefix: "Here", Start: "topic number 45"}},
@@ -73,7 +76,7 @@ func TestWhereAResultLands(t *testing.T) {
 		{"inside a highlight", "==取消工作。==\n", "取消", Landing{Start: "取消", Suffix: "工作"}},
 		{"past the end of a struck run", "~~e\u0301e\u0301取消工作~~仍然。\n", "取消", Landing{Prefix: "éé", Start: "取消", Suffix: "工作仍然"}},
 		{"between two inserted link marks", "[甲](https://a.test)乙搜尋丙[丁](https://b.test)戊。\n", "搜尋", Landing{Prefix: "乙", Start: "搜尋", Suffix: "丙丁"}},
-		{"across an inserted link mark", "[alpha](https://go.dev)beta\n", "alphabeta", Landing{}},
+		{"across an inserted link mark", "[alpha](https://go.dev)beta\n", "alphabeta", Landing{Start: "alpha"}},
 		{"a copy the page hides", "[[needle|X]] before the real needle\n", "needle", Landing{Prefix: "before the real", Start: "needle"}},
 		{"only a hidden copy", "[[needle|X]] words\n", "needle", Landing{}},
 	} {
