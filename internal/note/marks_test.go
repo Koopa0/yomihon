@@ -109,7 +109,7 @@ func TestTheMarksPageListsQuestionsAndDraftedThoughts(t *testing.T) {
 	holds(t, "the marks page", body, ">2026-03-03<", `<a href="/notes/Notes/Source.md#cancel">Source › Cancel</a>`, `<a href="/notes/Notes/Other.md">Other</a>`)
 	lacks(t, "the marks page", body, "2026-12-31", "[[", "Settled")
 	rail, _ := sidebarOf(t, body)
-	holds(t, "the way to the marks", between(t, rail, `href="/marks"`, "</a>"), ">6<")
+	holds(t, "the way to the marks", between(t, rail, `href="/marks"`, "</a>"), ">7<")
 }
 
 // A mark outlives the place it was made on, and only the reader removes it.
