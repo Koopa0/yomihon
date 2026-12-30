@@ -127,7 +127,7 @@ func TestARefusedRulesFileNamesTheRestartEverywhere(t *testing.T) {
 	for _, lang := range []wording.Lang{wording.ZhHant, wording.En} {
 		for _, target := range []string{
 			"/", "/courses", "/indexes", "/journal", "/folders", "/health",
-			"/courses/Maps/study.md", "/listen/Maps/study.md", "/notes/Maps/study.md", "/search?q=type:study-path",
+			"/courses/Maps/study.md", "/listen/Maps/study.md", "/notes/Maps/study.md", "/marks", "/search?q=type:study-path",
 		} {
 			t.Run(string(lang)+target, func(t *testing.T) {
 				t.Parallel()
@@ -139,6 +139,11 @@ func TestARefusedRulesFileNamesTheRestartEverywhere(t *testing.T) {
 				}
 				if !strings.Contains(said, "not_a_key") {
 					t.Error("the page does not quote what was wrong with the file")
+				}
+				// The marks need no rules, so only the sidebar states a cause
+				// there, over the courses, the indexes and the journal at once.
+				if got := strings.Count(said, wording.RestartOnceMended.In(lang)); target == "/marks" && got != 1 {
+					t.Errorf("the sidebar states one cause %d times, want once", got)
 				}
 				if strings.Contains(page, `data-nothing="notfound"`) {
 					t.Errorf("the page blames the address the reader typed; status %d", code)

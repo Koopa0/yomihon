@@ -546,6 +546,9 @@ func TestAnUnreadableContractSpeaksTheReadersLanguage(t *testing.T) {
 			if !strings.Contains(body, tt.want) {
 				t.Errorf("the page does not say %q; body = %q", tt.want, body)
 			}
+			if !strings.Contains(body, loaderFault) {
+				t.Errorf("the page does not quote what the loader said; body = %q", body)
+			}
 			if strings.Contains(body, tt.absent) {
 				t.Errorf("the page says %q, which this reader did not ask for", tt.absent)
 			}
