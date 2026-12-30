@@ -2833,7 +2833,7 @@ button.y-freshness__action {
 }
 
 .y-predict__act {
-  color: var(--link);
+  color: var(--fg);
   margin-inline-start: var(--sp-1);
   text-decoration: underline;
   text-underline-offset: 0.24em;
@@ -7290,10 +7290,6 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
 
 .y-prefs__shortcuts .y-kbdhelp__list {
   margin-top: var(--sp-4);
-}
-
-.y-home__head .y-title {
-  line-height: round(1.3em, 1px);
 }
 
 .y-home__head .y-crumbs {
