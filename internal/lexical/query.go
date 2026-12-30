@@ -66,7 +66,7 @@ func isFilterKey(key string) bool {
 // time. A span in matched quotes — ASCII or the full-width pairs —
 // is one bare token, whitespace and all, so its words match only where they sit
 // together, and a run of whitespace in it matches any run in the note; an
-// unpartnered quote is dropped. Quoting a key asks for those characters as
+// opening quote with no partner is dropped. Quoting a key asks for those characters as
 // text, while quoting only the value leaves a filter standing.
 func Parse(q string) *Query {
 	var out Query
@@ -89,9 +89,9 @@ type queryField struct {
 }
 
 // quotePairs maps each opening quote character to its closing partner. ASCII
-// double quotes close themselves; the full-width corner brackets of Chinese
-// and Japanese prose close with their distinct partners.
-var quotePairs = map[rune]rune{'"': '"', '「': '」', '『': '』'}
+// double quotes close themselves; the curly quotes a phone types and the corner
+// brackets of Chinese and Japanese prose close with their distinct partners.
+var quotePairs = map[rune]rune{'"': '"', '“': '”', '「': '」', '『': '』'}
 
 // quoteFields splits q into fields the way strings.FieldsSeq does, except that a
 // span in a matched quote pair keeps its whitespace inside one field and the
@@ -110,6 +110,7 @@ func quoteFields(q string) []queryField {
 		quotedFrom = -1
 	}
 	for i := 0; i < len(q); {
+		r, size := utf8.DecodeRuneInString(q[i:])
 		if inner, next, ok := groupAt(q, i, b.String()); ok {
 			if quotedFrom < 0 {
 				quotedFrom = b.Len()
@@ -118,9 +119,15 @@ func quoteFields(q string) []queryField {
 			i = next
 			continue
 		}
-		r, size := utf8.DecodeRuneInString(q[i:])
 		if unicode.IsSpace(r) {
 			flush()
+			i += size
+			continue
+		}
+		if quotePairs[r] != 0 && b.Len() == 0 {
+			// A phrase still being typed, or one never closed: its words are
+			// what is asked for.
+			quotedFrom = 0
 			i += size
 			continue
 		}
@@ -136,9 +143,8 @@ func quoteFields(q string) []queryField {
 
 // groupAt reports the quoted span opening at i: the characters inside it, where
 // scanning resumes after its closing partner, and whether there was one at all.
-// A quote that opens no group — one standing mid-field, or one whose partner
-// never arrives at a field boundary — is an ordinary character, and the caller
-// writes it through.
+// A quote standing mid-field opens none, and neither does one whose partner
+// never arrives at a field boundary.
 func groupAt(q string, i int, fieldSoFar string) (inner string, next int, ok bool) {
 	r, size := utf8.DecodeRuneInString(q[i:])
 	closer, quoted := quotePairs[r]
