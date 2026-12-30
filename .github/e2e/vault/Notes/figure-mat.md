@@ -18,8 +18,4 @@ A figure nobody approved.
 
 ![[mat-still.html|900x200]]
 
-A figure the probe approves before it reads the page.
-
-![[mat-live.html|900x200]]
-
 MAT-END

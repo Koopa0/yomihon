@@ -370,7 +370,7 @@ async function recall() {
 // drawRows puts the bookmark on the row of the note that holds it, in the lists
 // beside the page, and takes it off every other.
 async function drawRows() {
-  const rows = '.y-shell2__left a.ui-navitem[href]';
+  const rows = '.y-rail-left a.ui-navitem[href]';
   if (!document.querySelector(rows)) return;
   const now = await pageNow();
   if (!now) return;

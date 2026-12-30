@@ -36,7 +36,7 @@ export function initMarksList() {
     const at = document.activeElement.closest('[data-mark-row]')?.dataset.markRow;
     region.replaceChildren(...list.childNodes);
     if (at) focusRow(rowOf(at));
-    const count = (page) => page.querySelector('.y-shell2__left a[href="/marks"] .ui-navitem__count');
+    const count = (page) => page.querySelector('.y-rail-left a[href="/marks"] .ui-navitem__count');
     count(document)?.replaceWith(count(fresh) ?? '');
   }
 
