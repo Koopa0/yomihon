@@ -3,8 +3,6 @@ package lexical
 import (
 	"strings"
 	"unicode/utf8"
-
-	"github.com/koopa0/yomihon/internal/render"
 )
 
 // Lead is the excerpt a result carries under its title: one passage of prose
@@ -14,11 +12,11 @@ import (
 type Lead struct {
 	// Runs open at the sentence's start, with a leading ellipsis when that is
 	// not the paragraph's start. The page clamps them to the lines it has.
-	Runs []ExcerptRun
+	Runs []Run
 	// Near is the same passage cut for a single line: it opens at the nearest
 	// word boundary before the hit when the hit would fall beyond the first
 	// line. It is empty when it would read as Runs does.
-	Near []ExcerptRun
+	Near []Run
 	// Code says the hit lives only in a fenced block, so the passage is that
 	// line of code and not a sentence.
 	Code bool
@@ -45,99 +43,46 @@ const (
 // sentenceStops end a sentence in the scripts a vault is written in.
 const sentenceStops = "。！？；!?;"
 
-// lead builds a result's lead from the first prose block that holds a hit.
-// A heading's hit belongs to the title and the location, not to the excerpt,
-// and a table's separator rows and the like never reach the plain text, so the
-// blocks walked are the ones a reader reads as running text. Where the words
-// are only in a fenced block the lead is that line.
+// lead builds a result's lead from the first block of prose that holds a hit.
+// A heading's hit belongs to the title and the location, not to the excerpt.
+// Where the words are only in a code block the lead is that line.
 //
 // find is what the lead is looked up by and tokens what it marks. They differ
 // where the landing is the whole query as one phrase: a heading holding that
 // phrase is where the link lands, so any of the words will do from there on.
 func (e *entry) lead(find, tokens []string) Lead {
-	if len(tokens) == 0 {
+	var code *block
+	for i := range e.blocks {
+		b := &e.blocks[i]
+		text := e.plainText[b.Start:b.End]
+		if strings.EqualFold(collapseFields(text), collapseFields(e.title)) {
+			// The heading the page shows as the title is the title's words.
+			continue
+		}
+		hitStart, hitEnd := e.firstHitIn(b, find)
+		switch {
+		case hitStart < 0:
+		case b.Level > 0:
+			find = tokens
+		case !b.Code:
+			return e.leadFrom(b.Start, text, hitStart, hitEnd, tokens)
+		case code == nil:
+			code = b
+		}
+	}
+	if code == nil {
 		return Lead{}
 	}
-	var code [2]int
-	foundCode := false
-	prev := 0
-	blocks := e.blocks
-	if len(blocks) == 0 {
-		// A document built without block boundaries is one block.
-		blocks = []render.Block{{End: len(e.plainText)}}
-	}
-	for _, b := range blocks {
-		start, end := prev, b.End
-		prev = b.End
-		if start >= end {
-			continue
-		}
-		text := e.plainText[start:end]
-		if strings.EqualFold(collapseFields(text), collapseFields(e.title)) {
-			// The heading the page shows as the title stays in the plain text,
-			// and is the title's, not the excerpt's.
-			continue
-		}
-		hitStart, hitEnd := e.firstShownHit(start, text, find)
-		if hitStart < 0 {
-			continue
-		}
-		if b.Heading {
-			find = tokens
-			continue
-		}
-		if inFenceRange(start+hitStart, e.fenceRanges) {
-			if !foundCode {
-				code, foundCode = [2]int{start, end}, true
-			}
-			continue
-		}
-		return e.leadFrom(start, text, hitStart, hitEnd, tokens)
-	}
-	if foundCode {
-		// A block opens at the break that parted it from the one before.
-		from := code[0] + len(e.plainText[code[0]:code[1]]) - len(strings.TrimLeft(e.plainText[code[0]:code[1]], "\n "))
-		line := e.plainText[from:code[1]]
-		if nl := strings.IndexByte(line, '\n'); nl >= 0 {
-			line = line[:nl]
-		}
-		end := from + len(line)
-		return Lead{Runs: e.leadRuns(from, end, tokens, false, end < code[1]), Code: true}
-	}
-	return Lead{}
+	line, _, more := strings.Cut(e.plainText[code.Start:code.End], "\n")
+	return Lead{Runs: e.leadRuns(code.Start, code.Start+len(line), tokens, false, more), Code: true}
 }
 
-// firstShownHit is the earliest hit in text that the reading page shows, as
-// source offsets into text, or -1. A word the page does not show, such as a
-// heading's role marker or the name a link's display stands in for, is
-// findable but is not an excerpt, and a later hit in the same block can be.
-func (e *entry) firstShownHit(blockStart int, text string, tokens []string) (start, end int) {
-	for from := 0; from < len(text); {
-		hitStart, hitEnd := firstHitIn(text[from:], tokens)
-		if hitStart < 0 {
-			return -1, 0
-		}
-		hitStart, hitEnd = hitStart+from, hitEnd+from
-		if hidden, _ := e.excerptEffects(blockStart+hitStart, blockStart+hitEnd); !hidden {
-			return hitStart, hitEnd
-		}
-		if hitEnd <= from {
-			break
-		}
-		from = hitEnd
-	}
-	return -1, 0
-}
-
-// firstHitIn is the earliest place any token occurs in text, as source
-// offsets, or -1 when none does.
-func firstHitIn(text string, tokens []string) (start, end int) {
-	folded := Fold(text)
+// firstHitIn is the earliest place any token occurs in a block, as offsets into
+// its text, or -1 when none does.
+func (e *entry) firstHitIn(b *block, tokens []string) (start, end int) {
+	folded := e.plainFold[b.foldStart:b.foldEnd]
 	foldStart, foldEnd := -1, 0
 	for _, t := range tokens {
-		if t == "" {
-			continue
-		}
 		if i, stop := phraseIndex(folded, t, 0); i >= 0 && (foldStart < 0 || i < foldStart) {
 			foldStart, foldEnd = i, stop
 		}
@@ -145,7 +90,7 @@ func firstHitIn(text string, tokens []string) (start, end int) {
 	if foldStart < 0 {
 		return -1, -1
 	}
-	return sourceOffsetOfFold(text, foldStart), sourceEndOfFold(text, foldEnd)
+	return sourceSpan(e.plainText[b.Start:b.End], foldStart, foldEnd)
 }
 
 // leadFrom cuts the lead of one block, whose text begins at blockStart in the
@@ -190,21 +135,4 @@ func sentenceOpening(text string, off int) int {
 		open++
 	}
 	return open
-}
-
-// leadRuns writes the plain text from start to end as runs, the stretches the
-// query found marked and retractions kept, with an ellipsis where the passage
-// is cut from a longer block.
-func (e *entry) leadRuns(start, end int, tokens []string, cutBefore, cutAfter bool) []ExcerptRun {
-	var runs []ExcerptRun
-	if cutBefore {
-		appendExcerptRun(&runs, "…", false, false)
-	}
-	for _, atom := range collapseExcerptAtoms(e.excerptAtoms(start, end, tokens)) {
-		appendExcerptRun(&runs, atom.text, atom.hit, atom.deleted)
-	}
-	if cutAfter {
-		appendExcerptRun(&runs, "…", false, false)
-	}
-	return runs
 }

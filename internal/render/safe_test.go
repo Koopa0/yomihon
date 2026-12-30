@@ -128,10 +128,10 @@ func BenchmarkHTML(b *testing.B) {
 	}
 }
 
-func BenchmarkPlainProjection(b *testing.B) {
+func BenchmarkReadCorpus(b *testing.B) {
 	b.ReportAllocs()
 	body := strings.Repeat("## Part {sequence=primary}\n\nBefore ~~old~~ [[Other|new]] after.\n\n", 500)
 	for b.Loop() {
-		render.PlainProjection(body)
+		render.ReadCorpus(body)
 	}
 }

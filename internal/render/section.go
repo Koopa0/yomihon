@@ -46,6 +46,9 @@ func (r *Pipeline) indentedCodeLines(body string) map[int]bool {
 // block. It takes the parser rather than owning one, so each reading — the
 // page's, the search text's — asks the parser that will read the same body.
 func codeBlockLines(p parser.Parser, body string) map[int]bool {
+	if !strings.Contains(body, "    ") && !strings.Contains(body, "\t") {
+		return nil
+	}
 	var spans [][2]int
 	//nolint:errcheck // the visitor never returns an error, so the walk cannot fail
 	_ = ast.Walk(p.Parse(text.NewReader([]byte(body))), func(n ast.Node, entering bool) (ast.WalkStatus, error) {

@@ -134,9 +134,9 @@ fail to load.
 
 A template directory changes what the server projects for the notes in it: no
 lesson affordance, such as read-aloud, is added; they stay out of the courses,
-maps and My marks page; the `type:`, `draft:`, `domain:`
-and `slug:` search filters skip them, though their words are searched; and a map
-entry pointing into one is dropped from the map.
+maps and My marks page; the `type:` and `draft:` search filters skip them,
+though their words are searched; and a map entry pointing into one is dropped
+from the map.
 
 `frontmatter_optional` has a third state that matters. Omitted, a note without
 frontmatter is fine. Written `true`, fine. Only writing it `false` makes a

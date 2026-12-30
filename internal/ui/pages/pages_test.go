@@ -14,7 +14,6 @@ import (
 	"github.com/koopa0/yomihon/internal/drill"
 	"github.com/koopa0/yomihon/internal/graph"
 	"github.com/koopa0/yomihon/internal/judge"
-	"github.com/koopa0/yomihon/internal/lexical"
 	"github.com/koopa0/yomihon/internal/nav"
 	"github.com/koopa0/yomihon/internal/render"
 	"github.com/koopa0/yomihon/internal/schema"
@@ -87,12 +86,10 @@ func fullSearch() SearchView {
 	return SearchView{
 		Query: "kafka", Total: 45, Shown: 2, More: SearchMore{Count: 20, Href: "/search?q=kafka&shown=40"},
 		Results: []SearchResult{
-			{RelPath: lessonPath, Title: "L01", TitleRuns: []SnippetRun{{Text: "L01"}}, Draft: true, Kind: "Unit", LandingBare: "kafka", Lead: []SnippetRun{{Text: "before "}, {Text: "kafka", Hit: true}}, WhereRuns: []SnippetRun{{Text: "go"}}, AliasRuns: []SnippetRun{{Text: "alias"}}},
+			{RelPath: lessonPath, Title: "L01", TitleRuns: []SnippetRun{{Text: "L01"}}, Draft: true, Kind: "Unit", Fragment: "#:~:text=kafka", Lead: []SnippetRun{{Text: "before "}, {Text: "kafka", Hit: true}}, WhereRuns: []SnippetRun{{Text: "go"}}, AliasRuns: []SnippetRun{{Text: "alias"}}},
 			{RelPath: "Notes/Config.md", Title: "Config", Lead: []SnippetRun{{Text: "kafka.conf", Hit: true}}, LeadCode: true},
 		},
-		UnknownFilterKeys: []string{"tag", "kind"}, FilterKeys: lexical.FilterKeys(),
-		StepBacks: []SearchStepBack{{Query: "kaf", Count: 2}},
-		Sort:      choices, Kinds: choices, Locations: choices,
+		Sort: choices, Kinds: choices, Locations: choices,
 	}
 }
 
@@ -153,7 +150,7 @@ func everyPage(t *testing.T, settings *layouts.Chrome) []page {
 		{"not found", NotFound(NotFoundView{Asked: "/notes/x.md", Sidebar: NewDrawerSidebar(shell, LibraryNone)}, chrome)},
 		{"unreadable", NotFound(NotFoundView{Asked: "/notes/x.md", Unreadable: true}, chrome)},
 		{"search", Search(search, chrome)},
-		{"search unasked", Search(SearchView{FilterKeys: lexical.FilterKeys()}, chrome)},
+		{"search unasked", Search(SearchView{}, chrome)},
 		{"preferences", Preferences(PreferencesView{Settings: "/preferences", Fields: []PreferenceField{{Name: "theme", Legend: "Look", Group: "Reading", Note: "Why.", Options: []PreferenceOption{{Value: "light", Label: "Light", Checked: true, Stores: true}, {Value: "dark", Label: "Dark", Stores: true}}}}}, chrome)},
 		{"scanning", Scanning(ScanningView{VaultName: "V", VaultPath: "/v", Done: 2, Total: 5}, chrome)},
 		{"courses closed", CoursesClosed(Fault{Quoted: "x"}, chrome)},
@@ -356,7 +353,7 @@ func TestWhatTheVaultSaysIsWrittenAsText(t *testing.T) {
 		"desk":        Home(HomeView{VaultName: hostile, VaultPath: hostile, Marks: marks, Fault: fault, PrivacyFault: fault, Degraded: hostile, DegradedDetail: hostile, Notices: health.Notices, Blocks: []DeskBlock{{Mode: courseMode, Shelf: shelf}}, Recent: shelf, Continue: ContinueRow{Show: true, Title: hostile, Href: hostile, Kicker: hostile, Section: RowPlace{Text: hostile}, Age: hostile, AgeAt: hostile}}, chrome),
 		"marks":       Marks(MarksView{List: marks, MarkRoutes: "/mark"}, chrome),
 		"health":      Health(health, chrome),
-		"search":      Search(SearchView{Query: hostile, Total: 1, Results: []SearchResult{{RelPath: hostile, Title: hostile, Language: hostile, TitleRuns: runs, Lead: runs, WhereRuns: runs, AliasRuns: runs, TagRuns: runs, Kind: hostile}}, UnknownFilterKeys: []string{hostile}, StepBacks: []SearchStepBack{{Query: hostile}}, Near: SearchNear{Word: hostile, Href: hostile}, Fault: fault, Unavailable: hostile}, chrome),
+		"search":      Search(SearchView{Query: hostile, Total: 1, Results: []SearchResult{{RelPath: hostile, Title: hostile, Language: hostile, TitleRuns: runs, Lead: runs, WhereRuns: runs, AliasRuns: runs, TagRuns: runs, Kind: hostile}}, Near: SearchNear{Word: hostile, Href: hostile}, Fault: fault, Unavailable: hostile}, chrome),
 		"panel":       SearchPanel(SearchPanelView{Query: hostile, Total: 1, Notes: []SearchPanelNote{{TitleRuns: runs, Folder: hostile, Href: hostile}}, Folders: []SearchPanelFolder{{NameRuns: runs, Parent: hostile, Href: hostile}}}, wording.En),
 		"course":      Syllabus(PathView{Title: hostile, RelPath: hostile, GuideHref: hostile, Entries: 1, Branches: []PathBranchView{{Heading: hostile, Anchor: hostile, Items: []PathItemView{{Entry: &entry}}}}, Action: CourseAction{Href: hostile, Lesson: hostile}}, chrome),
 		"file":        File(FileView{Kind: FileInfo, Title: hostile, RelPath: hostile, ContentType: hostile}, chrome),

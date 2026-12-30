@@ -1,10 +1,8 @@
 package pages
 
 import (
-	"strings"
 	"testing"
 
-	"github.com/koopa0/yomihon/internal/lexical"
 	"github.com/koopa0/yomihon/internal/ui/layouts"
 	"github.com/koopa0/yomihon/internal/wording"
 )
@@ -24,14 +22,11 @@ func TestSearchShowsWhatWasFound(t *testing.T) {
 	view.Results[1].Lead = []SnippetRun{{Text: "old", Deleted: true}, {Text: "conf", Hit: true, Deleted: true}}
 	page := draw(t, Search(view, layouts.Chrome{Lang: wording.En}))
 	inOrder(t, page, `<input type="search" name="q" value="kafka"`, `data-live-search-status`, `data-result-count="45"`, `<h1 `, "kafka", `data-live-search-stale="kafka" hidden`,
-		`data-unknown-filter`, "tag, kind", "45 notes", `aria-pressed="true">All</a>`, `<option value="/search?in=Notes&amp;q=kafka">`,
+		"45 notes", `aria-pressed="true">All</a>`, `<option value="/search?in=Notes&amp;q=kafka">`,
 		`href="/notes/Writing/lessons/go/L01.md#:~:text=kafka"`, `lang="ja">L01`, `y-found__wide">before <mark>kafka</mark></span>`, `y-found__narrow">near</span>`,
 		"Unit", ">go<", ">Draft<", "<mark>tagged</mark>", "alias",
 		`href="/notes/Notes/Config.md"`, `y-found__lead--code`, "<del>old</del><del><mark>conf</mark></del>", ">11-02<",
 		`href="/search?q=kafka&amp;shown=40" data-search-choice`, "2 of 45")
-	for _, key := range lexical.FilterKeys() {
-		contains(t, page, "<code>"+key+":</code>")
-	}
 	lacks(t, page, "data-search-none")
 }
 
@@ -39,11 +34,8 @@ func TestSearchShowsWhatWasFound(t *testing.T) {
 // that nothing was found.
 func TestSearchThatFindsNothingOffersAWayOn(t *testing.T) {
 	t.Parallel()
-	none := drawResults(t, &SearchView{
-		Query: "a b", StepBacks: []SearchStepBack{{Query: "a", Count: 3}}, Near: SearchNear{Word: "ab", Href: "/search?q=ab"},
-		LiteralOperators: []string{"OR"}, FolderSuggestions: []SearchStepBack{{Query: "path:x a", Count: 1}},
-	})
-	inOrder(t, none, `data-search-none`, `href="/search?q=ab">ab</a>`, "data-literal-operator", "OR", `href="/search?q=path%3Ax+a"`, `href="/search?q=a"`, "3", `href="/folders"`)
+	none := drawResults(t, &SearchView{Query: "a b", Near: SearchNear{Word: "ab", Href: "/search?q=ab"}})
+	inOrder(t, none, `data-search-none`, `href="/search?q=ab">ab</a>`, `href="/folders"`)
 
 	down := drawResults(t, &SearchView{Query: "a", Unavailable: "Being built.", Fault: Fault{Quoted: "why"}})
 	contains(t, down, "data-search-diagnostic", "Being built.", "why")
@@ -67,32 +59,6 @@ func TestTheSearchPanelLeadsToWhatItNames(t *testing.T) {
 	lacks(t, down, "data-search-none")
 }
 
-// A result leads to the words that were found. Where the browser cannot be
-// told a place, the page says so instead of sending the reader to a wrong one.
-func TestAResultLeadsToTheWordsFound(t *testing.T) {
-	t.Parallel()
-	for name, tt := range map[string]struct {
-		result    SearchResult
-		want      string
-		unlocated bool
-	}{
-		"nothing to point at":    {SearchResult{}, "", false},
-		"bare words":             {SearchResult{Landing: "full words", LandingBare: "a-b, c&d é"}, "#:~:text=a%2Db%2C%20c%26d%20%C3%A9", false},
-		"between other words":    {SearchResult{Landing: "x", LandingBare: "no", LandingPrefix: " before ", LandingSuffix: " after "}, "#:~:text=before-,x,-after", false},
-		"across blocks":          {SearchResult{BlockCrossing: true, Landing: "a", LandingBare: "a", LandingEnd: "z", LandingSuffix: "s"}, "#:~:text=a,z,-s", false},
-		"across blocks, start":   {SearchResult{BlockCrossing: true, Landing: "a", LandingBare: "a", LandingSuffix: "s"}, "#:~:text=a", false},
-		"across blocks, end":     {SearchResult{BlockCrossing: true, LandingEnd: "z"}, "#:~:text=z", false},
-		"across blocks, neither": {SearchResult{BlockCrossing: true, LandingSuffix: "s"}, "", true},
-	} {
-		if got := hitFragment(&tt.result); got != tt.want {
-			t.Errorf("%s: %q, want %q", name, got, tt.want)
-		}
-		if got := unlocatedNote(&tt.result, wording.En) != ""; got != tt.unlocated {
-			t.Errorf("%s: said to be unlocated %v, want %v", name, got, tt.unlocated)
-		}
-	}
-}
-
 func TestAPathIsWrittenIntoAnAddressWhole(t *testing.T) {
 	t.Parallel()
 	const rel = "A b/C#1?&日%2F.md"
@@ -113,8 +79,5 @@ func TestAPathIsWrittenIntoAnAddressWhole(t *testing.T) {
 	}
 	if got := ObsidianHref("", "a.md") + ObsidianHref("/v", ""); got != "" {
 		t.Errorf("an address of half a place: %s", got)
-	}
-	if strings.Contains(searchHref("a b&c"), " ") {
-		t.Error("a query is written into its address unescaped")
 	}
 }

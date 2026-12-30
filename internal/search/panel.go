@@ -35,7 +35,7 @@ func panelView(snap *RequestSnapshot, a *answer, q string, lang wording.Lang) pa
 		})
 	}
 	if snap.Shell.Nav != nil {
-		view.Folders = matchingFolders(snap.Shell.Nav.Folders(), "", a.tokens)
+		view.Folders = matchingFolders(snap.Shell.Nav.Folders(), a.tokens)
 	}
 	if view.Total == 0 {
 		if word := snap.Index.NearWord(q); word != "" {
@@ -47,7 +47,7 @@ func panelView(snap *RequestSnapshot, a *answer, q string, lang wording.Lang) pa
 
 // matchingFolders walks the folder tree for names the tokens all appear in,
 // shallowest first, and stops at what a panel shows.
-func matchingFolders(folders []nav.Folder, parent string, tokens []string) []pages.SearchPanelFolder {
+func matchingFolders(folders []nav.Folder, tokens []string) []pages.SearchPanelFolder {
 	var out []pages.SearchPanelFolder
 	var walk func(level []nav.Folder, parent string)
 	walk = func(level []nav.Folder, parent string) {
@@ -69,7 +69,7 @@ func matchingFolders(folders []nav.Folder, parent string, tokens []string) []pag
 		}
 	}
 	if len(tokens) > 0 {
-		walk(folders, parent)
+		walk(folders, "")
 	}
 	return out
 }

@@ -10,8 +10,8 @@ import (
 // text nodes in document order, with a space where a block ends so two
 // paragraphs never run into one word. It is made from the sanitised HTML the
 // page is served as, never from the Markdown, because a selection is made from
-// the page. PlainText is the search index's text and differs at code spans,
-// math, ruby and the markers a footnote adds.
+// the page. PlainText is a note's own words alone, read before any other note
+// or an interface word joins them.
 //
 // A script, a style and a template are not words. Neither is a ruby reading or
 // the bracket around it: the page does not let a reading be selected, so what a

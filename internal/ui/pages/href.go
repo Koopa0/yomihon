@@ -77,100 +77,7 @@ const resumeOffsetParam = "at"
 
 // Href is where following this result leads: the note, at the words that
 // answered the query. Every surface that lists results sends a reader here.
-func (r *SearchResult) Href() string { return notesHref(r.RelPath) + hitFragment(r) }
-
-// hitFragment encodes the destination selected by the search layer. A crossing
-// match names one term in each end block; a normal hit names the first marked
-// excerpt span, whose source context and word edges are known by the index.
-// The run after the last term goes out with it wherever the index offered
-// one, and follows the term it was measured from: the far end of a crossing
-// match, never the first stretch.
-func hitFragment(r *SearchResult) string {
-	suffix := strings.TrimSpace(r.LandingSuffix)
-	if r.BlockCrossing {
-		prefix, start := landingTerm(r)
-		end := strings.TrimSpace(r.LandingEnd)
-		switch {
-		case start != "" && end != "":
-			return textDirective(prefix, start, end, suffix)
-		case start != "":
-			return textDirective(prefix, start, "", "")
-		case end != "":
-			// Those words sit in the first block and this stretch in the
-			// last, and a prefix is only read as one beside a term from the
-			// same block, so this end travels alone.
-			return textDirective("", end, "", suffix)
-		default:
-			return ""
-		}
-	}
-	prefix, start := landingTerm(r)
-	if start == "" {
-		return ""
-	}
-	return textDirective(prefix, start, "", suffix)
-}
-
-// landingTerm is the opening of a directive that names the landing match: the
-// run of words it follows, and the stretch to arrive at. The two are chosen
-// together because the browser asks less of a stretch a run introduces — it
-// takes that one wherever the run leaves off, and the other only where a word
-// begins — so the stretch that can stand alone is wanted exactly where there
-// is no run to put in front of it. Both empty leaves the row with no term of
-// its own, which for a crossing match is what hands the far end the directive.
-func landingTerm(r *SearchResult) (prefix, start string) {
-	if prefix = strings.TrimSpace(r.LandingPrefix); prefix != "" {
-		return prefix, strings.TrimSpace(r.Landing)
-	}
-	return "", strings.TrimSpace(r.LandingBare)
-}
-
-// textDirective assembles the fragment for one hit. The "-" that marks the
-// leading term as words to search ahead of the match, and the one that marks
-// the trailing term as words to search after it, are written outside the
-// escaping rather than through it: escapeTextDirective spends that character
-// on the reader's own words, so a marker passed through it would come out
-// encoded and be read as part of the term.
-func textDirective(prefix, start, end, suffix string) string {
-	var b strings.Builder
-	b.WriteString("#:~:text=")
-	if prefix = strings.TrimSpace(prefix); prefix != "" {
-		b.WriteString(escapeTextDirective(prefix))
-		b.WriteString("-,")
-	}
-	b.WriteString(escapeTextDirective(start))
-	if end != "" {
-		b.WriteString(",")
-		b.WriteString(escapeTextDirective(end))
-	}
-	if suffix = strings.TrimSpace(suffix); suffix != "" {
-		b.WriteString(",-")
-		b.WriteString(escapeTextDirective(suffix))
-	}
-	return b.String()
-}
-
-// escapeTextDirective percent-encodes one term of a text directive. Everything
-// outside the unreserved set is encoded, and "-" joins it rather than being
-// left alone: the grammar spends that character on the marks that introduce a
-// prefix and a suffix, so a hyphen among the reader's own words would be read
-// as one of those and the rest of the term thrown away.
-func escapeTextDirective(term string) string {
-	const hex = "0123456789ABCDEF"
-	var b strings.Builder
-	b.Grow(len(term))
-	for i := range len(term) {
-		switch c := term[i]; {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '.', c == '_', c == '~':
-			b.WriteByte(c)
-		default:
-			b.WriteByte('%')
-			b.WriteByte(hex[c>>4])
-			b.WriteByte(hex[c&0x0f])
-		}
-	}
-	return b.String()
-}
+func (r *SearchResult) Href() string { return notesHref(r.RelPath) + r.Fragment }
 
 // ObsidianHref builds the obsidian://open URI for the note at rel inside the
 // vault rooted at root. Every segment is escaped on its own, and "&" besides,
@@ -259,12 +166,6 @@ const JournalMonthParam = "month"
 // the month they were reading rather than at whichever month it is opened in.
 func journalHref(m Month) string {
 	return indexHref(journalMode) + "?" + url.Values{JournalMonthParam: {m.String()}}.Encode()
-}
-
-// searchHref builds the URL for one search query, escaping it as the form
-// submission would, so an offered search and a typed one land on the same page.
-func searchHref(q string) string {
-	return "/search?" + url.Values{"q": {q}}.Encode()
 }
 
 // SearchStep is how many notes one reading of the answer adds to the list.

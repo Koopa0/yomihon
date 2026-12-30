@@ -780,7 +780,7 @@ func (r *Pipeline) tryConsumeCallout(st *preprocessState, allowEmbed embedPolicy
 			Message: fmt.Sprintf("unknown callout type %q; rendered as a neutral callout", typ),
 		})
 	}
-	if _, labelled := calloutLabel(typ, bucket); title == "" && (!labelled || !namesItsLabel(typ)) {
+	if _, labelled := calloutLabel(typ, bucket); title == "" && col.page.names == nil && (!labelled || !namesItsLabel(typ)) {
 		title = defaultTitle
 	}
 	titleHTML, openingID := calloutTitleHTML(title, bucket, st.owned[st.i], col.page, allowEmbed)
@@ -887,6 +887,11 @@ func (r *Pipeline) convertWikilinks(text string, allowEmbed embedPolicy, col *co
 			// same-note heading is a page link without a cross-file target.
 			return html.EscapeString(link.Display)
 		}
+		if col.page.names != nil {
+			linkHTML := col.namedLink(token.Inner, link, embed)
+			*inline = append(*inline, linkHTML)
+			return placeholderFor(len(*inline)-1, linkHTML)
+		}
 		if embed {
 			embedHTML := r.renderEmbed(link, m, allowEmbed, col)
 			*inline = append(*inline, embedHTML)
@@ -896,6 +901,19 @@ func (r *Pipeline) convertWikilinks(text string, allowEmbed embedPolicy, col *co
 		*inline = append(*inline, linkHTML)
 		return placeholderFor(len(*inline)-1, linkHTML)
 	})
+}
+
+// namedLink is a link or an embed where only the words are wanted: the words a
+// link shows, or a picture's place for an embed. What the author wrote inside
+// the brackets is kept aside where the words do not say it.
+func (c *collector) namedLink(inner string, link graph.Wikilink, embed bool) string {
+	if embed || link.Aliased {
+		*c.page.names = append(*c.page.names, strings.ReplaceAll(inner, "|", " "))
+	}
+	if embed {
+		return `<img alt="">`
+	}
+	return `<a>` + html.EscapeString(link.Display) + `</a>`
 }
 
 // replaceOutside applies fn to every wikilink lying wholly outside the given

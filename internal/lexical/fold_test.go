@@ -35,22 +35,22 @@ func TestFold(t *testing.T) {
 // every row whose fold grows, shrinks or drops a break has to come back whole.
 func TestMarkHits(t *testing.T) {
 	t.Parallel()
-	hit := func(s string) HitRun { return HitRun{Text: s, Hit: true} }
-	text := func(s string) HitRun { return HitRun{Text: s} }
+	hit := func(s string) Run { return Run{Text: s, Hit: true} }
+	text := func(s string) Run { return Run{Text: s} }
 	for _, tt := range []struct {
 		text, query string
-		want        []HitRun
+		want        []Run
 	}{
-		{"B-tree vs GIN, gin", "gin", []HitRun{text("B-tree vs "), hit("GIN"), text(", "), hit("gin")}},
-		{"索引 index 說明", `"索引 index" index`, []HitRun{hit("索引 index"), text(" 說明")}},
-		{"a semantic\tretrieval log", "「semantic　retrieval」", []HitRun{text("a "), hit("semantic\tretrieval"), text(" log")}},
+		{"B-tree vs GIN, gin", "gin", []Run{text("B-tree vs "), hit("GIN"), text(", "), hit("gin")}},
+		{"索引 index 說明", `"索引 index" index`, []Run{hit("索引 index"), text(" 說明")}},
+		{"a semantic\tretrieval log", "「semantic　retrieval」", []Run{text("a "), hit("semantic\tretrieval"), text(" log")}},
 		{"semantic log retrieval", `"semantic retrieval"`, nil},
 		{"", "a", nil},
-		{"Ⱥ zap", "zap", []HitRun{text("Ⱥ "), hit("zap")}},
-		{"\x80 zap", "zap", []HitRun{text("\x80 "), hit("zap")}},
-		{"ſſ zap", "zap", []HitRun{text("ſſ "), hit("zap")}},
-		{"ſ 筆記", "s", []HitRun{hit("ſ"), text(" 筆記")}},
-		{"本品不建議用於\n兒童使用。", "不建議用於兒童", []HitRun{text("本品"), hit("不建議用於\n兒童"), text("使用。")}},
+		{"Ⱥ zap", "zap", []Run{text("Ⱥ "), hit("zap")}},
+		{"\x80 zap", "zap", []Run{text("\x80 "), hit("zap")}},
+		{"ſſ zap", "zap", []Run{text("ſſ "), hit("zap")}},
+		{"ſ 筆記", "s", []Run{hit("ſ"), text(" 筆記")}},
+		{"本品不建議用於\n兒童使用。", "不建議用於兒童", []Run{text("本品"), hit("不建議用於\n兒童"), text("使用。")}},
 	} {
 		if diff := cmp.Diff(tt.want, MarkHits(tt.text, Parse(tt.query).Tokens())); diff != "" {
 			t.Errorf("MarkHits(%q, %q) mismatch (-want +got):\n%s", tt.text, tt.query, diff)
@@ -60,7 +60,7 @@ func TestMarkHits(t *testing.T) {
 
 func TestMarkTagHits(t *testing.T) {
 	t.Parallel()
-	want := []HitRun{{Text: "Haiku", Hit: true}, {Text: " anthology"}}
+	want := []Run{{Text: "Haiku", Hit: true}, {Text: " anthology"}}
 	if diff := cmp.Diff(want, MarkTagHits("Haiku anthology", Parse("＃ＨＡＩＫＵ").Tokens())); diff != "" {
 		t.Errorf("MarkTagHits() mismatch (-want +got):\n%s", diff)
 	}

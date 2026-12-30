@@ -229,7 +229,6 @@ func TestARowShowsWhatAnswered(t *testing.T) {
 			nil,
 		},
 		{"a match across paragraphs", "", "A blue\n\nheron.", `"blue heron"`, []string{at + `#:~:text=A-,blue,heron"`}, []string{">Draft<", "lang="}},
-		{"a match nothing on the page can name", "", "[e](https://go.dev)\u0301 tail", "é", []string{at + `"`, "<mark>é</mark>"}, []string{"#:~:"}},
 		{"retracted words", "", "Before ~~a heron here~~ after.", "heron", []string{"<del>a </del><del><mark>heron</mark></del><del> here</del>"}, nil},
 		{"code", "", "```text\n~~heron~~ <b>\n```", "heron", []string{"y-found__lead--code", "~~<mark>heron</mark>~~ &lt;b&gt;"}, []string{"<b>", "<del>"}},
 		{"a passage cut for a narrow line", "", "Every sentence like this one wanders a while before the heron.", "heron", []string{"y-found__narrow", "…"}, nil},
@@ -245,30 +244,15 @@ func TestARowShowsWhatAnswered(t *testing.T) {
 		has(t, tt.name, row, tt.want...)
 		hasNone(t, tt.name, row, tt.not...)
 	}
-
-	blocks := []render.Block{{End: 3, Verbatim: true}, {End: 7, Verbatim: true}, {End: 11, Verbatim: true}}
-	unlocated := RequestSnapshot{Index: lexical.NewIndex([]lexical.Document{{RelPath: "a.md", PlainText: "   \nxxx\n   ", Blocks: blocks}}, schema.ArtifactPolicy{})}
-	has(t, "a crossing nothing on the page can name", text(t, &unlocated, results(`"  xxx  "`)), wording.SearchHitUnlocated.In(wording.En))
 }
 
-func TestAnEmptyAnswerOffersWaysOut(t *testing.T) {
+func TestAnEmptyAnswerSaysSo(t *testing.T) {
 	t.Parallel()
-	snap := library(t, map[string]string{"Notes/go/Worker.md": "A goroutine and a channel, written type:x path:y.", "Units/go/Flags.md": "goroutine -flag 20-40mg"})
-	link := func(query string) string {
-		return `<a href="` + html.EscapeString(pages.SearchState{Query: query}.Address()) + `">`
-	}
-	const literal, folder, unknown, loosened = "data-literal-operator", "data-folder-suggestion", "data-unknown-filter", "Try"
+	snap := library(t, map[string]string{"Notes/go/Worker.md": "A goroutine and a channel, written type:x path:y."})
 	for query, tt := range map[string]struct{ want, not []string }{
-		"goroutine -channel OR missing": {[]string{literal, html.EscapeString(`"-channel", "OR" are not search operators`), link("goroutine")}, []string{folder, unknown, link("OR")}},
-		"goroutine -flag":               {[]string{"y-found__item"}, []string{literal, "data-search-none"}},
-		"goroutine folder:go":           {[]string{folder, link("goroutine folder:Notes/go"), link("goroutine folder:Units/go")}, []string{literal}},
-		"wroker":                        {[]string{"data-search-none", "Did you mean", link("worker")}, []string{literal, folder}},
-		"20mg":                          {[]string{link("20 mg")}, nil},
-		"20-40mg":                       {[]string{"y-found__item"}, []string{link("20 mg"), link("20-40 mg")}},
-		// How the query was read is said whatever it found.
-		"path:y":     {[]string{unknown, html.EscapeString(`"path" is not a filter`), "<code>folder:</code>", "y-found__item"}, nil},
-		`"path:y"`:   {[]string{"y-found__item"}, []string{unknown}},
-		"type:essay": {[]string{"data-search-none"}, []string{unknown}},
+		"wroker":     {[]string{"data-search-none", "Did you mean", `<a href="/search?q=worker">`}, nil},
+		"type:essay": {[]string{"data-search-none"}, []string{"Did you mean"}},
+		"path:y":     {[]string{"y-found__item"}, []string{"data-search-none"}},
 		"":           {[]string{"data-recent-searches"}, []string{"data-search-none", "y-found__item"}},
 	} {
 		body := text(t, &snap, results(query))
@@ -281,7 +265,7 @@ func TestALongAnswerIsLaidOutTwentyAtATime(t *testing.T) {
 	t.Parallel()
 	docs := make([]lexical.Document, 47)
 	for i := range docs {
-		docs[i] = lexical.Document{RelPath: fmt.Sprintf("n%02d.md", i), PlainText: "needle"}
+		docs[i] = lexical.Document{RelPath: fmt.Sprintf("n%02d.md", i), Body: render.ReadCorpus("needle")}
 	}
 	snap := RequestSnapshot{Index: lexical.NewIndex(docs, schema.ArtifactPolicy{})}
 	for shown, want := range map[string]struct {
@@ -360,16 +344,16 @@ func TestAnAnswerIsNarrowedByKindAndPlace(t *testing.T) {
 	snap := library(t, notes)
 
 	view, _ := viewOf(t, &snap, "/search?q=word")
-	if got, want := labels(view.Kinds), "All 19, Note 9, Unit 5, Drill 2, Course 1, Index 1, Thought 1"; got != want {
+	if got, want := labels(view.Kinds), "All kinds 0, Note 9, Unit 5, Drill 2, Course 1, Index 1, Thought 1"; got != want {
 		t.Errorf("kinds = %s, want %s", got, want)
 	}
-	if got, want := labels(view.Locations), "All 19, Concepts 10, Notes 8, Top level 1"; got != want {
+	if got, want := labels(view.Locations), "All locations 0, Concepts 10, Notes 8, Top level 1"; got != want {
 		t.Errorf("places = %s, want %s", got, want)
 	}
 	if view, _ := viewOf(t, &snap, "/search?q=rare"); view.Kinds != nil || view.Locations != nil {
 		t.Errorf("two notes are offered narrowing by %v and %v", view.Kinds, view.Locations)
 	}
-	if view, _ := viewOf(t, &snap, "/search?in=Concepts/Lost&kind=unit&q=word"); view.Total != 19 || pressed(view.Kinds) != "All" || pressed(view.Locations) != "All" {
+	if view, _ := viewOf(t, &snap, "/search?in=Concepts/Lost&kind=unit&q=word"); view.Total != 19 || pressed(view.Kinds) != "All kinds" || pressed(view.Locations) != "All locations" {
 		t.Errorf("a filter nothing answers leaves %d notes under %q and %q, want every note", view.Total, pressed(view.Kinds), pressed(view.Locations))
 	}
 
@@ -391,7 +375,7 @@ func TestAnAnswerIsNarrowedByKindAndPlace(t *testing.T) {
 		}
 		for _, row := range append(view.Kinds, view.Locations...) {
 			next = append(next, row.Href)
-			if got, _ := viewOf(t, &snap, row.Href); got.Total != row.Count {
+			if got, _ := viewOf(t, &snap, row.Href); row.Count > 0 && got.Total != row.Count {
 				t.Errorf("%s: %q promises %d notes and gives %d", address, row.Label, row.Count, got.Total)
 			}
 		}

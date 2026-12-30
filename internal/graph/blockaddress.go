@@ -49,18 +49,7 @@ func addressToken(text string) (address string, start int) {
 	return trimmed[start:], start
 }
 
-// WithoutBlockAddress returns line without the address that ends it and the
-// space or tab that set it apart, or line itself when it ends in none.
-func WithoutBlockAddress(line string) string {
-	address := BlockAddress(line)
-	if address == "" {
-		return line
-	}
-	trimmed := strings.TrimRight(line, lineTail)
-	return strings.TrimRight(trimmed[:len(trimmed)-len(address)], lineTail)
-}
-
-// WithoutBlockAddresses is WithoutBlockAddress for each line of the words of a
+// WithoutBlockAddresses drops the address that ends each line of the words of a
 // heading, which is how a heading written over several lines carries one. The
 // words stand without their heading marks, so a line that opens with hashes is
 // words and not a heading. A heading that would be left with no words keeps

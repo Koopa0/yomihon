@@ -28,7 +28,6 @@ func Fold(s string) string {
 // the folded string and the folded string mapped back to its source cannot
 // disagree about what a match is. A line break is dropped only when the characters
 // on both sides belong to scripts that do not divide their words with spaces.
-// Walking from any offset it yielded gives the rest of the same answer.
 func foldRunes(s string) iter.Seq2[int, rune] {
 	return func(yield func(int, rune) bool) {
 		var prev rune
@@ -127,51 +126,12 @@ func foldWithSourceOffsets(s string) (fold string, src []int) {
 	return folded.String(), append(src, len(s))
 }
 
-// sourceOffsetOfFold maps one byte offset in the folded copy of s back to the
-// byte offset in s of the character that produced it, and len(s) past the end.
-// It answers exactly what foldWithSourceOffsets tabulates, walked to one
-// position rather than materialized because its caller measures a whole note.
-func sourceOffsetOfFold(s string, foldOff int) int {
-	cursor := foldCursor{s: s}
-	return cursor.source(foldOff)
-}
-
-// sourceEndOfFold maps the exclusive end of a folded match back to the exclusive
-// source offset of its last rune. sourceOffsetOfFold at that same fold end would
-// name the next kept rune, which can sit past a dropped break and is not the
-// match.
-func sourceEndOfFold(s string, foldEnd int) int {
-	if foldEnd <= 0 {
-		return 0
-	}
-	at := sourceOffsetOfFold(s, foldEnd-1)
-	_, size := utf8.DecodeRuneInString(s[at:])
-	return at + size
-}
-
-// foldCursor maps offsets in the folded copy of s back to s for offsets that
-// never decrease: each walk resumes on the character the last one stopped at,
-// so mapping every match of a term in a note walks the note once, and only as
-// far as the last match asked about.
-type foldCursor struct {
-	s string
-	// src is a character the fold keeps and fold the offset its folded form
-	// begins at; both are zero before the first walk.
-	src, fold int
-}
-
-// source answers sourceOffsetOfFold(c.s, foldOff) for a foldOff no smaller
-// than the last one asked.
-func (c *foldCursor) source(foldOff int) int {
-	folded := c.fold
-	for at, r := range foldRunes(c.s[c.src:]) {
-		next := folded + utf8.RuneLen(r)
-		if next > foldOff {
-			c.src, c.fold = c.src+at, folded
-			return c.src
-		}
-		folded = next
-	}
-	c.src, c.fold = len(c.s), folded
-	return c.src
+// sourceSpan maps the folded stretch [start, end) of s back to the bytes it came
+// from, which end with its last rune: what follows that rune may be a break the
+// fold dropped, and is no part of the stretch.
+func sourceSpan(s string, start, end int) (from, to int) {
+	_, src := foldWithSourceOffsets(s)
+	to = src[end-1]
+	_, size := utf8.DecodeRuneInString(s[to:])
+	return src[start], to + size
 }

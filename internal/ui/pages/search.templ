@@ -19,9 +19,7 @@ type SearchView struct {
 	Query   string
 	Results []SearchResult
 
-	// Total is how many hits the query truly has. Results holds one page of
-	// them, or — on a face with no strip under the rows — the bounded opening
-	// stretch, and the count line says which of the two it is looking at.
+	// Total is how many hits the query has; Results holds the first of them.
 	Total       int
 	Unavailable string
 	Fault       Fault
@@ -36,10 +34,9 @@ type SearchView struct {
 	ByDate bool
 	Now    time.Time
 
-	// Kinds and Locations are the rows the answer can be narrowed along, each
-	// counted over the answer as the other row leaves it. They are empty when
-	// the answer is small enough to read through, which is the one case a
-	// filter is not worth its row.
+	// Kinds and Locations are what the answer can be narrowed by, each counted
+	// over the answer as the other leaves it. They are empty when the answer is
+	// small enough to read through.
 	Kinds     []SearchChoice
 	Locations []SearchChoice
 
@@ -49,28 +46,8 @@ type SearchView struct {
 	Shown int
 	More  SearchMore
 
-	// UnknownFilterKeys are the words this query wrote before a colon that the
-	// grammar does not accept, and the whole of a term whose key it accepts and
-	// whose value it does not. Their terms were searched for as text, and
-	// without saying so the reader is left believing a constraint ran.
-	UnknownFilterKeys []string
-	// FilterKeys are the keys the grammar does accept, so the reader can see
-	// what to write instead. They come from the parser rather than a list kept
-	// here, which would drift.
-	FilterKeys []string
-
-	// StepBacks are the loosened searches offered when nothing matched, each
-	// already run and known to find something, so the page never advises a
-	// search it has made useless.
-	StepBacks []SearchStepBack
-
 	// Near is the word to offer in place of a query nothing matched.
 	Near SearchNear
-
-	// LiteralOperators names terms searched as words despite their operator
-	// shape. FolderSuggestions repairs a basename to a counted full-path query.
-	LiteralOperators  []string
-	FolderSuggestions []SearchStepBack
 
 	// Sidebar is the resolved left navigation, built where every other page
 	// builds it, so arriving at a search never strands the reader in a
@@ -121,49 +98,9 @@ type SearchResult struct {
 	// TagRuns names the frontmatter tag that answered a tag-only query.
 	TagRuns []SnippetRun
 
-	// Landing is the first-block stretch a browser text directive can find
-	// for a body hit. Empty when the row has no body match, or when a
-	// crossing match has nothing locatable in its first block.
-	Landing string
-
-	// LandingBare is the stretch to name where no words go ahead of it in the
-	// directive: Landing grown out to the edges of the words it lies inside,
-	// because a browser looks for a run introduced by nothing only where a
-	// word begins and where one ends. It equals Landing for most matches, and
-	// a row that carries a landing carries this too — a row filled in without
-	// it offers the reader no directive at all.
-	LandingBare string
-
-	// LandingEnd is the last-block stretch of a crossing match, so the
-	// directive can name a range instead of the first copy of a word. It
-	// arrives grown to the edges of the words it lies inside, because a
-	// browser holds it to both of them in either place it can take — closing
-	// a range, or travelling alone where the first block held nothing
-	// locatable — and spends the whole directive when it cannot find it.
-	LandingEnd string
-
-	// LandingPrefix is the run of words the match follows inside the block
-	// its first stretch opens, so the directive can say which copy of that
-	// stretch it means. A browser walks the whole page in order, and the
-	// rail is drawn before the article. Empty where the match opens its
-	// block.
-	LandingPrefix string
-
-	// LandingSuffix is the run of characters after the last term the
-	// directive names, up to the nearest boundary every segmenter agrees on,
-	// so the match may end anywhere: a browser holds a term with nothing
-	// behind it to end where a word does. For a crossing match it follows
-	// the far end. Empty where the term already ends at such a boundary.
-	LandingSuffix string
-
-	// BlockCrossing reports that the match continues into a later block, so
-	// a directive built from the whole phrase would find nothing.
-	BlockCrossing bool
-
-	// FromFence marks a hit whose deciding excerpt is a fenced block. The
-	// row names that, the way it names an alias or a topic, so the
-	// excerpt can stay the fence's own lines.
-	FromFence bool
+	// Fragment is what the address adds to open the note at the words found,
+	// and is empty where there is nothing to point at.
+	Fragment string
 }
 
 // SnippetRun is one stretch of a result's snippet, marked or not.
@@ -174,17 +111,10 @@ type SnippetRun struct {
 	Deleted bool
 }
 
-// SearchStepBack is one loosened search the empty page offers: a query the
-// index has already answered, with how many notes it found.
-type SearchStepBack struct {
-	Query string
-	Count int
-}
-
 // SearchChoice is one way to read the answer: an order, a kind, a place. It
 // carries the address that reads the same answer that way, and whether the
-// answer is being read that way now. Count is how many notes the choice holds,
-// or negative where it does not say.
+// answer is being read that way now. Count is how many notes a kind or a place
+// holds; an order, and the choice of everything, hold them all and do not say.
 type SearchChoice struct {
 	Label  string
 	Count  int
@@ -256,12 +186,6 @@ templ Search(v SearchView, c layouts.Chrome) {
 				// what submitting would produce and a copied address reproduces
 				// the results. The command-palette dialog floats over pages it
 				// does not own and never carries the marker.
-				// The endpoint carries the one difference between this page and
-				// the command palette, which asks the same route for the same
-				// rows: only a page with a column beside the results asks for
-				// the divisions that go in it. The script builds its request
-				// from this attribute and sets the query on top, so the marker
-				// rides along without the script knowing it is there.
 				<div class="y-searchpage" data-live-search data-live-search-endpoint="/search/results" data-live-search-sync-url>
 					// The field is not focused on arrival. Inside the palette that
 					// is the whole point — it opens on a keystroke and the reader
@@ -309,21 +233,6 @@ templ SearchResults(v SearchView, lang wording.Lang) {
 				// live search shows it when a refresh fails and leaves them standing.
 				<p class="y-live-search__status" data-live-search-stale={ v.Query } hidden>{ fmt.Sprintf(wording.LiveSearchStaleFmt.In(lang), v.Query) }</p>
 			}
-			if len(v.UnknownFilterKeys) > 0 {
-				// Said whatever the outcome: this is about how the query was read,
-				// not how many notes answered it, so a query that also found
-				// something still hears it.
-				<p class="y-searchpage__hint" data-unknown-filter>
-					{ fmt.Sprintf(wording.UnknownFilterFmt.In(lang), strings.Join(v.UnknownFilterKeys, wording.ListSeparator.In(lang))) }
-					for i, key := range v.FilterKeys {
-						if i > 0 {
-							{ wording.ListSeparator.In(lang) }
-						}
-						<code>{ key + ":" }</code>
-					}
-					{ wording.UnknownFilterEnd.In(lang) }
-				</p>
-			}
 			if v.Unavailable != "" {
 				<div class="y-searchpage__empty" data-search-diagnostic>
 					<p>{ v.Unavailable }</p>
@@ -341,17 +250,13 @@ templ SearchResults(v SearchView, lang wording.Lang) {
 							<a href={ templ.URL(c.Href) } data-search-choice aria-pressed={ strconv.FormatBool(c.Active) }>{ c.Label }</a>
 						}
 					</span>
+					if len(v.Kinds) > 0 || len(v.Locations) > 0 {
+						<span class="y-searchselects">
+							@searchSelect("kind", wording.SearchKindLabel.In(lang), v.Kinds)
+							@searchSelect("in", wording.SearchLocationLabel.In(lang), v.Locations)
+						</span>
+					}
 				</div>
-				if len(v.Kinds) > 0 || len(v.Locations) > 0 {
-					<div class="y-searchfilters">
-						if len(v.Kinds) > 0 {
-							@searchChoiceRow(wording.SearchKindLabel.In(lang), v.Kinds, false)
-						}
-						if len(v.Locations) > 0 {
-							@searchChoiceRow(wording.SearchLocationLabel.In(lang), v.Locations, true)
-						}
-					</div>
-				}
 				// The hits are one set, so they are marked as one: a listener is
 				// told where it starts, how many it holds, and where it ends. The
 				// role is written out because the style reset takes the markers
@@ -368,9 +273,7 @@ templ SearchResults(v SearchView, lang wording.Lang) {
 										{ r.Title }
 									}
 								</span>
-								if note := unlocatedNote(&r, lang); note != "" {
-									<span class="y-found__lead">{ note }</span>
-								} else if len(r.Lead) > 0 {
+								if len(r.Lead) > 0 {
 									// One passage serves every width unless the hit sits too
 									// far into the sentence for a one-line lead to show it; then
 									// the narrow cut is written beside it and the stylesheet
@@ -408,33 +311,6 @@ templ SearchResults(v SearchView, lang wording.Lang) {
 							{ strings.SplitN(wording.SearchDidYouMeanFmt.In(lang), "%s", 2)[0] }<a href={ templ.URL(v.Near.Href) }>{ v.Near.Word }</a>{ strings.SplitN(wording.SearchDidYouMeanFmt.In(lang), "%s", 2)[1] }
 						</p>
 					}
-					if len(v.LiteralOperators) > 0 {
-						<p class="y-searchnone__hint" data-literal-operator>{ wording.LiteralOperatorSentence(lang, v.LiteralOperators) }</p>
-					}
-					if len(v.FolderSuggestions) > 0 {
-						<p class="y-searchnone__hint" data-folder-suggestion>
-							{ wording.FolderSuggestionsLabel.In(lang) }
-							for i, step := range v.FolderSuggestions {
-								if i > 0 {
-									<span aria-hidden="true">・</span>
-								}
-								<a href={ templ.URL(searchHref(step.Query)) }>{ wording.StepBackOpen.In(lang) }{ step.Query }{ wording.StepBackClose.In(lang) }</a>
-								{ fmt.Sprintf(wording.StepBackCountFmt.In(lang), step.Count) }
-							}
-						</p>
-					}
-					if len(v.StepBacks) > 0 {
-						<p class="y-searchnone__hint">
-							{ wording.StepBackLabel.In(lang) }
-							for i, step := range v.StepBacks {
-								if i > 0 {
-									<span aria-hidden="true">・</span>
-								}
-								<a href={ templ.URL(searchHref(step.Query)) }>{ wording.StepBackOpen.In(lang) }{ step.Query }{ wording.StepBackClose.In(lang) }</a>
-								{ fmt.Sprintf(wording.StepBackCountFmt.In(lang), step.Count) }
-							}
-						</p>
-					}
 					<p class="y-searchnone__way"><a href="/folders">{ wording.SearchBrowseFolders.In(lang) }</a></p>
 				</div>
 			} else {
@@ -447,36 +323,22 @@ templ SearchResults(v SearchView, lang wording.Lang) {
 	</div>
 }
 
-// searchChoiceRow is one row of ways to narrow the answer. Each choice is a
-// link, so the row works as plain navigation. Where the row is a place it is a
-// native select at phone width, where a row of folder names would wrap to many
-// lines; the stylesheet shows the one the width has room for.
-templ searchChoiceRow(label string, choices []SearchChoice, asSelect bool) {
-	<div class="y-searchfilter">
-		<span class="y-searchfilter__label">{ label }</span>
-		<span class={ "y-seg", templ.KV("y-seg--wide", asSelect) } role="group" aria-label={ label }>
+// searchSelect is one way to narrow the answer: what is in force stands on the
+// count's line, and the other choices with their counts open from it. name is
+// what the script finds the control by again once the answer is rewritten.
+templ searchSelect(name, label string, choices []SearchChoice) {
+	if len(choices) > 0 {
+		<select class="y-searchselect" aria-label={ label } data-search-select={ name }>
 			for _, c := range choices {
-				<a href={ templ.URL(c.Href) } data-search-choice aria-pressed={ strconv.FormatBool(c.Active) }>
+				<option value={ c.Href } selected?={ c.Active }>
 					{ c.Label }
-					if c.Count >= 0 {
-						<span class="y-seg__count">{ Thousands(c.Count) }</span>
+					if c.Count > 0 {
+						{ " " + Thousands(c.Count) }
 					}
-				</a>
+				</option>
 			}
-		</span>
-		if asSelect {
-			<select class="y-searchfilter__select" aria-label={ label } data-search-select>
-				for _, c := range choices {
-					<option value={ c.Href } selected?={ c.Active }>
-						{ c.Label }
-						if c.Count >= 0 {
-							{ " " + Thousands(c.Count) }
-						}
-					</option>
-				}
-			</select>
-		}
-	</div>
+		</select>
+	}
 }
 
 // foundWhere is the line under an item that says what kind of note it is and

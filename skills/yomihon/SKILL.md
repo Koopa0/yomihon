@@ -504,18 +504,18 @@ second reader does.
 
 ## Being findable
 
-Five filter keys:
+Three filter keys:
 
-`type:` · `draft:` · `domain:` · `slug:` · `folder:`
+`type:` · `draft:` · `folder:`
 
 | Property | Behaviour |
 |---|---|
 | Case | **lowercase only.** `Type:lesson` is not a filter — it degrades to a literal token searched as text |
 | Repeated key | **AND.** Two `type:` filters both have to hold, so they are jointly unsatisfiable rather than last-wins |
-| Values | folded the same way matching folds text (NFC, fullwidth ASCII narrowed, Unicode simple case folding without multi-rune expansion). Values are not validated against the rules file. `folder:` matches at a `/` boundary after that fold; `domain:` is the folder name under a `domain_from` root, not a field the note writes |
-| Unknown prefix | named back to the reader with all five offered, and the term is searched as text rather than dropped |
+| Values | folded the same way matching folds text (NFC, fullwidth ASCII narrowed, Unicode simple case folding without multi-rune expansion). Values are not validated against the rules file. `folder:` matches at a `/` boundary after that fold |
+| Unknown prefix | the term is searched as text rather than dropped |
 | Quoting | `"…"`, `「…」`, `『…』` — at the start of a field, or straight after a recognised key and its colon |
-| Indexed | title, aliases, frontmatter tags, body plain text and the vault-relative path are free-text searchable; type, domain and slug are reachable only through their own filter, and `draft:true` or `draft:false` selects by the draft flag. An alias hit is filed with the title hits |
+| Indexed | title, aliases, frontmatter tags, the words the page shows, the names its links and embeds point at, and the vault-relative path are free-text searchable; a type is reachable only through its own filter, and `draft:true` or `draft:false` selects by the draft flag. An alias hit is filed with the title hits |
 | Tag shorthand | Frontmatter tags also answer bare words and one leading `#` as tag shorthand. Every token must match the same declared tag. The answering tag is shown in its original spelling; queries against other fields keep their literal hashes. There is no `tag:` filter or note-head tag display |
 | CJK | no segmenter: a folded literal substring, and a newline between two Han or Kana runes is dropped |
 | Ranking | four fixed groups: title or alias, body, tag, then path. Only notes are indexed, not code or other files. Frontmatter tags rank below body hits; inline tags are not indexed as metadata. Inside a group, notes inside `[folders] checked` come before those outside, then vault reading order. A title that is exactly the query under that fold leads. There is no score |

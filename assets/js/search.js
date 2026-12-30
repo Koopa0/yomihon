@@ -141,8 +141,11 @@ export function initSearch() {
         if (panel) {
           panel.replaceChildren(imported);
         } else {
+          const held = document.activeElement?.dataset.searchSelect;
           target.replaceChildren(...imported.childNodes);
           target.dataset.resultCount = String(count);
+          // The choice just made is replaced with the answer; the keyboard stays on it.
+          if (held) target.querySelector(`[data-search-select="${held}"]`)?.focus();
         }
         afterRender();
         if (status) status.textContent = resultCount(status, query, count);

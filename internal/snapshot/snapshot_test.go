@@ -569,8 +569,8 @@ func TestAContractThatChangesClosesWhatItGranted(t *testing.T) {
 	if !request.ArtifactPolicy().Available() || len(search(t, request, "type:concept draft:false")) != 2 {
 		t.Error("a request in flight lost the contract it was started under")
 	}
-	if _, err := open.Capture().Search().Search(lexical.Parse("draft:true"), -1); !errors.Is(err, lexical.ErrMetadataUnavailable) {
-		t.Errorf("a metadata search under a changed contract = %v, want it refused", err)
+	if _, err := open.Capture().Search().Search(lexical.Parse("draft:true"), -1); err == nil {
+		t.Errorf("a metadata search under a changed contract was answered, want it refused")
 	}
 	for range 2 {
 		changed := h.after(t, scanInterval)

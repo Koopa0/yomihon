@@ -6,6 +6,9 @@ package render
 // right for free. It is the same shape as goldmark's own strikethrough.
 
 import (
+	"unicode"
+	"unicode/utf8"
+
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/parser"
@@ -48,7 +51,9 @@ var defaultHighlightParser = highlightParser{}
 func (highlightParser) Trigger() []byte { return []byte{'='} }
 
 // Parse recognizes exactly a double "==" run — Obsidian's highlight
-// delimiter is always two characters, never one or three-plus.
+// delimiter is always two characters, never one or three-plus. Beside Chinese or
+// Japanese, whose sentences run on with no space after their punctuation, only
+// white space keeps a run from opening or closing.
 func (highlightParser) Parse(_ ast.Node, block text.Reader, pc parser.Context) ast.Node {
 	before := block.PrecendingCharacter()
 	line, segment := block.PeekLine()
@@ -56,11 +61,17 @@ func (highlightParser) Parse(_ ast.Node, block text.Reader, pc parser.Context) a
 	if node == nil || node.OriginalLength != 2 {
 		return nil
 	}
+	after, _ := utf8.DecodeRune(line[node.OriginalLength:])
+	beside := wideLetter(before) || wideLetter(after)
+	node.CanOpen = node.CanOpen || beside && !unicode.IsSpace(after)
+	node.CanClose = node.CanClose || beside && !unicode.IsSpace(before)
 	node.Segment = segment.WithStop(segment.Start + node.OriginalLength)
 	block.Advance(node.OriginalLength)
 	pc.PushDelimiter(node)
 	return node
 }
+
+func wideLetter(r rune) bool { return isWide(r) && !unicode.IsSpace(r) }
 
 type highlightHTMLRenderer struct{}
 

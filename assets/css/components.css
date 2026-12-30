@@ -8688,7 +8688,8 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
 
 .y-countline--search {
   align-items: center;
-  margin-bottom: var(--sp-4);
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-5);
 }
 
 .y-countline--search .y-seg {
@@ -8703,65 +8704,32 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
   margin: 0;
 }
 
-/* The rows that narrow the answer. */
-.y-searchfilters {
-  border-bottom: 1px solid var(--line-strong);
-  display: grid;
+/* What the answer is narrowed to stands on the count's line, in the weight of
+   the order beside it. */
+.y-searchselects {
+  display: flex;
   gap: var(--sp-2);
-  margin-bottom: var(--sp-5);
-  padding: var(--sp-2) 0 var(--sp-4);
 }
 
-.y-searchfilter {
-  align-items: baseline;
-  column-gap: var(--sp-2);
-  display: grid;
-  grid-template-columns: 3.5em minmax(0, 1fr);
-}
-
-.y-searchfilter__label {
-  color: var(--fg-faint);
+.y-searchselect {
+  background: transparent;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  color: var(--fg-muted);
   font-family: var(--font-sans);
   font-size: var(--fs-13);
+  height: 32px;
+  max-width: 14em;
+  padding-inline: var(--sp-2);
 }
 
-.y-searchfilter .y-seg {
-  flex-wrap: wrap;
-  gap: var(--sp-1);
-  min-width: 0;
-}
-
-.y-searchfilter .y-seg a {
-  min-height: 28px;
-  padding: 0 var(--sp-2);
-}
-
-.y-searchfilter__select {
-  background: var(--bg);
-  border: 1px solid var(--outline);
-  border-radius: var(--r-sm);
+.y-searchselect:hover {
+  background: var(--wash);
   color: var(--fg);
-  display: none;
-  font-family: var(--font-sans);
-  font-size: var(--fs-14);
-  grid-column: 2;
-  min-height: 44px;
-  min-width: 0;
-  padding-inline: var(--sp-3);
 }
 
-.y-seg__count {
-  color: var(--fg-muted);
-  font-size: var(--fs-12);
-  font-variant-numeric: tabular-nums;
-  margin-inline-start: var(--sp-1);
-}
-
-.y-seg a[aria-pressed='true'] .y-seg__count {
-  color: inherit;
-}
-
-/* The wash reaches past the words on every side. */
+/* The answers are boxless: space parts them, and the wash a pointer brings
+   reaches past the words on every side. */
 .y-found {
   display: grid;
   gap: var(--sp-4);
@@ -8899,13 +8867,6 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
   color: var(--fg);
   font-weight: var(--fw-semibold);
   text-decoration: none;
-}
-
-.y-searchnone__hint {
-  color: var(--fg-muted);
-  font-size: var(--fs-13);
-  line-height: var(--lh-normal);
-  margin: 0 0 var(--sp-3);
 }
 
 .y-searchnone__way {
@@ -9244,12 +9205,15 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
     display: inline;
   }
 
-  .y-seg--wide {
-    display: none;
+  .y-searchselects {
+    flex-basis: 100%;
   }
 
-  .y-searchfilter__select {
-    display: block;
+  .y-searchselect {
+    flex: 1;
+    font-size: var(--fs-14);
+    height: 44px;
+    max-width: none;
   }
 }
 

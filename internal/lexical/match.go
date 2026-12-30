@@ -30,44 +30,8 @@ type Result struct {
 	// in the author's spelling. Tag-only hits have no body excerpt or landing.
 	Tag string
 
-	// Landing is the earliest body match in its first block, with whitespace
-	// collapsed and its tail grown to a word boundary. Empty when
-	// the row has no body match to point at, or when a crossing match has
-	// nothing locatable in its first block.
-	Landing string
-
-	// LandingBare is Landing grown out to the edges of the words it lies
-	// inside, for a directive that names nothing ahead of it: a browser finds
-	// such a term only where a word begins and ends. An edge in a script that
-	// parts no words with spaces stays where the match left it.
-	LandingBare string
-
-	// LandingEnd is the last-block stretch of a crossing match, grown the way
-	// LandingBare is, since a browser holds it to both edges whether it
-	// closes a range or travels alone. A bare first-block term would land on
-	// an earlier copy of the same word.
-	LandingEnd string
-
-	// LandingPrefix is a few words the match follows inside its first block,
-	// whitespace collapsed, so a browser that walks the whole page in order
-	// does not answer a common word with an earlier copy, such as one in the
-	// navigation. Empty where the match opens its block.
-	LandingPrefix string
-
-	// LandingSuffix is the run after the last term a directive names, up to
-	// the nearest certain boundary, which releases that term from ending
-	// where a word does: in a script that parts no words with spaces that
-	// boundary is a dictionary's. Empty where the term already stands against
-	// one, or where nothing vouches that the page keeps the run beside it.
-	LandingSuffix string
-
-	// BlockCrossing reports that the match continues past that first block,
-	// so a directive built from the whole phrase would find nothing.
-	BlockCrossing bool
-
-	// FromFence reports that the landing is in a fenced block: the words
-	// live only there. The row names that the way it names an alias.
-	FromFence bool
+	// Landing is where the result's link arrives in the body.
+	Landing Landing
 
 	// Language is the note's own declared BCP 47 tag when the contract gave
 	// the field authority and the frontmatter carried a valid value. Empty
@@ -82,18 +46,15 @@ type Answer struct {
 	Total   int
 }
 
-// Search runs a parsed query against the index and returns results in the final
-// deterministic order, four groups concatenated: title hits, body hits, tag hits,
-// then the path-only hits. Each group keeps the vault's reading order, except
-// that a fold-equal exact title leads the title group, a knowledge-layer hit
-// leads an outside-knowledge hit inside the same group, and every text hit
-// outranks every path-only hit.
+// Search runs a parsed query against the index. Title hits come first, then
+// body hits, tag hits and path-only hits, each kind in the vault's reading order
+// but for an exact title and the knowledge layer; see compareHits.
 //
-// An empty query returns nothing and a pure-filter query lands every match in
-// the title bucket. A metadata filter excludes non-instance artifacts, and
-// returns ErrMetadataUnavailable when the artifact policy was declared and could
-// not be honoured. At most limit results are returned, a negative limit all of
-// them; Total counts every hit.
+// An empty query returns nothing and a pure-filter query lands every match among
+// the title hits. A metadata filter excludes non-instance artifacts, and is
+// refused with a MetadataUnavailableError when the artifact policy was declared
+// and could not be honoured. At most limit results are returned, a negative limit
+// all of them; Total counts every hit.
 func (idx *Index) Search(q *Query, limit int) (Answer, error) {
 	answer, err := idx.Hits(q)
 	if limit >= 0 && len(answer.Results) > limit {
@@ -113,21 +74,20 @@ func (idx *Index) Hits(q *Query) (Answer, error) {
 	metadataAvailable := idx.policy.Trustworthy()
 	requiresMetadata := q.requiresMetadata()
 	if requiresMetadata && !metadataAvailable {
-		return Answer{}, idx.metadataUnavailableError()
+		return Answer{}, MetadataUnavailableError{Claim: idx.policy.Claim()}
 	}
-	var answers resultBuckets
+	whole := strings.Join(q.tokens, " ")
+	var hits []hit
 	for _, e := range idx.entries {
-		if requiresMetadata && !e.metadataCapable {
+		if requiresMetadata && !e.metadataCapable || !e.matchesFilters(q.filters) {
 			continue
 		}
-		if !e.matchesFilters(q.filters) {
-			continue
+		if h, ok := e.answers(q.tokens); ok {
+			h.exact = h.by == byTitle && e.titleFold == whole
+			hits = append(hits, h)
 		}
-		answers.place(e, q.tokens)
 	}
-	answers.raiseKnowledge()
-	answers.raiseExactTitles(q.tokens)
-	hits := answers.ordered()
+	slices.SortStableFunc(hits, compareHits)
 	answer := Answer{Total: len(hits), Results: make([]Result, len(hits))}
 	for i, h := range hits {
 		answer.Results[i] = h.result(metadataAvailable)
@@ -146,7 +106,7 @@ func (idx *Index) Passages(q *Query, results []Result) {
 		at[results[i].RelPath] = i
 	}
 	for _, e := range idx.entries {
-		if i, asked := at[e.relPath]; asked && allContain(e.plainFold, q.tokens) {
+		if i, asked := at[e.relPath]; asked && e.holds(q.tokens) {
 			e.passage(q.tokens, &results[i])
 		}
 	}
@@ -155,106 +115,62 @@ func (idx *Index) Passages(q *Query, results []Result) {
 // hit is one matched entry before its Result is built.
 type hit struct {
 	entry *entry
+	by    evidence
+	// exact says the title is the query, under the fold matching uses.
+	exact bool
 	// alias is the name that answered the query when it was not the title, in
 	// the note's own spelling, since the row itself shows a title.
 	alias string
 	tag   string
 }
 
-// bucket names one answer group. This declaration order is the result order and
-// the only statement of it, so a group moves by moving its constant: title and body
-// before a tag, and every text hit before an address.
-type bucket uint8
+// evidence is what of an entry answered the query, strongest first.
+type evidence uint8
 
 const (
-	bucketTitle bucket = iota
-	bucketBody
-	bucketTag
-	bucketPath
-	bucketCount
+	byTitle evidence = iota
+	byBody
+	byTag
+	byPath
 )
 
-// resultBuckets keeps the answer groups apart while one pass fills them, so the
-// final order is a concatenation rather than a sort of the whole answer.
-type resultBuckets struct {
-	groups [bucketCount][]hit
+// compareHits orders hits by their evidence. Within one kind an exact title leads
+// a title that merely contains the words, and then a note in the knowledge layer
+// leads one the contract placed outside it.
+func compareHits(a, b hit) int {
+	return cmp.Or(
+		cmp.Compare(a.by, b.by),
+		falseFirst(!a.exact, !b.exact),
+		falseFirst(a.entry.outsideKnowledge, b.entry.outsideKnowledge),
+	)
 }
 
-// place files one filter-matching entry into its answer group by what the
-// tokens matched: the title, the body, a declared tag, or only the path. An
-// entry that passed every filter and whose words answer none of the terms is not
-// a hit, and is filed nowhere.
-func (b *resultBuckets) place(e *entry, tokens []string) {
+func falseFirst(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case b:
+		return -1
+	}
+	return 1
+}
+
+// answers says what of an entry the tokens matched. An alias stands with the
+// title: a link written to one resolves and a link written to a title does not.
+func (e *entry) answers(tokens []string) (hit, bool) {
 	if allContain(e.titleFold, tokens) {
-		b.groups[bucketTitle] = append(b.groups[bucketTitle], hit{entry: e})
-		return
+		return hit{entry: e, by: byTitle}, true
 	}
 	if alias := aliasAnswering(e, tokens); alias != "" {
-		// An alias stands with the title: a link written to one resolves and a
-		// link written to a title does not.
-		b.groups[bucketTitle] = append(b.groups[bucketTitle], hit{entry: e, alias: alias})
-		return
+		return hit{entry: e, by: byTitle, alias: alias}, true
 	}
-	if allContain(e.plainFold, tokens) {
-		b.groups[bucketBody] = append(b.groups[bucketBody], hit{entry: e})
-		return
+	if e.holds(tokens) {
+		return hit{entry: e, by: byBody}, true
 	}
 	if tag := tagAnswering(e, tokens); tag != "" {
-		b.groups[bucketTag] = append(b.groups[bucketTag], hit{entry: e, tag: tag})
-		return
+		return hit{entry: e, by: byTag, tag: tag}, true
 	}
-	if allContain(e.pathFold, tokens) {
-		b.groups[bucketPath] = append(b.groups[bucketPath], hit{entry: e})
-	}
-}
-
-// raiseExactTitles is the one tie-break inside the title-note group: a title
-// that is the query, under the same fold matching uses, leads every title that
-// merely contains it. Hits that share that answer keep the vault's reading
-// order. The other groups are not touched, and an empty token list is a
-// pure-filter query whose every match already sits here.
-func (b *resultBuckets) raiseExactTitles(tokens []string) {
-	if len(tokens) == 0 {
-		return
-	}
-	needle := strings.Join(tokens, " ")
-	slices.SortStableFunc(b.groups[bucketTitle], func(left, right hit) int {
-		return cmp.Compare(exactTitleRank(right.entry.titleFold, needle), exactTitleRank(left.entry.titleFold, needle))
-	})
-}
-
-func exactTitleRank(titleFold, needle string) int {
-	if titleFold == needle {
-		return 1
-	}
-	return 0
-}
-
-// raiseKnowledge is the flatten-time tie-break inside every group: a hit the
-// contract placed in the knowledge layer leads a hit it placed outside, and
-// hits that share that answer keep the order they already had. An undeclared
-// layer marks nothing, so the groups stay in the vault's reading order.
-// raiseExactTitles then runs, so the layer is a tie-break among hits of the
-// same strength and an exact title still leads a containing one.
-func (b *resultBuckets) raiseKnowledge() {
-	for i := range b.groups {
-		slices.SortStableFunc(b.groups[i], func(left, right hit) int {
-			return cmp.Compare(knowledgeRank(left.entry), knowledgeRank(right.entry))
-		})
-	}
-}
-
-func knowledgeRank(e *entry) int {
-	if e.outsideKnowledge {
-		return 1
-	}
-	return 0
-}
-
-// ordered flattens the groups into the answer, in the order the constants are
-// declared in.
-func (b *resultBuckets) ordered() []hit {
-	return slices.Concat(b.groups[:]...)
+	return hit{entry: e, by: byPath}, allContain(e.pathFold, tokens)
 }
 
 // tagTokens accepts one leading hash as tag shorthand without changing the
@@ -271,9 +187,6 @@ func tagTokens(tokens []string) []string {
 }
 
 func tagAnswering(e *entry, tokens []string) string {
-	if len(e.tagFolds) == 0 {
-		return ""
-	}
 	terms := tagTokens(tokens)
 	if len(terms) == 0 {
 		return ""
@@ -288,10 +201,7 @@ func tagAnswering(e *entry, tokens []string) string {
 
 // MarkTagHits uses the same shorthand as tag matching, so a hash-prefixed
 // query still marks the author's tag rather than hiding the reason for a hit.
-func MarkTagHits(tag string, tokens []string) []HitRun {
-	if tag == "" {
-		return nil
-	}
+func MarkTagHits(tag string, tokens []string) []Run {
 	return MarkHits(tag, tagTokens(tokens))
 }
 
@@ -299,15 +209,20 @@ func MarkTagHits(tag string, tokens []string) []HitRun {
 // every token, or empty when none does. The first is taken because an author
 // listing several puts the one they think of first at the front.
 func aliasAnswering(e *entry, tokens []string) string {
-	if len(tokens) == 0 {
-		return ""
-	}
 	for i, folded := range e.aliasFolds {
 		if allContain(folded, tokens) {
 			return e.aliases[i]
 		}
 	}
 	return ""
+}
+
+// holds reports whether every token is in the note's words or in the names its
+// links point at, which the page need not show.
+func (e *entry) holds(tokens []string) bool {
+	return !slices.ContainsFunc(tokens, func(t string) bool {
+		return !allContain(e.plainFold, []string{t}) && !allContain(e.namesFold, []string{t})
+	})
 }
 
 // allContain reports whether hay contains every token (AND). Tokens are folded
@@ -418,11 +333,10 @@ func (e *entry) matchesFilters(filters []Filter) bool {
 	return true
 }
 
-// matchesFilter reports whether e satisfies one filter. type/domain/slug
-// compare the folded copies; draft asks the flag, which Parse reads only as
-// true or false; folder is
-// a rel_path prefix taken one directory name at a time, so "folder:Writing"
-// matches "Writing" and "Writing/x.md" and "writing/x.md", but never
+// matchesFilter reports whether e satisfies one filter. type compares the
+// folded copy; draft asks the flag, which Parse reads only as true or false;
+// folder is a rel_path prefix taken one directory name at a time, so
+// "folder:Writing" matches "Writing/x.md" and "writing/x.md", but never
 // "Writing-old/x.md".
 func (e *entry) matchesFilter(f Filter) bool {
 	switch f.Key {
@@ -430,20 +344,8 @@ func (e *entry) matchesFilter(f Filter) bool {
 		return e.noteTypeFold == f.Value
 	case filterDraft:
 		return e.draft == (f.Value == "true")
-	case filterDomain:
-		return e.domainFold == f.Value
-	case filterSlug:
-		return e.slugFold == f.Value
-	case filterFolder:
-		return withinFolder(e.relPath, f.Value)
 	default:
-		// A filter reaches this only where Parse recognized its key, and Parse
-		// recognizes exactly the keys the grammar table holds; a Query keeps
-		// its filters unexported, so nothing else can introduce one. What this
-		// arm cannot catch is a key added to that table with no arm here: it
-		// would parse, be offered on the page, and match nothing without
-		// saying so. The two sets are compared in a test instead.
-		return false
+		return withinFolder(e.relPath, f.Value)
 	}
 }
 
@@ -490,26 +392,19 @@ func (h hit) result(metadataAvailable bool) Result {
 // query that stand side by side in one block are the place it asks for, so the
 // earliest of them alone is taken only where they never do.
 func (e *entry) passage(tokens []string, r *Result) {
-	var terms landingTerms
-	r.Lead = Lead{}
+	r.Landing, r.Lead = Landing{}, Lead{}
 	if len(tokens) > 1 {
 		phrase := []string{strings.Join(tokens, " ")}
-		terms, r.FromFence = e.landing(phrase)
-		if terms.first != "" && !terms.crossing {
-			r.Lead = e.lead(phrase, tokens)
-		} else {
-			terms = landingTerms{}
+		if at := e.landing(phrase); at.Start != "" && at.End == "" {
+			r.Landing, r.Lead = at, e.lead(phrase, tokens)
 		}
 	}
-	if terms.first == "" {
-		terms, r.FromFence = e.landing(tokens)
+	if r.Landing.Start == "" {
+		r.Landing = e.landing(tokens)
 	}
 	if len(r.Lead.Runs) == 0 {
 		r.Lead = e.lead(tokens, tokens)
 	}
-	r.Landing, r.LandingBare, r.LandingEnd = terms.first, terms.bare, terms.last
-	r.LandingPrefix, r.LandingSuffix = terms.prefix, terms.suffix
-	r.BlockCrossing = terms.crossing
 }
 
 // runesBefore returns the byte offset n characters back from off, and the start
@@ -545,55 +440,31 @@ func runesAfter(s string, off, n int) int {
 	return off
 }
 
-// earliestOffset returns the folded byte range of the token a result lands on:
-// the earliest prose hit when the note has one, otherwise the earliest fence
-// hit. start is < 0 when no token occurs. inFence is
-// true only when the words live only in a fence.
-func earliestOffset(fold string, tokens []string, foldFences [][2]int) (start, end int, inFence bool) {
-	proseStart, proseEnd := -1, 0
-	fenceStart, fenceEnd := -1, 0
+// earliest returns the folded byte range of the token a result lands on: the
+// earliest hit in prose, or in a code block where the words live only there.
+// start is < 0 when no token occurs.
+func (e *entry) earliest(tokens []string) (start, end int) {
+	start, codeStart, codeEnd := -1, -1, 0
 	for _, t := range tokens {
-		ps, pe, fs, fe := tokenWindows(fold, t, foldFences)
-		if ps >= 0 && (proseStart < 0 || ps < proseStart) {
-			proseStart, proseEnd = ps, pe
-		}
-		if fs >= 0 && (fenceStart < 0 || fs < fenceStart) {
-			fenceStart, fenceEnd = fs, fe
-		}
-	}
-	if proseStart >= 0 {
-		return proseStart, proseEnd, false
-	}
-	return fenceStart, fenceEnd, fenceStart >= 0
-}
-
-// tokenWindows is one token's earliest prose hit and earliest fence hit.
-// A later occurrence of the same token cannot sit earlier than the first
-// of each kind, so the scan stops once both are known or the text ends.
-// Membership is tested in fold space against spans tabulated at index time.
-func tokenWindows(fold, token string, foldFences [][2]int) (proseStart, proseEnd, fenceStart, fenceEnd int) {
-	proseStart, fenceStart = -1, -1
-	for at := 0; at <= len(fold); {
-		i, stop := phraseIndex(fold, token, at)
-		if i < 0 {
-			return proseStart, proseEnd, fenceStart, fenceEnd
-		}
-		if len(foldFences) > 0 && inFenceRange(i, foldFences) {
-			if fenceStart < 0 {
-				fenceStart, fenceEnd = i, stop
+		for at := 0; ; {
+			i, stop := phraseIndex(e.plainFold, t, at)
+			if i < 0 || start >= 0 && i >= start {
+				break
 			}
-		} else {
-			proseStart, proseEnd = i, stop
-			return proseStart, proseEnd, fenceStart, fenceEnd
+			if !e.blocks[e.blockAtFold(i)].Code {
+				start, end = i, stop
+				break
+			}
+			if codeStart < 0 || i < codeStart {
+				codeStart, codeEnd = i, stop
+			}
+			at = max(stop, i+1)
 		}
-		at = max(stop, i+1)
 	}
-	return proseStart, proseEnd, fenceStart, fenceEnd
-}
-
-// inFenceRange reports whether off lies inside one of the half-open fences.
-func inFenceRange(off int, fences [][2]int) bool {
-	return slices.ContainsFunc(fences, func(f [2]int) bool { return off >= f[0] && off < f[1] })
+	if start < 0 {
+		return codeStart, codeEnd
+	}
+	return start, end
 }
 
 // wordEdgeBudget bounds how far a boundary may move to keep a word whole. A
@@ -652,15 +523,16 @@ func wholeWordEnd(s string, i int) int {
 // Hyphen and underscore are in it because the runs that arrive mangled are dates
 // and identifiers, which splitting at the punctuation would cut to their tail.
 func isWordByte(b byte) bool {
-	return isASCIIAlnum(b) || b == '-' || b == '_'
+	return b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b == '-' || b == '_'
 }
 
-// HitRun is one stretch of a piece of text and whether the query matched it.
-// The runs of one text cover it exactly once, in order, so a caller can render
-// them straight through without consulting an offset.
-type HitRun struct {
-	Text string
-	Hit  bool
+// Run is a stretch of a piece of text, whether the query matched it, and, in an
+// excerpt, whether the page strikes it through. The runs of one text cover it
+// exactly once, in order.
+type Run struct {
+	Text    string
+	Hit     bool
+	Deleted bool
 }
 
 // MarkHits cuts a piece of text into the stretches that matched and those that did
@@ -668,7 +540,25 @@ type HitRun struct {
 // the title, the path, and any other name a note can match by. Matching is
 // done on the folded form while the runs carry slices of the original text,
 // and overlapping matches merge into one mark.
-func MarkHits(text string, tokens []string) []HitRun {
+func MarkHits(text string, tokens []string) []Run {
+	covered := hitBytes(text, tokens)
+	if covered == nil {
+		return nil
+	}
+	var runs []Run
+	start := 0
+	for i := 1; i <= len(text); i++ {
+		if i < len(text) && covered[i] == covered[start] {
+			continue
+		}
+		runs = append(runs, Run{Text: text[start:i], Hit: covered[start]})
+		start = i
+	}
+	return runs
+}
+
+// hitBytes marks each byte of text the query matched, or is nil where none is.
+func hitBytes(text string, tokens []string) []bool {
 	if text == "" || len(tokens) == 0 {
 		return nil
 	}
@@ -694,14 +584,5 @@ func MarkHits(text string, tokens []string) []HitRun {
 	if !found {
 		return nil
 	}
-	var runs []HitRun
-	start := 0
-	for i := 1; i <= len(text); i++ {
-		if i < len(text) && covered[i] == covered[start] {
-			continue
-		}
-		runs = append(runs, HitRun{Text: text[start:i], Hit: covered[start]})
-		start = i
-	}
-	return runs
+	return covered
 }

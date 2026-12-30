@@ -295,17 +295,16 @@ func (r *Pipeline) figure(relPath string) FigureState {
 // extra options come after the page's own, for a consumer that watches the parse
 // without changing what it reads.
 //
-// Emphasis follows the CJK-friendly amendment to CommonMark's flanking rules.
+// Emphasis and strikethrough follow the CJK-friendly amendment to CommonMark's flanking rules.
 // Prose in Chinese and Japanese closes a bold run after full-width punctuation
 // and continues with no space, as in **題目：**答案; plain CommonMark refuses
 // that closer and leaves the asterisks on the page, while Obsidian's reading
-// view shows the bold. Only emphasis takes the amendment: strikethrough stays
-// goldmark's own parser, which the display-effect observation recognises.
+// view shows the bold. A highlight follows the same rule; see highlightParser.
 func pageMarkdown(extra ...goldmark.Option) goldmark.Markdown {
 	return goldmark.New(append([]goldmark.Option{
 		goldmark.WithExtensions(
 			extension.GFM,
-			cjkfriendly.CJKFriendlyEmphasis,
+			cjkfriendly.CJKFriendlyEmphasisAndStrikethrough,
 			// The extension is told only what to prefix the ids with, per body,
 			// so several bodies on one page do not share a first note's id.
 			extension.NewFootnote(extension.WithFootnoteIDPrefixFunction(footnoteRegionPrefix)),
@@ -402,6 +401,9 @@ type composition struct {
 	// figureStandIns draws every figure as its stand-in, for an excerpt shown
 	// inside another page.
 	figureStandIns bool
+	// names is set where only the words are wanted, for search: links are left
+	// unresolved, embeds unexpanded, and what each points at is collected here.
+	names *[]string
 }
 
 // The two absences a page shows where an excerpt would have stood: nobody has
@@ -566,7 +568,9 @@ func (r *Pipeline) renderBody(input *bodyInput, allowEmbed embedPolicy, page *co
 	// the document the footnote extension will ask about.
 	src := []byte(source)
 	doc := r.md.Parser().Parse(text.NewReader(src))
-	r.resolveMarkdownLinks(doc, input.path, col)
+	if page.names == nil {
+		r.resolveMarkdownLinks(doc, input.path, col)
+	}
 	markHeadingNotes(doc)
 	pairFolds(doc, src, marks)
 	joinEastAsianLines(doc, src, marks)
@@ -585,7 +589,10 @@ func (r *Pipeline) renderBody(input *bodyInput, allowEmbed embedPolicy, page *co
 		return Result{HTML: codeFigure("", "<pre>"+html.EscapeString(body)+"</pre>"), Diagnostics: col.diags}
 	}
 
-	named := nameTaskLabels(wordsInAttributes(buf.String(), marks.inline), marks.inline, page.lang)
+	named := wordsInAttributes(buf.String(), marks.inline)
+	if page.names == nil {
+		named = nameTaskLabels(named, marks.inline, page.lang)
+	}
 	htmlOut, blocks := substituteMarkedBlocks(named, marks)
 	return Result{HTML: htmlOut, Blocks: blocks, Diagnostics: col.diags}
 }
@@ -604,15 +611,6 @@ func neutralizeRendererMarks(body string) string {
 		}
 		return r
 	}, body)
-}
-
-// DropsTitleHeading reports whether the page removes body's title heading
-// because the page's title already says it. A reader of the page then
-// meets those words only as the title, never as a heading of the body.
-func DropsTitleHeading(title, body string) bool {
-	stripped, _ := stripBody(body)
-	_, _, _, dropped := removeBodyFirstH1(title, stripped.text)
-	return dropped > 0
 }
 
 // removeBodyFirstH1 drops the level-1 heading a page's title was read from,

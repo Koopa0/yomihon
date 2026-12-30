@@ -1,7 +1,6 @@
 package lexical
 
 import (
-	"maps"
 	"slices"
 	"strings"
 	"unicode"
@@ -25,13 +24,6 @@ type Filter struct {
 type Query struct {
 	tokens  []string
 	filters []Filter
-	// unknownKeys are the words written before a colon that this grammar does not
-	// accept, and the whole of a term whose key it accepts and whose value it
-	// does not, in input order and without repeats. The term is still searched
-	// for as text; this is what lets a page say the constraint was not one it
-	// knows.
-	unknownKeys      []string
-	literalOperators []string
 }
 
 // Tokens returns the folded bare terms in input order.
@@ -44,83 +36,26 @@ func (q *Query) Filters() []Filter {
 	return slices.Clone(q.filters)
 }
 
-// UnknownFilterKeys returns the keys of terms shaped like filters that this
-// grammar does not accept, and the whole term where only the value is not
-// accepted, in input order. An empty result is the ordinary case: nothing in
-// the query looked like a constraint that was not one.
-func (q *Query) UnknownFilterKeys() []string {
-	return slices.Clone(q.unknownKeys)
-}
-
-// LiteralOperatorTerms names unquoted terms a reader might have intended as
-// operators. They still belong to Tokens and are searched for literally.
-func (q *Query) LiteralOperatorTerms() []string {
-	return slices.Clone(q.literalOperators)
-}
-
-// requiresMetadata reports whether evaluating the query needs frontmatter.
+// requiresMetadata reports whether evaluating the query needs frontmatter. The
+// folder filter alone asks the path.
 func (q *Query) requiresMetadata() bool {
-	for _, f := range q.filters {
-		kind, ok := classifyFilterKey(f.Key)
-		if ok && kind == filterMetadata {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(q.filters, func(f Filter) bool { return f.Key != filterFolder })
 }
 
-type filterKind uint8
-
-const (
-	filterUnknown filterKind = iota
-	filterMetadata
-	filterPath
-)
-
-// The keys a filter may be written with. Four ask the fields the rules file
-// names, so they are spelled where those fields are; folder asks the path, and
-// is this grammar's own. draft:true keeps the notes that declare draft: true,
-// draft:false the rest.
+// The keys a filter may be written with. type and draft ask the fields the
+// rules file names, so they are spelled where those fields are; folder asks the
+// path, and is this grammar's own.
 const (
 	filterType   = schema.FieldType
 	filterDraft  = schema.DraftField
-	filterDomain = schema.FieldDomain
-	filterSlug   = schema.FieldSlug
 	filterFolder = "folder"
 )
-
-// filterKeys is the grammar: every key a filter may be written with, and the
-// capability each asks of an entry. It is a table rather than a switch because
-// the page that repairs a mistyped filter has to offer this exact set.
-var filterKeys = map[string]filterKind{
-	filterType:   filterMetadata,
-	filterDraft:  filterMetadata,
-	filterDomain: filterMetadata,
-	filterSlug:   filterMetadata,
-	filterFolder: filterPath,
-}
-
-// classifyFilterKey is the shared grammar and capability classification for
-// structured filters. Every recognized key receives a capability kind here.
-func classifyFilterKey(key string) (filterKind, bool) {
-	kind, ok := filterKeys[key]
-	return kind, ok
-}
-
-// FilterKeys names every filter this grammar accepts, alphabetically. What
-// matters is that the set is the parser's own.
-func FilterKeys() []string {
-	keys := slices.Collect(maps.Keys(filterKeys))
-	slices.Sort(keys)
-	return keys
-}
 
 // isFilterKey reports whether key is exactly one of the lowercase filter keys.
 // The check is on the raw, pre-fold text: "Type:" has a key outside this set,
 // so the whole token is a bare token instead.
 func isFilterKey(key string) bool {
-	_, ok := classifyFilterKey(key)
-	return ok
+	return key == filterType || key == filterDraft || key == filterFolder
 }
 
 // Parse turns a raw query string into a Query. A token is a filter only if its
@@ -136,20 +71,9 @@ func isFilterKey(key string) bool {
 func Parse(q string) *Query {
 	var out Query
 	for _, field := range quoteFields(q) {
-		key, value, reading := splitFilter(field.text, field.quotedFrom)
-		if reading == readAsFilter {
-			if key != filterFolder {
-				value = Fold(value)
-			}
+		if key, value, ok := splitFilter(field.text, field.quotedFrom); ok {
 			out.filters = append(out.filters, Filter{Key: key, Value: value})
 			continue
-		}
-		if reading == readAsUnknownFilter && !slices.Contains(out.unknownKeys, key) {
-			out.unknownKeys = append(out.unknownKeys, key)
-		}
-		if field.quotedFrom < 0 && (field.text == "OR" || (len(field.text) > 1 && strings.HasPrefix(field.text, "-"))) &&
-			!slices.Contains(out.literalOperators, field.text) {
-			out.literalOperators = append(out.literalOperators, field.text)
 		}
 		out.tokens = append(out.tokens, Fold(field.text))
 	}
@@ -159,17 +83,9 @@ func Parse(q string) *Query {
 // queryField is one whitespace-delimited unit of a raw query. quotedFrom is where
 // quoting first began, or -1, and it decides how the field reads: quoting the key
 // or its colon makes the field text, quoting only the value leaves a filter.
-//
-// from and to bound the field in the raw query it was read out of, quotes
-// included. text is not that stretch: quotes are stripped out of it and a
-// grouped span holds whitespace the splitter would otherwise have cut at. A
-// caller rewriting the query works from the offsets, because rejoining the
-// fields it kept would spell the reader's own words back at them with the
-// quoting and the spacing this splitter chose rather than the ones they typed.
 type queryField struct {
 	text       string
 	quotedFrom int
-	from, to   int
 }
 
 // quotePairs maps each opening quote character to its closing partner. ASCII
@@ -186,22 +102,17 @@ func quoteFields(q string) []queryField {
 	var fields []queryField
 	var b strings.Builder
 	quotedFrom := -1
-	from := -1
-	flush := func(to int) {
+	flush := func() {
 		if strings.TrimSpace(b.String()) != "" {
-			fields = append(fields, queryField{text: b.String(), quotedFrom: quotedFrom, from: from, to: to})
+			fields = append(fields, queryField{text: b.String(), quotedFrom: quotedFrom})
 		}
 		b.Reset()
 		quotedFrom = -1
-		from = -1
 	}
 	for i := 0; i < len(q); {
 		if inner, next, ok := groupAt(q, i, b.String()); ok {
 			if quotedFrom < 0 {
 				quotedFrom = b.Len()
-			}
-			if from < 0 {
-				from = i
 			}
 			b.WriteString(inner)
 			i = next
@@ -209,12 +120,9 @@ func quoteFields(q string) []queryField {
 		}
 		r, size := utf8.DecodeRuneInString(q[i:])
 		if unicode.IsSpace(r) {
-			flush(i)
+			flush()
 			i += size
 			continue
-		}
-		if from < 0 {
-			from = i
 		}
 		// The original bytes pass through untouched — folding is the token's
 		// business, not the splitter's — so a byte that is not valid UTF-8
@@ -222,7 +130,7 @@ func quoteFields(q string) []queryField {
 		b.WriteString(q[i : i+size])
 		i += size
 	}
-	flush(len(q))
+	flush()
 	return fields
 }
 
@@ -281,152 +189,23 @@ func groupCloser(rest string, closer rune) int {
 	return -1
 }
 
-// splitFilter classifies one raw token: it splits key/value on the first colon
-// and reads a filter only when the key is one the grammar accepts, was written
-// outside quotes, quotedFrom being where quoting began or -1, and carries a
-// value that key can take. The value is NFC-normalized. A term shaped like a
-// filter and not one reports what to say about it in key: the key where the
-// grammar does not accept it, and the whole term where only the value is wrong.
-func splitFilter(raw string, quotedFrom int) (key, value string, reading filterReading) {
+// splitFilter reads one raw token as a filter, split on the first colon: ok only
+// when the key is one the grammar accepts, was written outside quotes,
+// quotedFrom being where quoting began or -1, and carries a value that key can
+// take. Any other token is text.
+func splitFilter(raw string, quotedFrom int) (key, value string, ok bool) {
 	key, rest, found := strings.Cut(raw, ":")
-	if !found {
-		return "", "", readAsText
+	if !found || !isFilterKey(key) || quotedFrom >= 0 && quotedFrom <= len(key) {
+		return "", "", false
 	}
-	if quotedFrom >= 0 && quotedFrom <= len(key) {
-		// The key, or the colon standing after it, came out of quotes: the
-		// reader asked for those characters, not for a constraint.
-		return "", "", readAsText
-	}
-	if !isFilterKey(key) {
-		// Shaped like a filter and not one: still searched for as text, but said
-		// out loud, since a constraint that quietly is not one returns nothing.
-		return key, "", readAsUnknownFilter
-	}
-	value = vault.NormalizeNFC(rest)
-	switch key {
-	case filterFolder:
-		value = strings.TrimSuffix(value, "/")
-	case filterDraft:
-		if folded := Fold(value); folded != "true" && folded != "false" {
-			// A draft is declared true or false and nothing else, so any other
-			// value is a constraint that would quietly match nothing.
-			return raw, "", readAsUnknownFilter
-		}
-	}
-	return key, value, readAsFilter
-}
-
-// filterReading is what one query field turned out to be: a filter is applied, a
-// term is searched for, and a term shaped like a filter is searched for and said
-// out loud.
-type filterReading uint8
-
-const (
-	readAsText filterReading = iota
-	readAsUnknownFilter
-	readAsFilter
-)
-
-// withFilter returns raw with f written on the end of it, and reports whether
-// the result reads back as the same query plus exactly that one constraint.
-//
-// Every byte the reader typed stays where it stood, because the constraint is
-// appended rather than spliced in. The report is not a formality: a value whose
-// own quoting closes a group early comes back as a shorter constraint and a
-// stray word, and a surface offering the link anyway would send the reader to
-// an answer that is not the one the offer counted. The check runs the candidate
-// back through the parser instead of reasoning about which characters are safe,
-// so it cannot disagree with the grammar it is protecting.
-func withFilter(raw string, f Filter) (string, bool) {
-	written := spellFilter(f)
-	out := written
-	if raw != "" {
-		out = raw + written
-		if last, _ := utf8.DecodeLastRuneInString(raw); !unicode.IsSpace(last) {
-			out = raw + " " + written
-		}
-	}
-	before, after := Parse(raw), Parse(out)
-	if !slices.Equal(before.tokens, after.tokens) || !slices.Equal(before.unknownKeys, after.unknownKeys) {
-		return "", false
-	}
-	want := append(slices.Clip(before.filters), Parse(written).filters...)
-	if len(want) != len(before.filters)+1 || !slices.Equal(want, after.filters) {
-		return "", false
-	}
-	return out, true
-}
-
-// withoutFilter returns raw with every field that reads as f cut out of it. The
-// bytes on either side are the reader's own: their spacing, their quoting and
-// their capitalisation all stand, because the cut is made at the offsets the
-// splitter recorded rather than by taking the query apart and writing it out
-// again. Whitespace goes with the field it separated — the run in front of it,
-// or the run behind it where the field opened the query — so removing a
-// constraint from the middle of a query does not weld its neighbours together.
-func withoutFilter(raw string, f Filter) string {
-	var out strings.Builder
-	kept := 0
-	for _, field := range quoteFields(raw) {
-		key, value, reading := splitFilter(field.text, field.quotedFrom)
-		if reading != readAsFilter || key != f.Key || !filterValuesEqual(key, value, f.Value) {
-			continue
-		}
-		from, to := field.from, field.to
-		if start := whitespaceRunEndingAt(raw, from); start < from {
-			from = start
-		} else {
-			to += whitespaceRun(raw, to)
-		}
-		// Two constraints with nothing but one space between them both claim
-		// that space: the first takes it as the run behind it, having none in
-		// front, and the second then walks back into ground already cut. The
-		// second claim yields, so the space is removed once and the cut stays
-		// a forward walk.
-		from = max(from, kept)
-		out.WriteString(raw[kept:from])
-		kept = to
-	}
-	if kept == 0 {
-		return raw
-	}
-	out.WriteString(raw[kept:])
-	return out.String()
-}
-
-// filterValuesEqual reports whether two values written for the same key name
-// the same constraint. The comparison is the one matching makes, so a link
-// removing "type:Lesson" removes the "type:lesson" a reader typed: both were
-// asking the index the same question. A folder value is the exception the
-// matcher already carries — it is compared a directory name at a time, so the
-// as-written spellings are what stand here.
-func filterValuesEqual(key, left, right string) bool {
 	if key == filterFolder {
-		return vault.NormalizeNFC(left) == vault.NormalizeNFC(right)
+		return key, strings.TrimSuffix(vault.NormalizeNFC(rest), "/"), true
 	}
-	return Fold(left) == Fold(right)
-}
-
-// spellFilter writes one constraint the way a reader would have to type it for
-// this grammar to read it back: a value holding whitespace is quoted, because
-// the bare characters would read as a filter plus a stray word.
-func spellFilter(f Filter) string {
-	if strings.IndexFunc(f.Value, unicode.IsSpace) < 0 {
-		return f.Key + ":" + f.Value
+	value = Fold(rest)
+	// A draft is declared true or false and nothing else, so any other value
+	// would quietly match nothing.
+	if key == filterDraft && value != "true" && value != "false" {
+		return "", "", false
 	}
-	return f.Key + `:"` + f.Value + `"`
-}
-
-// whitespaceRunEndingAt returns the offset where the run of whitespace ending
-// at pos begins, or pos itself when the character in front of it is not
-// whitespace.
-func whitespaceRunEndingAt(s string, pos int) int {
-	for pos > 0 {
-		r, size := utf8.DecodeLastRuneInString(s[:pos])
-		if !unicode.IsSpace(r) {
-			break
-		}
-		pos -= size
-	}
-	return pos
+	return key, value, true
 }

@@ -147,10 +147,13 @@ contents: h2 "See Go" #see-go
 --->
 <p><mark>a <strong>b</strong></mark> =c= =<mark>d=</mark> ==open <code>==e==</code></p>
 
-=== emphasis closes beside fullwidth stops
+=== emphasis, strikethrough and highlights close beside fullwidth stops
 **題目：**agent *（例）*字
+
+~~撤回。~~取消 說==「甲。」==乙 if a=="x" || b=="y"
 --->
 <p><strong>題目：</strong>agent <em>（例）</em>字</p>
+<p><del>撤回。</del>取消 說<mark>「甲。」</mark>乙 if a==&quot;x&quot; || b==&quot;y&quot;</p>
 
 === lines of Chinese or Japanese join without a space
 中文

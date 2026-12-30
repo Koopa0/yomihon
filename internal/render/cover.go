@@ -3,10 +3,16 @@ package render
 import (
 	"strings"
 
+	cjkfriendly "github.com/tats-u/goldmark-cjk-friendly/v2"
+	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/text"
 )
+
+// plainParser reads a body's block structure where no page is drawn.
+var plainParser = goldmark.New(goldmark.WithExtensions(extension.Table, extension.TaskList, extension.Footnote, extension.Linkify, cjkfriendly.CJKFriendlyEmphasis, taskListExtension{})).Parser()
 
 // CoverParagraph returns the first paragraph of a note body, as Markdown, when
 // nothing but headings comes before it, and whether anything else follows. A

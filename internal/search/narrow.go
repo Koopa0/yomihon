@@ -148,7 +148,7 @@ func whereWords(relPath string, lang wording.Lang) string {
 }
 
 // narrowed is the answer after the reader's kind and place have been applied,
-// and the rows that offer the other choices.
+// and the other choices.
 type narrowed struct {
 	results   []lexical.Result
 	kinds     []pages.SearchChoice
@@ -156,12 +156,11 @@ type narrowed struct {
 }
 
 // narrow applies the state's kind and place to every hit and counts what each
-// row would hold: a kind row over the hits in the chosen place, a place row
-// over the hits of the chosen kind, so no row promises a number the click
-// does not deliver. Rows appear only when the whole answer is longer than a
-// reader reads through, or when it is already narrowed: a filter in force is
-// always on screen, pressed. The state is one that leaves something; see
-// holding.
+// choice would hold: a kind over the hits in the chosen place, a place over the
+// hits of the chosen kind, so no choice promises a number it does not deliver.
+// Choices are offered only when the whole answer is longer than a reader reads
+// through, or when it is already narrowed: a filter in force is always on
+// screen. The state is one that leaves something; see holding.
 func narrow(all []lexical.Result, st pages.SearchState, roles schema.NavigationRoles, lang wording.Lang) narrowed {
 	out := narrowed{}
 	ofKind := func(r *lexical.Result) bool { return isKind(r, st.Kind, roles) }
@@ -175,23 +174,21 @@ func narrow(all []lexical.Result, st pages.SearchState, roles schema.NavigationR
 	}
 
 	byKind := map[string]int{}
-	inPlaceCount := 0
 	var ofKindResults []lexical.Result
 	for i := range all {
 		if inPlace(&all[i], st.In) {
 			byKind[kindOf(&all[i], roles)]++
-			inPlaceCount++
 		}
 		if ofKind(&all[i]) {
 			ofKindResults = append(ofKindResults, all[i])
 		}
 	}
-	out.kinds = kindChoices(byKind, inPlaceCount, st, lang)
+	out.kinds = kindChoices(byKind, st, lang)
 	out.locations = placeChoices(ofKindResults, st, lang)
 	return out
 }
 
-func kindChoices(counts map[string]int, total int, st pages.SearchState, lang wording.Lang) []pages.SearchChoice {
+func kindChoices(counts map[string]int, st pages.SearchState, lang wording.Lang) []pages.SearchChoice {
 	if len(counts) < 2 && st.Kind == "" {
 		return nil
 	}
@@ -207,7 +204,7 @@ func kindChoices(counts map[string]int, total int, st pages.SearchState, lang wo
 		s.Kind, s.Shown = kind, 0
 		return s.Address()
 	}
-	rows := []pages.SearchChoice{{Label: wording.SearchAll.In(lang), Count: total, Href: next(""), Active: st.Kind == ""}}
+	rows := []pages.SearchChoice{{Label: wording.SearchAllKinds.In(lang), Href: next(""), Active: st.Kind == ""}}
 	for _, k := range kinds {
 		rows = append(rows, pages.SearchChoice{Label: kindWord(k, lang), Count: counts[k], Href: next(k), Active: st.Kind == k})
 	}
@@ -257,7 +254,7 @@ func placeChoices(hits []lexical.Result, st pages.SearchState, lang wording.Lang
 		s.In, s.Shown = place, 0
 		return s.Address()
 	}
-	rows := []pages.SearchChoice{{Label: wording.SearchAll.In(lang), Count: len(hits), Href: next(""), Active: st.In == ""}}
+	rows := []pages.SearchChoice{{Label: wording.SearchAllLocations.In(lang), Href: next(""), Active: st.In == ""}}
 	for _, p := range places {
 		label := path.Base(p)
 		if p == rootPlace {
@@ -276,7 +273,7 @@ func sortChoices(st pages.SearchState, lang wording.Lang) []pages.SearchChoice {
 		return s.Address()
 	}
 	return []pages.SearchChoice{
-		{Label: wording.SearchSortRelevance.In(lang), Count: -1, Href: by(""), Active: st.Sort == ""},
-		{Label: wording.SearchSortRecent.In(lang), Count: -1, Href: by(pages.SearchSortRecent), Active: st.Sort == pages.SearchSortRecent},
+		{Label: wording.SearchSortRelevance.In(lang), Href: by(""), Active: st.Sort == ""},
+		{Label: wording.SearchSortRecent.In(lang), Href: by(pages.SearchSortRecent), Active: st.Sort == pages.SearchSortRecent},
 	}
 }

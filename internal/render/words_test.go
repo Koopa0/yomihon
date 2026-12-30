@@ -1,98 +1,12 @@
 package render_test
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/koopa0/yomihon/internal/graph"
 	"github.com/koopa0/yomihon/internal/render"
 )
-
-// TestWords holds what search is given for a note: a line for each block, then
-// what an excerpt shows of it, what it strikes through, and where a control
-// the page adds would stand.
-func TestWords(t *testing.T) {
-	t.Parallel()
-	eachCase(t, "testdata/words", searched)
-}
-
-func searched(body string) string {
-	p := render.PlainProjection(body)
-	var b strings.Builder
-	start := 0
-	for _, block := range p.Blocks {
-		kind := "block"
-		if block.Heading {
-			kind = fmt.Sprintf("h%d", block.HeadingLevel)
-		}
-		fmt.Fprintf(&b, "%s: %q", kind, p.Text[start:block.End])
-		if block.Verbatim {
-			b.WriteString(" verbatim")
-		}
-		for _, r := range block.ContextRanges {
-			fmt.Fprintf(&b, " %q", p.Text[r[0]:r[1]])
-		}
-		b.WriteByte('\n')
-		start = block.End
-	}
-	for _, r := range p.FenceRanges {
-		fmt.Fprintf(&b, "code: %q\n", p.Text[r[0]:r[1]])
-	}
-	shown, struck := display(&p)
-	fmt.Fprintf(&b, "shown: %q\nstruck: %q\ncontrols after:", shown, struck)
-	for _, at := range p.Insertions {
-		fmt.Fprintf(&b, " %q", p.Text[max(0, at-4):at])
-	}
-	return b.String()
-}
-
-// display is what an excerpt shows of p, and which of it is struck through.
-func display(p *render.Projection) (shown, struck string) {
-	hidden, deleted := make([]bool, len(p.Text)), make([]bool, len(p.Text))
-	for _, s := range p.DisplaySpans {
-		for i := s.Start; i < s.End; i++ {
-			hidden[i], deleted[i] = hidden[i] || s.Hidden, deleted[i] || s.Deleted
-		}
-	}
-	var kept, gone strings.Builder
-	for i := range len(p.Text) {
-		if hidden[i] {
-			continue
-		}
-		kept.WriteByte(p.Text[i])
-		if deleted[i] {
-			gone.WriteByte(p.Text[i])
-		}
-	}
-	return kept.String(), gone.String()
-}
-
-// TestTheTitleHeadingIsDroppedOnce holds which heading the page's title stands
-// for: search does not count that one as a heading of the text.
-func TestTheTitleHeadingIsDroppedOnce(t *testing.T) {
-	t.Parallel()
-	for body, dropped := range map[string]bool{
-		"# A *title* ##\n\nWords.":   true,
-		"Words.\n\nA\n title\n===":   true,
-		"%% x %%\n   # A\ttitle\nx":  true,
-		"# Another\n\n# A title":     false,
-		"## A title":                 false,
-		"```\n# A title\n```\n\nx":   false,
-		"> # A title\n\n- # A title": false,
-	} {
-		if got := render.DropsTitleHeading("A title", body); got != dropped {
-			t.Errorf("DropsTitleHeading(%q) = %t, want %t", body, got, dropped)
-		}
-		counted := false
-		for _, block := range render.PlainProjectionOfPage("A title", body).Blocks {
-			counted = counted || block.Heading
-		}
-		if want := !dropped && !strings.HasPrefix(body, "```"); counted != want {
-			t.Errorf("PlainProjectionOfPage(%q) counts a heading = %t, want %t", body, counted, want)
-		}
-	}
-}
 
 // TestExcerpt holds the part of a note an address cuts, and what a preview
 // shows of the same address. An empty want is an address the note does not
