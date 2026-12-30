@@ -10,14 +10,14 @@
 // Env: YOMIHON_BASE and MUTATE. MUTATE=list prints every watched regression.
 import { BASE, defineProbe, keepByHand } from './support/marks-probe.mjs';
 
-const SITES = ['a-row-changes-its-mark', 'a-row-leaves-the-keyboard-somewhere', 'a-row-leads-to-its-passage', 'the-clipboard-holds-the-copy', 'a-selection-is-copied'];
+const SITES = ['a-row-changes-its-mark', 'words-not-seen-are-not-deleted', 'a-row-leaves-the-keyboard-somewhere', 'a-row-leads-to-its-passage', 'the-clipboard-holds-the-copy', 'a-selection-is-copied'];
 
 const script = (needle, replacement, site, file = 'marks-list.js') => ({ site, script: { file, needle, replacement } });
 const MODES = {
   // The change is made and the page goes on showing what was.
-  'the-list-is-not-asked-again': script('region.replaceChildren(...fresh.querySelector', 'void (fresh.querySelector', 'a-row-changes-its-mark'),
+  'the-list-is-not-asked-again': script('region.replaceChildren(...list.childNodes);', '', 'a-row-changes-its-mark'),
   // The line says a deleted mark is back and it is not.
-  'undo-asks-for-nothing': script('const result = await change(entry.method, entry.id, entry.patch);', 'const result = { ok: true };', 'a-row-changes-its-mark'),
+  'undo-asks-for-nothing': script('const result = await change(entry.method, entry.id, entry.patch).catch(() => ({ status: 0 }));', 'const result = { ok: true };', 'a-row-changes-its-mark'),
   // The row the keyboard was on is gone and nothing takes its place.
   'focus-falls-to-the-page': script('focusRow(rowOf(id) ?? left[Math.min(at, left.length - 1)]);', '', 'a-row-leaves-the-keyboard-somewhere'),
   // The passage arrives under the header.
@@ -64,6 +64,20 @@ await probe.run(async ({ open }) => {
       }
       await page.locator('[data-mstatus-act]').click();
       await settled(site, 'the word that brings a mark back brought nothing back', () => row(second.id).waitFor({ state: 'attached', timeout: 3000 }));
+    }
+
+    // The row still shows the words of before another page rewrote them: the delete
+    // is not made, and the row shows what is there.
+    if (probe.runs('words-not-seen-are-not-deleted')) {
+      const kept = async () => (await context.request.get(`${BASE}/mark/${second.id}`)).json();
+      const other = await context.request.patch(`${BASE}/mark/${second.id}`, { data: { seen: (await kept()).seen, body: 'from the other page' } });
+      if (other.status() !== 200) probe.broken(`the other page's change answered ${other.status()}, want 200`);
+      await row(second.id).hover();
+      await row(second.id).locator('[data-mark-act="delete"]').click();
+      await page.waitForTimeout(500);
+      const now = await kept();
+      const shown = await row(second.id).locator('.y-openitem__words').textContent({ timeout: 1000 }).catch(() => null);
+      if (now.deleted || shown !== 'from the other page') probe.fire('words-not-seen-are-not-deleted', `deleting a row whose words another page has rewritten leaves the mark ${now.deleted ? 'deleted' : 'there'} and the row saying ${JSON.stringify(shown)}`);
     }
 
     if (probe.runs('the-clipboard-holds-the-copy')) {

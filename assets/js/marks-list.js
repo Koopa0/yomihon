@@ -4,8 +4,9 @@
 // The page is the server's. After a change it is asked for again and the list in
 // it takes the place of the one here, so a row is never drawn two ways.
 
-import { copyFrom, reasonOf, refused, send } from './marks-send.js';
+import { copyFrom, plain, reasonOf, refused, send } from './marks-send.js';
 import { createStatus } from './marks-status.js';
+import { pageNow, whenShownAgain } from './shown.js';
 
 const fmt = (text, value) => text.replace('%s', () => value);
 
@@ -28,39 +29,45 @@ export function initMarksList() {
   const focusRow = (row) => (row?.querySelector('a[href], [data-mark-act]') ?? document.getElementById('_y-main')).focus();
 
   async function refresh() {
-    const response = await fetch(location.href, { cache: 'no-store' });
-    if (!response.ok) throw new Error(`the list answered ${response.status}`);
-    const fresh = new DOMParser().parseFromString(await response.text(), 'text/html');
-    region.replaceChildren(...fresh.querySelector('[data-marks-region]').childNodes);
+    const fresh = await pageNow();
+    if (!fresh) throw new Error('the list did not answer');
+    const list = fresh.querySelector('[data-marks-region]');
+    if (list.innerHTML === region.innerHTML) return;
+    const at = document.activeElement.closest('[data-mark-row]')?.dataset.markRow;
+    region.replaceChildren(...list.childNodes);
+    if (at) focusRow(rowOf(at));
     const count = (page) => page.querySelector('.y-shell2__left a[href="/marks"] .ui-navitem__count');
     count(document)?.replaceWith(count(fresh) ?? '');
   }
 
   // change is one change to a mark, made on what is read of it now, and once more
-  // when another page was quicker.
+  // when another page was quicker. A mark is deleted only with the words its row
+  // shows.
   async function change(method, id, patch = {}) {
-    const read = await send('GET', `${endpoint}/${id}`);
-    let seen = read.json?.seen;
-    if (!seen) return { gone: true };
+    const shown = rowOf(id)?.querySelector('.y-openitem__words')?.textContent ?? '';
     let answer;
     for (let attempt = 0; attempt < 2; attempt++) {
-      answer = await send(method, `${endpoint}/${id}`, { seen, ...patch });
+      const read = await send('GET', `${endpoint}/${id}`);
+      if (!read.json?.seen) return { gone: true };
+      if (method === 'DELETE' && plain(read.json.body) !== shown) return { unread: true };
+      answer = await send(method, `${endpoint}/${id}`, { seen: read.json.seen, ...patch });
       if (answer.status === 200) return { ok: true };
       if (answer.json?.reason === 'gone') return { gone: true };
       if (answer.json?.reason !== 'stale') break;
-      seen = answer.json.seen;
     }
     return refused(answer);
   }
 
   // undo takes back one change, or says that another page has already been there.
+  // One that nothing answered is still there to be asked for again.
   const undo = (entry) => inTurn(async () => {
-    undoable.splice(undoable.indexOf(entry), 1);
-    const result = await change(entry.method, entry.id, entry.patch);
+    if (!undoable.includes(entry)) return;
+    const result = await change(entry.method, entry.id, entry.patch).catch(() => ({ status: 0 }));
     if (!result.ok && !result.gone) {
-      status.say(fmt(strings.notUndone, reasonOf(strings, result)), { failed: true });
+      status.say(fmt(strings.notUndone, reasonOf(strings, result)), { failed: true, action: { label: strings.undo, run: () => undo(entry) } });
       return;
     }
+    undoable.splice(undoable.indexOf(entry), 1);
     await refresh();
     focusRow(rowOf(entry.id));
     status.say(result.ok ? fmt(strings.undone, entry.label) : strings.cannotUndo);
@@ -75,6 +82,12 @@ export function initMarksList() {
   const run = (act, id) => inTurn(async () => {
     const at = rows().findIndex((row) => row.dataset.markRow === id);
     const result = await change(act.method, id, act.patch);
+    if (result.unread) {
+      await refresh();
+      focusRow(rowOf(id));
+      status.say(fmt(strings[act.failed], strings.reasonChanged), { failed: true });
+      return;
+    }
     if (!result.ok && !result.gone) {
       status.say(fmt(strings[act.failed], reasonOf(strings, result)), { failed: true });
       return;
@@ -109,11 +122,7 @@ export function initMarksList() {
     else run(acts[act], id);
   });
 
-  // A page the browser kept while the reader was in a note shows the marks as
-  // they were before.
-  addEventListener('pageshow', (event) => {
-    if (event.persisted) inTurn(refresh);
-  });
+  whenShownAgain(() => inTurn(() => refresh().catch(() => {})));
 
   return {
     key: () => false,
