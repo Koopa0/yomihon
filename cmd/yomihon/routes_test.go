@@ -59,9 +59,7 @@ func TestEveryReadingAddressAnswers(t *testing.T) {
 		{"one study path to listen to", "/listen/Maps/study.md"},
 		{"one map", "/notes/Maps/reading.md"},
 		{"one report", "/notes/System/reports/2026-09-02.md"},
-		// An HTML file left where a retired generator wrote its briefings is a
-		// vault file like any other and opens on the file page.
-		{"a file in the old briefing folder", "/notes/System/reports/daily-briefing/2026-09-03.html"},
+		{"one HTML file", "/notes/System/reports/2026-09-03.html"},
 		{"one folder", "/folders/Concepts"},
 		{"one note", "/notes/Concepts/alpha.md"},
 		{"two notes side by side", "/compare/Concepts/alpha.md?with=Concepts/beta.md"},
@@ -88,8 +86,7 @@ func TestEveryReadingAddressAnswers(t *testing.T) {
 
 // writeDeskFixture writes the smallest vault that holds one of everything the
 // desk offers: a contract, a study path, a general map, a note under a
-// checked folder, a written report, and an HTML file left in the folder a
-// retired generator wrote its briefings to.
+// checked folder, a written report, and an HTML file.
 func writeDeskFixture(t *testing.T, root string) {
 	t.Helper()
 
@@ -98,14 +95,14 @@ func writeDeskFixture(t *testing.T, root string) {
 		t.Fatalf("read schema fixture: %v", err)
 	}
 	files := map[string]string{
-		schema.ContractRelPath:                          string(contract),
-		"Maps/study.md":                                 "---\ntype: study-path\n---\n\n# Study Path\n\n## Part One\n\n- [[alpha]]\n",
-		"Maps/reading.md":                               "---\ntype: topic-map\n---\n\n# Reading Map\n\n## Branch\n\n- [[alpha]]\n",
-		"Concepts/alpha.md":                             "---\ntype: concept\n---\n\n# Alpha\n",
-		"Concepts/beta.md":                              "---\ntype: concept\n---\n\n# Beta\n",
-		"Diary/2026-07-10.md":                           "# A journal entry\n",
-		"System/reports/2026-09-02.md":                  "# Written report\n",
-		"System/reports/daily-briefing/2026-09-03.html": "<p>briefing</p>\n",
+		schema.ContractRelPath:           string(contract),
+		"Maps/study.md":                  "---\ntype: study-path\n---\n\n# Study Path\n\n## Part One\n\n- [[alpha]]\n",
+		"Maps/reading.md":                "---\ntype: topic-map\n---\n\n# Reading Map\n\n## Branch\n\n- [[alpha]]\n",
+		"Concepts/alpha.md":              "---\ntype: concept\n---\n\n# Alpha\n",
+		"Concepts/beta.md":               "---\ntype: concept\n---\n\n# Beta\n",
+		"Diary/2026-07-10.md":            "# A journal entry\n",
+		"System/reports/2026-09-02.md":   "# Written report\n",
+		"System/reports/2026-09-03.html": "<p>briefing</p>\n",
 	}
 	for rel, body := range files {
 		full := filepath.Join(root, filepath.FromSlash(rel))
@@ -1077,55 +1074,4 @@ func emptySlot(t *testing.T, page string) string {
 		t.Fatal("the empty slot is unclosed")
 	}
 	return html.UnescapeString(slot)
-}
-
-// TestRetiredAddressesRedirectToTheirNewOnes drives the assembled site over every
-// address the vocabulary change retired, so a bookmarked page or a tab drawn
-// before the change still arrives. A page moves with 301; a route a page posts
-// to moves with 308, which keeps the method and the body.
-func TestRetiredAddressesRedirectToTheirNewOnes(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	writeDeskFixture(t, root)
-	site, err := newReadingSite(t.Context(), root, confdir.At(t.TempDir()), slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatalf("newReadingSite: %v", err)
-	}
-	t.Cleanup(func() {
-		if closeErr := site.close(); closeErr != nil {
-			t.Errorf("readingSite.close() error = %v", closeErr)
-		}
-	})
-
-	tests := []struct {
-		name, method, target, want string
-		status                     int
-	}{
-		{"the old shelf of what was left open", http.MethodGet, "/open-thoughts", "/marks", http.StatusMovedPermanently},
-		{"the old shelf with its order", http.MethodGet, "/open-thoughts?order=oldest", "/marks?order=oldest", http.StatusMovedPermanently},
-		{"the old map index", http.MethodGet, "/maps", "/indexes", http.StatusMovedPermanently},
-		{"the old syllabus page", http.MethodGet, "/syllabus/Maps/study.md", "/courses/Maps/study.md", http.StatusMovedPermanently},
-		{"the old path index", http.MethodGet, "/paths", "/courses", http.StatusMovedPermanently},
-		{"the old bookmark address", http.MethodPost, "/marks", "/bookmark", http.StatusPermanentRedirect},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			recorder := httptest.NewRecorder()
-			site.ServeHTTP(recorder, siteRequest(t, tt.method, tt.target, strings.NewReader("path=Concepts%2Falpha.md")))
-			response := recorder.Result()
-			defer func() {
-				if closeErr := response.Body.Close(); closeErr != nil {
-					t.Errorf("close response body: %v", closeErr)
-				}
-			}()
-			if response.StatusCode != tt.status {
-				t.Errorf("%s %s = %d, want %d", tt.method, tt.target, response.StatusCode, tt.status)
-			}
-			if got := response.Header.Get("Location"); got != tt.want {
-				t.Errorf("%s %s Location = %q, want %q", tt.method, tt.target, got, tt.want)
-			}
-		})
-	}
 }

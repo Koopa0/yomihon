@@ -159,17 +159,7 @@ assert_face() {
   echo "ok: ${path}"
 }
 
-# The retired addresses of a course answer with a redirect to its own, carrying
-# the rest of the address and the query: fetched without following, so a page
-# still served at the old address cannot pass for the redirect.
-assert_redirect() {
-  local path="$1" want="$2" result
-  result="$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "${base}${path}")" || fail "GET ${path} did not return"
-  [ "$result" = "301 ${base}${want}" ] || fail "GET ${path} answered ${result}, want 301 ${base}${want}"
-  echo "ok: ${path} moved to ${want}"
-}
-
-# Home is fetched without redirect following: a retired 302 must not borrow the
+# Home is fetched without redirect following: a redirect must not borrow the
 # README page's 200 and markers. Its body then proves every block on Home and
 # the fixture vault README are both present.
 code="$(curl -fsS -o "$body" -w '%{http_code}' "${base}/")" || fail "GET / did not return success"
@@ -186,11 +176,7 @@ echo "ok: the rail on /notes/Notes/alpha.md"
 assert_face "/notes/Notes/out-of-contract.md" "out-of-contract reading sentinel"
 assert_face "/courses/Maps/study.md" "<title>Study Path"
 assert_face "/courses" 'data-index="courses"'
-assert_redirect "/syllabus/Maps/study.md?from=Notes%2Falpha.md" "/courses/Maps/study.md?from=Notes%2Falpha.md"
-assert_redirect "/paths" "/courses"
 assert_face "/indexes" 'data-index="indexes"'
-assert_redirect "/maps" "/indexes"
-assert_redirect "/open-thoughts" "/marks"
 assert_face "/search?q=tortoise" 'class="y-found__item" href="/notes/Notes/alpha.md'
 assert_face "/search/results?q=tortoise" 'data-live-search-results'
 

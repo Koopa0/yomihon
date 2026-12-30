@@ -196,8 +196,6 @@ func TestSpeculationRulesReachOnlyReadingAddresses(t *testing.T) {
 		"/freshness/Notes/What%20yomihon%20is.md",
 		"/preview/Notes/What%20yomihon%20is.md",
 		"/thought/Notes/What%20yomihon%20is.md",
-		"/syllabus/Maps/study.md",
-		"/paths",
 		"/marks",
 		"/preferences",
 		"/preferences?from=%2Fnotes%2Fa.md",

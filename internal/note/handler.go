@@ -130,22 +130,8 @@ func New(d *Sources) *Handler {
 	return &Handler{sources: *d, vaultID: confdir.VaultID(d.Source.Name())}
 }
 
-// indexesAddress is the page that lists the vault's indexes. It was served at
-// /maps before the word changed, and that address redirects here.
+// indexesAddress is the page that lists the vault's indexes.
 const indexesAddress = "/indexes"
-
-// movedTo answers a retired address with a permanent redirect to the address
-// that replaced it; the query is carried over. The target is a constant path on
-// this server.
-func movedTo(target string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		where := target
-		if r.URL.RawQuery != "" {
-			where += "?" + r.URL.RawQuery
-		}
-		http.Redirect(w, r, where, http.StatusMovedPermanently) // #nosec G710 -- where starts with a constant path on this server
-	}
-}
 
 // Register mounts the feature's routes. The bare "GET /" is the last pattern
 // a GET can match, so an unknown path keeps the reading shell. Method
@@ -165,8 +151,6 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{$}", h.home)
 	mux.HandleFunc("GET /health", h.health)
 	mux.HandleFunc("GET "+indexesAddress, h.maps)
-	mux.HandleFunc("GET /maps", movedTo(indexesAddress))
-	mux.HandleFunc("GET /open-thoughts", movedTo(pages.MarksAddress))
 	mux.HandleFunc("GET /journal", h.journal)
 	// The mode index sits beside the subtree pattern that serves one folder.
 	// Without a pattern of its own the bare address redirects into that
