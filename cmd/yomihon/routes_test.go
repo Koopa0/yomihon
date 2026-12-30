@@ -1108,8 +1108,6 @@ func TestRetiredAddressesRedirectToTheirNewOnes(t *testing.T) {
 		{"the old syllabus page", http.MethodGet, "/syllabus/Maps/study.md", "/courses/Maps/study.md", http.StatusMovedPermanently},
 		{"the old path index", http.MethodGet, "/paths", "/courses", http.StatusMovedPermanently},
 		{"the old bookmark address", http.MethodPost, "/marks", "/bookmark", http.StatusPermanentRedirect},
-		{"the old question list", http.MethodGet, "/uncertainties", "/questions", http.StatusPermanentRedirect},
-		{"the old question toggle", http.MethodPost, "/uncertainties", "/questions", http.StatusPermanentRedirect},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

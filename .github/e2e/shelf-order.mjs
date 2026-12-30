@@ -20,6 +20,7 @@ import { arrived } from './support/arrival.mjs';
 import { chromium } from 'playwright-core';
 
 import { baseUrl as BASE } from './support/base.mjs';
+import { askAbout, takeAway } from './support/questions.mjs';
 const PAGE = process.env.PAGE_PATH || '/marks';
 const MUTATE = process.env.MUTATE || '';
 
@@ -118,11 +119,8 @@ const readShelf = (page) => page.evaluate(() => ({
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const marked = [];
 try {
-  const setup = await browser.newContext();
-  const api = setup.request;
   for (const path of MARKED) {
-    const made = await api.post(`${BASE}/questions`, { form: { path, anchor: '' } });
-    if (made.status() !== 200) broken(`marking ${path} answered ${made.status()}, want 200`);
+    await askAbout(path);
     marked.push(path);
     // The marks are dated to the instant they were made; let each be later.
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -180,7 +178,6 @@ try {
     await context.close();
   }
 
-  await setup.close();
   console.log(`PASS shelf-order: three marks come back newest first, oldest first and by source from plain GET buttons with and without script, the pressed button names the order in force, and the shelf opens newest first every time`);
 } catch (err) {
   if (err instanceof NotApplied) {
@@ -205,10 +202,6 @@ try {
 } finally {
   // Take off the marks this probe made, so no later probe meets a shelf the
   // fixture alone does not explain.
-  const cleaner = await browser.newContext();
-  for (const path of marked) {
-    await cleaner.request.post(`${BASE}/questions`, { form: { path, anchor: '' } });
-  }
-  await cleaner.close();
+  await takeAway(({ path }) => marked.includes(path));
   await browser.close();
 }

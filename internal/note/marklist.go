@@ -344,17 +344,12 @@ func markSources(snap *snapshot.Generation, rel string, lang wording.Lang) []pag
 	return sources
 }
 
-// questionAddress is where the page posts a section's question to, and why it
-// cannot where the reader folder cannot be written to: the control is then not
-// drawn, and the page says why in the word the reader folder's check gave.
-func (h *Handler) questionAddress() (address, writable string) {
-	if h.sources.QuestionAddress == "" {
-		return "", ""
+// markRoutes is where a page keeps and changes a mark, and empty where it cannot:
+// this process keeps none, or the reader folder cannot be written to. A page
+// then offers no control that would answer nothing.
+func (h *Handler) markRoutes() string {
+	if !h.marksChangeable() {
+		return ""
 	}
-	if h.sources.Kept != nil {
-		if why := h.sources.Kept.Writable(); why != mark.WritableOK {
-			return "", why
-		}
-	}
-	return h.sources.QuestionAddress, ""
+	return mark.MarkPath
 }

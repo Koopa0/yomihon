@@ -8,20 +8,16 @@ import (
 	"strings"
 )
 
-// Outcome is what an Add or a Toggle found and did.
+// Outcome is what an Add found and did.
 type Outcome struct {
 	Result
 
-	// Mark is the mark as it stands: the one written, the one that was there
-	// already, or the one that was taken away.
+	// Mark is the mark as it stands: the one written, or the one that was there
+	// already.
 	Mark Mark
 	// Written says a line was written. An Add that found the mark there already
 	// writes none.
 	Written bool
-	// Remaining is how many other marks that are not deleted the same place
-	// still names after a Toggle took one away. Two machines that each marked a
-	// place before either had read the other's file leave two.
-	Remaining int
 }
 
 // Add writes mark as a new mark, unless a mark that is not deleted is the same
@@ -64,45 +60,6 @@ func admitted(v *view, mark *Mark, admit func(*Mark) bool) error {
 		return fmt.Errorf("%w: the place is not one the caller admits", ErrInvalidMark)
 	}
 	return nil
-}
-
-// Toggle takes away the mark that is the same as mark, as same says, if a mark
-// that is not deleted is, and otherwise writes mark as a new mark. It is the one
-// control of a reader who marks a place and unmarks it, with no page of lines to
-// read first, so it reads under the lock what the reader would have read and
-// writes on top of exactly that.
-//
-// A mark that two machines changed differently, which has more than one value,
-// is not taken away: the reader has not been shown what one of the values says,
-// and taking the mark away would cover them all. That is ErrStale, with what
-// is read now. Marks that are the same place and were each made by a machine
-// that had not read the other leave Remaining to take away by asking again.
-// Taking away is always allowed; admit is asked of a mark that is new only.
-func (m *Marks) Toggle(ctx context.Context, mark *Mark, same, admit func(*Mark) bool) (Outcome, error) {
-	if err := validate(mark, nil); err != nil {
-		return Outcome{}, err
-	}
-	var out Outcome
-	res, err := m.change(ctx, func(v *view) (*proposal, error) {
-		there := sameMark(v, same)
-		if len(there) == 0 {
-			if err := admitted(v, mark, admit); err != nil {
-				return nil, err
-			}
-			out.Mark, out.Written = *mark, true
-			return &proposal{mark: *mark, grows: true}, nil
-		}
-		r := there[0]
-		if len(r.heads) > 1 {
-			return nil, &StaleError{Seen: entrySeen(v, r.heads[0].Mark.ID)}
-		}
-		gone := r.heads[0].Mark
-		gone.Deleted = true
-		out.Mark, out.Written, out.Remaining = gone, true, len(there)-1
-		return &proposal{mark: gone, base: entrySeen(v, gone.ID)}, nil
-	})
-	out.Result = res
-	return out, err
 }
 
 // sameMark is the marks that are not deleted and whose value that counts is the

@@ -12,7 +12,6 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/koopa0/yomihon/internal/mark"
 	"github.com/koopa0/yomihon/internal/note"
 	"github.com/koopa0/yomihon/internal/schema"
 )
@@ -64,10 +63,9 @@ func TestEveryNoteOffersItsPathAndLines(t *testing.T) {
 	store, reader := newSnapshotStore(t, root, log, nil, schema.Ungoverned())
 	handler := note.New(&note.Sources{
 		Source: reader, Snapshot: store.Current,
-		Authority:       func() schema.Authority { return schema.CaptureAuthority(nil, schema.Ungoverned()) },
-		Bookmark:        noMark,
-		QuestionAddress: mark.QuestionPath,
-		Log:             log,
+		Authority: func() schema.Authority { return schema.CaptureAuthority(nil, schema.Ungoverned()) },
+		Bookmark:  noMark,
+		Log:       log,
 	})
 	routes := http.NewServeMux()
 	handler.Register(routes)

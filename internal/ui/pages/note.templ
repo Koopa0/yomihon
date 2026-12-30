@@ -145,11 +145,6 @@ type NoteView struct {
 	// reader has said so.
 	FinishedAddress string
 	Finished        bool
-	QuestionAddress string
-	// Writable is why the reader's folder in the vault cannot be written to: empty
-	// when it can, else "link", "not_a_folder" or "read_only". Where it is not
-	// empty the page offers no control that would write there.
-	Writable    string
 	ThoughtDoor bool
 	// MarksOn is whether the page draws the reader's own marks: a note that
 	// stands alone on its page, where the marks can be read.
@@ -158,6 +153,9 @@ type NoteView struct {
 	// to keep them in, or a reader folder that cannot be written to. The page
 	// then draws the marks and offers no way to make or change one.
 	MarkRoutes string
+	// Asked are the open questions about whole places, of this note and of the
+	// concepts it opens in a sheet.
+	Asked []AskedPlace
 	// Copyable is whether the text of the note can be copied with its source:
 	// the rules may keep the note from being handed out.
 	Copyable bool
@@ -237,7 +235,7 @@ templ noteArticle(v NoteView, lang wording.Lang) {
 				@templ.Raw(v.BodyHTML)
 			}
 		</div>
-		if v.MarkRoutes != "" {
+		if v.MarksOn && v.MarkRoutes != "" {
 			@marksTools(v.Copyable, lang)
 		}
 		@relatedAids(v, lang)

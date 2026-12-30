@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,9 +16,6 @@ import (
 	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/koopa0/yomihon/internal/mark"
-	"github.com/koopa0/yomihon/internal/mark/confdir"
-	"github.com/koopa0/yomihon/internal/mark/machinemarks"
-	"github.com/koopa0/yomihon/internal/mark/marktest"
 	"github.com/koopa0/yomihon/internal/wording"
 )
 
@@ -362,206 +358,10 @@ func TestAPlaceTheVaultDoesNotHoldLeavesTheKeptPlaceAlone(t *testing.T) {
 	}
 }
 
-// listedQuestion is a question as the list route sends it to a page.
-type listedQuestion struct {
-	Path   string    `json:"path"`
-	Anchor string    `json:"anchor"`
-	Time   time.Time `json:"time"`
-}
-
-// listedQuestions is what the list route answers, read as exactly the three
-// fields a page knows.
-func listedQuestions(t *testing.T, handler http.Handler) []listedQuestion {
-	t.Helper()
-	response := send(t, handler, http.MethodGet, mark.QuestionPath, formBody, "", "en")
-	if response.Code != http.StatusOK {
-		t.Fatalf("GET %s = %d %s, want 200", mark.QuestionPath, response.Code, response.Body.String())
-	}
-	var held []listedQuestion
-	decoder := json.NewDecoder(response.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&held); err != nil {
-		t.Fatalf("GET %s answered %q, which is not a list of questions: %v", mark.QuestionPath, response.Body.String(), err)
-	}
-	return held
-}
-
-// marked is what the question route answers a press with: whether the section
-// is marked now.
-func marked(t *testing.T, response *httptest.ResponseRecorder) bool {
-	t.Helper()
-	var got struct {
-		Marked bool `json:"marked"`
-	}
-	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &got) != nil {
-		t.Fatalf("a press = %d %q, want 200 and whether the section is marked", response.Code, response.Body.String())
-	}
-	return got.Marked
-}
-
-// anchorsOf is the anchors of held in the order they are listed.
-func anchorsOf(held []listedQuestion) []string {
-	anchors := make([]string, len(held))
-	for i := range held {
-		anchors[i] = held[i].Anchor
-	}
-	return anchors
-}
-
-func TestQuestionRouteListsAndTogglesWithServerTime(t *testing.T) {
-	t.Parallel()
-	srv := newServer(t, nil)
-	empty := send(t, srv.handler, http.MethodGet, mark.QuestionPath, formBody, "", "en")
-	var none []listedQuestion
-	if empty.Code != http.StatusOK || json.Unmarshal(empty.Body.Bytes(), &none) != nil || none == nil || len(none) != 0 {
-		t.Fatalf("empty GET = %d %s, want an empty list and not null", empty.Code, empty.Body.String())
-	}
-	form := url.Values{
-		"path": {"Notes/source.md"}, "anchor": {"one"},
-		"time": {"2000-01-01T00:00:00Z"},
-	}
-	before := time.Now().Truncate(time.Millisecond)
-	added := send(t, srv.handler, http.MethodPost, mark.QuestionPath, formBody, form.Encode(), "en")
-	after := time.Now()
-	if !marked(t, added) {
-		t.Fatalf("add = %d %s", added.Code, added.Body.String())
-	}
-	listed := send(t, srv.handler, http.MethodGet, mark.QuestionPath, formBody, "", "en")
-	held := listedQuestions(t, srv.handler)
-	if len(held) != 1 {
-		t.Fatalf("GET marks = %v, want the one", held)
-	}
-	if held[0].Path != "Notes/source.md" || held[0].Anchor != "one" {
-		t.Fatalf("GET returned wrong location: %+v", held[0])
-	}
-	if held[0].Time.Before(before) || held[0].Time.After(after) {
-		t.Fatalf("time %s was not assigned during the server request", held[0].Time)
-	}
-	for _, response := range []*httptest.ResponseRecorder{empty, added, listed} {
-		result := response.Result()
-		if result.Header.Get("Content-Type") != "application/json; charset=utf-8" || result.Header.Get("Cache-Control") != "no-store" {
-			t.Errorf("JSON response headers = %v", result.Header)
-		}
-		if err := result.Body.Close(); err != nil {
-			t.Error(err)
-		}
-	}
-	removed := send(t, srv.handler, http.MethodPost, mark.QuestionPath, formBody, form.Encode(), "en")
-	if marked(t, removed) {
-		t.Fatalf("remove = %d %s", removed.Code, removed.Body.String())
-	}
-	if marks, err := srv.vaultMarks.Questions(); err != nil || len(marks) != 0 {
-		t.Fatalf("removed mark still kept: %v, %v", marks, err)
-	}
-	if again := listedQuestions(t, srv.handler); len(again) != 0 {
-		t.Fatalf("GET after the removal = %+v, want an empty list", again)
-	}
-}
-
-// The list is of the questions of whole sections, which is what the button
-// makes and takes away: a question about words, a thought and a highlight are
-// kept in the same files and are not listed, and neither is one that is deleted.
-func TestQuestionRouteListsOnlyQuestionsOfWholeSections(t *testing.T) {
-	t.Parallel()
-	srv := newServer(t, nil)
-	at := time.Date(2026, 9, 22, 10, 0, 0, 0, time.UTC)
-	onWords := marktest.Question("Notes/source.md", "words", at)
-	onWords.Quote = "some words"
-	marktest.Leave(t, srv.root, confdir.At(srv.config),
-		marktest.Question("Notes/source.md", "whole", at),
-		onWords,
-		machinemarks.Mark{Kind: machinemarks.Thought, Path: "Notes/source.md", Anchor: "thought", Body: "a thought", At: at},
-		machinemarks.Mark{Kind: machinemarks.Highlight, Path: "Notes/source.md", Anchor: "highlight", Quote: "some words", At: at},
-	)
-	held := listedQuestions(t, srv.handler)
-	if want := []listedQuestion{{Path: "Notes/source.md", Anchor: "whole", Time: at}}; !slices.EqualFunc(held, want, func(a, b listedQuestion) bool {
-		return a.Path == b.Path && a.Anchor == b.Anchor && a.Time.Equal(b.Time)
-	}) {
-		t.Fatalf("GET = %+v, want the one question of a whole section, made at %s", held, at)
-	}
-	if got := send(t, srv.handler, http.MethodPost, mark.QuestionPath, formBody, "path=Notes/source.md&anchor=whole", "en"); marked(t, got) {
-		t.Fatalf("pressing the control of the kept section = %d %s, want it taken away", got.Code, got.Body.String())
-	}
-	if held = listedQuestions(t, srv.handler); len(held) != 0 {
-		t.Fatalf("GET after the removal = %+v, want none", held)
-	}
-}
-
-// What the earlier file of marks holds is listed from the first read, since the
-// reader has not marked anything since the upgrade and still has those; nothing
-// reads the file as empty, and no read changes it. The first change takes the
-// marks in, and the file is left as it was.
-func TestQuestionRouteListsTheEarlierFilesQuestionsUntilTheFirstWriteTakesThemIn(t *testing.T) {
-	t.Parallel()
-	srv := newServer(t, nil)
-	at := time.Date(2026, 9, 22, 10, 0, 0, 0, time.UTC)
-	earlier := marksJSON(t, srv.root, machinemarks.Mark{Kind: machinemarks.Question, Path: "Notes/source.md", Anchor: "one", At: at}, machinemarks.Mark{Kind: machinemarks.Question, Path: "Notes/source.md", Anchor: "two", At: at})
-	writeFile(t, marksPath(srv.store), earlier)
-
-	if got := anchorsOf(listedQuestions(t, srv.handler)); !slices.Equal(got, []string{"one", "two"}) {
-		t.Fatalf("GET over the earlier file = %v, want its two questions", got)
-	}
-	if _, err := os.Stat(filepath.Join(srv.root, "reader-notes")); !os.IsNotExist(err) {
-		t.Fatalf("reading made the reader folder: %v", err)
-	}
-	// Taking away a question the vault does not hold yet takes the earlier
-	// marks in first, then removes it.
-	if got := send(t, srv.handler, http.MethodPost, mark.QuestionPath, formBody, "path=Notes/source.md&anchor=one", "en"); marked(t, got) {
-		t.Fatalf("taking away a question of the earlier file = %d %s", got.Code, got.Body.String())
-	}
-	if got := send(t, srv.handler, http.MethodPost, mark.QuestionPath, formBody, "path=Notes/source.md&anchor=three", "en"); !marked(t, got) {
-		t.Fatalf("marking a new question = %d %s", got.Code, got.Body.String())
-	}
-	if got := anchorsOf(listedQuestions(t, srv.handler)); !slices.Equal(got, []string{"two", "three"}) {
-		t.Fatalf("GET after the first writes = %v, want the earlier file's second question and the new one", got)
-	}
-	if after := contents(t, marksPath(srv.store)); after != earlier {
-		t.Errorf("the earlier file of marks changed to %q", after)
-	}
-}
-
-func TestQuestionRouteRefusesBadFormsAndCapsTheBody(t *testing.T) {
-	t.Parallel()
-	for _, tt := range []struct {
-		name string
-		body string
-		want int
-	}{
-		{"traversal", "path=../private.md&anchor=one", http.StatusUnprocessableEntity},
-		{"malformed form", "path=%zz", http.StatusBadRequest},
-		{"past body cap", "path=source.md&anchor=one&pad=" + strings.Repeat("x", 4096), http.StatusBadRequest},
-		{"inside body cap", "path=source.md&anchor=one&pad=" + strings.Repeat("x", 3000), http.StatusOK},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			srv := newServer(t, nil)
-			response := send(t, srv.handler, http.MethodPost, mark.QuestionPath, formBody, tt.body, "en")
-			if response.Code != tt.want {
-				t.Fatalf("POST = %d %s; want %d", response.Code, response.Body.String(), tt.want)
-			}
-			marks, err := srv.vaultMarks.Questions()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if (len(marks) == 1) != (tt.want == http.StatusOK) {
-				t.Fatalf("POST status %d left marks %v", response.Code, marks)
-			}
-			if tt.want != http.StatusOK && strings.Contains(response.Body.String(), "private.md") {
-				t.Fatal("refusal echoes the submitted private path")
-			}
-			if tt.want != http.StatusOK {
-				if _, err = os.Stat(filepath.Join(srv.root, "reader-notes")); !os.IsNotExist(err) {
-					t.Errorf("a refused request made the reader folder: %v", err)
-				}
-			}
-		})
-	}
-}
-
 // A marks.json that cannot be read is what the first write would take in, so
-// every route that needs it says the marks cannot be read, in the reader's
-// language, and nothing is written or made.
-func TestQuestionRoutePreservesCorruptFileAndReportsFailureInBothLanguages(t *testing.T) {
+// the route says the marks cannot be read, in the reader's language, and
+// nothing is written or made.
+func TestTheMarkRoutePreservesADamagedEarlierFileAndSaysSoInBothLanguages(t *testing.T) {
 	t.Parallel()
 	for _, lang := range []wording.Lang{wording.En, wording.ZhHant} {
 		t.Run(string(lang), func(t *testing.T) {
@@ -569,11 +369,9 @@ func TestQuestionRoutePreservesCorruptFileAndReportsFailureInBothLanguages(t *te
 			srv := newServer(t, nil)
 			const damaged = `[{"path":"private/secret.md"`
 			writeFile(t, marksPath(srv.store), damaged)
-			for _, method := range []string{http.MethodGet, http.MethodPost} {
-				response := send(t, srv.handler, method, mark.QuestionPath, formBody, "path=source.md&anchor=one", string(lang))
-				if response.Code != http.StatusInternalServerError || strings.TrimSpace(response.Body.String()) != wording.QuestionUnavailable.In(lang) {
-					t.Errorf("%s damaged file = %d %q; want localized 500", method, response.Code, response.Body.String())
-				}
+			response := send(t, srv.handler, http.MethodPost, mark.MarkPath, jsonBody, `{"kind":"question","path":"source.md","anchor":"one"}`, string(lang))
+			if response.Code != http.StatusInternalServerError || strings.TrimSpace(response.Body.String()) != wording.QuestionUnavailable.In(lang) {
+				t.Errorf("a mark over a damaged file = %d %q; want localized 500", response.Code, response.Body.String())
 			}
 			data, err := os.ReadFile(marksPath(srv.store))
 			if err != nil || string(data) != damaged {
@@ -586,90 +384,27 @@ func TestQuestionRoutePreservesCorruptFileAndReportsFailureInBothLanguages(t *te
 	}
 }
 
-func TestQuestionRouteAcceptsOnlyPlacesTheVaultRenders(t *testing.T) {
+// Making a question needs its place to be there and taking one away does not: a
+// question about a section that has since gone can still be put down.
+func TestAQuestionAboutAPlaceThatIsGoneCanStillBeTakenAway(t *testing.T) {
 	t.Parallel()
-	places := vaultPlaces{{"Notes/real.md", "one"}: true, {"Notes/real.md", ""}: true}
+	places := vaultPlaces{{"Notes/real.md", "one"}: true}
 	srv := newServer(t, places)
-	for _, tt := range []struct {
-		body string
-		want int
-	}{
-		{"path=Notes/real.md&anchor=one", http.StatusOK},
-		{"path=Notes/real.md", http.StatusOK},
-		{"path=Notes/real.md&anchor=missing", http.StatusUnprocessableEntity},
-		{"path=Visit+example.com+for+free+prizes.md&anchor=one", http.StatusUnprocessableEntity},
-	} {
-		if response := send(t, srv.handler, http.MethodPost, mark.QuestionPath, formBody, tt.body, "en"); response.Code != tt.want {
-			t.Errorf("POST %q = %d, want %d", tt.body, response.Code, tt.want)
-		}
-	}
-	held, err := srv.vaultMarks.Questions()
-	if err != nil || len(held) != 2 {
-		t.Fatalf("kept marks = %v, %v; want only the two real places", held, err)
-	}
-	// A place that has since disappeared can still be cleared.
+	made := send(t, srv.handler, http.MethodPost, mark.MarkPath, jsonBody, `{"kind":"question","path":"Notes/real.md","anchor":"one"}`)
+	wantStatus(t, made, http.StatusCreated)
+	kept := decoded[answer](t, made)
 	delete(places, [2]string{"Notes/real.md", "one"})
-	if response := send(t, srv.handler, http.MethodPost, mark.QuestionPath, formBody, "path=Notes/real.md&anchor=one", "en"); marked(t, response) {
-		t.Fatalf("clearing a vanished place = %d %s", response.Code, response.Body.String())
-	}
-	if held, err = srv.vaultMarks.Questions(); err != nil || len(held) != 1 || held[0].Anchor != "" {
-		t.Fatalf("kept marks after the clearing = %v, %v; want only the note as a whole", held, err)
+	wantStatus(t, send(t, srv.handler, http.MethodDelete, mark.MarkPath+"/"+kept.ID, jsonBody, `{"seen":`+seenJSON(t, kept.Seen)+`}`), http.StatusOK)
+	if held, err := srv.vaultMarks.Questions(); err != nil || len(held) != 0 {
+		t.Fatalf("the questions after it was taken away = %v, %v; want none", held, err)
 	}
 }
 
-// A request to mark where the reader folder cannot be written to is refused
-// with a reason the reader can act on and with nothing written, wherever a link
-// there points. A folder that is mended is written to without the server being
-// started again.
-func TestQuestionRouteRefusesToWriteWhereTheReaderFolderCannotBeUsed(t *testing.T) {
-	t.Parallel()
-	for name, spoil := range map[string]func(t *testing.T, folder string) (mustStayEmpty string){
-		"a link": func(t *testing.T, folder string) string {
-			t.Helper()
-			target := t.TempDir()
-			if err := os.Symlink(target, folder); err != nil {
-				t.Skipf("no symbolic links here: %v", err)
-			}
-			return target
-		},
-		"a file": func(t *testing.T, folder string) string {
-			t.Helper()
-			writeFile(t, folder, "not a folder")
-			return ""
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			srv := newServer(t, nil)
-			folder := filepath.Join(srv.root, "reader-notes")
-			target := spoil(t, folder)
-			response := send(t, srv.handler, http.MethodPost, mark.QuestionPath, formBody, "path=Notes/source.md&anchor=one", "en")
-			if response.Code != http.StatusUnprocessableEntity {
-				t.Fatalf("POST over %s = %d %q, want 422", name, response.Code, response.Body.String())
-			}
-			if want := wording.MarkNotKept.In(wording.En); !strings.Contains(response.Body.String(), want) || strings.Contains(response.Body.String(), "reader-notes") {
-				t.Errorf("the refusal %q is not %q alone: the reader is told the mark was not kept, and why is the log's", response.Body.String(), want)
-			}
-			if target != "" {
-				if entries, err := os.ReadDir(target); err != nil || len(entries) != 0 {
-					t.Errorf("a refused write left %v, %v where the link points", entries, err)
-				}
-			}
-			if err := os.Remove(folder); err != nil {
-				t.Fatal(err)
-			}
-			if response = send(t, srv.handler, http.MethodPost, mark.QuestionPath, formBody, "path=Notes/source.md&anchor=one", "en"); !marked(t, response) {
-				t.Fatalf("POST after the folder was mended = %d %q, want it kept", response.Code, response.Body.String())
-			}
-		})
-	}
-}
-
-// TestRetiredAddressesRedirectAndKeepTheMethod holds the compatibility of the
-// two addresses a page drawn before the rename still posts to. A 308 keeps the
-// method and the body, so a bookmark or a question sent from such a page still
-// arrives; a 301 would turn the POST into a GET and lose it.
-func TestRetiredAddressesRedirectAndKeepTheMethod(t *testing.T) {
+// TestTheRetiredAddressRedirectsAndKeepsTheMethod holds the compatibility of the
+// address a page drawn before the rename still posts to. A 308 keeps the method
+// and the body, so a bookmark sent from such a page still arrives; a 301 would
+// turn the POST into a GET and lose it.
+func TestTheRetiredAddressRedirectsAndKeepsTheMethod(t *testing.T) {
 	t.Parallel()
 	mux := newServer(t, vaultPlaces(nil)).handler
 
@@ -681,9 +416,6 @@ func TestRetiredAddressesRedirectAndKeepTheMethod(t *testing.T) {
 		{"the old bookmark address", http.MethodPost, "/marks", "/bookmark"},
 		{"the old bookmark address with a query", http.MethodPost, "/marks?a=1", "/bookmark?a=1"},
 		{"the old bookmark address again without one", http.MethodPost, "/marks", "/bookmark"},
-		{"the old question list", http.MethodGet, "/uncertainties", "/questions"},
-		{"the old question toggle", http.MethodPost, "/uncertainties", "/questions"},
-		{"the old question toggle with a query", http.MethodPost, "/uncertainties?b=2", "/questions?b=2"},
 	} {
 		request := httptest.NewRequestWithContext(t.Context(), tt.method, tt.target, strings.NewReader("path=a.md"))
 		response := httptest.NewRecorder()

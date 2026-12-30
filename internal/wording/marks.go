@@ -41,15 +41,18 @@ var (
 var (
 	MarksAskedUndo    = both("已標為疑問", "Marked as a question")
 	MarksAlreadyAsked = both("這一段已經是疑問", "This passage is already a question")
-	MarksAlreadyLit   = both("這一段已經劃過了", "This passage is already highlighted")
-	MarksSelectFirst  = both("先選一段原文", "Select a passage first")
-	MarksNowThought   = both("已改成想法", "Made a thought")
-	MarksNowHighlight = both("已改成劃線", "Made a highlight")
-	MarksNowResolved  = both("已標為已解決", "Marked as resolved")
-	MarksCancelled    = both("已取消", "Cancelled")
-	MarksDeleted      = both("已刪除", "Deleted")
-	MarksNowLit       = both("已劃線", "Highlighted")
-	MarksUndo         = both("復原", "Undo")
+	// MarksAskedWithWords answers the button that marks a place as a question,
+	// pressed where the question there has words of the reader's in it.
+	MarksAskedWithWords = both("這則疑問裡有寫下的字，沒有移除", "This question has words written in it, so it was not removed")
+	MarksAlreadyLit     = both("這一段已經劃過了", "This passage is already highlighted")
+	MarksSelectFirst    = both("先選一段原文", "Select a passage first")
+	MarksNowThought     = both("已改成想法", "Made a thought")
+	MarksNowHighlight   = both("已改成劃線", "Made a highlight")
+	MarksNowResolved    = both("已標為已解決", "Marked as resolved")
+	MarksCancelled      = both("已取消", "Cancelled")
+	MarksDeleted        = both("已刪除", "Deleted")
+	MarksNowLit         = both("已劃線", "Highlighted")
+	MarksUndo           = both("復原", "Undo")
 	// MarksRedo is offered beside what an undo took back, so that no undo loses
 	// what the reader wrote.
 	MarksRedo = both("重做", "Redo")
@@ -120,7 +123,7 @@ var (
 // How a mark is named in the margin and to a screen reader.
 var (
 	MarksResolvedLead = both("已解決 ·", "Resolved ·")
-	MarksSectionLead  = both("整節 ·", "Whole section ·")
+	MarksWholeSection = both("整節", "Whole section")
 	MarksChanged      = both("原文已變動", "The passage has changed")
 	// MarksOfThePassageFmt wraps the first words of a passage that a question
 	// with no words of its own stands for.

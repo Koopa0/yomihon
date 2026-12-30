@@ -205,7 +205,7 @@ export function initMarks() {
 
   function sectionSlot(anchor) {
     const heading = anchor ? prose.querySelector(`[id="${CSS.escape(anchor)}"]`) : null;
-    const sect = heading?.closest('.y-sect') ?? heading;
+    const sect = heading?.closest('.y-sect, .y-slotcard') ?? heading;
     if (!sect) return { parent: prose, before: prose.querySelector(':scope > .y-mlayer') };
     let at = sect;
     while (at.nextElementSibling?.matches('.y-mnote[data-section], .y-mfield[data-section]')) at = at.nextElementSibling;
@@ -219,13 +219,16 @@ export function initMarks() {
   }
 
   // draw is a mark as the server answered it: its words in the text, its note in
-  // the margin, or neither where it is deleted.
+  // the margin, or neither where it is deleted. One of another note's, made from
+  // a concept opened over this one, is only remembered.
   function draw(mark) {
     remember(mark);
+    if (mark.path !== path) return;
     const had = noteOf(mark.id);
     if (mark.deleted) {
       unwrap(piecesOf(mark.id));
       had?.remove();
+      reflectPlaces();
       layout.relayout();
       return;
     }
@@ -266,6 +269,7 @@ export function initMarks() {
       const span = spanOf(prose, pieces);
       if (span) spans.set(mark.id, span);
     }
+    reflectPlaces();
     layout.relayout();
   }
 
@@ -458,7 +462,8 @@ export function initMarks() {
     }
     if (answer.status !== 200 && answer.status !== 201) return { ok: false, status: answer.status };
     if (hidden()) setShown(true);
-    spans.set(id, { start: captured.start, end: captured.end });
+    // A passage marked the same way already is answered with the mark it has.
+    if (captured.quote) spans.set(answer.json.id, { start: captured.start, end: captured.end });
     draw(answer.json);
     return { ok: true, mark: answer.json };
   }
@@ -513,12 +518,73 @@ export function initMarks() {
   }
 
   function failedToKeep(result, captured) {
-    if (result.status === 422 && !captured.silent) {
+    if (result.status === 422 && captured.quote) {
       status.say(strings.ambiguous, { failed: true });
       return;
     }
     status.say(fmt(strings.notKept, reasonOf(result)), { failed: true });
   }
+
+  // --- a question about a whole place --------------------------------------
+
+  // The button beside a heading or on a drill card is pressed while the place has
+  // an open question, which is the note drawn there and nothing kept apart.
+  const places = new Map(); // anchor -> its button
+  let asking = false;
+  const askedAt = (anchor) => [...prose.querySelectorAll('.y-mnote[data-section][data-state="question"]')].find((note) => note.dataset.anchor === anchor);
+  function reflectPlaces() {
+    for (const [anchor, control] of places) control.setAttribute('aria-pressed', String(Boolean(askedAt(anchor))));
+  }
+
+  async function askAbout(anchor) {
+    const there = askedAt(anchor);
+    if (!there) {
+      const result = await keep({ anchor, quote: '', before: '', after: '' }, 'question');
+      if (!result.ok) failedToKeep(result, {});
+      else did({ id: result.mark.id, what: strings.whatQuestion, said: strings.askedUndo, before: NOTHING });
+      return;
+    }
+    // The question is asked for as it is now: words may have been written in it
+    // on another page, and a press that marks a place takes none away.
+    const id = there.dataset.mnote;
+    known.delete(id);
+    const mark = await ensure(id).catch(() => null);
+    if (!mark) {
+      status.say(fmt(strings.notDeleted, reasonOf({})), { failed: true });
+      return;
+    }
+    draw(mark);
+    if (stateOf(mark) !== 'question' || mark.deleted) return;
+    if (mark.body !== '') {
+      focusMark(id);
+      status.say(strings.askedWithWords);
+      return;
+    }
+    await remove(id, { rebase: false });
+  }
+
+  marks.place = (anchor, control) => {
+    places.set(anchor, control);
+    control.disabled = false;
+    control.addEventListener('click', () => {
+      if (asking) return;
+      asking = true;
+      askAbout(anchor).finally(() => {
+        asking = false;
+      });
+    });
+    reflectPlaces();
+  };
+
+  // noted takes in a change that was made of a mark in another note, so that it
+  // is taken back as any other is. was is the mark before it, if there was one.
+  marks.noted = (mark, was = null) => {
+    if (was) remember(was);
+    const before = asOf(was ? mark.id : null);
+    remember(mark);
+    if (mark.deleted) did({ id: mark.id, what: strings.whatDelete, said: strings.deleted, before });
+    else did({ id: mark.id, what: strings.whatQuestion, said: strings.askedUndo, before });
+  };
 
   // --- copying with the source --------------------------------------------
 
@@ -587,17 +653,23 @@ export function initMarks() {
   // somewhere to go when it is there no more.
   function placeOf(id) {
     const piece = piecesOf(id)[0] ?? noteOf(id);
-    return { id, stood: Boolean(piece), order: stops(), carrier: piece?.closest('p, li, pre, blockquote, td, th, h1, h2, h3, h4, h5, h6, div') };
+    const whole = noteOf(id)?.dataset.anchor;
+    return { id, stood: Boolean(piece), order: stops(), button: whole === undefined ? null : places.get(whole), carrier: piece?.closest('p, li, pre, blockquote, td, th, h1, h2, h3, h4, h5, h6, div') };
   }
 
   // focusFrom leaves the keyboard on the mark. After a mark goes, it goes to the
-  // next one, or the one before, or the paragraph it was in: never to the page.
-  function focusFrom({ id, stood, order, carrier }) {
+  // next one, or the one before, or the paragraph it was in, and after one about
+  // a whole place to the button of that place: never to the page.
+  function focusFrom({ id, stood, order, button: control, carrier }) {
     if (piecesOf(id).length > 0 || noteOf(id)) {
       focusMark(id);
       return;
     }
     if (!stood) return;
+    if (control?.checkVisibility()) {
+      control.focus({ preventScroll: true });
+      return;
+    }
     const ours = (element) => (element.dataset.mark ?? element.dataset.mnote) === id;
     const index = order.findIndex(ours);
     const around = order.filter((element) => !ours(element) && element.isConnected);
@@ -613,9 +685,9 @@ export function initMarks() {
     }
   }
 
-  async function remove(id) {
+  async function remove(id, options = {}) {
     const place = placeOf(id);
-    const result = await change('DELETE', id, {});
+    const result = await change('DELETE', id, {}, options);
     if (!result.ok) {
       if (!result.gone) status.say(fmt(strings.notDeleted, reasonOf(result)), { failed: true });
       return;

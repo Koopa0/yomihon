@@ -5,7 +5,7 @@
 // Env: YOMIHON_BASE.
 import { BASE, choose, defineProbe, drawn } from './support/marks-probe.mjs';
 
-const SITES = ['the-line-is-the-last-step', 'an-undo-can-be-done-again', 'an-undo-keeps-the-keyboard', 'a-cancelled-question-stays-one'];
+const SITES = ['the-line-is-the-last-step', 'an-undo-can-be-done-again', 'an-undo-keeps-the-keyboard', 'a-cancelled-question-stays-one', 'a-question-about-a-section-is-a-mark'];
 const probe = defineProbe('marks-undo', SITES, {});
 const { fire, runs } = probe;
 
@@ -123,6 +123,33 @@ await probe.run(async ({ open }) => {
     await says(page, '已復原');
     now = await kept(context, id);
     if (now.kind !== 'question' || now.body !== 'half a question') fire('a-cancelled-question-stays-one', `after 復原 the mark is ${JSON.stringify({ kind: now.kind, body: now.body })}, want the question with what was typed`);
+    await close();
+  }
+
+  if (runs('a-question-about-a-section-is-a-mark')) {
+    const { page, close } = await fresh(open);
+    const button = page.locator('[data-section-mark]').first();
+    const anchor = await button.getAttribute('data-section-anchor');
+    const note = page.locator(`.y-mnote[data-anchor="${anchor}"]`);
+    const want = async (pressed, notes, when) => {
+      await page.waitForFunction(({ anchor, pressed }) => document.querySelector(`[data-section-mark][data-section-anchor="${anchor}"]`).getAttribute('aria-pressed') === String(pressed), { anchor, pressed }, { timeout: 3000 }).catch(() => {});
+      const is = { pressed: await button.getAttribute('aria-pressed'), notes: await note.count() };
+      if (is.pressed !== String(pressed) || is.notes !== notes) fire('a-question-about-a-section-is-a-mark', `${when} the button is pressed=${is.pressed} beside ${is.notes} notes, want ${pressed} and ${notes}`);
+    };
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await want(true, 1, 'after a press');
+    await note.focus();
+    await page.keyboard.press('r');
+    await want(false, 1, 'after its question was resolved');
+    await page.keyboard.press('Control+z');
+    await want(true, 1, 'after the resolve was taken back');
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await want(false, 0, 'after a second press');
+    if (!(await button.evaluate((control) => control === document.activeElement))) fire('a-question-about-a-section-is-a-mark', `the press moved the keyboard to ${await focused(page)}`);
+    await page.click('[data-mstatus-act]');
+    await want(true, 1, 'after the removal was taken back');
     await close();
   }
 });

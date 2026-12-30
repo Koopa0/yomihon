@@ -2,6 +2,7 @@ package pages
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -32,8 +33,11 @@ type MarkNote struct {
 	Quote string
 	// Resolved is a question the reader has answered.
 	Resolved bool
-	// Section is a mark of a whole section: it has no passage to be drawn on.
+	// Section is a mark of a whole place, which Anchor names: a section, a drill
+	// card, or the note itself where Anchor is empty. It has no passage to be
+	// drawn on.
 	Section bool
+	Anchor  string
 	// Changed is a mark whose passage is not in the note any more.
 	Changed bool
 	// Day is when the mark was made.
@@ -42,13 +46,9 @@ type MarkNote struct {
 }
 
 // Name is how the mark is named to a screen reader: the state first, then the
-// first words of what it says.
+// first words of what it says, or the place a mark with no words is about.
 func (m *MarkNote) Name() string {
-	said := m.Words
-	if said == "" {
-		said = m.Quote
-	}
-	said = openingOf(said, 20)
+	said := openingOf(cmp.Or(m.Words, m.Quote, m.place()), 20)
 	switch {
 	case m.Kind == "question" && m.Resolved:
 		return fmt.Sprintf(wording.MarksNameResolvedFmt.In(m.Lang), said)
@@ -123,15 +123,29 @@ func (m *MarkNote) opening() string {
 	return fmt.Sprintf(wording.MarksOfThePassageFmt.In(m.Lang), openingOf(m.Quote, 16))
 }
 
-// lead is what stands before the day: that the question is answered, that the
-// mark is of a whole section, or that its passage has changed.
+// place names what a mark of a whole place is about.
+func (m *MarkNote) place() string {
+	switch {
+	case !m.Section:
+		return ""
+	case m.Anchor == "":
+		return wording.WholeSource.In(m.Lang)
+	case isSlotPattern(m.Anchor):
+		return wording.SlotMachineLabel.In(m.Lang)
+	default:
+		return wording.MarksWholeSection.In(m.Lang)
+	}
+}
+
+// leads are what stands before the day: that the question is answered, that the
+// mark is of a whole place and which.
 func (m *MarkNote) leads() []string {
 	var out []string
 	if m.Kind == "question" && m.Resolved {
 		out = append(out, wording.MarksResolvedLead.In(m.Lang))
 	}
 	if m.Section {
-		out = append(out, wording.MarksSectionLead.In(m.Lang))
+		out = append(out, m.place()+" ·")
 	}
 	return out
 }
@@ -181,7 +195,7 @@ func markStrings(lang wording.Lang) map[string]string {
 		"nothingToUndo": in(wording.MarksNothingToUndo), "cannotUndo": in(wording.MarksCannotUndo),
 		"notUndone": in(wording.MarksNotUndoneFmt), "notKept": in(wording.MarksNotKeptFmt),
 		"notDeleted": in(wording.MarksNotDeletedFmt), "alreadyLit": in(wording.MarksAlreadyLit),
-		"alreadyAsked": in(wording.MarksAlreadyAsked), "selectFirst": in(wording.MarksSelectFirst),
+		"alreadyAsked": in(wording.MarksAlreadyAsked), "askedWithWords": in(wording.MarksAskedWithWords), "selectFirst": in(wording.MarksSelectFirst),
 		"askedUndo": in(wording.MarksAskedUndo), "nowThought": in(wording.MarksNowThought),
 		"nowHighlight": in(wording.MarksNowHighlight), "cancelled": in(wording.MarksCancelled),
 		"deleted": in(wording.MarksDeleted), "pressEscFirst": in(wording.MarksPressEscFirst),

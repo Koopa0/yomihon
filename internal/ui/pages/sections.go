@@ -26,18 +26,20 @@ type SectionPlan struct {
 	// two share a document.
 	RelPath  string
 	IDPrefix string
-	// Marks is whether this process keeps the reader's "Not sure yet" marks, and
-	// so whether a section offers the control at all.
+	// Marks is whether a section can be marked as a question from this page.
 	Marks bool
 	// Door is whether a thought can be started from this note. It gates the
 	// link beside each section and the line above a question fold.
 	Door bool
-	// Own is whether the reader's own marks are written on this page: a thought
-	// on a section is then written in a field beside it, and the link that opens
-	// a draft for an editor is not offered in its place.
+	// Own is whether the reader's marks are drawn and written on this page: a
+	// question about a section is then a note beside it, and a thought on one is
+	// written in a field there.
 	Own bool
 	// Sections holds the sections to draw, by the id each heading carries.
 	Sections map[string]SectionMargin
+	// Cards holds the reader's marks about a drill card, as markup, by the id of
+	// the card's heading. They are drawn after the card.
+	Cards map[string][]string
 	// PlaceAnchor is the id of the element the reader left off at, empty where
 	// their place is not in this note. The section holding it is found in the
 	// body itself, since a place can be any anchor and not only a heading.
@@ -53,8 +55,8 @@ type SectionMargin struct {
 	// Text is the heading's own words, which name the link that starts a thought
 	// about it.
 	Text string
-	// Marked is whether the reader marked the section "Not sure yet", and
-	// MarkedOn the day they did.
+	// Marked is whether the reader has an open question about the section, and
+	// MarkedOn the day they marked it.
 	Marked   bool
 	MarkedOn time.Time
 	// Thoughts are the reader's own notes whose source is this section.
@@ -90,6 +92,9 @@ func (p *SectionPlan) drawn(id string, m *SectionMargin) bool {
 func (p *SectionPlan) bare() bool {
 	if p == nil {
 		return true
+	}
+	if len(p.Cards) > 0 {
+		return false
 	}
 	for id := range p.Sections {
 		m := p.Sections[id]
@@ -149,6 +154,9 @@ type weave struct {
 	// open is the heading tag being copied and openID its id, both empty outside
 	// one.
 	open, openID string
+	// card is the id of the heading of the drill card being copied, where marks
+	// follow it.
+	card string
 }
 
 // start handles an opening tag, and reports whether it wrote the tag itself.
@@ -168,6 +176,13 @@ func (w *weave) start(ctx context.Context, token html.Token, raw []byte) bool {
 		w.open, w.openID = token.Data, id
 		return true
 	}
+	if token.Data == "article" && len(w.plan.Cards) > 0 {
+		for _, attr := range token.Attr {
+			if attr.Key == "aria-labelledby" {
+				w.card = attr.Val
+			}
+		}
+	}
 	if w.plan.Door && closedQuestion(&token) {
 		w.draw(ctx, predictPrompt(thoughtHref(w.plan.RelPath, trimID(w.section, w.plan.IDPrefix)), w.plan.Lang))
 	}
@@ -175,8 +190,17 @@ func (w *weave) start(ctx context.Context, token html.Token, raw []byte) bool {
 }
 
 // end handles a closing tag, and reports whether it wrote the tag itself: the
-// one that closes a heading being copied, behind which its margin follows.
+// one that closes a heading being copied, behind which its margin follows, or a
+// drill card with marks about it.
 func (w *weave) end(ctx context.Context, token html.Token, raw []byte) bool {
+	if token.Data == "article" && w.card != "" {
+		w.out.Write(raw)
+		for _, note := range w.plan.Cards[w.card] {
+			w.out.WriteString(note)
+		}
+		w.card = ""
+		return true
+	}
 	if w.open == "" || token.Data != w.open {
 		return false
 	}

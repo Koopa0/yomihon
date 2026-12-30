@@ -159,14 +159,20 @@ func TestASecondStartDoesNotConvertAgainOrBringBackWhatWasDeleted(t *testing.T) 
 	writeFile(t, oldBookmarkPath(first), oldBookmark)
 
 	// The reader clears the first old question; that is the first write.
-	cleared := wantOldQuestions()[0]
-	cleared.ID = markID(1)
-	same := func(m *machinemarks.Mark) bool {
-		return m.Kind == cleared.Kind && m.Path == cleared.Path && m.Anchor == cleared.Anchor
+	over := machineMarksOver(t, first, root, config)
+	if _, err := over.TakeIn(t.Context(), nil); err != nil {
+		t.Fatal(err)
 	}
-	out, err := machineMarksOver(t, first, root, config).Toggle(t.Context(), &cleared, same, mark.AllMarks)
-	if err != nil || !out.Mark.Deleted {
-		t.Fatalf("clearing an old question = %+v, %v; want it removed", out, err)
+	was, err := over.View()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range was.Entries(mark.AllMarks) {
+		if m := e.Mark(); m.Path == wantOldQuestions()[0].Path && m.Anchor == wantOldQuestions()[0].Anchor {
+			if _, err = over.Delete(t.Context(), m.ID, e.Seen, nil); err != nil {
+				t.Fatalf("clearing an old question: %v", err)
+			}
+		}
 	}
 	// And sets a bookmark of their own over the old one.
 	moved := aPlace()

@@ -87,8 +87,8 @@ func TestACompareColumnMarkUsesItsQualifiedIDSpace(t *testing.T) {
 	t.Parallel()
 	a := comparedNote("a-", "First", "Writing/First.md", "en")
 	b := comparedNote("b-", "Second", "Writing/Second.md", "en")
-	a.QuestionAddress = "/questions"
-	b.QuestionAddress = "/questions"
+	a.MarkRoutes = "/mark"
+	b.MarkRoutes = "/mark"
 	compared := renderedBytes(t, t.Context(), Compare(CompareView{A: a, B: b}, recordedChrome()))
 	for _, prefix := range []string{"a-", "b-"} {
 		attr := `data-question-prefix="` + prefix + `"`
@@ -163,30 +163,16 @@ func TestCompareColumnCanRenderAgainWithoutDeepeningItsOutline(t *testing.T) {
 	}
 }
 
-// A note whose reader folder cannot be written to draws no control to ask a
-// question: the control would press into a refusal. One that can be written to
-// draws it, with the endpoint the script posts to.
+// A page that can keep no mark draws no control to ask a question: the control
+// would press into a refusal. One that can names the route its script asks.
 func TestANoteDrawsTheQuestionControlOnlyWhereItCanBeKept(t *testing.T) {
 	t.Parallel()
-	for _, tt := range []struct {
-		name     string
-		writable string
-		want     bool
-	}{
-		{"writable", "", true},
-		{"a link", "link", false},
-		{"not a folder", "not_a_folder", false},
-		{"read only", "read_only", false},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			note := comparedNote("", "First", "Writing/First.md", "en")
-			note.QuestionAddress = "/questions"
-			note.Writable = tt.writable
-			got := strings.Contains(renderedBytes(t, t.Context(), Note(note, recordedChrome())), `data-question-endpoint="/questions"`)
-			if got != tt.want {
-				t.Errorf("Note(writable %q) draws the question control = %v, want %v", tt.writable, got, tt.want)
-			}
-		})
+	for _, routes := range []string{"/mark", ""} {
+		note := comparedNote("", "First", "Writing/First.md", "en")
+		note.MarkRoutes = routes
+		got := strings.Contains(renderedBytes(t, t.Context(), Note(note, recordedChrome())), "data-question-endpoint")
+		if want := routes != ""; got != want {
+			t.Errorf("a note whose marks go to %q draws the question control = %v, want %v", routes, got, want)
+		}
 	}
 }

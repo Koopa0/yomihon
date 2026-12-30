@@ -34,9 +34,9 @@ const mutation = async (page) => {
     if (response.status() !== 200) throw new ProbeBroken(`asset returned ${response.status()}`);
     let source = await response.text();
     if (script) {
-      const needle = /addControl\(body, article,/g;
+      const needle = /build\(body, article\)/g;
       counts.push([...source.matchAll(needle)].length);
-      source = source.replace(needle, 'addControl(dialog, article,');
+      source = source.replace(needle, 'build(dialog, article)');
     } else if (MUTATE === 'phone-keeps-browser-cap') {
       const block = /@media\s*\(max-width:\s*720px\)\s*\{\s*\.y-conceptsheet\s*\{[^}]*\}/g;
       const matches = [...source.matchAll(block)];
@@ -82,10 +82,8 @@ try {
         const page = await context.newPage();
         const applied = await mutation(page);
         let writes = 0;
-        let reads = 0;
-        await page.route('**/questions', async (route) => {
-          if (route.request().method() !== 'GET') writes++;
-          else reads++;
+        await page.route('**/mark', async (route) => {
+          writes++;
           await route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
         });
         const response = await page.goto(BASE + PAGE, { waitUntil: 'load' });
@@ -94,6 +92,7 @@ try {
         const trigger = page.locator('a[data-concept]').first();
         const sourceHref = await trigger.getAttribute('href');
         await trigger.click();
+        await page.locator('[data-concept-sheet][open] [data-question-control] button').click();
         await page.locator('[data-concept-sheet][open] .y-question__said').filter({ hasText: /\S/ }).waitFor();
         await settled(page);
         applied();
@@ -137,8 +136,8 @@ try {
             language: control.lang,
           };
         });
-        if (result.theme !== theme || result.language !== lang || reads !== 1 || writes !== 0 || !result.disabled || result.status !== 'status' || result.controls !== 1) {
-          throw new ProbeBroken(`fixture/feedback state: ${JSON.stringify(result)}, reads=${reads}, writes=${writes}`);
+        if (result.theme !== theme || result.language !== lang || writes !== 1 || result.disabled || result.status !== 'status' || result.controls !== 1) {
+          throw new ProbeBroken(`fixture/feedback state: ${JSON.stringify(result)}, writes=${writes}`);
         }
         const label = `${width}/${lang}/${theme}`;
         const check = (site, okay, detail) => {
@@ -173,7 +172,7 @@ try {
       console.log(`MUTATE-RESULT: caught ${MUTATE}`);
     }
   } else {
-    console.log(`PASS concept-sheet: ${contexts} width/language/theme contexts, full phone width, inset controls, styled unavailable feedback, reopen without duplication; no writes`);
+    console.log(`PASS concept-sheet: ${contexts} width/language/theme contexts, full phone width, inset controls, styled failure feedback, reopen without duplication; the one press the server refused is the one write`);
   }
 } catch (error) {
   console.error(error);

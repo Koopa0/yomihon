@@ -75,8 +75,7 @@ type Sources struct {
 	// this process keeps none — no configuration directory to hold the file.
 	// The page renders no control without it, so a reader is never invited to
 	// keep something that has nowhere to go.
-	MarkAddress     string
-	QuestionAddress string
+	MarkAddress string
 	// Finished reads the notes the reader has finished, by path. Nil means this
 	// process has nowhere to keep them, and no page offers to finish one.
 	Finished func() map[string]bool
@@ -463,10 +462,11 @@ func (h *Handler) reading(
 	// calling its course members something else gets a plain page. Asking for it
 	// is what lets that stop being true in one place instead of four.
 	// render.HTML stays generic, so the decision is made here.
+	var cards []string
 	if state.instance() && authority.IsLessonType(n.Type) {
 		result.HTML = render.InjectTTS(result.HTML, lang)
 		pageChrome := layouts.ChromeFromRequest(r, n.Title)
-		result.HTML = h.injectSlotMachine(r.Context(), snap.Slots(), rel, n.Slug, result.HTML, pageChrome.Nonce, lang)
+		result.HTML, cards = h.injectSlotMachine(r.Context(), snap.Slots(), rel, n.Slug, result.HTML, pageChrome.Nonce, lang)
 		result.HTML, conceptRefs = render.InjectConceptTriggers(result.HTML, snap.Concepts().IDForPath)
 	}
 	if n.LanguageDiagnostic != "" {
@@ -486,20 +486,17 @@ func (h *Handler) reading(
 		heldHere = &kept
 	}
 	door := snap.NavigationRoles().AnswerType() != "" && thoughtSourceAvailable(snap, rel)
-	questionAddress, writable := h.questionAddress()
 	var titleThoughts []pages.ThoughtLine
-	var sectionNotes map[string][]string
-	// A note that stands alone on its page draws the reader's marks, and keeps
-	// them where the reader folder can be written to.
-	markable := idPrefix == "" && h.sources.Kept != nil
-	markRoutes := ""
-	if markable && questionAddress != "" {
-		markRoutes = mark.MarkPath
+	var placeNotes map[string][]string
+	// A note that stands alone on its page draws the reader's marks.
+	alone := idPrefix == ""
+	if alone {
+		result.HTML, placeNotes = h.markedBody(r.Context(), result.HTML, n, &result, cards, lang)
 	}
-	if idPrefix == "" {
-		result.HTML, sectionNotes = h.markedBody(r.Context(), result.HTML, n, outlineIDs(&result), lang)
-	}
-	result.HTML, titleThoughts = h.sectionsIn(r.Context(), snap, n, &result, idPrefix, lang, door, heldHere, sectionNotes)
+	asked := h.askedIn(append(slices.Clone(conceptRefs), rel))
+	result.HTML, titleThoughts = h.sectionsIn(r.Context(), snap, n, &result, &sectionRecord{
+		idPrefix: idPrefix, door: door, place: heldHere, notes: placeNotes, cards: cards, asked: asked,
+	}, lang)
 
 	// One resolved sidebar answers both the navigation and the article's own
 	// way onward, so the step under the prose and the list beside it can never
@@ -558,11 +555,10 @@ func (h *Handler) reading(
 		PlaceKept:         marked && kept.RelPath == n.RelPath,
 		FinishedAddress:   finishedAddress,
 		Finished:          sidebar.Finished[n.RelPath],
-		QuestionAddress:   questionAddress,
-		Writable:          writable,
 		ThoughtDoor:       door,
-		MarksOn:           markable,
-		MarkRoutes:        markRoutes,
+		MarksOn:           alone && h.sources.Kept != nil,
+		MarkRoutes:        h.markRoutes(),
+		Asked:             asked,
 		Copyable:          egress.Offered(snap.PrivacyPolicy(), authority.Governed(), n.RelPath),
 		TitleThoughts:     titleThoughts,
 		// The identity above covers the note's own bytes; what the render
@@ -758,6 +754,7 @@ func (h *Handler) governance(
 // string and inserts it after the lesson's first table — the 文型骨架 pattern
 // skeleton — matching the lesson's own pedagogy (practise the patterns before
 // the reading passages), falling back to appending when a lesson has no table.
+// It answers the ids of the cards it drew, which are places a mark can name.
 // A render failure is logged and the body returned unchanged: a broken machine
 // must never blank the page.
 func (h *Handler) injectSlotMachine(
@@ -765,22 +762,25 @@ func (h *Handler) injectSlotMachine(
 	slots drill.SlotIndex,
 	rel, slug, body, nonce string,
 	lang wording.Lang,
-) string {
+) (html string, cards []string) {
 	sc, ok := slots.Lookup(slug)
 	if !ok {
-		return body
+		return body, nil
 	}
 	var buf bytes.Buffer
 	if err := pages.SlotMachine(sc, nonce, lang).Render(ctx, &buf); err != nil {
 		h.sources.Log.Error("render slot machine", "path", rel, "slug", slug, "error", err)
-		return body
+		return body, nil
+	}
+	for i := range sc.Patterns {
+		cards = append(cards, pages.SlotPatternID(i))
 	}
 	machine := buf.String()
 	if i := strings.Index(body, "</table>"); i >= 0 {
 		end := i + len("</table>")
-		return body[:end] + machine + body[end:]
+		return body[:end] + machine + body[end:], cards
 	}
-	return body + machine
+	return body + machine, cards
 }
 
 // loadConcepts renders each referenced concept note into a sheet document. A

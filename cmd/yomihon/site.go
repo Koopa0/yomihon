@@ -156,7 +156,6 @@ func composeReadingSite(ctx context.Context, source *vault.Reader, configDir con
 	// ask.
 	keptPlace := func() (mark.Bookmark, bool) { return mark.Bookmark{}, false }
 	markAddress := ""
-	questionAddress := ""
 	var allMarks func() ([]machinemarks.Mark, error)
 	var finished func() map[string]bool
 	var figureApproved func(string, [sha256.Size]byte) (render.Approval, error)
@@ -183,7 +182,6 @@ func composeReadingSite(ctx context.Context, source *vault.Reader, configDir con
 		kept = mark.OpenVaultMarks(marks, source, log)
 		keptPlace = bookmarkFrom(marks, log)
 		markAddress = mark.BookmarkPath
-		questionAddress = mark.QuestionPath
 		allMarks = kept.All
 		finished = finishedFrom(marks, log)
 		// Approvals are read, never written, by the reading server: only the
@@ -232,19 +230,18 @@ func composeReadingSite(ctx context.Context, source *vault.Reader, configDir con
 
 	mux := http.NewServeMux()
 	readers := note.New(&note.Sources{
-		Source:          source,
-		Contract:        contract,
-		VaultName:       vaultName,
-		Authority:       authority,
-		Snapshot:        store.Current,
-		Bookmark:        keptPlace,
-		MarkAddress:     markAddress,
-		QuestionAddress: questionAddress,
-		Marks:           allMarks,
-		Finished:        finished,
-		Kept:            kept,
-		FigureApproved:  figureApproved,
-		Log:             log,
+		Source:         source,
+		Contract:       contract,
+		VaultName:      vaultName,
+		Authority:      authority,
+		Snapshot:       store.Current,
+		Bookmark:       keptPlace,
+		MarkAddress:    markAddress,
+		Marks:          allMarks,
+		Finished:       finished,
+		Kept:           kept,
+		FigureApproved: figureApproved,
+		Log:            log,
 	})
 	readers.Register(mux)
 	if marks != nil {

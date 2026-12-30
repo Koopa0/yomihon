@@ -9,7 +9,7 @@ import "github.com/koopa0/yomihon/internal/wording"
 // the day and the labels are drawn from attributes, as the margin beside a
 // section draws its own, so that none of them is a word of the note's text.
 //
-// A mark of a whole section stands after its heading, where text would make a
+// A mark of a whole place stands after its heading, where text would make a
 // browser's landing on the heading miss, so its words are drawn from an
 // attribute too and its name carries them in full.
 templ markNote(m *MarkNote) {
@@ -22,6 +22,9 @@ templ markNote(m *MarkNote) {
 		data-kind={ m.Kind }
 		data-state={ m.markState() }
 		data-section?={ m.Section }
+		if m.Section {
+			data-anchor={ m.Anchor }
+		}
 		data-changed?={ m.Changed }
 		aria-label={ m.Name() }
 	>

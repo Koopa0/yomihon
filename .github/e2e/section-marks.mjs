@@ -4,7 +4,8 @@
 // "Mark as question" is one fixed name: pressing it changes whether the section is
 // marked and never what the button is called. The mark and its day are in the
 // page the server sends, so a reader who returns the next day finds them with no
-// script running at all; the sentence a press earns lapses by itself; by
+// script running at all; where two notes are read side by side the sentence a
+// press earns stands beside its button until the reader's next action; by
 // default the buttons wait for the pointer, as they do where the reader chose
 // hover: they wait out a dwell, never blink under a pointer that is resting
 // while the page scrolls, and come at once to the keyboard; where the reader
@@ -23,6 +24,7 @@
 import { chromium } from 'playwright-core';
 
 import { baseUrl as BASE } from './support/base.mjs';
+import { openQuestions as records, takeAway } from './support/questions.mjs';
 const PAGE = process.env.PAGE_PATH || '/notes/Notes/Reading%20flow.md';
 const MUTATE = process.env.MUTATE || '';
 const NOTE = decodeURIComponent(PAGE.slice('/notes/'.length));
@@ -182,7 +184,6 @@ if (MUTATE && !Object.hasOwn(MUTATIONS, MUTATE)) {
   process.exit(2);
 }
 
-const records = async () => (await fetch(`${BASE}/questions`)).json();
 const today = () => {
   const now = new Date();
   const two = (n) => String(n).padStart(2, '0');
@@ -238,7 +239,7 @@ try {
   const applied = () => {
     if (planted.seen === 0 || planted.matched === 0) throw new NotApplied(`NOT-APPLIED section-marks: ${MUTATE}: the planted change reached ${planted.seen} loads and matched in ${planted.matched}`);
   };
-  if (MUTATE && MUTATE !== 'send-the-mark-only-to-a-script') applied();
+  if (MUTATE && !['send-the-mark-only-to-a-script', 'leave-the-status-line-standing', 'put-the-status-line-on-a-timer'].includes(MUTATE)) applied();
   await settled(page, first, false);
   // With always chosen the buttons are drawn and can be pressed, before anything has been done.
   const atRest = await resting(page);
@@ -253,19 +254,30 @@ try {
   const marked = await records();
   if (marked.length !== 1 || marked[0].path !== NOTE || marked[0].anchor !== 'the-first-mechanism') broken(`the press stored ${JSON.stringify(marked)}`);
 
-  // The status line is not on a timer: a slow reader still finds it, and the
-  // reader's next action takes it away (D93, D94).
-  const said = page.locator('[data-section-said]').first();
+  await reading.context.close();
+
+  // Beside two notes at once a press answers beside its own button. The line is
+  // not on a timer: a slow reader still finds it, and the reader's next action
+  // takes it away (D93, D94).
+  const compared = await open();
+  await compared.context.addCookies([{ name: 'yomihon_sectionbuttons', value: 'always', url: BASE }]);
+  await compared.page.goto(`${BASE}/compare/${PAGE.slice('/notes/'.length)}?with=Notes%2Fmarks-on-page.md`, { waitUntil: 'load' });
+  if (MUTATE && MUTATIONS[MUTATE].target === 'the-status-line-waits-for-the-next-action') applied();
+  const second = '[data-section-mark][data-section-anchor="the-second-mechanism"]';
+  await settled(compared.page, second, false);
+  await compared.page.locator(second).click();
+  await settled(compared.page, second, true);
+  const said = compared.page.locator('.y-sect', { has: compared.page.locator(second) }).locator('[data-section-said]');
   const earned = (await said.textContent())?.trim();
   if (!earned) fail('the-status-line-waits-for-the-next-action', 'pressing the button earned no sentence');
-  await page.waitForTimeout(5500);
+  await compared.page.waitForTimeout(5500);
   const standing = (await said.textContent())?.trim();
   if (standing !== earned) fail('the-status-line-waits-for-the-next-action', `the sentence ${JSON.stringify(earned)} read ${JSON.stringify(standing)} 5.5 seconds after the press, with nothing done since`);
-  await page.keyboard.press('Shift');
-  await page.waitForFunction((selector) => document.querySelector(selector).textContent.trim() === '', '[data-section-said]', { timeout: 2000 }).catch(() => {
-    fail('the-status-line-waits-for-the-next-action', `the sentence ${JSON.stringify(earned)} was still on the page after the reader's next key`);
-  });
-  await reading.context.close();
+  await compared.page.keyboard.press('Shift');
+  await compared.page.waitForTimeout(200);
+  if ((await said.textContent())?.trim()) fail('the-status-line-waits-for-the-next-action', `the sentence ${JSON.stringify(earned)} was still on the page after the reader's next key`);
+  await compared.context.close();
+  await takeAway(({ path, anchor }) => path === NOTE && anchor === 'the-second-mechanism');
 
   // The next day: a new visit with no script running at all.
   const next = await open({ javaScriptEnabled: false });
@@ -273,11 +285,11 @@ try {
   if (MUTATE === 'send-the-mark-only-to-a-script') applied();
   const found = await next.page.evaluate((selector) => {
     const button = document.querySelector(selector);
-    const date = button?.parentElement.querySelector('[data-section-date]');
+    const date = document.querySelector(`.y-mnote[data-anchor="${button?.dataset.sectionAnchor}"] time`);
     return {
       pressed: button?.getAttribute('aria-pressed'),
       shown: Boolean(button && button.checkVisibility()),
-      day: date && !date.hidden ? getComputedStyle(date, '::before').content : null,
+      day: date?.checkVisibility() ? getComputedStyle(date, '::before').content : null,
       dateTime: date?.getAttribute('datetime') ?? null,
     };
   }, first);
@@ -417,9 +429,7 @@ try {
 } finally {
   await browser.close();
   try {
-    for (const { path, anchor } of await records()) {
-      if (path === NOTE) await fetch(`${BASE}/questions`, { method: 'POST', body: new URLSearchParams({ path, anchor }) });
-    }
+    await takeAway(({ path }) => path === NOTE);
   } catch (error) {
     console.error(`BROKEN section-marks: cleanup failed: ${error}`);
     process.exitCode = 2;

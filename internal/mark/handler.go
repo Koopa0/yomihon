@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/koopa0/yomihon/internal/mark/machinemarks"
 	"github.com/koopa0/yomihon/internal/origin"
 	"github.com/koopa0/yomihon/internal/wording"
 )
@@ -39,23 +38,18 @@ func writeContext(r *http.Request) context.Context {
 // that drifts.
 const (
 	BookmarkPath = "/bookmark"
-	QuestionPath = "/questions"
 	MarkPath     = "/mark"
 	FinishedPath = "/finished"
 )
 
-// retiredBookmarkPath and retiredQuestionPath are where a bookmark and a
-// question were posted before the routes took their present names. A page drawn
-// by the previous version may still post there.
-const (
-	retiredBookmarkPath = "/marks"
-	retiredQuestionPath = "/uncertainties"
-)
+// retiredBookmarkPath is where a bookmark was posted before the route took its
+// present name. A page drawn by the previous version may still post there.
+const retiredBookmarkPath = "/marks"
 
 // Places says whether a note is readable now and renders an anchor, what words
 // it holds, and what the courses walk. An empty anchor names the note as a
 // whole. The routes keep a mark only in a note this reports readable, so none
-// stores a path the vault never showed. The question and mark routes also ask
+// stores a path the vault never showed. The mark route also asks
 // about the anchor; the bookmark route holds its anchor to a shape only.
 // Reading is what a quote is found in, in the language the page is drawn in,
 // because a page's own words (a callout's title, a footnote's label) are part
@@ -108,7 +102,7 @@ func NewHandler(store *Store, vaultMarks *VaultMarks, places Places, log *slog.L
 	return &Handler{store: store, vaultMarks: vaultMarks, places: places, log: log}
 }
 
-// Register mounts the routes, and the retired addresses that lead to them. The
+// Register mounts the routes, and the retired address that leads to one. The
 // serving command supplies the loopback and cross-origin protections.
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+BookmarkPath, h.getBookmark)
@@ -116,10 +110,6 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("PUT "+BookmarkPath, h.putBookmark)
 	mux.HandleFunc("DELETE "+BookmarkPath, h.removeBookmark)
 	mux.HandleFunc("POST "+retiredBookmarkPath, movedTo(BookmarkPath))
-	mux.HandleFunc("GET "+QuestionPath, h.getQuestions)
-	mux.HandleFunc("POST "+QuestionPath, h.postQuestion)
-	mux.HandleFunc("GET "+retiredQuestionPath, movedTo(QuestionPath))
-	mux.HandleFunc("POST "+retiredQuestionPath, movedTo(QuestionPath))
 	mux.HandleFunc("POST "+MarkPath, h.addMark)
 	mux.HandleFunc("GET "+MarkPath+"/{id}", h.getMark)
 	mux.HandleFunc("PUT "+MarkPath+"/{id}", h.putBack)
@@ -276,99 +266,5 @@ func courseOf(r *http.Request) (string, bool) {
 		return named[0], true
 	default:
 		return NoCourse, false
-	}
-}
-
-// questionOf is the whole-section question a path and an anchor name, the mark
-// the question button makes and takes away.
-func questionOf(path, anchor string) machinemarks.Mark {
-	return machinemarks.Mark{Kind: machinemarks.Question, Path: path, Anchor: anchor}
-}
-
-// isSectionQuestion reports whether m is a question of a whole section.
-func isSectionQuestion(m *machinemarks.Mark) bool {
-	return m.Kind == machinemarks.Question && m.Quote == ""
-}
-
-// getQuestions answers the questions of whole sections kept now, as the page
-// draws them: the note, the anchor and the day.
-func (h *Handler) getQuestions(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	view, err := h.vaultMarks.View()
-	if err != nil {
-		h.log.Error("read the questions", "directory", h.store.Dir(), "error", err)
-		http.Error(w, wording.QuestionUnavailable.In(origin.Language(r)), http.StatusInternalServerError)
-		return
-	}
-	type entry struct {
-		Path   string    `json:"path"`
-		Anchor string    `json:"anchor"`
-		Time   time.Time `json:"time"`
-	}
-	pending, err := h.vaultMarks.Pending(view)
-	if err != nil {
-		h.log.Error("read the questions", "directory", h.store.Dir(), "error", err)
-		http.Error(w, wording.QuestionUnavailable.In(origin.Language(r)), http.StatusInternalServerError)
-		return
-	}
-	entries := []entry{}
-	for _, e := range view.Entries(AllMarks) {
-		if m := e.Mark(); !e.Deleted() && isSectionQuestion(&m) {
-			entries = append(entries, entry{Path: m.Path, Anchor: m.Anchor, Time: m.At})
-		}
-	}
-	for i := range pending {
-		if isSectionQuestion(&pending[i]) {
-			entries = append(entries, entry{Path: pending[i].Path, Anchor: pending[i].Anchor, Time: pending[i].At})
-		}
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	if err = json.NewEncoder(w).Encode(entries); err != nil {
-		h.log.Log(r.Context(), origin.WriteFailureLevel(r, err), "send the questions", "error", err)
-	}
-}
-
-// postQuestion marks the section this submission names as a question, or
-// removes the mark when it already is one. Both are one step under the vault's
-// lock. A question that two computers changed differently is not taken away
-// blind: it is answered 409 with what is read now, and the reader sees it before
-// the next press.
-func (h *Handler) postQuestion(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	lang := origin.Language(r)
-	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, wording.MarkFormUnreadable.In(lang), http.StatusBadRequest)
-		return
-	}
-	if h.refuseWrite(w, r) {
-		return
-	}
-	candidate := questionOf(r.PostForm.Get("path"), r.PostForm.Get("anchor"))
-	candidate.ID, candidate.At = newID(), stamp()
-	marks, err := h.vaultMarks.Marks()
-	if err != nil {
-		h.refuse(w, r, err, "mark a question")
-		return
-	}
-	same := func(m *machinemarks.Mark) bool {
-		return isSectionQuestion(m) && m.Path == candidate.Path && m.Anchor == candidate.Anchor
-	}
-	admit := func(m *machinemarks.Mark) bool { return h.places.HasPlace(m.Path, m.Anchor) }
-	out, err := marks.Toggle(writeContext(r), &candidate, same, admit)
-	err = h.landed(err, "mark a question")
-	switch {
-	case err == nil:
-		// Marked is whether the section is marked now: a question made by
-		// another computer that this one had not read stays beside the one just
-		// taken away, and is taken away by pressing again.
-		h.reply(w, r, struct {
-			Marked bool `json:"marked"`
-		}{Marked: !out.Mark.Deleted || out.Remaining > 0}, "send the question result")
-	case errors.Is(err, machinemarks.ErrInvalidMark):
-		h.log.Warn("a question was refused", "error", err)
-		http.Error(w, wording.QuestionRefused.In(lang), http.StatusUnprocessableEntity)
-	default:
-		h.refuse(w, r, err, "mark a question")
 	}
 }

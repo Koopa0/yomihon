@@ -106,12 +106,6 @@ func (r *rig) do(method, target, body string, lang ...string) *httptest.Response
 	return send(r.t, r.mux, method, target, jsonBody, body, lang...)
 }
 
-// press sends the form the question button of section-one posts.
-func (r *rig) press() *httptest.ResponseRecorder {
-	r.t.Helper()
-	return send(r.t, r.mux, http.MethodPost, mark.QuestionPath, formBody, "path="+aNote+"&anchor=section-one")
-}
-
 // writeEarlier leaves marks.json as the earlier version kept it.
 func (r *rig) writeEarlier(content string) {
 	r.t.Helper()
@@ -710,22 +704,6 @@ func TestAForeignEditThatGitBringsInSurvivesTwoSendsAndShowsTheNewest(t *testing
 func oneValued(t *testing.T, r *rig) answer {
 	t.Helper()
 	return r.thought("a thought with one value")
-}
-
-// A question two computers each marked before either had read the other's is two
-// marks; pressing takes one away, and the answer still says the section is marked.
-func TestAQuestionTwoComputersMarkedStaysMarkedUntilBothAreTakenAway(t *testing.T) {
-	t.Parallel()
-	a, b := newRig(t), newRig(t)
-	wantStatus(t, a.press(), http.StatusOK)
-	wantStatus(t, b.press(), http.StatusOK)
-	bring(t, b, a)
-	if !marked(t, a.press()) {
-		t.Fatal("taking one of two away answered unmarked, want the section still marked")
-	}
-	if marked(t, a.press()) {
-		t.Fatal("taking the second away answered marked, want unmarked")
-	}
 }
 
 // A change addressed to a mark that only the earlier file holds takes the

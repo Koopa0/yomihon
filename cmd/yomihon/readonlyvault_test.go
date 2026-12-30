@@ -128,7 +128,6 @@ func everyReadingRoute() []string {
 		"/search?q=draft%3Atrue",
 		"/search/results?q=channel",
 		mark.BookmarkPath,
-		mark.QuestionPath,
 		address("/notes/", exLesson),
 		address("/notes/", exDraft),
 		address("/notes/", exThought),
@@ -210,8 +209,6 @@ func TestNoRouteWritesIntoTheVaultOutsideTheMarksFolder(t *testing.T) {
 		form   url.Values
 	}{
 		{mark.BookmarkPath, url.Values{"path": {exLesson}, "offset": {"0"}, "identity": {identity}}},
-		{mark.QuestionPath, url.Values{"path": {exLesson}, "anchor": {""}}},
-		{mark.QuestionPath, url.Values{"path": {exDraft}, "anchor": {""}}},
 		{"/preferences", url.Values{"theme": {"dark"}}},
 	} {
 		if code, _ := serve(http.MethodPost, write.target, formType, write.form.Encode()); code >= http.StatusBadRequest && code != http.StatusSeeOther {
@@ -243,9 +240,8 @@ func TestNoRouteWritesIntoTheVaultOutsideTheMarksFolder(t *testing.T) {
 		}
 		return `{"seen":` + string(sent)
 	}
-	if code, body = serve(http.MethodPost, "/mark", jsonType, `{"kind":"question","path":"`+exLesson+`"}`); code != http.StatusOK {
-		// The question of the whole note is the one the form above marked.
-		t.Errorf("POST /mark of a question = %d %s, want 200: it was marked already", code, body)
+	if code, body = serve(http.MethodPost, "/mark", jsonType, `{"kind":"question","path":"`+exLesson+`"}`); code != http.StatusCreated {
+		t.Errorf("POST /mark of a question = %d %s, want 201", code, body)
 	}
 	if code, body = serve(http.MethodPatch, "/mark/"+kept.ID, jsonType, seen()+`,"body":"changed"}`); code != http.StatusOK {
 		t.Fatalf("PATCH /mark/%s = %d %s, want 200", kept.ID, code, body)

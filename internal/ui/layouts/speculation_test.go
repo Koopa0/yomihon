@@ -202,7 +202,6 @@ func TestSpeculationRulesReachOnlyReadingAddresses(t *testing.T) {
 		"/preferences",
 		"/preferences?from=%2Fnotes%2Fa.md",
 		"/bookmark",
-		"/questions",
 		"/static/app.css",
 		"/reports/2026-09-03.html",
 	}

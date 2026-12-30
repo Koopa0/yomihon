@@ -29,6 +29,7 @@ import { chromium } from 'playwright-core';
 
 import { arrived } from './support/arrival.mjs';
 import { baseUrl as BASE } from './support/base.mjs';
+import { askAbout, takeAway } from './support/questions.mjs';
 
 const MUTATE = process.env.MUTATE || '';
 const COURSES = '/courses';
@@ -150,7 +151,6 @@ const readInk = (selector) => {
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 let failure = null;
-const maker = await browser.newContext();
 const made = [];
 try {
   console.log(`other-pages: Chrome ${browser.version()}`);
@@ -201,8 +201,7 @@ try {
   // The shelf of marks lists only what the reader left open, so the probe
   // leaves two of its own.
   for (const path of MARKED) {
-    const answer = await maker.request.post(`${BASE}/questions`, { form: { path, anchor: '' } });
-    if (answer.status() !== 200 || (await answer.json()).marked !== true) broken(`leaving a question on ${path} answered ${answer.status()}`);
+    await askAbout(path);
     made.push(path);
   }
 
@@ -393,10 +392,7 @@ try {
 } catch (err) {
   failure = err;
 } finally {
-  for (const path of made) {
-    await maker.request.post(`${BASE}/questions`, { form: { path, anchor: '' } }).catch(() => {});
-  }
-  await maker.close();
+  await takeAway(({ path }) => made.includes(path)).catch(() => {});
   await browser.close();
 }
 

@@ -307,10 +307,8 @@ func TestAReaderFolderThatCannotBeUsedStillShowsTheEarlierMarks(t *testing.T) {
 			r := newRig(t)
 			r.writeEarlier(`{"version":1,"vault":"/somewhere","marks":[{"id":"` + strings.Repeat("a", 32) + `","kind":"question","path":"` + aNote + `","anchor":"section-one","at":"2026-09-22T10:00:00Z"}]}`)
 			spoil(t, r.root)
-			list := r.do(http.MethodGet, "/questions", "")
-			wantStatus(t, list, http.StatusOK)
-			if !strings.Contains(list.Body.String(), aNote) {
-				t.Errorf("GET /questions = %s, want the earlier question", list.Body.String())
+			if held, err := r.vaultMarks.Questions(); err != nil || len(held) != 1 || held[0].Path != aNote {
+				t.Errorf("Questions() = %v, %v, want the earlier question", held, err)
 			}
 		})
 	}

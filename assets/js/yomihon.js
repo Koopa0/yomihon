@@ -52,7 +52,7 @@ function init() {
   initMark();
   initFinished();
   initThought();
-  initQuestion();
+  initQuestion(marks);
   initPreview();
   initDiagrams(preferences).catch((error) => {
     root.setAttribute('data-mermaid-error', '');

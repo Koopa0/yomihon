@@ -523,17 +523,11 @@ func TestTheSiteRefusesAWriteToTheReadersFilesFromAnotherSiteOrAnotherName(t *te
 		{http.MethodDelete, "/bookmark?course=" + course, ""},
 		{http.MethodPut, "/finished/Plain.md", ""},
 		{http.MethodDelete, "/finished/Plain.md", ""},
-		// The question button's form changes what the reader has and is as closed
-		// to another site as the routes above.
-		{http.MethodPost, "/questions", "path=Plain.md&anchor="},
 	}
 	send := func(method, target, body, fetchSite, host string) *httptest.ResponseRecorder {
 		t.Helper()
 		req := siteRequest(t, method, target, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
-		if !strings.HasPrefix(body, "{") && strings.Contains(body, "=") {
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		}
 		if fetchSite != "" {
 			req.Header.Set("Sec-Fetch-Site", fetchSite)
 		}
@@ -608,7 +602,7 @@ func TestTheSiteRefusesAWriteToTheReadersFilesFromAnotherSiteOrAnotherName(t *te
 		{http.MethodDelete, "/finished/Plain.md", "", http.StatusNoContent},
 		{http.MethodDelete, "/bookmark?course=" + course, "", http.StatusOK},
 		{http.MethodPut, "/finished/Nowhere.md", "", http.StatusNotFound},
-		{http.MethodPost, "/questions", "path=Plain.md&anchor=", http.StatusOK},
+		{http.MethodPost, "/mark", `{"kind":"question","path":"Plain.md","anchor":""}`, http.StatusCreated},
 	} {
 		if got := send(tt.method, tt.target, tt.body, "same-origin", "").Code; got != tt.want {
 			t.Errorf("same-origin %s %s %s = %d, want %d", tt.method, tt.target, tt.body, got, tt.want)
@@ -620,7 +614,7 @@ func TestTheSiteRefusesAWriteToTheReadersFilesFromAnotherSiteOrAnotherName(t *te
 // the route that keeps a reading place is handed the reading room's own answer
 // to whether a note is there. On a shared instance this route is open to anyone
 // who can reach it and its path is printed on Home, so a path that names no
-// note — a sentence, say — must be refused with the question route's own
+// note — a sentence, say — must be refused with the mark route's own
 // status instead of being stored for the desk to show.
 func TestTheSiteKeepsNoPlaceInANoteItDoesNotHold(t *testing.T) {
 	t.Parallel()

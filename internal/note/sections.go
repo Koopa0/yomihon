@@ -35,34 +35,44 @@ const maxOpeningRunes = 120
 //
 // Everything it shows is read from this generation and the reader's own marks,
 // so the page says on arrival what a second reading would find, without a script.
-func (h *Handler) sectionsIn(ctx context.Context, snap *snapshot.Generation, n *snapshot.Reading, result *render.Result, idPrefix string, lang wording.Lang, door bool, place *mark.Bookmark, notes map[string][]string) (body string, title []pages.ThoughtLine) {
-	questionAddress, _ := h.questionAddress()
+func (h *Handler) sectionsIn(ctx context.Context, snap *snapshot.Generation, n *snapshot.Reading, result *render.Result, record *sectionRecord, lang wording.Lang) (body string, title []pages.ThoughtLine) {
+	idPrefix := record.idPrefix
+	keeps := h.markRoutes() != ""
 	plan := &pages.SectionPlan{
 		Lang:     lang,
 		RelPath:  n.RelPath,
 		IDPrefix: idPrefix,
-		Marks:    questionAddress != "",
-		Door:     door,
-		// A folder that cannot be written to has no route to keep a mark at, and
-		// draws no button that would answer nothing.
-		Own:      idPrefix == "" && h.sources.Kept != nil && questionAddress != "",
+		Marks:    keeps,
+		Door:     record.door,
+		Own:      keeps && idPrefix == "",
 		Sections: make(map[string]pages.SectionMargin),
+		Cards:    make(map[string][]string),
 	}
-	marked := h.marksIn(n.RelPath)
+	for _, card := range record.cards {
+		if notes := record.notes[card]; len(notes) > 0 {
+			plan.Cards[card] = notes
+		}
+	}
+	marked := make(map[string]time.Time)
+	for i := range record.asked {
+		if record.asked[i].Path == n.RelPath {
+			marked[record.asked[i].Anchor] = record.asked[i].On
+		}
+	}
 	lines := result.HeadingLines(n.Title, n.Body)
 	for _, entry := range result.Outline() {
 		if strings.TrimSpace(entry.Text) == "" {
 			continue
 		}
 		at, isMarked := marked[strings.TrimPrefix(entry.ID, idPrefix)]
-		margin := pages.SectionMargin{Text: entry.Text, Marked: isMarked, MarkedOn: at, Notes: notes[strings.TrimPrefix(entry.ID, idPrefix)]}
+		margin := pages.SectionMargin{Text: entry.Text, Marked: isMarked, MarkedOn: at, Notes: record.notes[strings.TrimPrefix(entry.ID, idPrefix)]}
 		if line, ok := lines[entry.ID]; ok {
 			margin.Line = n.BodyLine + line
 		}
 		plan.Sections[entry.ID] = margin
 	}
-	if place != nil && place.Anchor != "" {
-		plan.PlaceAnchor = idPrefix + place.Anchor
+	if record.place != nil && record.place.Anchor != "" {
+		plan.PlaceAnchor = idPrefix + record.place.Anchor
 	}
 	title = h.thoughtsAbout(snap, n, plan, idPrefix)
 	body, err := pages.InjectSections(ctx, result.HTML, plan)
@@ -74,22 +84,26 @@ func (h *Handler) sectionsIn(ctx context.Context, snap *snapshot.Generation, n *
 	return body, title
 }
 
-// outlineIDs are the ids of the headings of a rendered note, which are the
-// sections a mark can name.
-func outlineIDs(result *render.Result) []string {
-	entries := result.Outline()
-	ids := make([]string, len(entries))
-	for i := range entries {
-		ids[i] = entries[i].ID
-	}
-	return ids
+// sectionRecord is what the reader left in a note, as the margins of its page
+// draw it.
+type sectionRecord struct {
+	idPrefix string
+	// door is whether a note of the reader's own can be started from this one.
+	door bool
+	// place is the bookmark, nil where it is in another note.
+	place *mark.Bookmark
+	// notes are the marks of whole places as markup, by the anchor each names,
+	// and cards the drill cards among those places.
+	notes map[string][]string
+	cards []string
+	// asked are the open questions about whole places.
+	asked []pages.AskedPlace
 }
 
-// marksIn is when the reader marked each section of this note "Not sure yet",
-// by the anchor each mark names. A mark file that cannot be read gives none: the
-// page reads the same without them, and the script that keeps the marks asks the
-// file again and says so when it cannot answer either.
-func (h *Handler) marksIn(rel string) map[string]time.Time {
+// askedIn is every open question the reader has about a whole place of these
+// notes, by what the page needs to show it and to take it away. Marks that
+// cannot be read give none: the page reads the same without them.
+func (h *Handler) askedIn(paths []string) []pages.AskedPlace {
 	if h.sources.Marks == nil {
 		return nil
 	}
@@ -98,15 +112,14 @@ func (h *Handler) marksIn(rel string) map[string]time.Time {
 	if err != nil {
 		return nil
 	}
-	marked := make(map[string]time.Time)
+	var asked []pages.AskedPlace
 	for i := range kept {
-		// A question about a passage is not a mark of a section; only the whole
-		// section's is what the margin's button makes and takes away.
-		if kept[i].Path == rel && kept[i].Quote == "" && KindOf(&kept[i]) == pages.MarkQuestion {
-			marked[kept[i].Anchor] = kept[i].At
+		m := &kept[i]
+		if m.Quote == "" && m.Resolved.IsZero() && KindOf(m) == pages.MarkQuestion && slices.Contains(paths, m.Path) {
+			asked = append(asked, pages.AskedPlace{Path: m.Path, Anchor: m.Anchor, ID: m.ID, On: m.At})
 		}
 	}
-	return marked
+	return asked
 }
 
 // thoughtsAbout files the reader's own thoughts under what they are about. A

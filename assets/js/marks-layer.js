@@ -78,7 +78,7 @@ export function initMarksLayout(prose) {
     while (before?.matches(NOTES)) before = before.previousElementSibling;
     if (!before) return 0;
     const rect = before.getBoundingClientRect();
-    return (before.matches('.y-sect') ? rect.top : rect.bottom) - top;
+    return (before.matches('.y-sect, .y-slotcard') ? rect.top : rect.bottom) - top;
   }
 
   // obstaclesIn are the controls that stand in the margin column already.

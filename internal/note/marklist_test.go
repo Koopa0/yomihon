@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -61,17 +60,14 @@ func TestOpenThoughtsRetainsLostQuestionMarks(t *testing.T) {
 				Snapshot: func() *snapshot.Generation { return current },
 
 				Bookmark: noMark, Marks: kept.All, Kept: kept,
-				QuestionAddress: mark.QuestionPath, Log: log,
+				Log: log,
 			})
 			mux := http.NewServeMux()
 			handler.Register(mux)
 			mark.NewHandler(marks, kept, handler, log).Register(mux)
-			form := url.Values{"path": {rel}, "anchor": {"chapter"}}.Encode()
-			if diff := cmp.Diff("{\"marked\":true}\n", lostMarkRequest(t, mux, http.MethodPost, "/questions", form, tt.lang)); diff != "" {
-				t.Fatalf("add mark mismatch (-want +got):\n%s", diff)
-			}
-			assertLostMarkPair(t, mux, tt.lang, rel, "chapter")
-			before := lostMarkRecords(t, mux, tt.lang)
+			made := sendMark(t, mux, http.MethodPost, "", `{"kind":"question","path":"`+rel+`","anchor":"chapter"}`)
+			assertLostMarkPair(t, kept, rel, "chapter")
+			before := lostMarkRecords(t, kept)
 			if tt.noteGone {
 				if removeErr := os.Remove(file); removeErr != nil {
 					t.Fatal(removeErr)
@@ -89,7 +85,7 @@ func TestOpenThoughtsRetainsLostQuestionMarks(t *testing.T) {
 			t.Log("YOMIHON_996_LOST_MARK_DRIVER_INVOKED")
 			for _, address := range []string{"/", "/marks"} {
 				page := lostMarkRequest(t, mux, http.MethodGet, address, "", tt.lang)
-				assertLostMarksUnchanged(t, mux, tt.lang, before)
+				assertLostMarksUnchanged(t, kept, before)
 				marker, warning := "data-index-row", "y-openitem__lost"
 				if address == "/" {
 					_, block, ok := strings.Cut(page, `data-home-block="marks"`)
@@ -125,12 +121,10 @@ func TestOpenThoughtsRetainsLostQuestionMarks(t *testing.T) {
 				}
 			}
 			// Reading must preserve every stored field, including the assigned time.
-			assertLostMarksUnchanged(t, mux, tt.lang, before)
-			if diff := cmp.Diff("{\"marked\":false}\n", lostMarkRequest(t, mux, http.MethodPost, "/questions", form, tt.lang)); diff != "" {
-				t.Errorf("caught: remove mismatch (-want +got):\n%s", diff)
-			}
-			if diff := cmp.Diff("[]\n", lostMarkRequest(t, mux, http.MethodGet, "/questions", "", tt.lang)); diff != "" {
-				t.Errorf("caught: removed marks mismatch (-want +got):\n%s", diff)
+			assertLostMarksUnchanged(t, kept, before)
+			sendMark(t, mux, http.MethodDelete, made.ID, `{"seen":`+string(made.Seen)+`}`)
+			if held := lostMarkRecords(t, kept); len(held) != 0 {
+				t.Errorf("caught: the mark of a lost place could not be removed: %+v", held)
 			}
 		})
 	}
@@ -182,7 +176,7 @@ func TestOpenThoughtsClassifiesInsideItsCapturedGeneration(t *testing.T) {
 			first, source := newSnapshotStore(t, root, log, nil, schema.Ungoverned())
 			authority := func() schema.Authority { return schema.CaptureAuthority(nil, schema.Ungoverned()) }
 			configDir := t.TempDir()
-			marks, kept := openKept(t, source, configDir)
+			_, kept := openKept(t, source, configDir)
 			reads := 0
 			second := first
 			handler := note.New(&note.Sources{
@@ -196,12 +190,10 @@ func TestOpenThoughtsClassifiesInsideItsCapturedGeneration(t *testing.T) {
 				},
 
 				Bookmark: noMark, Marks: kept.All, Kept: kept,
-				QuestionAddress: mark.QuestionPath, Log: log,
+				Log: log,
 			})
 			marktest.Leave(t, root, confdir.At(configDir), marktest.Question("Source.md", "chapter", time.Date(2026, 9, 7, 0, 0, 0, 0, time.UTC)))
-			initial := http.NewServeMux()
-			mark.NewHandler(marks, kept, handler, log).Register(initial)
-			assertLostMarkPair(t, initial, "en", "Source.md", "chapter")
+			assertLostMarkPair(t, kept, "Source.md", "chapter")
 			if writeErr := os.WriteFile(file, []byte("---\n---\n# Later title\n\n## Renamed\n"), 0o600); writeErr != nil {
 				t.Fatal(writeErr)
 			}
@@ -232,13 +224,9 @@ func TestOpenThoughtsClassifiesInsideItsCapturedGeneration(t *testing.T) {
 	}
 }
 
-func assertLostMarkPair(t *testing.T, mux http.Handler, lang, rel, anchor string) {
+func assertLostMarkPair(t *testing.T, kept *mark.VaultMarks, rel, anchor string) {
 	t.Helper()
-	var held []machinemarks.Mark
-	listed := lostMarkRequest(t, mux, http.MethodGet, "/questions", "", lang)
-	if err := json.Unmarshal([]byte(listed), &held); err != nil {
-		t.Fatal(err)
-	}
+	held := lostMarkRecords(t, kept)
 	if len(held) != 1 {
 		t.Fatalf("stored marks = %d, want 1", len(held))
 	}
@@ -280,7 +268,7 @@ func TestOpenThoughtsSortsStoredLocationsBeforeHomeNarrowing(t *testing.T) {
 		Snapshot: func() *snapshot.Generation { return current },
 
 		Bookmark: noMark, Marks: kept.All, Kept: kept,
-		QuestionAddress: mark.QuestionPath, Log: log,
+		Log: log,
 	})
 	// Marks made at one moment are listed by id, so the ids rise in the order
 	// the fixture names them.
@@ -329,7 +317,7 @@ func TestOpenThoughtsSortsStoredLocationsBeforeHomeNarrowing(t *testing.T) {
 	} {
 		t.Run(tt.lang, func(t *testing.T) {
 			page := lostMarkRequest(t, mux, http.MethodGet, "/", "", tt.lang)
-			assertLostMarksUnchanged(t, mux, tt.lang, wantStored)
+			assertLostMarksUnchanged(t, kept, wantStored)
 			_, block, ok := strings.Cut(page, `data-home-block="marks"`)
 			if !ok {
 				t.Fatal("caught: Home omitted stored candidates")
@@ -350,7 +338,7 @@ func TestOpenThoughtsSortsStoredLocationsBeforeHomeNarrowing(t *testing.T) {
 				t.Errorf("caught: stored-field Home ordering mismatch (-want +got):\n%s", diff)
 			}
 			all := lostMarkRequest(t, mux, http.MethodGet, "/marks", "", tt.lang)
-			assertLostMarksUnchanged(t, mux, tt.lang, wantStored)
+			assertLostMarksUnchanged(t, kept, wantStored)
 			if diff := cmp.Diff(6, strings.Count(all, "data-index-row")); diff != "" {
 				t.Errorf("caught: complete stored shelf count mismatch (-want +got):\n%s", diff)
 			}
@@ -358,29 +346,48 @@ func TestOpenThoughtsSortsStoredLocationsBeforeHomeNarrowing(t *testing.T) {
 	}
 }
 
-func lostMarkRecords(t *testing.T, mux http.Handler, lang string) []machinemarks.Mark {
+func lostMarkRecords(t *testing.T, kept *mark.VaultMarks) []machinemarks.Mark {
 	t.Helper()
-	listed := lostMarkRequest(t, mux, http.MethodGet, "/questions", "", lang)
-	var sent []struct {
-		Path   string    `json:"path"`
-		Anchor string    `json:"anchor"`
-		Time   time.Time `json:"time"`
-	}
-	if err := json.Unmarshal([]byte(listed), &sent); err != nil {
+	held, err := kept.Questions()
+	if err != nil {
 		t.Fatal(err)
-	}
-	held := make([]machinemarks.Mark, len(sent))
-	for i, entry := range sent {
-		held[i] = machinemarks.Mark{Kind: machinemarks.Question, Path: entry.Path, Anchor: entry.Anchor, At: entry.Time}
 	}
 	return held
 }
 
-func assertLostMarksUnchanged(t *testing.T, mux http.Handler, lang string, want []machinemarks.Mark) {
+func assertLostMarksUnchanged(t *testing.T, kept *mark.VaultMarks, want []machinemarks.Mark) {
 	t.Helper()
-	if diff := cmp.Diff(want, lostMarkRecords(t, mux, lang)); diff != "" {
+	if diff := cmp.Diff(want, lostMarkRecords(t, kept), cmpopts.IgnoreFields(machinemarks.Mark{}, "ID")); diff != "" {
 		t.Errorf("caught: reading changed complete stored marks (-want +got):\n%s", diff)
 	}
+}
+
+// sentMark is a mark as its routes answer it: its id, and what the page has now
+// read of it, which the next change is made on top of.
+type sentMark struct {
+	ID   string          `json:"id"`
+	Seen json.RawMessage `json:"seen"`
+}
+
+// sendMark makes one request of the mark routes and answers the mark.
+func sendMark(t *testing.T, mux http.Handler, method, id, body string) sentMark {
+	t.Helper()
+	address := mark.MarkPath
+	if id != "" {
+		address += "/" + id
+	}
+	request := httptest.NewRequestWithContext(t.Context(), method, address, strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	mux.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK && recorder.Code != http.StatusCreated {
+		t.Fatalf("%s %s %s = %d %s", method, address, body, recorder.Code, recorder.Body.String())
+	}
+	var sent sentMark
+	if err := json.Unmarshal(recorder.Body.Bytes(), &sent); err != nil {
+		t.Fatal(err)
+	}
+	return sent
 }
 
 // openNames is the name each open row draws, in the order the rows stand: the

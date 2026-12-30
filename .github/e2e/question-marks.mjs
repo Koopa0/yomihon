@@ -1,11 +1,12 @@
-// Behavior lock for the "not sure yet" mark a reader sets on a phone.
+// Behavior lock for the question a reader asks about a whole place on a phone.
 //
 // The Go tests own what the route accepts and stores. What only a live browser
 // shows is that the two halves agree: the control a reader presses on a slot
 // card or in a concept sheet, and the record the server keeps. A mark set at
 // 390px has to survive a reload and clear on a second press, and a mark set in
 // a concept sheet has to name the concept's own note rather than the lesson it
-// was opened from.
+// was opened from. A question that has words written in it is never taken away
+// by the button that marks its place, wherever the button is.
 //
 // Env: YOMIHON_BASE, PAGE_PATH (a lesson with a slot card and a concept link
 // naming a section), and MUTATE.
@@ -17,6 +18,7 @@ import { arrived } from './support/arrival.mjs';
 import { chromium } from 'playwright-core';
 
 import { baseUrl as BASE } from './support/base.mjs';
+import { askAbout, openQuestions as records, takeAway } from './support/questions.mjs';
 const PAGE = process.env.PAGE_PATH || '/notes/Writing/lessons/japanese/L01.md';
 const MUTATE = process.env.MUTATE || '';
 const PHONE = { width: 390, height: 844 };
@@ -25,7 +27,7 @@ const CONCEPT = 'Concepts/japanese/は.md';
 const SLOT = '.y-slotcard [data-question-control] button';
 const SHEET = '[data-concept-sheet][open] [data-question-control] button';
 
-const SITES = ['slot-mark-survives-reload', 'concept-mark-names-its-source', 'lost-mark-removes-original-pair'];
+const SITES = ['slot-mark-survives-reload', 'a-place-keeps-its-written-question', 'a-concept-keeps-its-written-question', 'concept-mark-names-its-source', 'lost-mark-removes-original-pair'];
 
 class LockFired extends Error {
   constructor(site, message) {
@@ -65,11 +67,19 @@ const MUTATIONS = {
   },
   'post-becomes-a-read': {
     target: 'slot-mark-survives-reload',
-    apply: rewriteModule("method: 'POST',", "method: 'GET',", 'the method that stores a mark'),
+    apply: rewriteModule('if (!there) {\n      const result = await keep(', 'if (!there) {\n      const result = { ok: false } ?? await keep(', 'the request that stores a mark', 'marks.js'),
   },
   'forget-stored-marks-on-load': {
     target: 'slot-mark-survives-reload',
-    apply: rewriteModule('for (const mark of marks) keys.set(keyOf(mark.path, mark.anchor), dayOf(mark.time));', 'void marks;', 'the read of stored marks'),
+    apply: rewriteModule('    });\n    reflectPlaces();\n', '    });\n', 'the read of the marks in the page', 'marks.js'),
+  },
+  'a-press-takes-the-words': {
+    target: 'a-place-keeps-its-written-question',
+    apply: rewriteModule("if (mark.body !== '') {", 'if (false) {', 'the look at what the question says', 'marks.js'),
+  },
+  'a-press-in-the-sheet-takes-the-words': {
+    target: 'a-concept-keeps-its-written-question',
+    apply: rewriteModule('if (there?.body) return', 'if (false) return', 'the look at what the question says'),
   },
   'concept-mark-names-the-lesson': {
     target: 'concept-mark-names-its-source',
@@ -91,12 +101,6 @@ if (MUTATE && !Object.hasOwn(MUTATIONS, MUTATE)) {
   console.error(`question-marks: unknown MUTATE mode ${MUTATE}`);
   process.exit(2);
 }
-
-const records = async (page) => {
-  const response = await page.request.get(`${BASE}/questions`);
-  if (response.status() !== 200) throw new ProbeBroken(`BROKEN question-marks: GET /questions = ${response.status()}`);
-  return response.json();
-};
 
 const settle = async (page, site, selector, wanted, what) => {
   try {
@@ -139,18 +143,9 @@ const publication = async (path, present, marker = '') => {
 // Cleanup touches only the exact pairs this probe owns, never another reader's mark.
 const clearMarks = async () => {
   try {
-    const response = await fetch(`${BASE}/questions`);
-    if (!response.ok) throw new Error(`read cleanup marks: ${response.status}`);
-    const held = await response.json();
-    for (const { path, anchor } of held) {
-      if (!owned.some((pair) => pair.path === path && pair.anchor === anchor)) continue;
-      const removed = await fetch(`${BASE}/questions`, { method: 'POST', body: new URLSearchParams({ path, anchor }) });
-      if (!removed.ok || (await removed.json()).marked !== false) throw new Error('owned mark was not removed');
-    }
-    const verified = await fetch(`${BASE}/questions`);
-    if (!verified.ok) throw new Error(`verify cleanup marks: ${verified.status}`);
-    const left = await verified.json();
-    if (left.some(({ path, anchor }) => owned.some((pair) => pair.path === path && pair.anchor === anchor))) throw new Error('owned mark remains');
+    const ours = ({ path, anchor }) => owned.some((pair) => pair.path === path && pair.anchor === (anchor ?? ''));
+    await takeAway(ours);
+    if ((await records()).some(ours)) throw new Error('owned mark remains');
     if (folder) {
       await rm(folder, { recursive: true });
       await publication(fixturePath, false);
@@ -173,7 +168,7 @@ try {
     const issue = proof();
     if (issue) throw new NotApplied(`NOT-APPLIED question-marks: ${MUTATE}: ${issue}`);
   };
-  if ((await records(page)).length !== 0) throw new ProbeBroken('BROKEN question-marks: the fixture starts with marks');
+  if ((await records()).length !== 0) throw new ProbeBroken('BROKEN question-marks: the fixture starts with marks');
 
   // --- A slot-card mark survives a reload and clears on a second press ---
   await page.goto(BASE + PAGE, { waitUntil: 'load' });
@@ -184,7 +179,7 @@ try {
   owned[1].anchor = 'scheduling-details';
   await page.locator(SLOT).first().click();
   await settle(page, 'slot-mark-survives-reload', SLOT, true, 'after the first press');
-  let held = await records(page);
+  let held = await records();
   if (held.length !== 1 || held[0].path !== LESSON || held[0].anchor !== anchor) {
     fail('slot-mark-survives-reload', `stored ${JSON.stringify(held)}, want the one slot location ${LESSON}#${anchor}`);
   }
@@ -192,21 +187,43 @@ try {
   await settle(page, 'slot-mark-survives-reload', SLOT, true, 'after a reload');
   await page.locator(SLOT).first().click();
   await settle(page, 'slot-mark-survives-reload', SLOT, false, 'after the second press');
-  held = await records(page);
+  held = await records();
   if (held.length !== 0) fail('slot-mark-survives-reload', `a second press left ${JSON.stringify(held)}, want none`);
+
+  // --- The button of a place leaves a question with words in it alone ----
+  await askAbout(LESSON, anchor, 'why this particle');
+  await page.reload({ waitUntil: 'load' });
+  await settle(page, 'a-place-keeps-its-written-question', SLOT, true, 'over a question with words');
+  await page.locator(SLOT).first().click();
+  await page.waitForFunction(() => document.querySelector('[data-marks-status]').textContent.trim() !== '', null, { timeout: 4000 }).catch(() => {});
+  held = await records();
+  if (held.length !== 1 || held[0].body !== 'why this particle') fail('a-place-keeps-its-written-question', `a press left ${JSON.stringify(held)}, want the question with its words`);
+  await settle(page, 'a-place-keeps-its-written-question', SLOT, true, 'after a press on a question with words');
+  await takeAway(({ path }) => path === LESSON);
+  await page.reload({ waitUntil: 'load' });
 
   // --- A concept-sheet mark names the concept's own note -----------------
   await page.locator('[data-concept][href*="#"]').first().click();
   await ready(page, SHEET);
   await page.locator(SHEET).click();
   await settle(page, 'concept-mark-names-its-source', SHEET, true, 'in the concept sheet');
-  held = await records(page);
+  held = await records();
   if (held.length !== 1 || held[0].path !== CONCEPT || held[0].anchor !== 'scheduling-details') {
     fail('concept-mark-names-its-source', `stored ${JSON.stringify(held)}, want ${CONCEPT}#scheduling-details`);
   }
   await page.locator(SHEET).click();
   await settle(page, 'concept-mark-names-its-source', SHEET, false, 'clearing in the concept sheet');
-  if ((await records(page)).length !== 0) fail('concept-mark-names-its-source', 'clearing left the mark stored');
+  if ((await records()).length !== 0) fail('concept-mark-names-its-source', 'clearing left the mark stored');
+  await askAbout(CONCEPT, 'scheduling-details', 'what does this do');
+  await page.reload({ waitUntil: 'load' });
+  await page.locator('[data-concept][href*="#"]').first().click();
+  await settle(page, 'a-concept-keeps-its-written-question', SHEET, true, 'over a concept question with words');
+  await page.locator(SHEET).click();
+  await page.waitForFunction(() => document.querySelector('[data-concept-sheet][open] .y-question__said').textContent.trim() !== '', null, { timeout: 4000 }).catch(() => {});
+  held = await records();
+  if (held.length !== 1 || held[0].body !== 'what does this do') fail('a-concept-keeps-its-written-question', `a press in the sheet left ${JSON.stringify(held)}, want the question with its words`);
+  await takeAway(({ path }) => path === CONCEPT);
+
   // An admitted real place is lost only after a scanner publication. Both
   // widths must arrive at that state before geometry or native input is tested.
   const supplied = process.env.YOMIHON_FIXTURE_ROOT;
@@ -224,9 +241,9 @@ try {
   await writeFile(file, `---\ntitle: Question ${id}\n---\n# Question ${id}\n\n## Original place\n\nBefore ${id}.\n`, { flag: 'wx' });
   await publication(fixturePath, true, `Before ${id}`);
   owned.push({ path: fixturePath, anchor: 'original-place' });
-  const admitted = await page.request.post(`${BASE}/questions`, { form: { path: fixturePath, anchor: 'original-place' } });
-  if (admitted.status() !== 200 || (await admitted.json()).marked !== true) throw new ProbeBroken('BROKEN question-marks: real fixture pair was not admitted');
-  const saved = await records(page);
+  await askAbout(fixturePath, 'original-place');
+  const stored = ({ id, path, anchor, at }) => ({ id, path, anchor, at });
+  const saved = (await records()).map(stored);
   await writeFile(file, `---\ntitle: Question ${id}\n---\n# Question ${id}\n\n## Changed place\n\nAfter ${id}.\n`);
   await publication(fixturePath, true, `After ${id}`);
   const lost = `[data-mark-row]:has-text("Question ${id}") [data-mark-act="delete"]`;
@@ -256,7 +273,7 @@ try {
           } catch {
             fail('lost-mark-removes-original-pair', `${address}: lost-pair removal never arrived usable`);
           }
-          if (JSON.stringify(await records(page)) !== JSON.stringify(saved)) fail('lost-mark-removes-original-pair', 'reading changed stored identities or times');
+          if (JSON.stringify((await records()).map(stored)) !== JSON.stringify(saved)) fail('lost-mark-removes-original-pair', 'reading changed stored identities or times');
           const geometry = await page.locator(selector).evaluate((button) => {
             const box = button.getBoundingClientRect();
             return { outside: !button.closest('a'), fits: box.left >= 0 && box.right <= innerWidth, disabled: button.disabled };
@@ -274,7 +291,7 @@ try {
   } catch {
     fail('lost-mark-removes-original-pair', 'native removal did not refresh the shelf');
   }
-  if ((await records(page)).length !== 0) fail('lost-mark-removes-original-pair', 'native removal left the original pair stored');
+  if ((await records()).length !== 0) fail('lost-mark-removes-original-pair', 'native removal left the original pair stored');
   await context.close();
   console.log('PASS question-marks: a phone-width slot mark survives a reload and clears; a concept mark names its own note; lost-pair removal remains usable at both widths, languages, and themes');
 } catch (err) {

@@ -18,6 +18,7 @@
 import { chromium } from 'playwright-core';
 
 import { baseUrl as BASE } from './support/base.mjs';
+import { openQuestions, takeAway } from './support/questions.mjs';
 const PAGE = process.env.PAGE_PATH || '/notes/Notes/Reading%20flow.md';
 const MUTATE = process.env.MUTATE || '';
 const WIDTHS = [1280, 375];
@@ -114,7 +115,7 @@ const MUTATIONS = {
         if (sent || innerHeight + scrollY < document.documentElement.scrollHeight - 40) return;
         sent = true;
         const article = document.querySelector('[data-question-path]');
-        fetch('/questions', { method: 'POST', body: new URLSearchParams({ path: article.dataset.questionPath, anchor: 'the-first-mechanism' }) });
+        fetch('/mark', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'question', path: article.dataset.questionPath, anchor: 'the-first-mechanism' }) });
       }, { passive: true });
     `),
   },
@@ -248,7 +249,7 @@ try {
     if (crowded.length > 0) fail('controls-leave-the-text-alone', `at ${width}px: ${crowded.join('; ')}`);
 
     if (writes.length > 0) fail('nothing-is-written', `reading through at ${width}px sent ${writes.join(', ')}`);
-    const stored = await (await fetch(`${BASE}/questions`)).json();
+    const stored = await openQuestions();
     if (stored.length !== 0) fail('nothing-is-written', `reading through at ${width}px left ${JSON.stringify(stored)} stored`);
 
     // Walk it with the keyboard: every stop is a thing the reader can see, and the
@@ -301,9 +302,7 @@ try {
   // A planted regression may keep a mark; none of the later probes starts with one.
   const owned = decodeURIComponent(PAGE.slice('/notes/'.length));
   try {
-    for (const { path, anchor } of await (await fetch(`${BASE}/questions`)).json()) {
-      if (path === owned) await fetch(`${BASE}/questions`, { method: 'POST', body: new URLSearchParams({ path, anchor }) });
-    }
+    await takeAway(({ path }) => path === owned);
   } catch (error) {
     console.error(`BROKEN reading-without-interaction: cleanup failed: ${error}`);
     process.exitCode = 2;

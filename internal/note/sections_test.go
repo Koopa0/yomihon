@@ -4,7 +4,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -79,7 +78,7 @@ func readerSession(t *testing.T, root string, contract *schema.Contract, configD
 		Source: source, Contract: contract, Snapshot: store.Current,
 		Authority: func() schema.Authority { return schema.CaptureAuthority(contract, contract.Governance()) },
 		Bookmark:  bookmark, Marks: kept.All, Kept: kept,
-		QuestionAddress: mark.QuestionPath, Log: log,
+		Log: log,
 	})
 	routes := http.NewServeMux()
 	handler.Register(routes)
@@ -119,10 +118,7 @@ func TestAReaderWhoLeftAQuestionFindsTheSectionAndTheirThoughtTheNextDay(t *test
 	configDir := t.TempDir()
 
 	first, _ := readerSession(t, root, contract, configDir, nil)
-	recorded := serve(t, first, http.MethodPost, "/questions", url.Values{"path": {"Source.md"}, "anchor": {"first"}}.Encode())
-	if recorded.Code != http.StatusOK || !strings.Contains(recorded.Body.String(), `"marked":true`) {
-		t.Fatalf("marking the section: status %d, body %s", recorded.Code, recorded.Body.String())
-	}
+	sendMark(t, first, http.MethodPost, "", `{"kind":"question","path":"Source.md","anchor":"first"}`)
 
 	nextDay, kept := readerSession(t, root, contract, configDir, nil)
 	held, err := kept.Questions()
@@ -134,9 +130,10 @@ func TestAReaderWhoLeftAQuestionFindsTheSectionAndTheirThoughtTheNextDay(t *test
 	page := serve(t, nextDay, http.MethodGet, "/notes/Source.md", "").Body.String()
 	section := page[strings.Index(page, `<h3 data-mark-anchor id="first"`):strings.Index(page, `<h3 data-mark-anchor id="second"`)]
 	for _, want := range []string{
-		// The mark and its day: pressed, named as ever, the day shown.
+		// The button, pressed and named as ever, and the question itself with its day.
 		`data-section-anchor="first" aria-pressed="true" aria-label="標為疑問" data-text="標為疑問" disabled></button>`,
-		`<time class="y-margin__date" data-section-date datetime="` + day + `"></time>`,
+		`data-section data-anchor="first"`,
+		`<time datetime="` + day + `"></time>`,
 		// The thought written about this section: its first sentence, not the
 		// line the draft opened with, and the day it was begun.
 		`<span class="y-margin__tag" lang="zh-Hant" data-text="想法"></span> <time datetime="2026-10-31"></time> <a class="y-margin__opening" href="/notes/Thought%20on%20first.md" aria-label="I thought cancel() already stopped it." data-text="I thought cancel() already stopped it."></a>`,
@@ -232,10 +229,7 @@ func TestASectionsMarkIsAnAnchorThePageRenders(t *testing.T) {
 	for _, part := range strings.Split(page, `data-section-mark data-section-anchor="`)[1:] {
 		anchor, _, _ := strings.Cut(part, `"`)
 		anchors++
-		got := serve(t, mux, http.MethodPost, "/questions", url.Values{"path": {"Source.md"}, "anchor": {anchor}}.Encode())
-		if got.Code != http.StatusOK || !strings.Contains(got.Body.String(), `"marked":true`) {
-			t.Errorf("the button for %q names an anchor the route refuses: status %d, %s", anchor, got.Code, got.Body.String())
-		}
+		sendMark(t, mux, http.MethodPost, "", `{"kind":"question","path":"Source.md","anchor":"`+anchor+`"}`)
 	}
 	if anchors != 2 {
 		t.Errorf("the page offers %d section buttons, want one for each of the two sections", anchors)

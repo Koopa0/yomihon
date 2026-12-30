@@ -105,6 +105,52 @@ func TestAWholeSectionThoughtStandsAfterItsHeading(t *testing.T) {
 	}
 }
 
+// A question about a whole section is a note beside it like any other, with
+// words in it or none, and the button there is pressed only while one is open:
+// a question that was resolved keeps its note and lets the button go.
+func TestASectionsButtonIsPressedWhileItsQuestionIsOpen(t *testing.T) {
+	t.Parallel()
+	page, mux, _, _ := marksPage(t)
+	const pressed = `data-section-anchor="first" aria-pressed="true"`
+	made := sendMark(t, mux, http.MethodPost, "", `{"kind":"question","path":"Marked.md","anchor":"first"}`)
+	body := page()
+	heading, second := strings.Index(body, `id="first"`), strings.Index(body, `id="second"`)
+	if at := strings.Index(body, `data-mnote="`+made.ID+`"`); at < heading || at > second {
+		t.Errorf("a question with no words is drawn at %d, want it in its section, from %d to %d", at, heading, second)
+	}
+	if !strings.Contains(body, `aria-label="疑問：整節"`) {
+		t.Error("a question with no words is not named by the place it is about")
+	}
+	if !strings.Contains(body, pressed) {
+		t.Error("the button of a section with an open question is not pressed")
+	}
+	sendMark(t, mux, http.MethodPatch, made.ID, `{"seen":`+string(made.Seen)+`,"resolved":true}`)
+	body = page()
+	if !strings.Contains(body, `data-mnote="`+made.ID+`"`) {
+		t.Error("a resolved question about a section is not drawn")
+	}
+	if strings.Contains(body, pressed) {
+		t.Error("the button is still pressed after the section's question was resolved")
+	}
+}
+
+// A question about a drill card is drawn after that card.
+func TestAQuestionAboutADrillCardStandsAfterTheCard(t *testing.T) {
+	t.Parallel()
+	root := writeNotes(t, comparePairVault())
+	mux, _ := readerSession(t, root, loadHomeContract(t), t.TempDir(), nil)
+	card := sendMark(t, mux, http.MethodPost, "", `{"kind":"question","path":"Writing/Cutover.md","anchor":"slot-pattern-1"}`)
+	body := serve(t, mux, http.MethodGet, "/notes/Writing/Cutover.md", "").Body.String()
+	_, after, ok := strings.Cut(body, `<article class="y-slotcard"`)
+	if !ok {
+		t.Fatal("the page draws no drill card")
+	}
+	_, after, _ = strings.Cut(after, "</article>")
+	if !strings.HasPrefix(strings.TrimSpace(after), "<aside") || !strings.Contains(after, `data-mnote="`+card.ID+`"`) {
+		t.Errorf("the question about the card is not drawn after it:\n%.400s", after)
+	}
+}
+
 // A passage the author has since rewritten is not dropped: its note is after its
 // section's heading, with the words of the passage it was about and the line
 // that says it changed.
