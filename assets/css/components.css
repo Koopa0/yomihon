@@ -7561,7 +7561,11 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
   .y-pager__page[aria-current='page'],
   .y-ttsbar button[aria-pressed='true'],
   .y-order button[aria-pressed='true'],
-  .y-compare__align[aria-pressed='true'] {
+  .y-compare__align[aria-pressed='true'],
+  .y-toolbtn[aria-pressed='true'],
+  .y-seg a[aria-pressed='true'],
+  .y-paperswitch__option[aria-pressed='true'],
+  .y-preffield__options label:has(:checked) {
     outline: 1px solid CanvasText;
     outline-offset: -1px;
   }
@@ -7594,9 +7598,12 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
     forced-color-adjust: none;
   }
 
-  /* A cell's speaker is a mask over its background, which forced colours
-     replaces, so the system text colour keeps the glyph drawn. */
-  .y-cellspeak::before {
+  /* A pictogram, a cell's speaker and the dot of an entry with no title are
+     each drawn by a background, which forced colours replaces, so the system
+     text colour keeps them drawn. */
+  .y-icon,
+  .y-cellspeak::before,
+  .y-month__entry--mark::before {
     background-color: CanvasText;
     forced-color-adjust: none;
   }
