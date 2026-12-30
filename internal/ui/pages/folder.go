@@ -220,13 +220,14 @@ func foldLoneHeading(list *List) {
 	list.Count = ""
 }
 
-// folderCrumbs is the trail above a folder: the vault, then each parent.
-func folderCrumbs(dir, vaultName string) []nav.NoteRef {
+// folderCrumbs is the trail above a folder or a file: the vault, then each
+// folder it lies in.
+func folderCrumbs(rel, vaultName string) []nav.NoteRef {
 	var crumbs []nav.NoteRef
 	if vaultName != "" {
 		crumbs = append(crumbs, nav.NoteRef{Name: vaultName, RelPath: ""})
 	}
-	return append(crumbs, Breadcrumb(dir)...)
+	return append(crumbs, Breadcrumb(rel)...)
 }
 
 // listNote reads a note as the list rule sees it.
@@ -427,10 +428,10 @@ func otherFilesGroup(files []nav.NoteRef, lang wording.Lang) []ListGroup {
 }
 
 // crumbHref is where a crumb leads: the vault's own crumb has no folder and
-// goes to the index of folders.
+// goes to the desk, where the vault's name in the header leads.
 func crumbHref(relPath string) string {
 	if relPath == "" {
-		return indexHref(folderMode)
+		return "/"
 	}
 	return folderHref(relPath)
 }

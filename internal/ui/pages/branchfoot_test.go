@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/koopa0/yomihon/internal/nav"
 	"github.com/koopa0/yomihon/internal/wording"
 )
@@ -322,5 +324,29 @@ func TestTheFootIsTheCoursesOnlyWhereTheRailResolvedABook(t *testing.T) {
 	}
 	if foot := FooterSequence(&rail, wording.ZhHant); foot.Course {
 		t.Errorf("the foot is the course's where no book was resolved: %+v", foot)
+	}
+}
+
+// TestEveryTrailNamesTheSameWayUp holds the three trails to one another: over a
+// note, a file and a folder at the same place, the vault and the folders carry
+// the same names and lead to the same pages.
+func TestEveryTrailNamesTheSameWayUp(t *testing.T) {
+	t.Parallel()
+
+	const vault = "Shelf"
+	steps := regexp.MustCompile(`<a href="([^"]*)">([^<]*)</a>`)
+	want := [][2]string{{"/", vault}, {"/folders/a", "a"}, {"/folders/a/b", "b"}}
+	for name, trail := range map[string]string{
+		"note":   renderedHTML(t, noteWhere(NoteView{Title: "T", RelPath: "a/b/note.md", vault: vault}, wording.En)),
+		"file":   renderedHTML(t, fileHead(FileView{Title: "c.txt", RelPath: "a/b/c.txt"}, vault, wording.En)),
+		"folder": renderedHTML(t, crumbTrail(folderCrumbs("a/b/c", vault), wording.En)),
+	} {
+		var got [][2]string
+		for _, step := range steps.FindAllStringSubmatch(trail, -1) {
+			got = append(got, [2]string{step[1], step[2]})
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("the trail over a %s (-want +got):\n%s", name, diff)
+		}
 	}
 }

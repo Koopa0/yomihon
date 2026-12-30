@@ -357,7 +357,7 @@ try {
 
   // The small print is text: 4.5:1 or more on the ground it stands on.
   if (runs('contrast')) {
-    const print = '.y-indexcount, .y-back, .y-order__label, .y-order button, .y-row__when, .y-row__measure, .y-row__opening, .y-openitem__meta time, .y-months__step, .y-month__weekday, .y-month__day, .y-healthshape, .y-healthrange, .y-healthabout__head, .y-findings__head, .y-findings__detail, .y-findings__count, .y-severity, .y-compare__alone, .y-compare__align, .y-frontis .y-crumbs__link, .y-frontis .y-metarow';
+    const print = '.y-indexcount, .y-back, .y-order__label, .y-order button, .y-row__when, .y-row__measure, .y-row__opening, .y-openitem__meta time, .y-months__step, .y-month__weekday, .y-month__day, .y-healthshape, .y-healthrange, .y-healthabout__head, .y-findings__head, .y-findings__detail, .y-findings__count, .y-severity, .y-compare__alone, .y-compare__align, .y-frontis .y-crumbs a, .y-frontis .y-metarow';
     for (const theme of ['light', 'dark']) {
       for (const path of [REPORTS, MARKS, JOURNAL, HEALTH, COMPARE, FILE]) {
         await at({ path, theme }, async (page) => {

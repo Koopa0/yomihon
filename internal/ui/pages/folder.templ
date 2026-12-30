@@ -35,15 +35,16 @@ templ Folder(v FolderView, c layouts.Chrome) {
 	}
 }
 
-// crumbTrail is the way up from a folder: the vault, then each folder above.
+// crumbTrail is the way up from a folder or a file: the vault, then each folder
+// above.
 templ crumbTrail(crumbs []nav.NoteRef, lang wording.Lang) {
 	if len(crumbs) > 0 {
 		<nav class="y-crumbs" aria-label={ wording.Folders.In(lang) }>
 			for i, crumb := range crumbs {
 				if i > 0 {
-					<span class="y-crumbs__sep" aria-hidden="true">›</span>
+					<span aria-hidden="true">›</span>
 				}
-				<a class="y-crumbs__link" href={ templ.URL(crumbHref(crumb.RelPath)) }>{ crumb.Name }</a>
+				<a href={ templ.URL(crumbHref(crumb.RelPath)) }>{ crumb.Name }</a>
 			}
 		</nav>
 	}

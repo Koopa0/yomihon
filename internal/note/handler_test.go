@@ -2839,7 +2839,7 @@ func TestAFolderPagesTrailStartsWithTheVaultsTitle(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /folders/Notes status = %d, want 200", code)
 	}
-	if !strings.Contains(page, `class="y-crumbs__link" href="/folders">技術自學</a>`) {
+	if !strings.Contains(page, `<a href="/">技術自學</a>`) {
 		t.Errorf("the trail does not start with the README's title: %s", page)
 	}
 }

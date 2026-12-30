@@ -1561,20 +1561,6 @@ html[data-js][data-arrival='kept'] .y-main {
 /* ============================================================
    Center article
    ============================================================ */
-.y-crumbs {
-  align-items: center;
-  color: var(--fg-subtle);
-  display: flex;
-  flex-wrap: wrap;
-  font-family: var(--font-sans);
-  font-size: var(--fs-14);
-  gap: var(--sp-2);
-  line-height: 1.25rem;
-}
-
-.y-crumbs__sep {
-  color: var(--line-strong);
-}
 /* The title can be a link's destination — a note opening with a heading that
    repeats it hands its anchor here — so it keeps the same clearance from the
    sticky header that every heading in the prose has. */
@@ -1719,9 +1705,11 @@ html[data-js][data-arrival='kept'] .y-main {
   stroke-width: 0.6;
 }
 
-/* The running head: the vault, then the folders or the course, each a link set
-   back in the secondary ink, with the separators fainter still. A link takes
-   its underline under a pointer, as a running head is read past, not into. */
+/* The running head of a note, a file and a folder: the vault, then the folders
+   or the course, each a link set back in the secondary ink, with the separators
+   fainter still. A link takes its underline under a pointer, as a running head
+   is read past, not into. */
+.y-crumbs,
 .y-notewhere {
   align-items: center;
   color: var(--fg-faint);
@@ -1735,12 +1723,12 @@ html[data-js][data-arrival='kept'] .y-main {
   margin: 0 0 14px;
 }
 
-.y-notewhere a {
+:is(.y-crumbs, .y-notewhere) a {
   color: var(--fg-muted);
   text-decoration: none;
 }
 
-.y-notewhere a:hover {
+:is(.y-crumbs, .y-notewhere) a:hover {
   color: var(--fg);
   text-decoration: underline;
   text-decoration-color: var(--link-line);
@@ -1765,29 +1753,6 @@ html[data-js][data-arrival='kept'] .y-main {
 /* A file's head is a note's frontispiece: the folders it lies in as the
    running head, then its name, then what kind of file it is and where, in the
    same quiet line a note's facts are read in. */
-.y-frontis .y-crumbs {
-  color: var(--fg-faint);
-  font-size: var(--fs-13);
-  gap: var(--sp-1) var(--sp-2);
-  letter-spacing: 0.02em;
-  margin: 0 0 14px;
-}
-
-.y-frontis .y-crumbs__sep {
-  color: var(--fg-faint);
-}
-
-.y-frontis .y-crumbs__link {
-  text-decoration: none;
-}
-
-.y-frontis .y-crumbs__link:hover {
-  text-decoration: underline;
-  text-decoration-color: var(--link-line);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.24em;
-}
-
 .y-frontis .y-metarow {
   color: var(--fg-faint);
   font-size: var(--fs-13);
@@ -9139,34 +9104,15 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
   line-height: 1.25rem;
   margin: var(--sp-3) 0 0;
 }
-/* One folder seen whole. A reading page, not a file manager: no sizes, no
-   dates, no sort controls — the captured order, which is the folder's own. */
-.y-crumbs__link {
-  color: var(--fg-muted);
-  text-decoration: underline;
-  text-underline-offset: var(--sp-1);
-}
-
-.y-crumbs__link:hover {
-  color: var(--fg);
-}
-
 /* A list page's name is set on a whole-pixel line, in every script. */
 .y-home__head .y-title {
   line-height: round(1.3em, 1px);
 }
 
-/* A folder's trail is the quietest line over its name: the vault and each
-   folder above, the links in the secondary ink on a hairline. */
+/* A folder's trail is a note's running head; the heading under it brings the
+   space between them. */
 .y-home__head .y-crumbs {
-  font-size: var(--fs-13);
-  gap: var(--sp-2);
-}
-
-.y-home__head .y-crumbs__link {
-  text-decoration-color: var(--link-line);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.25em;
+  margin: 0;
 }
 
 /* A folder's README stands in front of its listing as its first paragraph,

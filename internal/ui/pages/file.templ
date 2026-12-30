@@ -20,7 +20,7 @@ templ File(v FileView, c layouts.Chrome) {
 			@sidebar(v.Sidebar, c)
 			<main id="_y-main" tabindex="-1" class="y-main">
 				<article class="y-article">
-					@fileHead(v, c.Lang)
+					@fileHead(v, c.Vault, c.Lang)
 					if render.CarriesReadings(v.BodyHTML) {
 						@readingsTools(c.Ruby == "on", c.Lang)
 					}
@@ -62,18 +62,9 @@ templ File(v FileView, c layouts.Chrome) {
 // note's head takes, a frontispiece closed by the double rule, without the
 // status chip a file cannot have. The folders it lies in run as a note's do,
 // parted by the same sign.
-templ fileHead(v FileView, lang wording.Lang) {
+templ fileHead(v FileView, vaultName string, lang wording.Lang) {
 	<header class="y-frontis">
-		if crumbs := Breadcrumb(v.RelPath); len(crumbs) > 0 {
-			<div class="y-crumbs">
-				for i, seg := range crumbs {
-					if i > 0 {
-						<span class="y-crumbs__sep" aria-hidden="true">›</span>
-					}
-					<a class="y-crumbs__link" href={ templ.URL(folderHref(seg.RelPath)) }>{ seg.Name }</a>
-				}
-			</div>
-		}
+		@crumbTrail(folderCrumbs(v.RelPath, vaultName), lang)
 		<h1 class="y-title">{ v.Title }</h1>
 		<div class="y-metarow">
 			<span class="ui-type">{ fileKindLabel(v.Kind, lang) }</span>
