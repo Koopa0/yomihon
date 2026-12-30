@@ -886,26 +886,19 @@ export function initMarks() {
     return { element, text, said, done, cancel };
   }
 
-  // claimed is the one field that is being opened, claimed at once so that two
-  // presses before the first has its mark cannot make two fields.
-  let claimed = false;
-  async function openField(id, options = {}) {
-    if (claimed) return;
-    claimed = true;
-    try {
-      await openOne(id, options);
-    } finally {
-      claimed = false;
-    }
-  }
-
-  async function openOne(id, { anchor = '', from = null, made = null } = {}) {
+  // openings counts the times a field was asked for. A mark is read before its
+  // field opens, and only the last one asked for does: one whose answer is late
+  // does not take the keyboard from it.
+  let openings = 0;
+  async function openField(id, { anchor = '', from = null, made = null } = {}) {
+    openings += 1;
+    const asked = openings;
     if (field) {
       await finish(field, { left: true });
       if (field) return;
     }
     const mark = id ? await wanted(id) : null;
-    if (id && !mark) return;
+    if ((id && !mark) || asked !== openings) return;
     const section = id ? !mark.quote : true;
     const name = mark?.kind === 'question' ? strings.words : strings.writeThought;
     const parts = buildField(section, mark?.body ? strings.editing : name);

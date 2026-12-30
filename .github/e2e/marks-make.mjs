@@ -74,7 +74,7 @@ const MODES = {
   // A write that was told it had not read the newest is not sent again.
   'no-quiet-resend': script('if (now && attempt === 0) continue;', '', 'a-stale-write-is-rebased-quietly'),
   // A write that was refused says so only in a line that is not announced.
-  'failure-not-announced': script("said.setAttribute('role', 'alert');", "said.setAttribute('role', 'status');", 'a-failed-write-is-said'),
+  'failure-not-announced': script("    said.hidden = false;\n    said.setAttribute('role', 'alert');", "    said.hidden = false;\n    said.setAttribute('role', 'status');", 'a-failed-write-is-said'),
   // A field left in a hurry makes the section's thought twice.
   'section-thought-not-waited': script('    while (session.creating) await session.creating;\n', '', 'a-section-thought-is-one'),
   // A section's thought whose first try was lost is made again under a new id.
@@ -95,8 +95,8 @@ const MODES = {
   'leaving-look-not-keepalive': script("send('GET', `\x24{endpoint}/\x24{id}`, null, { keepalive });", "send('GET', `\x24{endpoint}/\x24{id}`);", 'a-leaving-send-keeps-its-whole-road'),
   // The bringing back of a mark does not survive the page.
   'leaving-bring-back-not-keepalive': script("{ exact: true, keepalive: options.keepalive, immediate: options.leaving }", '{ exact: true }', 'a-leaving-send-keeps-its-whole-road'),
-  // Two presses before the first field is open make two fields.
-  'two-fields-open': script('    if (claimed) return;\n', '', 'one-field-is-open-at-a-time'),
+  // A field that was asked for first and read last takes the place of the last.
+  'late-field-opens': script(' || asked !== openings', '', 'one-field-is-open-at-a-time'),
   // A section's thought that was thrown away cannot be got back.
   'cancelled-thought-is-lost': script("} else if (id && typed.trim() !== '' && typed !== (before.body ?? '')) {", '} else if (false) {', 'a-cancelled-section-thought-comes-back'),
   // A passage whose words hold a replacement pattern is named by something else.
@@ -559,20 +559,23 @@ await probe.run(async ({ open }) => {
     await undo.close();
   }
 
-  // Asking to write in two marks at once leaves one field, not two.
+  // Asking to write in two marks at once leaves one field, not two, and it is the
+  // one asked for last, also where the first is slower to be read.
   if (runs('one-field-is-open-at-a-time')) {
     const seed = await open();
-    await keepByHand(seed.context, { kind: 'thought', quote: 'Kappa passage', body: 'first of the two' });
-    await keepByHand(seed.context, { kind: 'thought', quote: 'Lambda passage', body: 'second of the two' });
+    const { id: slow } = await keepByHand(seed.context, { kind: 'thought', quote: 'Kappa passage', body: 'first of the two' });
+    const { id: last } = await keepByHand(seed.context, { kind: 'thought', quote: 'Lambda passage', body: 'second of the two' });
     await reload(seed.page);
-    await seed.page.evaluate(() => {
-      const [first, second] = [...document.querySelectorAll('.y-mnote [data-act="edit"]')];
-      first.click();
-      second.click();
+    await seed.page.route(`**/mark/${slow}`, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      return route.fallback();
     });
-    await seed.page.waitForTimeout(800);
-    const fields = await seed.page.locator('.y-mfield').count();
-    if (fields !== 1) fire('one-field-is-open-at-a-time', `two presses to write, one after the other, left ${fields} fields open, want one`);
+    await seed.page.evaluate((ids) => {
+      for (const id of ids) document.querySelector(`#mn-${id} [data-act="edit"]`).click();
+    }, [slow, last]);
+    await seed.page.waitForTimeout(900);
+    const fields = await seed.page.evaluate(() => [...document.querySelectorAll('.y-mfield')].map((one) => one.dataset.mfield));
+    if (fields.length !== 1 || fields[0] !== last) fire('one-field-is-open-at-a-time', `two presses to write, one after the other, left ${fields.length} fields open${fields[0] === slow ? ', the first that was asked for' : ''}, want the last alone`);
     console.log('marks-make: two presses to write leave one field open');
     await seed.page.keyboard.press('Escape');
     await seed.close();
