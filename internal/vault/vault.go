@@ -55,7 +55,8 @@ func Parse(rel string, data []byte) *Note {
 // the author wrote it, and whether a value is a scalar or a list. It is the one
 // place a note's frontmatter is decoded, so the map and the tree describe one
 // document. They do not type a bare scalar alike: the map types it as yaml.v3
-// does, so a date is a time, and the tree leaves the typing to its reader.
+// does, so a date is a time, and the tree leaves the typing to its reader. The
+// values of aliases are the exception: both views hold them as text.
 //
 // The tree is nil for a note with no block and for a block that is not YAML. It
 // is set for any block that is, including one whose document is not a mapping:
@@ -88,6 +89,7 @@ func ParseWithTree(rel string, data []byte) (*Note, *yaml.Node) {
 	if doc.Kind == 0 {
 		return n, &doc
 	}
+	namesAreText(&doc)
 	var fields map[string]any
 	if err := doc.Decode(&fields); err != nil {
 		n.FrontmatterDiagnostic = fmt.Sprintf("frontmatter is not valid YAML: %v", err)
@@ -95,6 +97,30 @@ func ParseWithTree(rel string, data []byte) (*Note, *yaml.Node) {
 	}
 	n.Frontmatter = fields
 	return n, &doc
+}
+
+// namesAreText has the values of aliases read as the text the author wrote,
+// whatever YAML would type them as: a name spelled as a date or a number is
+// still the name a link writes. A null stays the absence it is.
+func namesAreText(doc *yaml.Node) {
+	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		return
+	}
+	pairs := doc.Content[0].Content
+	for i := 0; i+1 < len(pairs); i += 2 {
+		if pairs[i].Value != "aliases" {
+			continue
+		}
+		names := pairs[i+1 : i+2]
+		if names[0].Kind == yaml.SequenceNode {
+			names = names[0].Content
+		}
+		for _, name := range names {
+			if name.Kind == yaml.ScalarNode && name.ShortTag() != "!!null" {
+				name.Tag = "!!str"
+			}
+		}
+	}
 }
 
 // Text reads one frontmatter value the vault writes as text, reporting
