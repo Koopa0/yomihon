@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -176,6 +178,57 @@ func TestTheReportShowsEveryScriptAsItRuns(t *testing.T) {
 	}
 }
 
+// TestApprovalStopsWhenAskedTo: an interrupt at the prompt ends the command,
+// whether nothing was typed or the right digits land beside it, and approves
+// nothing.
+func TestApprovalStopsWhenAskedTo(t *testing.T) {
+	t.Parallel()
+	digest := sha256.Sum256([]byte(approvalFigure))
+	silent, hold := io.Pipe()
+	t.Cleanup(func() { _ = hold.Close() }) //nolint:errcheck // a pipe's close never fails
+	for name, typed := range map[string]io.Reader{
+		"nothing typed": silent,
+		"digits typed":  strings.NewReader(hex.EncodeToString(digest[:])[:confirmDigits] + "\n"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root, configDir := approvalVault(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := make(chan int, 1)
+			go func() {
+				done <- runFigureCommand(ctx, approveFigureCommand, []string{"--root", root, "Figures/moving.html"}, &figureIO{
+					in: typed, out: &promptWatcher{prompt: "To approve, type", seen: cancel}, errOut: io.Discard, interactive: true,
+				}, confdir.At(configDir), time.Now)
+			}()
+			select {
+			case exit := <-done:
+				if exit != 1 {
+					t.Errorf("exit = %d, want 1, as for a confirmation that was not given", exit)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("the command still waits for an answer after it was asked to stop")
+			}
+			if approvedHere(t, root, configDir) {
+				t.Error("a stopped command approved the figure")
+			}
+		})
+	}
+}
+
+// promptWatcher calls seen when what is written to it holds prompt.
+type promptWatcher struct {
+	prompt string
+	seen   func()
+}
+
+func (w *promptWatcher) Write(p []byte) (int, error) {
+	if strings.Contains(string(p), w.prompt) {
+		w.seen()
+	}
+	return len(p), nil
+}
+
 // TestApprovalWritesNoNameTheTerminalActsOn: a figure's own name, the addresses
 // in it and the tag that refuses it are the file's words too, and one that moved
 // the cursor could redraw the lines above the prompt.
@@ -183,10 +236,10 @@ func TestApprovalWritesNoNameTheTerminalActsOn(t *testing.T) {
 	t.Parallel()
 	root, configDir := approvalVault(t)
 	for name, content := range map[string]string{
-		"addressed.html":       "<p>x</p><script>go(\"https://evil.test/\x1b[2K\x1b[1A\u202e\")</script>",
+		"addressed.html":        "<p>x</p><script>go(\"https://evil.test/\x1b[2K\x1b[1A\u202e\")</script>",
 		"turned\u202elmth.html": approvalFigure,
 		"plain\u202e.html":      "<p>x</p>",
-		"refused.html":         "<meta http-equiv=\"re\x1b[2Kfresh\u202e\" content=\"0\"><p>x</p>",
+		"refused.html":          "<meta http-equiv=\"re\x1b[2Kfresh\u202e\" content=\"0\"><p>x</p>",
 	} {
 		if err := os.WriteFile(filepath.Join(root, "Figures", name), []byte(content), 0o600); err != nil {
 			t.Fatal(err)

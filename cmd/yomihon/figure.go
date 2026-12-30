@@ -54,6 +54,7 @@ const (
 	figureScriptsFooterFmt = "The %d script(s) above, %d characters in all, are everything in this file that can run. They are printed from the same read that is hashed, with control and direction characters shown as \\x or \\u escapes. Approve only what you have read; to read a long one in a pager, open the file in less or an editor, and approve here only if it matches."
 	figureConfirmPromptFmt = "To approve, type the first %d characters of the SHA-256 above: "
 	figureNotApproved      = "That does not match; nothing was approved."
+	figureStopped          = "Stopped; nothing was approved."
 	figureApprovedFmt      = "Approved %s (sha256 %s…). Reload its page to run its scripts."
 	figureRevokedFmt       = "Revoked the approval for %s. Its scripts no longer run; reload any page already showing it."
 	figureNothingToRevoke  = "%s had no approval; nothing changed."
@@ -213,7 +214,13 @@ func approveFigure(ctx context.Context, source *vault.Reader, approvals *approva
 		stdio.faultf("show the figure to approve: %v; nothing was approved", stdio.shown)
 		return 2
 	}
-	answer, err := bufio.NewReader(stdio.in).ReadString('\n')
+	answer, err := stdio.answer(ctx)
+	// Asked before the answer is, so digits that land beside an interrupt are
+	// not taken as consent.
+	if ctx.Err() != nil {
+		stdio.sayf("\n%s\n", figureStopped)
+		return 1
+	}
 	if err != nil && !errors.Is(err, io.EOF) {
 		stdio.faultf("read the confirmation: %v", err)
 		return 2
@@ -228,6 +235,27 @@ func approveFigure(ctx context.Context, source *vault.Reader, approvals *approva
 	}
 	stdio.sayf(figureApprovedFmt+"\n", visibleLine(rel), digest[:confirmDigits])
 	return 0
+}
+
+// answer reads the line the person types, or gives up when the command is asked
+// to stop: a read from a terminal does not end with the context, so it is left
+// behind for the exiting process to end.
+func (stdio *figureIO) answer(ctx context.Context) (string, error) {
+	type typed struct {
+		line string
+		err  error
+	}
+	read := make(chan typed, 1)
+	go func() {
+		line, err := bufio.NewReader(stdio.in).ReadString('\n')
+		read <- typed{line, err}
+	}()
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case t := <-read:
+		return t.line, t.err
+	}
 }
 
 func revokeFigure(approvals *approval.Store, rel string, stdio *figureIO) int {
