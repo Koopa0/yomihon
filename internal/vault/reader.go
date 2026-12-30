@@ -387,7 +387,7 @@ func (r *Reader) ScanComplete(ctx context.Context) (Scan, error) {
 
 // scan walks the vault. A complete scan ends at the first path it cannot
 // observe. entered, when it is given, is asked of every directory the walk
-// enters, and an error from it ends the walk.
+// enters, and an error from it ends the walk, fs.SkipAll without failing it.
 func (r *Reader) scan(ctx context.Context, complete bool, entered func(dir string) error) (Scan, error) {
 	if err := ctx.Err(); err != nil {
 		return Scan{}, err
@@ -411,15 +411,12 @@ func (r *Reader) scan(ctx context.Context, complete bool, entered func(dir strin
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return Scan{}, ctxErr
 		}
-		if problem := walk.problem(ignoreFile, nil, err); problem != nil {
+		if problem := walk.problem(ignoreFile, err); problem != nil {
 			return Scan{}, fmt.Errorf("read vault ignore rules: %w", problem)
 		}
 	}
 	walk.ignore = rules
-	err = fs.WalkDir(r.root.FS(), ".", func(raw string, d fs.DirEntry, walkErr error) error {
-		return walk.visit(ctx, raw, d, walkErr)
-	})
-	if err != nil {
+	if err := walk.list(ctx, r.root, "."); err != nil && !errors.Is(err, fs.SkipAll) {
 		return Scan{}, fmt.Errorf("list pinned vault: %w", err)
 	}
 	slices.SortFunc(walk.entries, func(a, b Entry) int {
@@ -471,46 +468,66 @@ type sourceWalk struct {
 	skipped  []SkipDiagnostic
 }
 
-func (w *sourceWalk) visit(ctx context.Context, raw string, d fs.DirEntry, walkErr error) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if walkErr != nil {
-		return w.problem(raw, d, walkErr)
-	}
-	if raw == "." {
-		return w.enter(raw)
-	}
-	if hiddenName(d.Name()) {
-		if d.IsDir() {
-			return fs.SkipDir
+// list reads the directory raw, held open as dir, and every one inside it. A
+// directory is listed through the one that holds it and never by its path, on
+// which something may since have become a link to another place in the vault.
+func (w *sourceWalk) list(ctx context.Context, dir *os.Root, raw string) error {
+	if w.entered != nil {
+		if err := w.entered(raw); err != nil {
+			return err
 		}
+	}
+	names, err := fs.ReadDir(dir.FS(), ".")
+	if err != nil {
+		return w.problem(raw, pathErrorAt(raw, err))
+	}
+	for _, d := range names {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := w.visit(ctx, dir, path.Join(raw, d.Name()), d); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (w *sourceWalk) visit(ctx context.Context, dir *os.Root, raw string, d fs.DirEntry) error {
+	if hiddenName(d.Name()) {
 		return nil
 	}
-	canonical := NormalizeNFC(filepath.ToSlash(raw))
+	canonical := NormalizeNFC(raw)
 	if w.passesOver(raw, canonical, d) {
-		if d.IsDir() {
-			return fs.SkipDir
-		}
 		return nil
 	}
 	if !utf8.ValidString(raw) {
-		return w.skip(d, SkipDiagnostic{path: escapedPath(raw), kind: SkipNotUTF8})
+		w.skipped = append(w.skipped, SkipDiagnostic{path: escapedPath(raw), kind: SkipNotUTF8})
+		return nil
 	}
-	info, err := d.Info()
+	info, err := dir.Lstat(d.Name())
 	if err != nil {
-		return w.problem(raw, d, err)
+		return w.problem(raw, pathErrorAt(raw, err))
 	}
 	if skipped, ok := w.unusable(raw, canonical, info); ok {
-		return w.skip(d, skipped)
+		w.skipped = append(w.skipped, skipped)
+		return nil
 	}
 	w.seen[canonical] = raw
 	w.contains[canonical] = struct{}{}
-	if d.IsDir() {
-		return w.enter(raw)
+	if !info.IsDir() {
+		w.entries = append(w.entries, Entry{reader: w.reader, raw: raw, path: canonical, info: info})
+		return nil
 	}
-	w.entries = append(w.entries, Entry{reader: w.reader, raw: raw, path: canonical, info: info})
-	return nil
+	child, err := openSeen(dir, raw, info)
+	switch {
+	case err == nil:
+		return errors.Join(w.list(ctx, child, raw), child.Close())
+	case w.entered != nil:
+		// What is asked of every directory has no answer for this one.
+		return err
+	default:
+		return w.problem(raw, err)
+	}
 }
 
 // unusable reports the path as passed over when no note can be read out of it
@@ -525,15 +542,6 @@ func (w *sourceWalk) unusable(raw, canonical string, info fs.FileInfo) (SkipDiag
 		return SkipDiagnostic{path: canonical, kind: SkipSameName, spelled: raw, kept: kept}, true
 	}
 	return SkipDiagnostic{}, false
-}
-
-// skip records a path the walk passes over, with everything under it.
-func (w *sourceWalk) skip(d fs.DirEntry, skipped SkipDiagnostic) error {
-	w.skipped = append(w.skipped, skipped)
-	if d.IsDir() {
-		return fs.SkipDir
-	}
-	return nil
 }
 
 // escapedPath is raw, whose last name is not UTF-8, as text: the bytes of that
@@ -555,14 +563,6 @@ func escapedPath(raw string) string {
 	return NormalizeNFC(dir + b.String())
 }
 
-// enter asks the walk's question, if it has one, of a directory it goes into.
-func (w *sourceWalk) enter(dir string) error {
-	if w.entered == nil {
-		return nil
-	}
-	return w.entered(dir)
-}
-
 // skipKind says which member of the closed set a directory entry falls in.
 func skipKind(mode fs.FileMode) SkipKind {
 	if mode&os.ModeSymlink != 0 {
@@ -571,14 +571,11 @@ func skipKind(mode fs.FileMode) SkipKind {
 	return SkipNotRegular
 }
 
-func (w *sourceWalk) problem(raw string, d fs.DirEntry, err error) error {
+func (w *sourceWalk) problem(raw string, err error) error {
 	if raw == "." || w.complete {
 		return err
 	}
-	w.problems = append(w.problems, Diagnostic{path: NormalizeNFC(filepath.ToSlash(raw)), err: err})
-	if d != nil && d.IsDir() {
-		return fs.SkipDir
-	}
+	w.problems = append(w.problems, Diagnostic{path: NormalizeNFC(raw), err: err})
 	return nil
 }
 
@@ -603,32 +600,79 @@ func (r *Reader) Refresh(e Entry) (Entry, error) {
 
 var errNotOwned = errors.New("entry does not belong to vault reader")
 
-// observe looks at raw one step at a time, so that a link at any of them is
-// refused and never followed.
+// observe is the entry of the regular file raw as it stands now.
 func (r *Reader) observe(raw string) (Entry, error) {
+	dir, info, err := r.at(raw)
+	if err != nil {
+		return Entry{}, err
+	}
+	if err := dir.Close(); err != nil {
+		return Entry{}, err
+	}
+	return Entry{reader: r, raw: raw, path: NormalizeNFC(raw), info: info}, nil
+}
+
+// at looks at the regular file raw and returns it with the directory that holds
+// it, open, for the caller to close.
+func (r *Reader) at(raw string) (*os.Root, fs.FileInfo, error) {
+	dir, err := r.root.OpenRoot(".")
+	if err != nil {
+		return nil, nil, err
+	}
 	for end := range len(raw) {
 		if raw[end] != '/' {
 			continue
 		}
-		dir, err := r.root.Lstat(raw[:end])
-		if err != nil {
-			// An absent folder means the caller's whole path is absent, so the
-			// error names what the caller asked for. A refusal names the one
-			// thing that is in the way.
-			return Entry{}, pathErrorAt(raw, err)
+		child, err := enter(dir, raw[:end])
+		if err = errors.Join(err, dir.Close()); err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				// An absent folder means the caller's whole path is absent, so
+				// the error names what the caller asked for.
+				err = pathErrorAt(raw, err)
+			}
+			return nil, nil, err
 		}
-		if !dir.IsDir() {
-			return Entry{}, refuse(raw[:end], dir.Mode(), true)
-		}
+		dir = child
 	}
-	info, err := r.root.Lstat(raw)
+	info, err := dir.Lstat(path.Base(raw))
+	switch {
+	case err != nil:
+		err = pathErrorAt(raw, err)
+	case !info.Mode().IsRegular():
+		err = refuse(raw, info.Mode(), false)
+	default:
+		return dir, info, nil
+	}
+	return nil, nil, errors.Join(err, dir.Close())
+}
+
+// enter opens the directory raw, which stands in dir, and refuses a link there.
+func enter(dir *os.Root, raw string) (*os.Root, error) {
+	info, err := dir.Lstat(path.Base(raw))
 	if err != nil {
-		return Entry{}, pathErrorAt(raw, err)
+		return nil, pathErrorAt(raw, err)
 	}
-	if !info.Mode().IsRegular() {
-		return Entry{}, refuse(raw, info.Mode(), false)
+	if !info.IsDir() {
+		return nil, refuse(raw, info.Mode(), true)
 	}
-	return Entry{reader: r, raw: raw, path: NormalizeNFC(raw), info: info}, nil
+	return openSeen(dir, raw, info)
+}
+
+// openSeen opens the directory raw, which was seen in dir as info. Opening
+// follows a link that stays inside the vault, so what was opened is compared.
+func openSeen(dir *os.Root, raw string, info fs.FileInfo) (*os.Root, error) {
+	child, err := dir.OpenRoot(path.Base(raw))
+	if err != nil {
+		return nil, sinceObserved(pathErrorAt(raw, err))
+	}
+	opened, err := child.Stat(".")
+	if err == nil && !sameObject(info, opened) {
+		err = ErrSourceChanged
+	}
+	if err != nil {
+		return nil, errors.Join(err, child.Close())
+	}
+	return child, nil
 }
 
 // ReadFile reads e through this Reader.
@@ -677,9 +721,7 @@ func (r *Reader) OpenFile(ctx context.Context, e Entry) (io.ReadSeekCloser, erro
 	return file, nil
 }
 
-// open opens e if its path still names the file that was observed. The path is
-// looked at again first, because opening it would follow a link that stays
-// inside the vault; what was opened is compared too, for a change in between.
+// open opens e if its path still names the file that was observed.
 func (r *Reader) open(ctx context.Context, e Entry) (*os.File, error) {
 	if e.reader != r {
 		return nil, errNotOwned
@@ -687,17 +729,18 @@ func (r *Reader) open(ctx context.Context, e Entry) (*os.File, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	now, err := r.observe(e.raw)
+	dir, now, err := r.at(e.raw)
 	if err != nil {
 		return nil, sinceObserved(err)
 	}
-	if !sameFile(e.info, now.info) {
-		return nil, ErrSourceChanged
+	if !sameFile(e.info, now) {
+		return nil, errors.Join(ErrSourceChanged, dir.Close())
 	}
-	file, err := r.root.Open(e.raw)
-	if err != nil {
-		return nil, sinceObserved(err)
+	file, err := dir.Open(path.Base(e.raw))
+	if err = errors.Join(err, dir.Close()); err != nil {
+		return nil, sinceObserved(pathErrorAt(e.raw, err))
 	}
+	// As with a directory, a link may have taken the place that was looked at.
 	opened, err := file.Stat()
 	if err == nil && !sameFile(e.info, opened) {
 		err = ErrSourceChanged

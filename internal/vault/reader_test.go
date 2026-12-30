@@ -130,6 +130,22 @@ func TestAnEntryThatChangedSinceItWasObservedIsNotRead(t *testing.T) {
 	}
 }
 
+// Between a look at a folder and its opening a link may take its place, and the
+// opening follows one that stays in the vault, to a folder that may be withheld.
+func TestAFolderIsNotOpenedThroughALinkThatTookItsPlace(t *testing.T) {
+	t.Parallel()
+	root, reader := vaultOf(t, "Notes/one.md", "Private/one.md")
+	seen, err := reader.root.Lstat("Notes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rename(t, filepath.Join(root, "Notes"), filepath.Join(root, "old"))
+	link(t, "Private", filepath.Join(root, "Notes"))
+	if opened, err := openSeen(reader.root, "Notes", seen); opened != nil || !errors.Is(err, ErrSourceChanged) {
+		t.Errorf("openSeen = %v, %v, want nothing and ErrSourceChanged", opened, err)
+	}
+}
+
 func TestAnOpenFileStaysTheOneThatWasOpened(t *testing.T) {
 	t.Parallel()
 	root, reader := vaultOf(t, "Notes/one.md")
