@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -175,7 +176,7 @@ func TestPostRefusesWhatItWillNotKeep(t *testing.T) {
 	if made := len(tree(t, s.root)) + len(tree(t, s.config)); made > 0 {
 		t.Errorf("the refusals made %d files and folders", made)
 	}
-	if os.Geteuid() != 0 {
+	if os.Geteuid() != 0 && runtime.GOOS != "windows" {
 		if err := os.MkdirAll(s.marksFolder(), 0o700); err != nil {
 			t.Fatal(err)
 		}

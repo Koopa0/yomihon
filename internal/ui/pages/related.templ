@@ -86,9 +86,13 @@ templ relatedList(from string, group RelatedGroup, notes []RelatedNote, lang wor
 				}
 				for _, place := range n.Places {
 					if place.Href != "" {
-						<a class={ "y-related__place", templ.KV("wikilink-broken wikilink-degraded", place.Missing != "") } href={ templ.URL(place.Href) } if place.Missing != "" {
- title={ place.Missing }
-}>{ place.Label }</a>
+						<a
+							class={ "y-related__place", templ.KV("wikilink-broken wikilink-degraded", place.Missing != "") }
+							href={ templ.URL(place.Href) }
+							if place.Missing != "" {
+								title={ place.Missing }
+							}
+						>{ place.Label }</a>
 					} else {
 						<span class="y-related__place">{ place.Label }</span>
 					}

@@ -42,6 +42,7 @@ type computer struct {
 	t            *testing.T
 	root, config string
 	log          *logged
+	readers      []*vault.Reader
 }
 
 func newComputer(t *testing.T) *computer {
@@ -74,16 +75,25 @@ func (c *computer) open() (*mark.Store, *mark.VaultMarks) {
 	if err != nil {
 		c.t.Fatal(err)
 	}
-	c.t.Cleanup(func() {
-		if closeErr := reader.Close(); closeErr != nil {
-			c.t.Error(closeErr)
-		}
-	})
+	c.readers = append(c.readers, reader)
+	c.t.Cleanup(c.leave)
 	store, err := mark.Open(confdir.At(c.config), reader.Name())
 	if err != nil {
 		c.t.Fatal(err)
 	}
 	return store, mark.OpenVaultMarks(store, reader, marksLog(c))
+}
+
+// leave closes the folder, which Windows does not move or remove while it is
+// open.
+func (c *computer) leave() {
+	c.t.Helper()
+	for _, reader := range c.readers {
+		if err := reader.Close(); err != nil {
+			c.t.Error(err)
+		}
+	}
+	c.readers = nil
 }
 
 func marksLog(c *computer) *slog.Logger { return slog.New(slog.NewTextHandler(c.log, nil)) }

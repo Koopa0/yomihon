@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -129,8 +130,8 @@ func TestAMachineWithoutItsIDIsGivenAnother(t *testing.T) {
 // and is put in the vault when it can be.
 func TestAChangeTheVaultRefusesIsKept(t *testing.T) {
 	t.Parallel()
-	if os.Geteuid() == 0 {
-		t.Skip("root writes in a folder that refuses everyone")
+	if os.Geteuid() == 0 || runtime.GOOS == "windows" {
+		t.Skip("here a folder's permission bits do not refuse a write")
 	}
 	c := newComputer(t)
 	c.add(thought(1, "before"))
@@ -514,6 +515,7 @@ func adoption(t *testing.T) (c *computer, old string) {
 	committed := contents(t, c.file())
 	c.add(thought(2, "not committed"))
 	writeFile(t, c.file(), committed)
+	c.leave()
 	old = c.root
 	c.root = filepath.Join(t.TempDir(), "moved")
 	if err := os.Rename(old, c.root); err != nil {
@@ -576,6 +578,7 @@ func TestAdoptTakesABookmarkAloneOnlyFromAPathThatWasLeft(t *testing.T) {
 	if diff := cmp.Diff(before, tree(t, c.config)); diff != "" {
 		t.Errorf("the refusal wrote (-before +after):\n%s", diff)
 	}
+	from.leave()
 	if err = os.Remove(old); err != nil {
 		t.Fatal(err)
 	}
