@@ -105,9 +105,10 @@ type buildFacts struct {
 }
 
 // liveAttempt is a Store's continuously updated account of its latest rebuild
-// attempt: the sources it currently cannot have. Every Generation published while one is current shares a
-// pointer to it, so a page serving a retained generation can say so. A value is
-// never changed once stored; the loop that writes it stores a replacement.
+// attempt: the sources it currently cannot have. Every Generation published while
+// one is current shares a pointer to it, so a page serving a retained generation
+// can say so. A value is never changed once stored; the loop that writes it
+// stores a replacement.
 type liveAttempt struct {
 	blocked []BlockedSource
 	root    *RootNotice
@@ -487,8 +488,9 @@ func (g *Generation) Transclusion(canonicalPath string) (string, bool) {
 type Store struct {
 	ptr atomic.Pointer[Generation]
 
-	// fresh is the live account of the latest build attempt. It carries no build facts — those belong to a generation. The reconciliation
-	// loop is its only writer.
+	// fresh is the live account of the latest build attempt. It carries no build
+	// facts, which belong to a generation. The reconciliation loop is its only
+	// writer.
 	fresh atomic.Pointer[liveAttempt]
 
 	// figureApprovals is how a page asks whether a figure's bytes are
@@ -807,7 +809,8 @@ func (s *Store) publishOnceDegraded(candidate *Generation, scan vault.Scan, bloc
 // noteIncomplete records one incomplete rebuild attempt and schedules the next
 // expensive retry. A failure over a file domain that changed since the last
 // attempt restarts the schedule: the world moved, so this is a new failure. The
-// blocked sources go to the live record, which is how a page serving the retained generation can say the folder has moved on.
+// blocked sources go to the live record, which is how a page serving the retained
+// generation can say the folder has moved on.
 func (s *Store) noteIncomplete(scan vault.Scan, blocked []BlockedSource) {
 	if !s.incompleteScan.SameFiles(scan) {
 		s.consecutiveIncomplete = 0
