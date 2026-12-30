@@ -65,13 +65,13 @@ func TestHealthIslands(t *testing.T) {
 		"System/templates/Card.md": "",
 		"Maps/Listed.md":           "",
 	}
-	for _, kind := range []string{"study-path", "moc", "topic-map", "MOC"} {
-		files["Maps/a "+kind+".md"] = "---\ntype: \"" + kind + "\"\n---\n- [[Listed]]\n"
+	for name, kind := range map[string]string{"a path": "study-path", "a moc": "moc", "a topic map": "topic-map", "a type in capitals": "MOC"} {
+		files["Maps/"+name+".md"] = "---\ntype: \"" + kind + "\"\n---\n- [[Listed]]\n"
 	}
 	want := []HealthIslandGroup{
 		{Dir: "Sources", Notes: []nav.NoteRef{ref("第9課", "Sources/第9課.md"), ref("第10課", "Sources/第10課.md")}},
 		{Dir: "", Notes: []nav.NoteRef{ref("Root", "root.md")}},
-		{Dir: "Maps", Notes: []nav.NoteRef{ref("a MOC", "Maps/a MOC.md")}},
+		{Dir: "Maps", Notes: []nav.NoteRef{ref("a type in capitals", "Maps/a type in capitals.md")}},
 		{Dir: "Writing", Notes: []nav.NoteRef{ref("essay", "Writing/essay.md")}},
 	}
 	if diff := cmp.Diff(want, open(t, files, shared(t)).Current().Health().Islands); diff != "" {

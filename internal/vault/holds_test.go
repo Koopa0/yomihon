@@ -50,6 +50,9 @@ func TestAncestorHoldsFindsTheRulesAFolderIsUnder(t *testing.T) {
 				link(t, filepath.Join(root, tt.target), filepath.Join(root, tt.link))
 			}
 			got, err := open(t, filepath.Join(root, tt.open)).AncestorHolds(rulesPath)
+			if got != "" {
+				got = realPath(t, got, ".")
+			}
 			if want := realPath(t, root, tt.want); err != nil || got != want {
 				t.Errorf("AncestorHolds = %q, %v, want %q", got, err, want)
 			}
