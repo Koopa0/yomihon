@@ -95,7 +95,7 @@ func TestASectionStandsInARowWithItsMarginAndNothingElseMoves(t *testing.T) {
 		`<div class="y-margin" lang="zh-Hant" data-section-margin>` +
 		`<button type="button" class="y-margin__act" data-section-mark data-section-anchor="first" aria-pressed="false" aria-label="標為疑問" data-text="標為疑問" disabled></button> ` +
 		`<time class="y-margin__date" data-section-date hidden datetime=""></time> ` +
-		`<a class="y-margin__act" href="/thought/Notes/Probe.md?section=first" aria-label="寫想法：First" data-text="寫想法"></a> ` +
+		`<a class="y-margin__act" href="/thought/Notes/Probe.md?section=first" aria-label="用範本寫一篇筆記：First" data-text="用範本寫一篇筆記"></a> ` +
 		`<p class="y-margin__bookmark" data-section-bookmark hidden data-text="你加書籤的地方"></p>` +
 		`<p class="y-reply y-margin__said" role="status" aria-live="polite" aria-atomic="true" data-section-said=""></p>` +
 		`</div></div><p>one</p>`
@@ -176,8 +176,8 @@ func TestEverySectionHasItsDoorNamedForIt(t *testing.T) {
 	plan := probePlan(wording.En)
 	got := inject(t, sectionBody, plan)
 	for _, want := range []string{
-		`<a class="y-margin__act" href="/thought/Notes/Probe.md?section=first" aria-label="Write a note: First" data-text="Write a note"></a>`,
-		`<a class="y-margin__act" href="/thought/Notes/Probe.md?section=second" aria-label="Write a note: Second" data-text="Write a note"></a>`,
+		`<a class="y-margin__act" href="/thought/Notes/Probe.md?section=first" aria-label="Start a note from a template: First" data-text="Start a note from a template"></a>`,
+		`<a class="y-margin__act" href="/thought/Notes/Probe.md?section=second" aria-label="Start a note from a template: Second" data-text="Start a note from a template"></a>`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the page does not carry the door %q", want)
@@ -204,8 +204,9 @@ func TestEverySectionHasItsDoorNamedForIt(t *testing.T) {
 // TestAClosedQuestionIsPrefacedByOneLineAndNothingAsksForAnAnswer holds the
 // prompt: one line directly above a question that starts closed, in the section
 // it is in, saying a guess is welcome before the answer opens and offering the
-// one link; nothing above an open question or another type; and nothing where
-// there is no place to write.
+// one control, which writes there where the page keeps the reader's marks and is
+// the link to the template where it does not; nothing above an open question or
+// another type; and nothing where there is no place to write.
 func TestAClosedQuestionIsPrefacedByOneLineAndNothingAsksForAnAnswer(t *testing.T) {
 	t.Parallel()
 
@@ -213,8 +214,8 @@ func TestAClosedQuestionIsPrefacedByOneLineAndNothingAsksForAnAnswer(t *testing.
 		lang wording.Lang
 		line string
 	}{
-		{wording.ZhHant, `<p class="y-predict" lang="zh-Hant">看答案前，可以先試著回答 <a href="/thought/Notes/Probe.md?section=first">寫成想法</a></p><details class="callout callout-note" data-callout="question"><summary`},
-		{wording.En, `<p class="y-predict" lang="en">You can try answering before you open the answer <a href="/thought/Notes/Probe.md?section=first">Write it as a thought</a></p><details class="callout callout-note" data-callout="question"><summary`},
+		{wording.ZhHant, `<p class="y-predict" lang="zh-Hant">看答案前，可以先試著回答 <a href="/thought/Notes/Probe.md?section=first">用範本寫一篇筆記</a></p><details class="callout callout-note" data-callout="question"><summary`},
+		{wording.En, `<p class="y-predict" lang="en">You can try answering before you open the answer <a href="/thought/Notes/Probe.md?section=first">Start a note from a template</a></p><details class="callout callout-note" data-callout="question"><summary`},
 	} {
 		got := inject(t, sectionBody, probePlan(tc.lang))
 		if strings.Count(got, `class="y-predict"`) != 1 {
@@ -231,8 +232,14 @@ func TestAClosedQuestionIsPrefacedByOneLineAndNothingAsksForAnAnswer(t *testing.
 		t.Errorf("a vault with no place to write draws the prompt anyway:\n%s", got)
 	}
 
+	plan.Own = true
+	const inPlace = `<p class="y-predict" lang="zh-Hant">看答案前，可以先試著回答 <button type="button" class="y-predict__act" lang="zh-Hant" data-section-thought data-section-anchor="first" aria-label="寫想法：First" disabled>寫想法</button></p><details`
+	if got := inject(t, sectionBody, plan); !strings.Contains(got, inPlace) || strings.Contains(got, "/thought/") {
+		t.Errorf("a page that keeps the reader's marks does not take the answer where it is asked, as %q:\n%s", inPlace, got)
+	}
+
 	lede := inject(t, `<details class="callout callout-note" data-callout="question"><summary class="callout-title">Q</summary></details><h3 id="first" data-level="2">First</h3>`, probePlan(wording.ZhHant))
-	if !strings.Contains(lede, `<a href="/thought/Notes/Probe.md">寫成想法</a>`) {
+	if !strings.Contains(lede, `<a href="/thought/Notes/Probe.md">用範本寫一篇筆記</a>`) {
 		t.Errorf("a question above every heading does not offer a thought about the note as a whole:\n%s", lede)
 	}
 }

@@ -82,9 +82,10 @@ type ThoughtLine struct {
 
 // drawn reports whether a section gets a margin of its own. Where the page
 // offers neither the mark nor the link, only a section that holds something the
-// reader left, or the place they left off at, has anything to show.
+// reader left, the place they left off at, or the line of the file it stands on,
+// which copying the path reads, has anything to carry.
 func (p *SectionPlan) drawn(id string, m *SectionMargin) bool {
-	return p.Marks || p.Door || len(m.Thoughts) > 0 || len(m.Notes) > 0 || (id != "" && id == p.place)
+	return p.Marks || p.Door || m.Line > 0 || len(m.Thoughts) > 0 || len(m.Notes) > 0 || (id != "" && id == p.place)
 }
 
 // bare reports whether the plan draws nothing at all, so the body can be handed
@@ -183,8 +184,8 @@ func (w *weave) start(ctx context.Context, token html.Token, raw []byte) bool {
 			}
 		}
 	}
-	if w.plan.Door && closedQuestion(&token) {
-		w.draw(ctx, predictPrompt(thoughtHref(w.plan.RelPath, trimID(w.section, w.plan.IDPrefix)), w.plan.Lang))
+	if (w.plan.Door || w.plan.Own) && closedQuestion(&token) {
+		w.draw(ctx, predictPrompt(trimID(w.section, w.plan.IDPrefix), w.plan.Sections[w.section].Text, w.plan))
 	}
 	return false
 }

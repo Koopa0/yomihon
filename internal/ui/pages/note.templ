@@ -145,6 +145,8 @@ type NoteView struct {
 	// reader has said so.
 	FinishedAddress string
 	Finished        bool
+	// ThoughtDoor is whether a note of the reader's own can be started from the
+	// vault's template for one.
 	ThoughtDoor bool
 	// MarksOn is whether the page draws the reader's own marks: a note that
 	// stands alone on its page, where the marks can be read.
@@ -235,7 +237,7 @@ templ noteArticle(v NoteView, lang wording.Lang) {
 				@templ.Raw(v.BodyHTML)
 			}
 		</div>
-		if v.MarksOn && v.MarkRoutes != "" {
+		if v.keepsMarks() {
 			@marksTools(v.Copyable, lang)
 		}
 		@relatedAids(v, lang)
@@ -484,7 +486,7 @@ templ finishControl(v NoteView, lang wording.Lang) {
 // never the file's change time, which a checkout stamps on every file at once. A
 // note that wrote none shows no day.
 templ colophonFoot(v NoteView, lang wording.Lang) {
-	if v.factRows() || v.ObsidianHref != "" || v.ThoughtDoor {
+	if v.factRows() || v.ObsidianHref != "" || v.ThoughtDoor || v.keepsMarks() {
 		<div class="y-colophon__foot">
 			if v.factRows() {
 				<dl class="y-colophon__facts">
@@ -516,7 +518,7 @@ templ colophonFoot(v NoteView, lang wording.Lang) {
 					}
 				</dl>
 			}
-			if v.ObsidianHref != "" || v.ThoughtDoor {
+			if v.ObsidianHref != "" || v.ThoughtDoor || v.keepsMarks() {
 				<p class="y-colophon__doors">
 					@obsidianDoor(v, lang)
 					@thoughtDoor(v, lang)
@@ -561,10 +563,14 @@ templ obsidianDoor(v NoteView, lang wording.Lang) {
 }
 
 // thoughtDoor is the page-level way to leave a thought about the note as a
-// whole. It stands beside the Obsidian door, in the same quiet style, so it reads
-// as something the reader can do with the note rather than as a stray line of the
-// article. A section has its own beside its heading.
+// whole, on the page where it keeps the reader's marks, and the way to a note of
+// their own in the vault. They stand beside the Obsidian door, in the same quiet
+// style, so they read as something the reader can do with the note rather than as
+// a stray line of the article. A section has its own beside its heading.
 templ thoughtDoor(v NoteView, lang wording.Lang) {
+	if v.keepsMarks() {
+		@writeThought("y-colophon__door", "", v.Title, lang)
+	}
 	if v.ThoughtDoor {
 		<a class="y-colophon__door" lang={ lang.Tag() } href={ templ.URL(thoughtHref(v.RelPath, "")) } aria-label={ fmt.Sprintf(wording.ThoughtSectionFmt.In(lang), v.Title) }>{ wording.ThoughtDoor.In(lang) }</a>
 	}

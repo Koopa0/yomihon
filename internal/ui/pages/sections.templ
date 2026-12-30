@@ -82,8 +82,32 @@ templ thoughtLine(t *ThoughtLine, lang wording.Lang) {
 
 // predictPrompt is said directly above a question that starts closed. It names
 // when a guess is honest — before the answer is open — and offers the one way to
-// write it down. It asks for nothing: the line is there whether or not the
-// reader answers, and reading on is the same as ever.
-templ predictPrompt(href string, lang wording.Lang) {
-	<p class="y-predict" lang={ lang.Tag() }>{ wording.PredictHint.In(lang) } <a href={ templ.URL(href) }>{ wording.PredictThought.In(lang) }</a></p>
+// write it down, about the section the question is in, whose anchor and heading
+// it is given. It asks for nothing: the line is there whether or not the reader
+// answers, and reading on is the same as ever.
+templ predictPrompt(anchor, heading string, p *SectionPlan) {
+	<p class="y-predict" lang={ p.Lang.Tag() }>
+		{ wording.PredictHint.In(p.Lang) }
+		if p.Own {
+			@writeThought("y-predict__act", anchor, heading, p.Lang)
+		} else {
+			<a href={ templ.URL(thoughtHref(p.RelPath, anchor)) }>{ wording.ThoughtDoor.In(p.Lang) }</a>
+		}
+	</p>
+}
+
+// writeThought opens a field where it stands for a thought about one place: a
+// section, or the note itself where the anchor is empty.
+templ writeThought(class, anchor, name string, lang wording.Lang) {
+	<button
+		type="button"
+		class={ class }
+		lang={ lang.Tag() }
+		data-section-thought
+		data-section-anchor={ anchor }
+		if name != "" {
+			aria-label={ fmt.Sprintf(wording.MarksWriteThoughtFmt.In(lang), name) }
+		}
+		disabled
+	>{ wording.MarksWriteThought.In(lang) }</button>
 }

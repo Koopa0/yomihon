@@ -91,7 +91,9 @@ func TestEveryNoteOffersItsPathAndLines(t *testing.T) {
 	for _, m := range sectionLine.FindAllStringSubmatch(page, -1) {
 		got[m[2]] = m[1]
 	}
-	want := map[string]string{"two": "6", "two-2": "14", "in-a-callout": "", "after": "19"}
+	// The heading in the callout names no line, and a section with nothing to
+	// carry is not drawn as one.
+	want := map[string]string{"two": "6", "two-2": "14", "after": "19"}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("the lines the sections name (-want +got):\n%s", diff)
 	}

@@ -406,11 +406,12 @@ try {
   // A note that stands alone can also keep the reader's own marks, and a column
   // keeps none: the page of the note adds the attributes the script reads them
   // by, the toolbar and the line they are changed in, and a button that writes a
-  // thought in the margin where a column offers the link that opens a draft. It
-  // also ends on the control that says the note is finished, which a page of two
-  // notes has no single one for. A column says beside a section's button what the
-  // note's page draws there. That is all it adds, and it is taken out of both
-  // before they are compared.
+  // thought in the margin, above a closed question and at the foot, where a
+  // column offers the link that starts a note from a template. It also ends on
+  // the control that says the note is finished, which a page of two notes has no
+  // single one for. A column says beside a section's button what the note's page
+  // draws there. That is all it adds, and it is taken out of both before they are
+  // compared.
   const withoutOwnMarks = (html) => html
     .replace(/ data-marks-cite="[^"]*"/, '')
     .replace(/ data-marks-endpoint="[^"]*" data-marks-path="[^"]*" data-marks-strings="[^"]*"/, '')
@@ -418,6 +419,8 @@ try {
     .replace(/<button type="button" class="y-margin__act" data-section-thought [^>]*><\/button>/g, '')
     .replace(/<a class="y-margin__act" href="\/thought\/[^"]*" aria-label="[^"]*" data-text="[^"]*"><\/a>/g, '')
     .replace(/<div class="y-finish" [^>]*>[\s\S]*?<\/button>[\s\S]*?<\/div>/, '')
+    .replace(/(<p class="y-predict"[^>]*>[^<]*)<(a|button) [^>]*>[^<]*<\/\2>/g, '$1')
+    .replace(/<button type="button" class="y-colophon__door" [^>]*data-section-thought[^>]*>[^<]*<\/button>/g, '')
     .replace(/<time class="y-margin__date" data-section-date[^>]*><\/time>/g, '')
     .replace(/<p class="y-reply y-margin__said"[^>]*>\s*<\/p>/g, '')
     .replace(/\s+</g, ' <');

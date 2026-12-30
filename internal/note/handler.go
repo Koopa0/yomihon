@@ -485,7 +485,7 @@ func (h *Handler) reading(
 	if marked && kept.RelPath == n.RelPath {
 		heldHere = &kept
 	}
-	door := snap.NavigationRoles().AnswerType() != "" && thoughtSourceAvailable(snap, rel)
+	door := offersTemplate(authority, snap, rel)
 	var titleThoughts []pages.ThoughtLine
 	var placeNotes map[string][]string
 	// A note that stands alone on its page draws the reader's marks.

@@ -26,7 +26,7 @@ func (h *Handler) thought(w http.ResponseWriter, r *http.Request) {
 	rel := vault.NormalizeNFC(r.PathValue("path"))
 	role := snap.NavigationRoles().AnswerType()
 	n, ok := readableNote(snap, rel)
-	if !ok || role == "" || !thoughtSourceAvailable(snap, rel) {
+	if !ok || !offersTemplate(authority, snap, rel) {
 		h.showNotFound(w, r, rel, authority, snap)
 		return
 	}
@@ -90,6 +90,13 @@ func obsidianNewHref(source *vault.Reader, name, content string) string {
 		return ""
 	}
 	return pages.ObsidianNewHref(source.Name(), name, content)
+}
+
+// offersTemplate reports whether a note of the reader's own can be started from
+// a template that cites rel. The template is the fields a rules file asks of such
+// a note, which a folder with no rules file does not have.
+func offersTemplate(authority schema.Authority, snap *snapshot.Generation, rel string) bool {
+	return authority.Governed() && snap.NavigationRoles().AnswerType() != "" && thoughtSourceAvailable(snap, rel)
 }
 
 // thoughtSourceAvailable requires the generated citation to name this file.

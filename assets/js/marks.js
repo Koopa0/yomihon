@@ -759,7 +759,7 @@ export function initMarks() {
     }
   }
 
-  async function openOne(id, { anchor = '' } = {}) {
+  async function openOne(id, { anchor = '', from = null } = {}) {
     if (field) {
       await finish(field);
       if (field) return;
@@ -770,6 +770,7 @@ export function initMarks() {
     const parts = buildField(section);
     const session = {
       id,
+      from,
       anchor: id ? mark.anchor : anchor,
       parts,
       edit: { id: newId(), seq: 0 },
@@ -788,7 +789,16 @@ export function initMarks() {
     };
     if (id) parts.element.dataset.mfield = id;
     parts.text.value = mark?.body ?? '';
-    const slot = id ? slotOf(mark) : sectionSlot(anchor);
+    // Above a closed question the field opens there in the text, where the reader
+    // is, and the thought it keeps stands beside the heading of the section.
+    const prompt = from?.closest('.y-predict');
+    let slot;
+    if (prompt) {
+      slot = { parent: prompt.parentNode, before: prompt.nextSibling };
+      parts.element.dataset.docked = '';
+    } else {
+      slot = id ? slotOf(mark) : sectionSlot(anchor);
+    }
     if (session.note) session.note.hidden = true;
     slot.parent.insertBefore(parts.element, slot.before);
     field = session;
@@ -1008,12 +1018,23 @@ export function initMarks() {
     closeNow(session);
     const { id, before } = session;
     const now = asOf(id);
-    if (now.deleted) return;
+    if (now.deleted) {
+      leaveField(session);
+      return;
+    }
     if (!same(now, before)) {
       const emptied = now.kind === 'highlight';
       did({ id, what: emptied ? strings.whatToHighlight : strings.whatWords, said: emptied ? strings.nowHighlight : strings.kept, before });
     }
-    focusMark(id);
+    leaveField(session);
+  }
+
+  // leaveField puts the keyboard on what was written, or back on the control the
+  // field was opened from where nothing was or where the reader is still at a
+  // question that the thought does not stand beside.
+  function leaveField({ id, from }) {
+    if (!asOf(id).deleted && !from?.closest('.y-predict')) focusMark(id);
+    else if (document.activeElement === document.body) from?.focus({ preventScroll: true });
   }
 
   // abandon throws away what was written since the field opened, and says so with
@@ -1041,7 +1062,7 @@ export function initMarks() {
     } else {
       status.say(strings.cancelled);
     }
-    if (id && !asOf(id).deleted) focusMark(id);
+    leaveField(session);
   }
 
   // What is typed and not yet sent goes when the page is hidden or left.
@@ -1189,9 +1210,9 @@ export function initMarks() {
 
   // --- the section's own thought ------------------------------------------
 
-  for (const control of prose.querySelectorAll('[data-section-thought]')) {
+  for (const control of article.querySelectorAll('[data-section-thought]')) {
     control.disabled = false;
-    control.addEventListener('click', () => openField(null, { anchor: control.dataset.sectionAnchor }));
+    control.addEventListener('click', () => openField(null, { anchor: control.dataset.sectionAnchor, from: control }));
   }
 
   // --- keys ---------------------------------------------------------------

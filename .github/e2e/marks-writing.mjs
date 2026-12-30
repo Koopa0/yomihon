@@ -5,12 +5,16 @@
 // Env: YOMIHON_BASE.
 import { choose, defineProbe, drawn } from './support/marks-probe.mjs';
 
-const SITES = ['the-words-are-drawn-once', 'a-highlight-becomes-a-question', 'a-failure-says-what-failed', 'the-hidden-line-goes', 'a-drag-starts-on-the-first-letter', 'the-actions-stand-in-one-row'];
+const SITES = ['the-words-are-drawn-once', 'a-highlight-becomes-a-question', 'a-failure-says-what-failed', 'the-hidden-line-goes', 'a-drag-starts-on-the-first-letter', 'the-actions-stand-in-one-row', 'an-answer-is-written-at-its-question', 'the-foot-writes-about-the-note'];
+const ASKS = '/notes/Notes/Reading%20flow.md';
 const probe = defineProbe('marks-writing', SITES, {});
 const { fire, runs } = probe;
 
 const field = (page) => page.locator('.y-mfield textarea');
 const line = (page) => page.locator('[data-marks-status]').innerText().then((text) => text.replace(/\s+/g, ' ').trim());
+
+// standsAt is whether the thought with these words is drawn as one about a place.
+const standsAt = (page, anchor, words) => page.evaluate(([anchor, words]) => [...document.querySelectorAll('.y-mnote[data-section]')].some((note) => note.dataset.anchor === anchor && (note.querySelector('.y-mnote__words')?.dataset.text ?? '').includes(words)), [anchor, words]);
 
 async function highlight(page, words) {
   await choose(page, words);
@@ -120,6 +124,50 @@ await probe.run(async ({ open }) => {
       if (state === 'open') await note.locator('.y-mnote__more > summary').click();
       const at = await heights();
       if (at.length < 3 || Math.max(...at) - Math.min(...at) > 2) fire('the-actions-stand-in-one-row', `with the rest ${state} the labels of a note's actions stand at ${at.join(', ')}px, want one row`);
+    }
+    await close();
+  }
+
+  if (runs('an-answer-is-written-at-its-question')) {
+    const { page, close } = await open({ path: ASKS });
+    const control = page.locator('.y-predict [data-section-thought]').first();
+    if ((await control.count()) === 0) {
+      fire('an-answer-is-written-at-its-question', 'the line above a closed question offers no field to answer in');
+    } else {
+      await control.click();
+      await field(page).waitFor({ timeout: 3000 });
+      const under = await page.evaluate(() => {
+        const prompt = document.querySelector('.y-predict').getBoundingClientRect();
+        const question = document.querySelector('.y-predict ~ details').getBoundingClientRect();
+        const box = document.querySelector('.y-mfield').getBoundingClientRect();
+        return box.top >= prompt.bottom && box.bottom <= question.top && box.left < prompt.right;
+      });
+      if (!under) fire('an-answer-is-written-at-its-question', 'the field does not open between the line and the question');
+      await page.keyboard.type('my guess');
+      await page.keyboard.press('Meta+Enter');
+      await field(page).waitFor({ state: 'detached', timeout: 3000 });
+      if (!(await control.evaluate((button) => document.activeElement === button))) fire('an-answer-is-written-at-its-question', 'the keyboard does not go back to the question that was answered');
+      const anchor = await control.getAttribute('data-section-anchor');
+      const kept = (await drawn(page)).filter((mark) => mark.note?.words === 'my guess');
+      if (kept.length !== 1) fire('an-answer-is-written-at-its-question', `the answer is drawn ${kept.length} times, want once`);
+      if (!(await standsAt(page, anchor, 'my guess'))) fire('an-answer-is-written-at-its-question', 'the answer does not stand with the section the question is in');
+    }
+    await close();
+  }
+
+  if (runs('the-foot-writes-about-the-note')) {
+    const { page, close } = await open({ path: ASKS });
+    const control = page.locator('.y-colophon [data-section-thought]');
+    if ((await control.count()) !== 1) {
+      fire('the-foot-writes-about-the-note', 'the foot of the note offers no field to write in');
+    } else {
+      await control.click();
+      await field(page).waitFor({ timeout: 3000 });
+      if (!(await field(page).evaluate((text) => { const box = text.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight; }))) fire('the-foot-writes-about-the-note', 'the field opens where the reader cannot see it');
+      await page.keyboard.type('about all of it');
+      await page.keyboard.press('Meta+Enter');
+      await field(page).waitFor({ state: 'detached', timeout: 3000 });
+      if (!(await standsAt(page, '', 'about all of it'))) fire('the-foot-writes-about-the-note', 'the thought is not drawn as one about the note');
     }
     await close();
   }

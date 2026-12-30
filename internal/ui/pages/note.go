@@ -104,8 +104,11 @@ func (v *NoteView) factRows() bool {
 // another note, or a foot with a fact or a door in it. Every note read from the
 // vault has a path, so only a page made with nothing to say draws none.
 func (v *NoteView) colophonShown() bool {
-	return v.hasSteps() || v.factRows() || v.ObsidianHref != "" || v.ThoughtDoor
+	return v.hasSteps() || v.factRows() || v.ObsidianHref != "" || v.ThoughtDoor || v.keepsMarks()
 }
+
+// keepsMarks reports whether the reader marks and writes on this page itself.
+func (v *NoteView) keepsMarks() bool { return v.MarksOn && v.MarkRoutes != "" }
 
 // stepRel is a step's relation to this note, written only where the link is a
 // step in the order: the ways off a side branch lead somewhere that is neither

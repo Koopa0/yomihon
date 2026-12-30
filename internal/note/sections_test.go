@@ -137,8 +137,8 @@ func TestAReaderWhoLeftAQuestionFindsTheSectionAndTheirThoughtTheNextDay(t *test
 		// The thought written about this section: its first sentence, not the
 		// line the draft opened with, and the day it was begun.
 		`<span class="y-margin__tag" lang="zh-Hant" data-text="想法"></span> <time datetime="2026-10-31"></time> <a class="y-margin__opening" href="/notes/Thought%20on%20first.md" aria-label="I thought cancel() already stopped it." data-text="I thought cancel() already stopped it."></a>`,
-		// The prompt above the question, and the link that would write one.
-		`看答案前，可以先試著回答 <a href="/thought/Source.md?section=first">寫成想法</a></p><details class="callout callout-note" data-callout="question">`,
+		// The prompt above the question, and the control that writes one there.
+		`看答案前，可以先試著回答 <button type="button" class="y-predict__act" lang="zh-Hant" data-section-thought data-section-anchor="first" aria-label="寫想法：First" disabled>寫想法</button></p><details class="callout callout-note" data-callout="question">`,
 	} {
 		if !strings.Contains(section, want) {
 			t.Errorf("the first section does not carry %q\n%s", want, section)

@@ -14,7 +14,6 @@ import (
 
 	"github.com/koopa0/yomihon/internal/note"
 	"github.com/koopa0/yomihon/internal/schema"
-	"github.com/koopa0/yomihon/internal/wording"
 )
 
 func TestThoughtRouteOffersOrdinaryDocumentsAndLessonsTheSameDoor(t *testing.T) {
@@ -120,10 +119,10 @@ func TestThoughtRoutePageLeadsWithIntent(t *testing.T) {
 	mux.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/thought/Source.md", http.NoBody))
 	page := recorder.Body.String()
 	last := -1
-	for _, part := range []string{"<h1", `href="/notes/Source.md`, wording.ThoughtExternal.In(wording.ZhHant), "<pre", "y-thought__actions"} {
+	for _, part := range []string{"<h1", `href="/notes/Source.md`, "<pre", "y-thought__actions"} {
 		at := strings.Index(page, part)
 		if at < 0 || at < last {
-			t.Fatalf("%q is missing or out of order (at %d, after %d); the order is title, source, sentence, template, actions", part, at, last)
+			t.Fatalf("%q is missing or out of order (at %d, after %d); the order is title, source, template, actions", part, at, last)
 		}
 		last = at
 	}
@@ -238,4 +237,22 @@ func thoughtTemplate(t *testing.T, body string) string {
 		t.Fatal("thought code block is not closed")
 	}
 	return html.UnescapeString(content)
+}
+
+// TestAFolderWithNoRulesFileOffersNoTemplate holds the folder a newcomer opens:
+// the template is the fields a rules file asks of a note, so a folder with none
+// links to no template and answers no address for one.
+func TestAFolderWithNoRulesFileOffersNoTemplate(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "Source.md"), []byte("# Source\n\n## Part\n\nWords.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv := newServerWithGovernance(t, root, nil, schema.Ungoverned())
+	if code, body := get(t, srv.Client(), srv.URL+"/notes/Source.md"); code != http.StatusOK || strings.Contains(body, "/thought/") {
+		t.Errorf("the note answers %d and links to a template: %t", code, strings.Contains(body, "/thought/"))
+	}
+	if code, _ := get(t, srv.Client(), srv.URL+"/thought/Source.md"); code != http.StatusNotFound {
+		t.Errorf("the template of a folder with no rules file answers %d, want 404", code)
+	}
 }

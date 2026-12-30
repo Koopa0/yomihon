@@ -3439,7 +3439,8 @@ button.y-freshness__action {
 
 /* A button that cannot keep a mark yet, because the document has no script to
    keep it with, is not drawn unless it already shows one. */
-:root:not([data-js]) .y-margin .y-margin__act[data-section-mark]:not([aria-pressed='true']) {
+:root:not([data-js]) .y-margin .y-margin__act[data-section-mark]:not([aria-pressed='true']),
+:root:not([data-js]) [data-section-thought] {
   display: none;
 }
 
@@ -3512,7 +3513,7 @@ button.y-freshness__action {
 }
 
 /* The line above a question that starts closed. It is small print among the
-   prose, says when a guess is honest and offers one link; it asks nothing. */
+   prose, says when a guess is honest and offers one control; it asks nothing. */
 .y-predict {
   color: var(--fg-muted);
   font-family: var(--font-sans);
@@ -3521,9 +3522,19 @@ button.y-freshness__action {
   margin: var(--sp-block) 0 0;
 }
 
-.y-predict a {
+.y-predict :is(a, button) {
   color: var(--link);
+  text-decoration: underline;
   text-underline-offset: 0.24em;
+}
+
+.y-predict__act,
+button.y-colophon__door {
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
 }
 
 .y-predict + .callout {

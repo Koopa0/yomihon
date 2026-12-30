@@ -24,8 +24,8 @@ func TestThoughtDoorsStayInsideTheirPlaces(t *testing.T) {
 		lang wording.Lang
 		door string
 	}{
-		{wording.ZhHant, `<a class="y-colophon__door" lang="zh-Hant" href="/thought/Notes/Probe.md" aria-label="寫想法：Probe">寫想法</a>`},
-		{wording.En, `<a class="y-colophon__door" lang="en" href="/thought/Notes/Probe.md" aria-label="Write a note: Probe">Write a note</a>`},
+		{wording.ZhHant, `<a class="y-colophon__door" lang="zh-Hant" href="/thought/Notes/Probe.md" aria-label="用範本寫一篇筆記：Probe">用範本寫一篇筆記</a>`},
+		{wording.En, `<a class="y-colophon__door" lang="en" href="/thought/Notes/Probe.md" aria-label="Start a note from a template: Probe">Start a note from a template</a>`},
 	} {
 		t.Run(tc.lang.Tag(), func(t *testing.T) {
 			t.Parallel()
@@ -83,5 +83,27 @@ func TestThoughtDoorsStayInsideTheirPlaces(t *testing.T) {
 				t.Errorf("the page door %q is at %d, not in the colophon after the facts that begin at %d", tc.door, at, facts)
 			}
 		})
+	}
+}
+
+// TestTheFootOfANoteWritesAThoughtInPlace holds the page-level control where the
+// page keeps the reader's marks: it opens the field a section's does, for the
+// note as a whole, whether or not the vault has a template to start a note from.
+func TestTheFootOfANoteWritesAThoughtInPlace(t *testing.T) {
+	t.Parallel()
+	const control = `<button type="button" class="y-colophon__door" lang="zh-Hant" data-section-thought data-section-anchor="" aria-label="寫想法：Probe" disabled>寫想法</button>`
+	for _, template := range []bool{false, true} {
+		view := NoteView{Title: "Probe", RelPath: "Notes/Probe.md", BodyHTML: "<p>body</p>", MarksOn: true, MarkRoutes: "/mark", ThoughtDoor: template}
+		foot := renderedHTML(t, colophonFoot(view, wording.ZhHant))
+		if !strings.Contains(foot, control) {
+			t.Errorf("template %t: the foot does not carry %q:\n%s", template, control, foot)
+		}
+		if got := strings.Contains(foot, "/thought/"); got != template {
+			t.Errorf("template %t: the foot links to one: %t", template, got)
+		}
+	}
+	unkept := renderedHTML(t, colophonFoot(NoteView{Title: "Probe", RelPath: "Notes/Probe.md", BodyHTML: "<p>body</p>", MarksOn: true}, wording.ZhHant))
+	if strings.Contains(unkept, "data-section-thought") {
+		t.Errorf("a page with nowhere to keep a mark draws a button that cannot answer:\n%s", unkept)
 	}
 }

@@ -32,9 +32,9 @@ var (
 	MarksComposing = both("還在選字：先按 Enter 選定，再按 ⌘↵", "Still choosing characters: press Enter to confirm, then ⌘↵")
 	// MarksEditing labels the field above the words while it is open.
 	MarksEditing = both("編輯中", "Editing")
-	// MarksSectionNeedsWords is said when a thought on a whole section is
-	// emptied: a section has no passage to fall back to.
-	MarksSectionNeedsWords = both("整節的想法要有字，留著原來的", "A thought on a section needs words; the earlier words are kept")
+	// MarksSectionNeedsWords is said when a thought on a whole section, a drill
+	// or the note is emptied: there is no passage to fall back to.
+	MarksSectionNeedsWords = both("想法要有字，留著原來的", "A thought needs words; the earlier words are kept")
 )
 
 // The lines a change answers with, said where the reader's eyes are.
@@ -111,8 +111,8 @@ var (
 // The actions on one mark.
 var (
 	MarksWriteThought = both("寫想法", "Write a thought")
-	// MarksWriteThoughtFmt names the control beside a section, which begins with
-	// the words it shows.
+	// MarksWriteThoughtFmt names that control for one place, a section or the
+	// note, and begins with the words it shows.
 	MarksWriteThoughtFmt = both("寫想法：%s", "Write a thought: %s")
 	MarksEdit            = both("編輯", "Edit")
 	MarksResolve         = both("標為已解決", "Mark as resolved")

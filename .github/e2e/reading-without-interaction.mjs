@@ -189,7 +189,7 @@ const crowding = () => {
   const texts = [...document.querySelectorAll('.y-prose > p, .y-prose > ul, .y-prose > ol, .y-prose pre, .y-prose .y-sect > :first-child, .y-title')]
     .filter((element) => !element.closest('.y-margin'));
   const found = [];
-  for (const control of document.querySelectorAll('.y-margin__act, .y-margin__mine, .y-predict a')) {
+  for (const control of document.querySelectorAll('.y-margin__act, .y-margin__mine, .y-predict :is(a, button)')) {
     const box = control.getBoundingClientRect();
     if (box.width === 0 || box.height === 0) continue;
     for (const text of texts) {
