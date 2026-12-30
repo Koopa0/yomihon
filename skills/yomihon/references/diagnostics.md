@@ -188,7 +188,7 @@ that same note is judged here as usual.
 | `rule_id` | What it means |
 |---|---|
 | `link.broken` | the target matches no filename, path or alias anywhere. Drops to `info` under a planned gap |
-| `link.title_not_alias` | the target is some note's title, the first heading of its body, and titles are not keys. The message names the note you meant |
+| `link.title_not_alias` | the target is some note's title, the first heading of its body or else its frontmatter's `title`, and titles are not keys. The message names the note you meant |
 | `link.section_missing` | the note resolved; no heading answers the text after `#`. `resolved_to` says which note |
 | `link.block_missing` | the note resolved; no line carries the `^address` |
 | `link.broken.image` | a picture the page would show from the vault names no file there: a Markdown image `![](path)`, resolved from the note's own folder, or an `![[file]]` embed of a picture or PDF. `target` is the path or name the page reports. A missing `![[file]]` is reported here and never as `link.broken` |

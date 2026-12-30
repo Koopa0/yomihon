@@ -34,9 +34,9 @@ type note struct {
 	// renderer to read. Frontmatter-only lint does not retain or inspect it.
 	body string
 
-	// title is the words of the body's first level-1 heading, which is the
-	// note's title; empty where the note has no such heading or its body was
-	// not read. A note writes no title in its frontmatter.
+	// title is the title the page shows, the body's first level-1 heading or
+	// else the frontmatter's own; empty where the author wrote neither or the
+	// body was not read.
 	title   string
 	aliases []string
 	// noteType is the type the frontmatter writes, composed the way the
@@ -130,9 +130,7 @@ func readNote(rel string, data []byte, marks *plannedMarks) note {
 	if marks != nil {
 		body := parsed.Body
 		n.body = body
-		if heading, ok := graph.FirstH1(body); ok {
-			n.title = heading
-		}
+		n.title, _ = graph.WrittenTitle(parsed)
 		facts := inspectBody(body, marks.heading)
 		n.wikilinks = extractWikilinksFrom(body, parsed.BodyLine, &facts)
 		n.pathRefs, n.images, n.unusedDefinitions = extractReferencesFrom(body, parsed.BodyLine, facts.comments)

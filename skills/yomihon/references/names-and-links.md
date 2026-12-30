@@ -39,7 +39,8 @@ Two consequences are easy to miss. Because the fold happens before the
 comparison, two files whose names differ only in case collide with each other
 on any filesystem, not only on a case-insensitive one. And nearly every note in
 this example vault is titled exactly what it is filed under, which is why
-nothing above shows the title trap. A note's title is its first `#` heading, so
+nothing above shows the title trap. A note's title is its first `#` heading,
+else the `title` in its frontmatter, else its file name, so
 link `Maps/Japanese here.md` by its heading, `[[日文閱讀]]`, and you get
 `link.title_not_alias`, a finding that names the note you meant and offers the
 two repairs.
@@ -64,7 +65,8 @@ convert backslashes or fold fullwidth letters. A title remains outside link
 resolution. A suffix is a lookup fallback, not a new alias or collision key.
 
 `yomihon exists` keeps its wider metadata answers: filename, title (the first
-`#` heading, never the file name standing in for one) and aliases. A slash
+`#` heading, else the `title` in the frontmatter, never the file name standing in
+for one) and aliases. A slash
 query also uses the shared location resolver;
 a readable public note with no existing exact field row gets `field: "path"`,
 with both `path` and `value` holding its canonical full captured path. An

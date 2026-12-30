@@ -231,8 +231,8 @@ rules file's `thought` role that declares `draft: true` (`"kind":"thought"`). A 
 carries `path`, `anchor`, `anchor_text`, `title`, `wikilink` and `create_time`;
 a thought carries `path`, `title`, `wikilink` and `create_date`. A field with no
 value is left out, except a lost location's `anchor`. A `title` is the note's
-first `#` heading and is left out when it has none; the file name never stands
-in. A thought's `create_date` is the day its own `created` field declares, and
+first `#` heading, else its frontmatter's `title`, and is left out when it wrote
+neither; the file name never stands in. A thought's `create_date` is the day its own `created` field declares, and
 that day is what orders thoughts among the marks: a thought that declares none
 is listed after every dated item. `wikilink` is written with its brackets, the
 form a `based_on` takes, and is left out wherever it could point somewhere
@@ -322,9 +322,8 @@ rules file you have not seen, because each makes a legal-looking note wrong:
 - a note outside the folders the rules file calls checked is read and linked and
   searched, but is not judged, so silence over it is not a verdict.
 
-A note writes no title and no domain. Its title is its first `#` heading, or
-its file name when it has none (a `title` left in the frontmatter is used before
-the file name, and still reported). Its domain is the folder it sits in below a
+A note writes no title and no domain. Its title is its first `#` heading,
+else a `title` its frontmatter writes all the same, else its file name. Its domain is the folder it sits in below a
 root `[folders] domain_from` names, and a note directly under a root has none,
 with nothing reported about it. Writing `title` or `domain` is
 `schema.unknown_key`.
@@ -346,7 +345,7 @@ to a note you are writing, and what happens when one is missing.
 |---|---|
 | Exact lookup | four forms of the note's location — filename stem, filename, vault-relative path stem, that path — plus any `aliases` |
 | Slash target with no exact claimant | complete path suffix at a `/` boundary, such as `[[Atlas/README]]` for `Notes/Projects/Atlas/README.md`; one candidate links, several stay ambiguous |
-| Never resolves against | a note's title, which is its first `#` heading. A link written against a title finds nothing; `check` names it `link.title_not_alias` and tells you which note you meant |
+| Never resolves against | a note's title: its first `#` heading, else its frontmatter's `title`. A link written against a title finds nothing; `check` names it `link.title_not_alias` and tells you which note you meant |
 | Two files, one name | every `[[link]]` to it is ambiguous and yomihon refuses to guess: nothing links, a span lists the candidates. Original key collisions produce `collision.name`, but only for a name some `[[link]]` or `![[embed]]` is written against (files that share a name and are linked by path or not at all draw nothing); suffix lookup adds no collision keys. Two notes declaring one alias is `collision.alias` |
 | Normalisation | trimmed, NFC, compared without regard to case, so `[[L01]]` and `[[l01]]` are one key and two files differing only in case collide |
 

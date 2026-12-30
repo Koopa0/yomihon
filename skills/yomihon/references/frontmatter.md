@@ -65,9 +65,9 @@ level=WARN msg="rules file unavailable"
 A note writes no `title` and no `domain`; writing either is
 `schema.unknown_key`.
 
-- **The title** is the note's first `#` heading, or its file name without the
-  extension when it has none. A `title` left in the frontmatter is used before the
-  file name, and is still reported. A `#` line inside a code fence, a comment
+- **The title** is the note's first `#` heading, else the `title` its
+  frontmatter writes all the same, else its file name without the extension. A
+  `#` line inside a code fence, a comment
   (`%% … %%`, `<!-- … -->`) or a `$$` math block is not a heading.
 - **The domain** is the first folder below a root that `[folders] domain_from`
   names: `Concepts/go/Channel.md` is in `go` when `Concepts` is a root. A note

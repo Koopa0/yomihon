@@ -10,7 +10,7 @@ import (
 // The frontmatter fields yomihon defines for a note. The list is closed: an
 // author who follows yomihon's rules writes these and nothing else, and a key
 // outside it is reported. title and domain are not among them because they are
-// derived, the title from the note's first heading and the domain from the
+// derived, the title from the note's first heading or its file name and the domain from the
 // folder it sits in.
 const (
 	FieldType          = "type"

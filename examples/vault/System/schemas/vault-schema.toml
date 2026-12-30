@@ -4,9 +4,10 @@
 # every folder, type, field list and privacy boundary deliberately: each one is
 # a decision about your notes. yomihon reads this file and never writes it.
 #
-# A note writes no title and no domain. Its title is its first # heading, or
-# its file name when it has none; its domain is the folder it sits in below a
-# root named in folders.domain_from. A note says it is unfinished with
+# A note writes no title and no domain. Its title is its first # heading, else
+# a title its frontmatter writes all the same, which the check reports, else its
+# file name; its domain is the folder it sits in below a root named in
+# folders.domain_from. A note says it is unfinished with
 # draft: true, a field yomihon defines for every note, so no list below names
 # it. Nothing records a note's progress beyond that flag: a note another one
 # replaces is deleted, and its name goes into the replacement's aliases.
