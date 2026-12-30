@@ -69,15 +69,17 @@ func TestNoCommandShowsWithheldGround(t *testing.T) {
 		"Lab/pair.md":    front + "aliases: [shared]\n---\n",
 		"Notes/lone.md":  front + "aliases: [mine]\n---\n",
 		"Notes/title.md": "%%\n# Hush heading\n%%\n",
-		"Notes/cites.md": front + "based_on: [unit-slug]\n---\n[[pair]] [[lone]] [[Shared title]] [[Hush's title]] [[Planned there]] [x](../Private/unit.md#gone) [y](../Private/none.md)\n" +
+		"Notes/cites.md": front + "based_on: [unit-slug]\n---\n[[pair]] [[lone]] [[Shared title]] [[Hush's title]] [[Planned there]] [[Hush#Gone]] [x](../Private/unit.md#gone) [y](../Private/none.md)\n" +
 			"![](../Private/hush.png) ![[Private/none.png]] ![](/Priv%61te/none.png) `Private/none.md`\n",
 		"Notes/relay.md":  front + "---\n![[Hush]]\n\n[a](#absent) [b](#^absent)\n",
 		"Notes/relay2.md": front + "---\n![[relay]]\n\n[a](#absent)\n",
+		"Notes/twin.md":   "", "Lab/twin.md": "",
 		"Notes/idea.md":   "---\ntype: concept\nsource_locator: p\ncreated: 2026-01-01\n---\n",
 		"Private/pair.md": front + "aliases: [shared, mine]\n---\n# Shared title\n",
-		"Private/lone.md": "", "Private/deep/Hush.md": "---\ntype: hush\n---\n# Hush's title\n\n[[Hush missing]] [z](../../Notes/hush-missing.md) ![](hush-image.png) [[lone#Hush]]\n\n> [!note] **Hush**\n\n[hush]: u\n",
+		"Private/lone.md": "", "Private/deep/Hush.md": "---\ntype: hush\n---\n# Hush's title\n\n[[Hush missing]] [z](../../Notes/hush-missing.md) ![](hush-image.png) [[lone#Hush]] [[twin]]\n\n> [!note] **Hush**\n\n[hush]: u\n",
 		"Private/unit.md":  "---\ntype: lesson\nslug: unit-slug\n---\n",
 		"Private/map.md":   "---\ntype: moc\n---\n- [[idea]]\n\n## 缺口\n- Planned there\n",
+		"Private/kept.md":  "---\ntype: concept\n---\n",
 		"Private/hush.png": "",
 	}}.write(t)
 
