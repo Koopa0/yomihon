@@ -40,8 +40,8 @@ when nothing would have read it, and there is no harmless extra key.
 | `created` | the day the note was made, such as `2026-11-12`. It dates a report and orders the thoughts `marks` lists |
 | `slug` | a lesson's stable key. The type that holds the `lesson` role has to write it; the type's `slug_pattern`, if it states one, shapes it |
 | `level` | how much a lesson assumes. When `[enums] level` lists values, it is one of them |
-| `prerequisites` | allowed in the list; no page shows it and no command checks it yet |
-| `verified_on` | the author's own date of checking the note; allowed, and read by nothing yet |
+| `prerequisites` | the notes to read first, quoted as in `based_on`. The end of the note lists them as links; no command checks it yet |
+| `verified_on` | the day the author checked the note. The end of the note shows it; no command checks it |
 | `verified_with` | what the note was checked against; allowed, and read by nothing yet |
 
 Obsidian's `tags` and `cssclasses` are let through and never judged, and
@@ -66,7 +66,8 @@ A note writes no `title` and no `domain`; writing either is
 `schema.unknown_key`.
 
 - **The title** is the note's first `#` heading, or its file name without the
-  extension when it has none. A `#` line inside a code fence, a comment
+  extension when it has none. A `title` left in the frontmatter is used before the
+  file name, and is still reported. A `#` line inside a code fence, a comment
   (`%% … %%`, `<!-- … -->`) or a `$$` math block is not a heading.
 - **The domain** is the first folder below a root that `[folders] domain_from`
   names: `Concepts/go/Channel.md` is in `go` when `Concepts` is a root. A note
@@ -256,8 +257,6 @@ level=WARN msg="rules file policy unavailable" capability=privacy
 ## Keys the example never shows
 
 A rules file carrying a key outside these tables is refused whole, `[privacy]`
-excepted: an unknown key there leaves only the privacy policy unusable. Several
-optional keys are not in the example rules file, and they are the ones a reader of
-it would never learn exist: `[folders] ignored`, `skipped_files`,
-`frontmatter_optional` and `journal`; a type's `slug_pattern`; and the two
+excepted: an unknown key there leaves only the privacy policy unusable. Three
+optional keys are not in the example rules file: `[folders] ignored`, and the two
 `planned_*_marks` keys above, which change behaviour even when omitted.

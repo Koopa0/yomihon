@@ -40,7 +40,7 @@ yomihon serve --root examples/vault
 ```
 
 The first lines it logs name the counts, and the maps are listed at
-<http://127.0.0.1:9610/maps>:
+`/indexes` at the address it prints:
 
 ```
 level=INFO msg="vault snapshot built" files=53 ... paths=4 maps=3 ...
@@ -151,17 +151,14 @@ every `concept` note by what reaches it:
 | orphan | nothing at all — the only real problem | `orphan` |
 
 The report's own keys use underscores where this prose uses a hyphen, which is
-worth knowing before you write a script against it. `unrouted`, the last key in
-the object, lists notes of a routable type that are not on the index they
-belong to; it is offered only to a vault that declares a `research-brief` type,
-so in most vaults it is permanently `[]`.
+worth knowing before you write a script against it.
 
 ```sh
 yomihon coverage --root examples/vault --format json
 ```
 
 ```
-{"total_concepts":5,"domains":[{"domain":"go","concepts":3,"mounted":3,"pending_mount":0,"orphan":0},{"domain":"japanese","concepts":1,"mounted":1,"pending_mount":0,"orphan":0},{"domain":"yomihon","concepts":1,"mounted":1,"pending_mount":0,"orphan":0}],"pending_mount":[],"orphans":[],"unrouted":[]}
+{"total_concepts":5,"domains":[{"domain":"go","concepts":3,"mounted":3,"pending_mount":0,"orphan":0},{"domain":"japanese","concepts":1,"mounted":1,"pending_mount":0,"orphan":0},{"domain":"yomihon","concepts":1,"mounted":1,"pending_mount":0,"orphan":0}],"pending_mount":[],"orphans":[]}
 ```
 
 Add an unlinked concept under `Concepts/yomihon/` in a copy of the vault and it
@@ -200,7 +197,7 @@ could not run.
 ## Before calling a map done
 
 1. The note's `type` is one the rules file gives the `map` role.
-2. The map appears at `/maps`, with the branch count you expected. A heading
+2. The map appears at `/indexes`, with the branch count you expected. A heading
    you meant to be a branch and cannot find there carries no resolved entry.
 3. `yomihon check --root <vault> --format json <the map>` is quiet — which
    tells you about its links, and nothing about its shape.

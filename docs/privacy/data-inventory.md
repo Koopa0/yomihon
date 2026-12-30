@@ -128,27 +128,26 @@ installed.
   that reads files takes the operating system: another account, another
   working directory, permissions or a sandbox.
 
-- **`yomihon marks --adopt <earlier path>` is the one command-line write to
-  the reader's files in the configuration directory.** A vault's directory is named from its path, so a vault that
-  moved has none of its marks until they are brought across. The command reads
-  the directory the earlier path names, which has to record that path in its
-  files, and writes this vault's own `marks.json` and `progress.json` under the
-  same configuration directory with the marks, bookmarks and finished notes found
-  there — and only those on a note this folder holds and the rules let be read,
-  because a mark on a note this folder has not got, or on ground it withholds,
-  would reach the list as a path this folder's rules never judged. It also carries
-  the ledger kept for the earlier path, `ledger.jsonl` and the lines set aside
-  beside it, whole and byte for byte, into a vault that has no ledger of its
-  own, without asking the rules of it: the ledger is this machine's record of
-  what it wrote into the vault's own file of marks, which moved with the vault,
-  and not a list that reaches an output. A vault that has a ledger keeps it.
-  The earlier
-  directory is only read, never changed. Figure approvals are not carried: a
-  permission about a folder's figures is given again in the new place. The
-  command says only that it adopted, and no count, since a count would say how
-  many marks sit on withheld ground; it never writes the vault. The `marks.json`
-  it writes is taken into the vault's machine file by the first write of a
-  computer that has none.
+- **`yomihon marks --adopt <earlier path>` is the one command that writes the
+  reader's marks.** The directory that holds the bookmarks, the finished notes
+  and the ledger is named from the vault's path, so a vault that moved has none
+  of them until they are brought across; the marks in the vault moved with it.
+  The command reads the directory the earlier path names, which has to record
+  that path in its files, and writes this vault's `progress.json` in the
+  configuration directory, and this computer's own file of marks in the vault,
+  with the bookmarks, finished notes and marks found there — and only those on a
+  note this folder holds and the rules let be read, because a mark on a note
+  this folder has not got, or on ground it withholds, would reach the list as a
+  path this folder's rules never judged. It also carries the ledger kept for the
+  earlier path, `ledger.jsonl` and the lines set aside beside it, whole and byte
+  for byte, into a vault that has no ledger of its own, without asking the rules
+  of it: the ledger is this machine's record of what it wrote into the vault's
+  own file of marks, which moved with the vault, and not a list that reaches an
+  output. A vault that has a ledger keeps it. The earlier directory is only
+  read, never changed. Figure approvals are not carried: a permission about a
+  folder's figures is given again in the new place. The command says only that
+  it adopted, and no count, since a count would say how many marks sit on
+  withheld ground.
 - **`yomihon marks` hands the reader's marks to whoever runs it.** It lists
   each marked location — the note's path, the anchor and the words of the
   heading or practice card it names, the note's title, a wikilink,
@@ -324,8 +323,8 @@ the browser or operating system's speech service.
 
 Cookies, session storage and local storage hold the reading choices, where the
 reader had the left rail, how tall the diagrams on a page came out, and where
-the reader last stopped in each note. Nine cookies carry the choices, and the server writes
-every one of them at `/preferences`. Every one but the interface language is
+the reader last stopped in each note. Eleven cookies carry the choices, and the
+server writes every one of them at `/preferences`. Every one but the interface language is
 also written by the page's own script when a choice is picked, under the same
 name and for the same year, so a choice made with script and one made without
 expire together. The language is the exception: its words are the server's,
@@ -393,12 +392,13 @@ rail and one carries the diagram heights.
 - **`yomihon.nav.filter` holds the reader's own words.** Every other entry in
   the table is a value yomihon offered and the reader picked; the filter box
   keeps what they typed, as they typed it, which is usually part of the name of
-  a note or folder they were looking for. That is the only text the reader
-  typed that browser storage holds: yomihon itself writes no note title or body
-  there, and the only vault names it keeps are the paths that say which course
-  or folder a rail's open or scrolled state belongs to. All of it clears — the
-  settings page's return to defaults drops the nine cookies, and the browser's
-  own controls drop all fifteen.
+  a note or folder they were looking for. `yomihon.recentSearches` is the other:
+  the last five searches, as typed. yomihon writes no note title or body
+  there. The vault names it keeps are the paths that say which course or folder a
+  rail's open or scrolled state belongs to, and in `yomihon.positions` the paths
+  and heading ids of the notes most recently read. All of it clears — the
+  settings page's return to defaults drops the cookies, and the browser's
+  own controls drop everything in the table.
 
 No hosted reader exists for a user's own vault; a vault stays on the machine
 that reads it. One public instance exists over this repository's own sample

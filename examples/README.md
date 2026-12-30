@@ -2,7 +2,7 @@
 
 English | [繁體中文](README.zh-TW.md)
 
-Run `yomihon examples/vault`. The home page offers two books:
+Run `yomihon examples/vault`. The home page lists the courses. Two of them are books on a subject:
 
 - [Go concurrency, first steps](vault/Notes/Books/Go%20並行入門.md): a five-lesson main line, from starting a goroutine to a fixed number of workers; timeout handling is optional reading.
 - [Reading Japanese at the library](vault/Notes/Books/在圖書館讀日文.md): two dialogues, readings, read-aloud and sentence-pattern substitution.

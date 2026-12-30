@@ -2,11 +2,11 @@
 
 English | [繁體中文](authoring.zh-TW.md)
 
-You need a text editor and the [yomihon binary](https://github.com/koopa0/yomihon/releases). Reading and search work on any Markdown folder. A course also needs a contract that declares which notes are lessons and study paths.
+You need a text editor and the [yomihon binary](https://github.com/koopa0/yomihon/releases). Reading, search and courses work on any Markdown folder. A rules file lets `yomihon check` hold your notes to the types and fields you chose, and this guide starts from one.
 
 ## Get the starter
 
-Open the release page for the binary you installed and download its **Source code** archive. Extract `examples/vault/System/schemas/vault-schema.toml` and copy it to `System/schemas/vault-schema.toml` inside your notes folder. You need neither Go nor a Git clone. Take the starter from the same release as the binary: a contract and a binary from different releases may not read each other. The raw file for a release is at `https://raw.githubusercontent.com/koopa0/yomihon/<tag>/examples/vault/System/schemas/vault-schema.toml`, with that release's tag in place of `<tag>`. When building from source, use [the starter in that checkout](../examples/vault/System/schemas/vault-schema.toml).
+Open the release page for the binary you installed and download its **Source code** archive. Extract `examples/vault/System/schemas/vault-schema.toml` and copy it to `System/schemas/vault-schema.toml` inside your notes folder. You need neither Go nor a Git clone. Take the starter from the same release as the binary: a rules file and a binary from different releases may not read each other. The raw file for a release is at `https://raw.githubusercontent.com/koopa0/yomihon/<tag>/examples/vault/System/schemas/vault-schema.toml`, with that release's tag in place of `<tag>`. When building from source, use [the starter in that checkout](../examples/vault/System/schemas/vault-schema.toml).
 
 The starter is a decision to adapt, not a rule for every vault. Review its folders, note types, field lists and privacy directories against your notes. In particular, `privacy.never_egress_dirs` withholds those directories from command output; it does not hide them from the local reader. yomihon reads this file and never writes it.
 
@@ -83,13 +83,13 @@ lang: en
 An optional explanation for readers who want more detail.
 ```
 
-These values belong to the starter. For your own course, choose values your adapted contract allows. Keep each lesson's slug unique and stable, and set `lang` to its authored language.
+These values belong to the starter. For your own course, choose values your adapted rules file allows. Keep each lesson's slug unique and stable, and set `lang` to its authored language.
 
 ## Know the fields
 
-The fields a note may carry are a closed list that yomihon defines: `type`, `aliases`, `draft`, `based_on`, `lang`, `created`, `slug`, `level`, `prerequisites`, `verified_on` and `verified_with`. Obsidian's own `tags` and `cssclasses` also pass. Your contract chooses which of them each type of note may write, and `yomihon check` reports any other key as `schema.unknown_key`. [The frontmatter reference](../skills/yomihon/references/frontmatter.md) says what each field does.
+The fields a note may carry are a closed list that yomihon defines: `type`, `aliases`, `draft`, `based_on`, `lang`, `created`, `slug`, `level`, `prerequisites`, `verified_on` and `verified_with`. Obsidian's own `tags` and `cssclasses` also pass. Your rules file chooses which of them each type of note may write, and `yomihon check` reports any other key as `schema.unknown_key`. [The frontmatter reference](../skills/yomihon/references/frontmatter.md) says what each field does.
 
-A note's title is its first `#` heading, else the `title` its frontmatter writes, else its file name; the reader uses a `title` although it is not on the closed list, so `yomihon check` still reports it. A note writes no domain; its domain is the folder it sits in, below a root the contract names in `folders.domain_from`.
+A note's title is its first `#` heading, else the `title` its frontmatter writes, else its file name; the reader uses a `title` although it is not on the closed list, so `yomihon check` still reports it. A note writes no domain; its domain is the folder it sits in, below a root the rules file names in `folders.domain_from`.
 
 A note you have not finished says `draft: true`. Delete the line when it is done; a note with no `draft` is finished. yomihon marks drafts quietly and never edits your notes, so this change is yours to make in your editor.
 
@@ -99,9 +99,9 @@ When one note replaces another, delete the old one and add its file name to the 
 
 ## Read and check
 
-Run `yomihon ~/notes`, substituting your folder. Open <http://127.0.0.1:9610/paths>, then **First course**. It has two main-line lessons and one optional lesson. Start's next lesson is Continue; Extra stays in its side branch.
+Run `yomihon ~/notes`, substituting your folder. Open the address it prints, then **Courses**, then **First course**. It has two main-line lessons and one optional lesson. Start's next lesson is Continue; Extra stays in its side branch.
 
-Run `yomihon check --root ~/notes` to find broken links, frontmatter problems and undeclared course branches. Findings do not change your files; correct them in your editor. Without a contract the command refuses with exit 2, but `yomihon ~/notes` still reads the folder and <http://127.0.0.1:9610/health> shows link findings.
+Run `yomihon check --root ~/notes` to find broken links, frontmatter problems and undeclared course branches. Findings do not change your files; correct them in your editor. The Health page, linked at the foot of the desk, lists link and frontmatter problems while you read. Without a rules file the command still answers, says that nothing is withheld, and skips the checks that need note types.
 
 Quote references inside YAML lists: write `based_on: ["[[Note]]"]` or
 `based_on: ["Note"]`. An unquoted `based_on: [[Note]]` is a nested YAML list,

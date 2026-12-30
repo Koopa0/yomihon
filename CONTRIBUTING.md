@@ -184,8 +184,8 @@ than reporting the gap.
 ## File an issue
 
 Use the bug form for anything that is broken. It asks what happened, what you
-expected, how to reproduce it from a clean start, and which build you ran. There
-is no `--version` flag yet, so give the commit you built from.
+expected, how to reproduce it from a clean start, and which build you ran, which
+is what `yomihon --version` prints.
 
 Four of its fields are optional. Three of them decide whether a
 report about vault behavior can be reproduced at all:
@@ -194,9 +194,9 @@ report about vault behavior can be reproduced at all:
 - the smallest folder that reproduces it;
 - the output of `yomihon check --root <vault>` against that folder.
 
-Anything that is not a bug — a reading experience that is worse than it should
-be, a wording that misleads, a proposal — goes in a blank issue. Say what
-yomihon does now, what it should do instead, and how you would know the change
+Something that reads worse than it should, or a proposal, goes in the wish form;
+text that is wrong or missing goes in the documentation form. Say what yomihon
+does now, what it should do instead, and how you would know the change
 worked. Do not send vault content you would not publish: reports, issues, and
 fixtures are public.
 
@@ -455,6 +455,9 @@ Check that:
   disposable `GOBIN`, `GOMODCACHE` and `GOCACHE` installs the module you expect,
   without touching your own binary;
 - the example vault comes from the same revision as the binary;
+- if anything under `skills/` changed since the last release, `version` went up in
+  both `.claude-plugin/plugin.json` and `skills/yomihon/SKILL.md`: an installed
+  plugin updates only when it does;
 - every behaviour a screenshot shows still happens at that commit, and the
   images were regenerated with `make screenshots`.
 

@@ -28,8 +28,8 @@ files and say so here.
 <!--
 Name the Go test for the behavior you changed. If you changed a promise test,
 or the code it guards, quote the failure you watched when you broke the
-production code, then say you restored it. The four promises: nothing writes
-into the folder being read; loopback only, no network call; what a rules file
+production code, then say you restored it. The four promises: nothing but the
+reader's own marks is written into the folder being read; loopback only, no network call; what a rules file
 withholds stays out of agent-facing output; the browser never receives
 unsanitised Markdown.
 

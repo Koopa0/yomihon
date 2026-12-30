@@ -1,35 +1,62 @@
 <!-- Goes above GitHub's generated notes when a release is published (see CONTRIBUTING). Edit it for each release; do not append to it. -->
 
-Since v0.3.0, yomihon edits no note: the only thing it writes into a vault is the reader's own marks, and a note's fields are a closed list the contract declares. The reading room is redrawn around reading, with a new mark.
+Since v0.3.0, yomihon edits no note: the only thing it writes into a vault is what you marked while reading. The reading room is redrawn around reading, marking what you read, and handing those marks on. **If your vault has a rules file, read Upgrading first: one written for v0.3.0 is refused.**
 
 ## What is new
 
-- **No note is written.** The status panel and `POST /status` are gone. Your highlights, thoughts and questions are kept in one file for each computer under `reader-notes/.yomihon/marks/` in the vault, so that git carries them to your other computers; your bookmarks, the ledger of the marks and your figure approvals stay in its configuration directory.
-- **A note has a title, a domain and an optional `draft` flag.** The title is the first H1 (then the file name) and the domain is the folder the note sits in; neither is written in frontmatter. A draft is marked quietly in the sidebar, the course page, the shelf and search.
-- **A closed list of fields.** `type`, `aliases`, `draft`, `based_on`, `lang`, `created`, `slug`, `level`, `prerequisites`, `verified_on` and `verified_with`. Any other key is reported as `schema.unknown_key`.
-- **A margin beside every section** of a lesson or note: "Not sure yet", "Leave a thought", the thoughts you already wrote there, and the place you left off at. A setting hides the buttons until the pointer rests on a section.
-- **The end of a note** is one block: what to read beside it, its sources, the notes based on it, findings and the facts, including the day the author wrote as `verified_on` and the prerequisites as links.
-- **Callouts** name their kind, and a closed question gets a quiet "try answering before you look" with a link that writes the thought.
-- **The frame** has the course name leading the sidebar with the note's own contents under it. The right rail is gone. Courses live at `/courses` (the old `/paths` and `/syllabus/…` addresses redirect). A page change plays no motion, the sidebar keeps its scroll and a kept place lands once.
-- **The desk, the shelf, search and the health page** are redrawn: the place you kept is the largest text on the desk, the shelf has three orders and no count, and the health page keeps its exceptions visible.
-- **Drawings sit on a mat.** An SVG alone in its paragraph and a figure's frame scroll sideways on a narrow screen instead of shrinking until the words cannot be read.
-- **A new mark.** The favicon and the README image stay visible on dark browser tabs.
-- **Copy path.** Beside the bookmark, wherever the left column is not a drawer, a note offers its full path with the line of the section you are reading (`…/mvcc.md:42`), for an editor that opens `path:line`. The Obsidian link stays for a folder Obsidian opened.
-- **The section Copy path names** is the one at a line just under the header, where the text you read starts, not at the top of the window the header covers. Over the last screen of a note the line moves down to the bottom of the window, so a short section at the end is named in its turn. The bookmark still keeps its place at the top of the window.
+- **Mark what you read.** Select words to highlight them (`h`), mark them as a question (`q`), or write a thought beside them. "Mark as question" and "Write a thought" beside a section do the same for the whole section. Every change can be undone. The marks are kept in your vault, one file for each computer under `reader-notes/.yomihon/marks/`, so git carries them to your other computers.
+- **Copy with its source.** `c` copies the selected passage as a Markdown quotation that names its note, its section and a link back. Code is copied as it is written.
+- **My marks** holds everything you marked: questions, thoughts, highlights and what you resolved, newest first, by note, or oldest first. Each row leads to its passage, and the list copies as Markdown in one press.
+- **Say a note is finished.** A finished note is ticked in its course and in the sidebar, and a course opens at the first lesson you have not finished.
+- **No note is written.** The status panel and `POST /status` are gone. Bookmarks, finished notes and figure approvals stay on this computer.
+- **No rules file needed.** Courses, units and indexes are read from the type a note names, and `check`, `coverage`, `exists` and `marks` answer instead of refusing.
+- **Several folders at once.** One running yomihon serves every folder you open, each at an address it keeps. `yomihon <dir>` adds one and prints its address, `yomihon vaults` lists them, and `yomihon vaults remove <name>` takes one out.
+- **The page.** The sidebar is folded until you open it, and the header names the section you are in and opens the note's contents. Choose stone, washi or white paper, or dark. A note reopens where you last stopped; a setting turns that off. The interface follows your browser's language until you choose one. Press `?` for every key.
+- **The end of a note** is one block: what to read beside it, its sources, the notes based on it, its prerequisites, and what `check` found in it.
+- **The desk, search and the Health page** are redrawn. Your bookmark leads the desk, search answers under the field as you type, and a folder's README opens its page.
+- **Drawings keep their size.** An SVG alone in its paragraph and a figure's frame scroll sideways on a narrow screen instead of shrinking until the words cannot be read.
+- **Copy path** gives a note's full path with the line of the section you are reading (`…/mvcc.md:42`), for an editor that opens `path:line`.
+- **What is read.** Paths your vault's `.gitignore` names, `node_modules` and Python environments are left out.
+- **`yomihon check`** reports a Markdown link whose `#section` reaches nothing.
+- **`yomihon marks`** replaces `left-open`, which still works. `--export` prints your highlights, thoughts and questions with your own words as Markdown; `--adopt <earlier path>` brings across what this computer kept for a folder that moved.
+- **`yomihon --version`** says which build you are running.
 
 ## Upgrading
 
-Restart every yomihon that is running, the server included, once this binary is installed. An older yomihon and this one running over the same configuration directory do not keep each other's changes apart, so one can write away a mark the other just kept.
+Stop every yomihon that is running before you start this one. An older yomihon and this one running over the same configuration directory do not keep each other's changes apart, so one can write away a mark the other just kept.
 
-The rules file no longer has a `schema_version`. One that still writes it is refused as an unknown key, like any other key this yomihon does not read.
+**Rewrite your rules file.** A `System/schemas/vault-schema.toml` written for v0.3.0 is refused whole. Until it is rewritten your notes still read, but courses, indexes and the journal are empty, and `check`, `coverage`, `exists` and `marks` exit 2. Start from this release's [`examples/vault/System/schemas/vault-schema.toml`](https://github.com/koopa0/yomihon/blob/main/examples/vault/System/schemas/vault-schema.toml) and carry your values over:
+
+| v0.3.0 | Now |
+| --- | --- |
+| `schema_version` | removed |
+| `[scan] knowledge_dirs`, `skip_basenames`, `no_frontmatter_is_legal`, `exclude_dirs` | `[folders] checked`, `skipped_files`, `frontmatter_optional`, `ignored` |
+| `[artifacts] non_instance_dirs` | `[folders] templates` |
+| `[navigation] journal_dir` | `[folders] journal` |
+| `[navigation] path_types`, `map_types`, `answer_type` | `role = "course"`, `"map"`, `"thought"` in that type's `[types.<name>]` |
+| `[enums] type` | one `[types.<name>]` table for each type |
+| `[fields] known`, `lesson_only` | `[fields] common`, and `fields` in the lesson type's table |
+| `[rules] slug_pattern` | `slug_pattern` in the type's table |
+| `[rules] domain_equals_folder_under` | `[folders] domain_from` |
+| `[enums.status]`, `[fields.status_group]`, `[[lifecycle]]`, `[supersession]`, `[rules] forbid_tag_with_slash` | removed |
+
+**A note's fields are a closed list**: `type`, `aliases`, `draft`, `based_on`, `lang`, `created`, `slug`, `level`, `prerequisites`, `verified_on` and `verified_with`. `check` reports any other key as `schema.unknown_key`, `status`, `title`, `domain` and `topics` included. Write `draft: true` on an unfinished note and delete the rest: the title is the note's first `#` heading, and the domain is the folder it sits in.
+
+**The authoring skill** updates only when you ask: run `claude plugin marketplace update yomihon` and `claude plugin update yomihon@yomihon`. The earlier skill writes fields this version reports as unknown.
+
+Courses live at `/courses` and indexes at `/indexes`; the old addresses redirect.
 
 For tools that read yomihon's output:
 
+- Renamed judge rules: every `path.*` id is now `course.*` with the same ending (`path.role_missing` is `course.role_missing`), and `map.disk_mismatch` and `map.disk_unlisted` are `course.disk_mismatch` and `course.disk_unlisted`. A `--deny` that names an old id is refused with exit 2; write a `--baseline` made by an earlier version again.
 - Removed judge rules: `schema.status_unreachable`, `schema.domain_folder`, `schema.legacy_tag`, `supersession.predecessor_not_archived`, `supersession.archived_navigation_target`. New: `schema.draft`, `provenance.alias_resolved`, and `schema.enum` on the derived domain.
-- `yomihon left-open` JSON: a thought item has no `status`; `update_date` is now `create_date` and items sort by `created`.
+- `yomihon marks` JSON (`left-open` before): a thought item has no `status`; `update_date` is now `create_date` and items sort by `created`.
+- `coverage` JSON has no `unrouted`.
 - Search: the `topic:` filter is removed and `status:` became `draft:`; `domain:` reads the derived domain.
 - `exists` no longer compares `title_en`; the markdown report of `check` begins with frontmatter that holds only `type: report`.
 
 ## Platform limits
 
+- The macOS binaries are not signed or notarised by Apple.
+- The Linux and Windows binaries are x86-64 only. On another machine, install with Go.
 - Obsidian's handling of a boolean `draft` property and of `aliases` on a note that was deleted has not been checked.

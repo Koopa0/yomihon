@@ -43,6 +43,10 @@ try {
   await context.addCookies([
     { name: 'yomihon_lang', value: LANG, url: BASE },
     { name: 'yomihon_theme', value: 'light', url: BASE },
+    // The course beside the text and the buttons beside a section are what the
+    // picture is of; both are folded away until a reader asks.
+    { name: 'yomihon_rail', value: 'open', url: BASE },
+    { name: 'yomihon_sectionbuttons', value: 'always', url: BASE },
   ]);
   const page = await context.newPage();
   const response = await page.goto(BASE + PAGE, { waitUntil: 'networkidle' });

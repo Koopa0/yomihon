@@ -39,7 +39,7 @@ Wikilink 表示引用，`based_on` 宣告來源，學習路徑則安排課程順
 
 | 契約情況 | 閱讀行為 |
 | --- | --- |
-| 沒有契約 | 一般閱讀、文字搜尋與連結診斷仍可使用；需要契約的操作不可用。 |
+| 沒有規則檔，上層與底下也都沒有 | 全部照讀：課程、單元、索引與想法依內建的類型名稱讀出，搜尋與連結診斷照常。什麼都不扣住，所以 `check`、`coverage`、`exists` 與 `marks` 回答每一篇筆記，並先說明這一點；`check` 略過需要筆記類型的檢查。 |
 | 契約無法載入 | 繼續閱讀並顯示契約異常。 |
 | 契約已載入，但個別政策無效 | 停用受影響的能力，不將缺少有效宣告視為允許。 |
 | 載入後契約內容改變 | 撤銷綁定該來源的 artifact 與隱私權限；重新啟動後載入新宣告。 |
@@ -124,7 +124,7 @@ yomihon 在 vault 裡只寫一樣東西：讀者自己的機器檔 `reader-notes
 
 ![Vault 契約的宣告供閱讀視圖與命令檢查使用；命令輸出另外經過隱私與來源檢查。](docs/architecture/05-contract-and-commands.png)
 
-[`check`、`coverage` 與 `exists`][commands] 各自開啟 vault，執行獨立的唯讀操作。它們共用解析、連結與契約語意，不呼叫 HTTP server，也不建立閱讀標記。[`marks`][marks] 是唯一談讀者的命令：它建立與 server 相同的讀取世代，只讀不寫地讀取標記，列出「我的標記」頁所列的同一份選取結果。
+[`check`、`coverage` 與 `exists`][commands] 各自開啟 vault，執行獨立的唯讀操作。它們共用解析、連結與契約語意，不呼叫 HTTP server，也不建立閱讀標記。[`marks`][marks-command] 是唯一談讀者的命令：它建立與 server 相同的讀取世代，只讀不寫地讀取標記，列出「我的標記」頁所列的同一份選取結果。
 
 | 命令 | 回答的問題 |
 | --- | --- |
@@ -135,7 +135,7 @@ yomihon 在 vault 裡只寫一樣東西：讀者自己的機器檔 `reader-notes
 
 指定範圍的 `check` 仍先建立整個根目錄的連結圖，再篩選診斷。輸入不完整不代表不存在：`exists` 可以回報已找到的筆記，但若無法讀取的來源可能改變答案，就拒絕回報不存在；`coverage` 也不會把局部資料當完整統計。存在性結果是一項觀察，不會保留檔名，阻止編輯器隨後建立檔案。[規則清單][judge-rules]列出各項診斷及其依據。
 
-契約中的 [`privacy.never_egress_dirs`][privacy] 控制這些命令的輸出（`marks` 在解析任何內容之前就丟掉被扣住的項目，因為錨點就是標題文字），**不會**對本機閱讀介面隱藏目錄。命令需要有效的契約與隱私宣告，先準備輸出，再驗證來源仍然有效，才交付結果。無法確立依據時，拒絕操作，不將受保護的契約內容引述到輸出通道。[`internal/egress`][egress] 是唯一向規則檔詢問什麼被扣住的地方，也是輸出唯一的出口：命令在那裡開一道閘，輸出組好之後，只有經過這道閘封存的內容才能寫出。[命令邊界][adjudicate]區分結果內容與工具失敗。
+契約中的 [`privacy.never_egress_dirs`][privacy] 控制這些命令的輸出（`marks` 在解析任何內容之前就丟掉被扣住的項目，因為錨點就是標題文字），**不會**對本機閱讀介面隱藏目錄。命令需要隱私宣告有效的規則檔，或完全沒有規則檔；先準備輸出，再驗證來源仍然有效，才交付結果，執行途中出現規則檔就撤回輸出。無法確立依據時，拒絕操作，不將受保護的契約內容引述到輸出通道。[`internal/egress`][egress] 是唯一向規則檔詢問什麼被扣住的地方，也是輸出唯一的出口：命令在那裡開一道閘，輸出組好之後，只有經過這道閘封存的內容才能寫出。[命令邊界][adjudicate]區分結果內容與工具失敗。
 
 機器格式中，`check` 與 `marks` 使用 JSON Lines，`coverage` 與 `exists` 使用 JSON；終端機預設顯示人讀格式。Exit `1` 代表命中指定門檻或查無筆記，`2` 代表呼叫方式錯誤或工具失敗；`marks` 不使用 `1`，標記檔或筆記讀不到時以 `2` 拒絕，不交出殘缺清單。沒有符合的 deny 政策時，出現診斷本身不等於 exit `1`。Golden fixtures 固定輸出欄位與原因字串，供呼叫端依賴。外部 agent 可以使用這些命令，再透過自己的工具編輯；yomihon 不執行模型，也不自動修復它們產生的內容。
 
@@ -204,7 +204,7 @@ Loopback 與瀏覽器來源保護不會驗證本機操作者的身分。透過�
 [commands]: internal/judge/command.go
 [adjudicate]: cmd/yomihon/adjudicate.go
 [egress]: internal/egress
-[marks]: cmd/yomihon/leftopen.go
+[marks-command]: cmd/yomihon/leftopen.go
 [judge-rules]: docs/judge-rules.md
 [origin]: internal/origin/origin.go
 [file-serving]: internal/note/file.go

@@ -2,7 +2,7 @@
 
 [English](README.md) | 繁體中文
 
-執行 `yomihon examples/vault`。首頁提供兩本教材：
+執行 `yomihon examples/vault`。首頁列出課程，其中兩門是主題教材：
 
 - [Go 並行入門](vault/Notes/Books/Go%20並行入門.md)：五課主線，從啟動 goroutine 到固定數量的 worker；逾時處理為選讀。
 - [在圖書館讀日文](vault/Notes/Books/在圖書館讀日文.md)：兩段對話、讀音、朗讀與句型替換。

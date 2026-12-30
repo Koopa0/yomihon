@@ -63,7 +63,7 @@ is why the entry point's probe reads `$?`:
 
 | Refusal | Why |
 |---|---|
-| no `System/schemas/vault-schema.toml` | the folder has declared no vocabulary to judge against |
+| a folder with no rules file of its own that has one above it or inside it | the rules that govern it are not the ones the command would read. Run it from the vault's own folder |
 | a rules file yomihon could not use | permission to report is positive authority, and a rules file it could not load has granted none. This disables `check`, `coverage` and `exists` for the whole vault |
 | a `[path...]` inside a `[privacy] never_egress_dirs` directory | that ground is scanned, but nothing from it may be reported, and an empty answer would read as a clean verdict |
 | a `[path...]` written as an absolute path | a filter names part of the vault from the vault's own root; the vault itself goes after `--root` |
@@ -133,7 +133,7 @@ rest of the table is where they were reached from, not who set the bar.
 
 ## Severity
 
-Every `schema.` rule is an `error`; nothing else ever is. Two rules are always
+Every `schema.` rule and `scan.unreadable` is an `error`; nothing else ever is. Two rules are always
 `info` — `callout.title_markup`, a formatting observation, and
 `link.unused.definition`, a tidy-up signal. Everything else is a `warn`, except that three rules *drop* from `warn` to `info` when the vault has
 declared the name owed rather than missing: `link.broken`, `link.broken.path`
@@ -158,7 +158,7 @@ so silence there is not a verdict.
 | `schema.unknown_key` | a key outside the closed field list: the fields yomihon defines that this note's type allows (`[fields] common` and its `[types.<name>] fields`), `type`, `draft`, and the names Obsidian reserves (`tags`, `aliases`, `cssclasses`). `title` and `domain` are derived, not fields, so writing either is this finding | rules file |
 | `schema.enum` | a value outside the list `[enums]` declares for the field, or a `type` the rules file does not declare, or, for `field` `domain`, a folder under a `[folders] domain_from` root that the `[enums] domain` list does not name. For `domain` there is no frontmatter to fix: the note's domain is its folder's name, so move the note into a folder named for a declared domain, or add the name to `[enums] domain`. Read the message's own wording | rules file |
 | `schema.type_dependent` | a present, non-empty scalar `type` is undeclared and the note carries keys that some type lists in its `[types.<name>] fields`. Those keys are unjudged until `type` is valid; this one explanation replaces their false `schema.unknown_key` findings. The type's `schema.enum`, genuinely unknown keys, and independent checks still apply | rules file |
-| `schema.draft` | `draft` is anything but the boolean `true` or `false` — text such as `"yes"`, a list, or an empty value. yomihon defines the flag itself, so the check holds whether or not the rules file lists it | rules file |
+| `schema.draft` | `draft` is anything but the boolean `true` or `false` — text such as `"yes"`, a list, or an empty value. yomihon defines the flag itself, so the check holds whether or not the rules file lists it | yomihon |
 | `schema.frontmatter` | the frontmatter is not valid YAML, or it opens on line 1 with a `key:` line and never closes (a lost closing `---`). Everything else about the note is unjudgeable until this is fixed | rules file |
 | `schema.language` | `lang` is not a valid BCP 47 tag | rules file |
 | `schema.slug` | the slug does not match the `slug_pattern` of the note's type | `#types` |

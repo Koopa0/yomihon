@@ -124,7 +124,7 @@ The reading page polls for freshness rather than treating its displayed text as 
 
 ![The vault contract's declarations feed the reading projections and the command judge; command output additionally passes privacy and source checks.](docs/architecture/05-contract-and-commands.png)
 
-[`check`, `coverage`, and `exists`][commands] open the vault as independent read-only actions. They use the same parsing, resolution, and declaration semantics without calling the HTTP server or creating reader marks. [`marks`][marks] is the one command about the reader: it builds the same reading generation the server does, reads the marks without writing them, and lists what the My marks page lists, from the same selection.
+[`check`, `coverage`, and `exists`][commands] open the vault as independent read-only actions. They use the same parsing, resolution, and declaration semantics without calling the HTTP server or creating reader marks. [`marks`][marks-command] is the one command about the reader: it builds the same reading generation the server does, reads the marks without writing them, and lists what the My marks page lists, from the same selection.
 
 | Command | Answer |
 | --- | --- |
@@ -204,7 +204,7 @@ Shutdown closes request admission, stops the scanner, and waits for accepted han
 [commands]: internal/judge/command.go
 [adjudicate]: cmd/yomihon/adjudicate.go
 [egress]: internal/egress
-[marks]: cmd/yomihon/leftopen.go
+[marks-command]: cmd/yomihon/leftopen.go
 [judge-rules]: docs/judge-rules.md
 [origin]: internal/origin/origin.go
 [file-serving]: internal/note/file.go

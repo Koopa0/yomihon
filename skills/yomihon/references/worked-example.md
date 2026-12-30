@@ -179,13 +179,13 @@ It prints nothing and exits 0.
 The check cannot show you a projection. The server can:
 
 ```sh
-yomihon serve --root /tmp/lab       # then http://127.0.0.1:9610/paths
+yomihon serve --root /tmp/lab       # then /courses at the address it prints
 ```
 
 That command does not return; stop it when you are done looking. Opening
 *Reading yomihon* there:
 
-- the course reads **7 items**, up from 6 — four in *The idea*, three in
+- the course reads **7 units**, up from 6 — four in *The idea*, three in
   *Doing it*;
 - *1 in a branch* sits beside that count, not in it: `L03` is in a
   `{sequence=local}` side branch, which has its own count and does not roll
@@ -278,7 +278,7 @@ made it.
 
 This is the one worth dwelling on, because the page still looks right. The row
 still reads. The link still works. But the row is no longer a lesson row, and
-the course silently drops to **6 items**, and the lesson is no longer in it.
+the course silently drops to **6 units**, and the lesson is no longer in it.
 Commentary belongs after the link, or in a paragraph below the item.
 
 **A nested list that declares nothing.** Hang an undeclared child list under

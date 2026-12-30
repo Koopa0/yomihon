@@ -8,7 +8,7 @@ when_to_use: >-
    reads fine in Obsidian but is missing from a course, a count, prev/next, a
    map or search, or when a link you know is broken is not being reported.
 metadata:
-   version: "1.0"
+   version: "2.0.0"
    author: Koopa
 ---
 
@@ -25,7 +25,7 @@ heading wording, list punctuation, or indentation. When it cannot determine a
 projection it keeps the prose, stops, and reports. It never guesses and never
 flattens, and it never edits a note of yours: a note changes only where you
 edit it. The one thing it writes in your vault is the reader's own marks (a
-highlight, a thought, a location marked "Not sure yet"), one file for each
+highlight, a thought, a question), one file for each
 computer under `reader-notes/.yomihon/marks/`; those are the reader's words, not
 notes, and the scan never lists them. Where a reader keeps a reading place goes
 in a file of yomihon's own outside the vault. No command reads the bookmark; one
@@ -33,8 +33,8 @@ command, `marks`, reads the marked locations, and only to list them. Do not run
 `git stash`, `git clean` or `git reset --hard` over `reader-notes/` without
 committing it first: they remove marks, and the marks are the reader's words.
 
-Everything below assumes a `yomihon` on your `PATH`. There is no `--version`
-to ask; this page's probe is how you find out what the one you have can see.
+Everything below assumes a `yomihon` on your `PATH`. `yomihon --version` names
+it; this page's probe is how you find out what it can see.
 `yomihon serve` runs until you stop it, so the recipes that use it are two
 things to do, not one line to paste.
 
@@ -115,7 +115,7 @@ naming the reason would quote the rules file back out under the very policy that
 is missing. Read it where reading is the point:
 
 ```bash
-yomihon serve --root <vault>       # then http://127.0.0.1:9610
+yomihon serve --root <vault>       # then open the address it prints
 ```
 
 The server states the cause on the page and logs it at startup. Two of the
@@ -127,8 +127,8 @@ level=INFO msg="vault snapshot built" files=56 ... paths=4 maps=3 ...
 level=INFO msg="yomihon serving" addr=127.0.0.1:9610 vault=…
 ```
 
-The whole command surface — every rule, every flag, every refusal, both other
-commands — is `references/diagnostics.md`.
+Every rule, flag and refusal of `check`, `coverage` and `exists` is in
+`references/diagnostics.md`.
 
 ### Prove your instrument
 
@@ -222,10 +222,9 @@ into a false *proven*.
 yomihon marks --root <vault> --format json
 ```
 
-One JSON object per line, newest first: each location the reader marked "Not
-sure yet" (`"kind":"location"`) and each note of the type that holds the
-rules file's `thought` role that declares `draft: true` (`"kind":"thought"`). It
-is the My marks page, read by the same selection. A location
+One JSON object per line, newest first: each question the reader has marked and
+not resolved (`"kind":"location"`) and each note of the type that holds the
+rules file's `thought` role that declares `draft: true` (`"kind":"thought"`). A location
 carries `path`, `anchor`, `anchor_text`, `title`, `wikilink` and `create_time`;
 a thought carries `path`, `title`, `wikilink` and `create_date`. A field with no
 value is left out, except a lost location's `anchor`. A `title` is the note's
@@ -246,10 +245,21 @@ path when you need it.
 Use it to pick up where the reader stopped understanding, not to decide for
 them: a marked location is a question the reader has not asked yet, and
 whether a thought is finished is theirs to say, by taking `draft: true` out of
-it. The command changes nothing — it sets and clears no mark and writes no
-file. An empty list is not a finding either way: reading that left no mark is
+it. The command changes nothing unless it is given `--adopt`, which is the
+reader's to use. An empty list is not a finding either way: reading that left no mark is
 complete reading, and a mark is a lead to investigate, not a verdict on the
 lesson it sits in (`references/writing-for-the-reader.md`).
+
+The list never prints what the reader wrote. When the reader asks you to work from
+their own words, ask for those:
+
+```bash
+yomihon marks --root <vault> --export
+```
+
+It prints every highlight, thought and question as Markdown: the passage, the note
+and section it is from, and the words beside it, under the same privacy
+declaration.
 
 Exit codes: `0` with the list, an empty one included · `2` the command could
 not run. stdout is the list alone. When no location is listed, stderr says
@@ -291,7 +301,8 @@ The fields:
 | `created` | the day the note was made, `2026-11-12`. It dates a report and orders the thoughts `marks` lists |
 | `slug` | a lesson's stable key. The type that holds the `lesson` role must write it |
 | `level` | how much the lesson assumes. When `[enums] level` lists values, it is one of them |
-| `prerequisites`, `verified_on`, `verified_with` | allowed, and read by nothing yet: no page shows them and no command checks them |
+| `prerequisites` | the notes to read first, quoted as in `based_on`. The note's end lists them as links |
+| `verified_on`, `verified_with` | the day you checked the note, shown at its end, and what you checked it with, which no page shows yet |
 
 `type`, `draft`, `aliases` and Obsidian's own `tags` and `cssclasses` need no
 listing. Every other field a note writes has to be listed by the rules file
@@ -310,7 +321,8 @@ rules file you have not seen, because each makes a legal-looking note wrong:
   searched, but is not judged, so silence over it is not a verdict.
 
 A note writes no title and no domain. Its title is its first `#` heading, or
-its file name when it has none. Its domain is the folder it sits in below a
+its file name when it has none (a `title` left in the frontmatter is used before
+the file name, and still reported). Its domain is the folder it sits in below a
 root `[folders] domain_from` names, and a note directly under a root has none,
 with nothing reported about it. Writing `title` or `domain` is
 `schema.unknown_key`.

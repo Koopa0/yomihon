@@ -11,8 +11,8 @@ body:
         what you wanted to do next.
 
         Two changes are outside what yomihon is: reaching the network, and
-        writing anything into a note other than one `status` value. A wish that
-        needs either of those is a different conversation.
+        writing anything into a note. A wish that needs either of those is a
+        different conversation.
 
         Every wish waits for a decision on direction before anyone writes code.
 

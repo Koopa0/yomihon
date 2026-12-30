@@ -57,10 +57,9 @@ rules file decides and the code never guesses.
 ## Installing it
 
 You will need a `yomihon` on your `PATH` as well as the skill: its closing
-checklist is mostly commands, and it has no `--version` to introduce itself
-with. The skill's "Prove your instrument" section is the substitute, and a
-narrow one — it asks a single rule whether this binary can see it, which tells
-you the course rules are alive and nothing about the other forty.
+checklist is mostly commands, and `yomihon --version` says which one you have.
+The skill's "Prove your instrument" section goes one step further, and a narrow
+one: it asks a single rule whether this binary can see it.
 
 To try the skill without placing anything, point Claude Code at the clone:
 
