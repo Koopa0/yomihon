@@ -99,6 +99,7 @@ func answerView(snap *RequestSnapshot, a *answer, st pages.SearchState, lang wor
 	nar := narrow(a.found.Results, st, snap.Roles, lang)
 	laid := orderedBy(nar.results, st.Sort, snap.Shell.Nav)
 	shown := min(max(st.Shown, pages.SearchStep), len(laid))
+	snap.Index.Passages(a.parsed, laid[:shown])
 	view := pages.SearchView{
 		Query:             q,
 		Results:           viewResults(laid[:shown], a.tokens, snap.Roles, lang),
@@ -164,7 +165,7 @@ func (h *Handler) results(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if panel {
-		view := panelView(&snap, h.query(snap.Index, q, lang, panelNotes), q)
+		view := panelView(&snap, h.query(snap.Index, q, lang, panelAnswer), q)
 		if err := pages.SearchPanel(view, lang).Render(r.Context(), w); err != nil {
 			h.logQueryWriteFailure(r, "write search panel", q, err)
 		}
@@ -184,20 +185,22 @@ const (
 	shapePanel = "panel"
 )
 
-// wholeAnswer asks the index for every hit, and panelNotes for the few a
-// dropdown shows, the tally being taken over all of them either way.
-const (
-	wholeAnswer = -1
-	panelNotes  = 6
-)
+// wholeAnswer asks the index for every hit, whose passages answerView writes
+// for the ones it lays out. panelAnswer asks for the few a dropdown shows.
+var wholeAnswer = (*lexical.Index).Hits
 
-// query reads one query and answers it, building as many hits as limit allows;
-// the tally is over every hit either way. The parse travels in the answer
-// because the view needs it too, and reading the same text twice per request
-// is the cost this saves.
-func (h *Handler) query(idx *lexical.Index, q string, lang wording.Lang, limit int) *answer {
+func panelAnswer(idx *lexical.Index, q *lexical.Query) (lexical.Answer, error) {
+	return idx.Search(q, panelNotes)
+}
+
+const panelNotes = 6
+
+// query reads one query and puts it to the index through ask; the tally is over
+// every hit either way. The parse travels in the answer because the view needs
+// it too, and reading the same text twice per request is the cost this saves.
+func (h *Handler) query(idx *lexical.Index, q string, lang wording.Lang, ask func(*lexical.Index, *lexical.Query) (lexical.Answer, error)) *answer {
 	parsed := lexical.Parse(q)
-	found, err := idx.Search(parsed, limit)
+	found, err := ask(idx, parsed)
 	if errors.Is(err, lexical.ErrMetadataUnavailable) {
 		return &answer{parsed: parsed, diagnostic: unavailableSentence(err, lang)}
 	}

@@ -92,9 +92,21 @@ type Answer struct {
 // An empty query returns nothing and a pure-filter query lands every match in
 // the title bucket. A metadata filter excludes non-instance artifacts, and
 // returns ErrMetadataUnavailable when the artifact policy was declared and could
-// not be honoured. At most limit results are materialized, a negative limit all
-// of them; Total counts every hit and the tail beyond limit is never built.
+// not be honoured. At most limit results are returned, a negative limit all of
+// them; Total counts every hit.
 func (idx *Index) Search(q *Query, limit int) (Answer, error) {
+	answer, err := idx.Hits(q)
+	if limit >= 0 && len(answer.Results) > limit {
+		answer.Results = answer.Results[:limit]
+	}
+	idx.Passages(q, answer.Results)
+	return answer, err
+}
+
+// Hits is Search for every hit with no excerpt and no landing built. Those are
+// the expensive half of a result, and a page that narrows and orders the whole
+// answer shows only a few of it; it asks Passages for those.
+func (idx *Index) Hits(q *Query) (Answer, error) {
 	if len(q.tokens) == 0 && len(q.filters) == 0 {
 		return Answer{}, nil
 	}
@@ -116,23 +128,33 @@ func (idx *Index) Search(q *Query, limit int) (Answer, error) {
 	answers.raiseKnowledge()
 	answers.raiseExactTitles(q.tokens)
 	hits := answers.ordered()
-	answer := Answer{Total: len(hits)}
-	if limit >= 0 && len(hits) > limit {
-		hits = hits[:limit]
-	}
-	answer.Results = make([]Result, len(hits))
+	answer := Answer{Total: len(hits), Results: make([]Result, len(hits))}
 	for i, h := range hits {
-		answer.Results[i] = h.entry.result(q.tokens, h.bodyEvidence, metadataAvailable, h.alias, h.tag)
+		answer.Results[i] = h.result(metadataAvailable)
 	}
 	return answer, nil
 }
 
-// hit is one matched entry before its Result is built. Buckets hold hits
-// rather than Results so a bounded search can count every match while
-// building — lead and landing included — only the results it will return.
+// Passages writes the excerpt and the landing of each result, all of them hits
+// of q in this index. A hit whose words are not in the body has neither.
+func (idx *Index) Passages(q *Query, results []Result) {
+	if len(q.tokens) == 0 || len(results) == 0 {
+		return
+	}
+	at := make(map[string]int, len(results))
+	for i := range results {
+		at[results[i].RelPath] = i
+	}
+	for _, e := range idx.entries {
+		if i, asked := at[e.relPath]; asked && allContain(e.plainFold, q.tokens) {
+			e.passage(q.tokens, &results[i])
+		}
+	}
+}
+
+// hit is one matched entry before its Result is built.
 type hit struct {
-	entry        *entry
-	bodyEvidence bool
+	entry *entry
 	// alias is the name that answered the query when it was not the title, in
 	// the note's own spelling, since the row itself shows a title.
 	alias string
@@ -164,19 +186,17 @@ type resultBuckets struct {
 // a hit, and is filed nowhere.
 func (b *resultBuckets) place(e *entry, tokens []string) {
 	if allContain(e.titleFold, tokens) {
-		bodyEvidence := len(tokens) != 0 && allContain(e.plainFold, tokens)
-		b.groups[bucketTitle] = append(b.groups[bucketTitle], hit{entry: e, bodyEvidence: bodyEvidence})
+		b.groups[bucketTitle] = append(b.groups[bucketTitle], hit{entry: e})
 		return
 	}
 	if alias := aliasAnswering(e, tokens); alias != "" {
 		// An alias stands with the title: a link written to one resolves and a
 		// link written to a title does not.
-		bodyEvidence := len(tokens) != 0 && allContain(e.plainFold, tokens)
-		b.groups[bucketTitle] = append(b.groups[bucketTitle], hit{entry: e, bodyEvidence: bodyEvidence, alias: alias})
+		b.groups[bucketTitle] = append(b.groups[bucketTitle], hit{entry: e, alias: alias})
 		return
 	}
 	if allContain(e.plainFold, tokens) {
-		b.groups[bucketBody] = append(b.groups[bucketBody], hit{entry: e, bodyEvidence: true})
+		b.groups[bucketBody] = append(b.groups[bucketBody], hit{entry: e})
 		return
 	}
 	if tag := tagAnswering(e, tokens); tag != "" {
@@ -448,55 +468,48 @@ func withinFolder(relPath, folder string) bool {
 	return true
 }
 
-// result builds a Result for e. Only a hit with body evidence has a lead and
-// a landing.
-func (e *entry) result(tokens []string, bodyEvidence, metadataAvailable bool, alias, tag string) Result {
-	draft := e.draft && metadataAvailable && e.metadataCapable
-	var terms landingTerms
-	var fromFence bool
-	var lead Lead
-	if bodyEvidence {
-		terms, fromFence, lead = e.passage(tokens)
+// result is everything a row says about a hit but its passage.
+func (h hit) result(metadataAvailable bool) Result {
+	e := h.entry
+	declared := metadataAvailable && e.metadataCapable
+	r := Result{
+		RelPath:  e.relPath,
+		Title:    e.title,
+		Draft:    e.draft && declared,
+		Alias:    h.alias,
+		Tag:      h.tag,
+		Language: e.language,
 	}
-	noteType := ""
-	if metadataAvailable && e.metadataCapable {
-		noteType = e.noteType
+	if declared {
+		r.NoteType = e.noteType
 	}
-	return Result{
-		RelPath:       e.relPath,
-		Title:         e.title,
-		NoteType:      noteType,
-		Lead:          lead,
-		Draft:         draft,
-		Alias:         alias,
-		Tag:           tag,
-		Landing:       terms.first,
-		LandingBare:   terms.bare,
-		LandingEnd:    terms.last,
-		LandingPrefix: terms.prefix,
-		LandingSuffix: terms.suffix,
-		BlockCrossing: terms.crossing,
-		FromFence:     fromFence,
-		Language:      e.language,
-	}
+	return r
 }
 
-// passage is where a body match lands and what is shown of it. Words of a query
-// that stand side by side in one block are the place it asks for, so the
+// passage writes where a body match lands and what is shown of it. Words of a
+// query that stand side by side in one block are the place it asks for, so the
 // earliest of them alone is taken only where they never do.
-func (e *entry) passage(tokens []string) (terms landingTerms, fromFence bool, lead Lead) {
+func (e *entry) passage(tokens []string, r *Result) {
+	var terms landingTerms
+	r.Lead = Lead{}
 	if len(tokens) > 1 {
 		phrase := []string{strings.Join(tokens, " ")}
-		terms, fromFence = e.landing(phrase)
+		terms, r.FromFence = e.landing(phrase)
 		if terms.first != "" && !terms.crossing {
-			if lead = e.lead(phrase, tokens); len(lead.Runs) > 0 {
-				return terms, fromFence, lead
-			}
-			return terms, fromFence, e.lead(tokens, tokens)
+			r.Lead = e.lead(phrase, tokens)
+		} else {
+			terms = landingTerms{}
 		}
 	}
-	terms, fromFence = e.landing(tokens)
-	return terms, fromFence, e.lead(tokens, tokens)
+	if terms.first == "" {
+		terms, r.FromFence = e.landing(tokens)
+	}
+	if len(r.Lead.Runs) == 0 {
+		r.Lead = e.lead(tokens, tokens)
+	}
+	r.Landing, r.LandingBare, r.LandingEnd = terms.first, terms.bare, terms.last
+	r.LandingPrefix, r.LandingSuffix = terms.prefix, terms.suffix
+	r.BlockCrossing = terms.crossing
 }
 
 // runesBefore returns the byte offset n characters back from off, and the start

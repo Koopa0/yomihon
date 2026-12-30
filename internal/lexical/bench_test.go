@@ -24,13 +24,13 @@ func BenchmarkSearch(b *testing.B) {
 	}
 }
 
-// BenchmarkSearchResultMaterialization times building every result of the
-// whole answer the search page asks for, over 537 notes of about 8 KiB that
-// open with a d2 fence also holding the query. The notes are projected the
+// BenchmarkSearchPage times what the search page asks for: every hit, and the
+// passages of the twenty it lays out, over 537 notes of about 8 KiB that all
+// answer and open with a d2 fence also holding the query. The notes are projected the
 // way DocumentFromNote projects one, emphasis and links included, so a result
 // takes the path that skips what the page hides; that path once tabulated
 // every character of every note it measured.
-func BenchmarkSearchResultMaterialization(b *testing.B) {
+func BenchmarkSearchPage(b *testing.B) {
 	const notes = 537
 	body := "# Pipeline\n\n" +
 		"```d2\n" +
@@ -60,9 +60,11 @@ func BenchmarkSearchResultMaterialization(b *testing.B) {
 			query := Parse(q)
 			b.ReportAllocs()
 			for b.Loop() {
-				if _, err := idx.Search(query, -1); err != nil {
+				answer, err := idx.Hits(query)
+				if err != nil {
 					b.Fatal(err)
 				}
+				idx.Passages(query, answer.Results[:20])
 			}
 		})
 	}
