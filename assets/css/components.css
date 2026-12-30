@@ -6272,6 +6272,11 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
     min-width: 0;
   }
 
+  /* The room a page ends in on a screen could be an empty sheet here. */
+  .yomihon .y-main > * {
+    padding-bottom: 0;
+  }
+
   /* Two notes print one after the other, each from a new sheet; a scroll box
      cannot be paged. */
   .y-compare {
