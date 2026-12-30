@@ -173,6 +173,15 @@ try {
   });
   assert.ok(sentence && shown.includes(sentence.replace(/\s/g, '')), `${shown} is shown and ${sentence} is said`);
   assert.equal(gloss, await page.locator('.y-slotgloss').first().textContent());
+  // Changed while it is spoken, it falls silent, and the next press says the new one.
+  const speak = page.locator('[data-slot-action="speak"]').first();
+  await speak.click();
+  await waitHanded(page, 1);
+  await select.selectOption({ index: (await select.evaluate((one) => one.selectedIndex)) === 0 ? 1 : 0 });
+  await speak.click();
+  await waitHanded(page, 2);
+  const drilled = (await handed(page)).map(({ text }) => text);
+  assert.notEqual(drilled[1], drilled[0]);
   await page.close();
 
   // Without a speech engine nothing offers to speak.

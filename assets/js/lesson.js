@@ -562,6 +562,7 @@ export function initLesson(enhanceCodeCopy) {
     card.querySelectorAll('select[data-slot-key]').forEach((select) => {
       select.addEventListener('change', () => {
         selection[select.getAttribute('data-slot-key')] = Number(select.value) || 0;
+        quiet();
         render();
       });
     });
@@ -577,7 +578,13 @@ export function initLesson(enhanceCodeCopy) {
         card.querySelector('.y-slotoutput'),
       );
     });
+    // A sentence that is changed is no longer the one being spoken, and the next
+    // press of the speaker is for the new one.
+    function quiet() {
+      if (reading && reading.trigger === speakButton) stopSpeech();
+    }
     card.querySelector('[data-slot-action="shuffle"]')?.addEventListener('click', () => {
+      quiet();
       keys.forEach((key) => {
         const count = data.slots[key]?.fills.length || 0;
         if (!count) return;
