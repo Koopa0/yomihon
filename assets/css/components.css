@@ -9340,6 +9340,14 @@ mark[data-mark] {
   outline-offset: 1px;
 }
 
+/* Forced colours keep how thin a mark's ground is and turn its words black, so
+   on a black page they would be gone. */
+@media (forced-colors: active) {
+  :root mark {
+    color: CanvasText;
+  }
+}
+
 :root[data-marks='hide'] .y-mnote,
 :root[data-marks='hide'] .y-mroom,
 :root[data-marks='hide'] .y-mlayer {
