@@ -94,13 +94,22 @@ func dropEgressDenied(findings []Finding, authority scanAuthority) []Finding {
 }
 
 // touchesEgressDenied reports whether a finding's resolution touches a
-// contract-private path: the note it cites, a collision member, or the note a
-// link resolved to. The link's own target text is the citing author's words
-// and is deliberately not counted.
+// contract-private path: the note it cites, a collision member, the note a
+// link resolved to, or the path under withheld ground a name written with its
+// folder looked for and did not find. Saying that nothing is there would tell
+// it from one that is. A bare name is the citing author's words and says
+// nothing of where it was looked for, so it is not counted.
 func touchesEgressDenied(f *Finding, authority scanAuthority) bool {
 	denied := func(relPath string) bool { return !authority.gate.Allows(relPath) }
 	if anyTouchedPath(f, denied) {
 		return true
+	}
+	switch f.RuleID {
+	case RuleLinkBroken, RuleLinkTitleNotAlias, RuleProvenanceUnresolved, RuleCourseDiskMismatch:
+		if target, ok := referenceTarget(*f.Target); ok && strings.Contains(target, "/") && denied(vault.NormalizeNFC(target)) {
+			return true
+		}
+	default:
 	}
 	return f.ResolvedTo != nil && denied(*f.ResolvedTo)
 }

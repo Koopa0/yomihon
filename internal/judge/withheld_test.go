@@ -143,10 +143,11 @@ func TestNoCommandShowsWithheldGround(t *testing.T) {
 func TestALinkIntoWithheldGroundIsNeverAnswered(t *testing.T) {
 	t.Parallel()
 
-	body := strings.Join([]string{
+	body := "---\ntype: note\ncreated: 2026-01-01\nbased_on: [\"[[Private/n]]\"]\n---\n" + strings.Join([]string{
 		"![](missing.png) [[Missing]]",
 		"![](../Private/a.png)", "![](/Priv%61te/a.png)", "![](/Private/cafe%CC%81.png)", "![[Private/a.png]]",
 		"[a](../Private/n.md)", "[a](../Private/n.md#gone)", "[a](../Private/n.md#^gone)", "`Private/n.md`",
+		"[[Private/n]]", "[[private/n.md#gone]]", "![[Private/n]]",
 	}, "\n\n")
 	bare := folder{withheld: []string{"Private"}, files: map[string]string{citing: body}}
 	held := folder{withheld: []string{"Private"}, files: with(map[string]string{"Private/a.png": "", "Private/caf\u00e9.png": "", "Private/n.md": "## A\n"}, body)}
