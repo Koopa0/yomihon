@@ -8,7 +8,7 @@ yomihon reports invalid fields, unresolved links and other detected problems wit
 
 ## Where they appear
 
-Each note shows its diagnostics beside the text. The health page gathers vault findings, including broken links, uncited notes, ambiguous names and frontmatter the contract does not accept.
+Each note shows its diagnostics beside the text. The health page gathers vault findings, including broken links, uncited notes, ambiguous names and frontmatter the rules file does not accept.
 
 [[A note with a fault in its frontmatter]] demonstrates a value outside its declared list. [[Wikilinks in this dialect]] demonstrates a missing target and a missing section.
 

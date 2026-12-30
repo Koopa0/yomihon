@@ -15,13 +15,13 @@ writes `frontmatter_optional = true`, so an unframed note draws nothing and
 the only findings left are about the links — and run `check` over it:
 
 ```markdown
-1. [[The vault contract]]
-2. [[The vault contract.md]]
-3. [[Notes/The vault contract]]
-4. [[Notes/The vault contract.md]]
+1. [[The rules file]]
+2. [[The rules file.md]]
+3. [[Notes/The rules file]]
+4. [[Notes/The rules file.md]]
 5. [[tHe VaUlT cOnTrAcT]]
 6. [[The Vault Contract]]
-7. [[  The vault contract  ]]
+7. [[  The rules file  ]]
 8. [[contract]]
 9. [[The contract]]
 ```

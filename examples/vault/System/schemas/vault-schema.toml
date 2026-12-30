@@ -1,4 +1,4 @@
-# The contract for this example vault, and a starting point for your own.
+# The rules file for this example vault, and a starting point for your own.
 #
 # Copy it to System/schemas/vault-schema.toml inside your vault, then adapt
 # every folder, type, field list and privacy boundary deliberately: each one is

@@ -17,8 +17,8 @@ Open `http://127.0.0.1:9610` to read, browse folders and search. Starting the
 server leaves the notes unchanged. Keep the command running while you read;
 press `Ctrl+C` in the terminal to stop it.
 
-[[The vault contract]] checks notes against declared types and rules, and
-decides what the command line withholds. [[L02 Add a contract]] shows the setup.
+[[The rules file]] checks notes against declared types and rules, and
+decides what the command line withholds. [[L02 Add a rules file]] shows the setup.
 
 | What works with no rules file | What a rules file adds |
 | --- | --- |

@@ -159,7 +159,7 @@ One row, added to the branch that already declares itself the main line:
 ## Doing it {sequence=primary}
 
 - [[L01 Point yomihon at a folder]]
-- [[L02 Add a contract]]
+- [[L02 Add a rules file]]
 	- If your notes are not all in English {sequence=local}
 		- [[L03 Mark a paragraph to be read aloud]]
 - [[L04 Say which language a note is in]]

@@ -23,9 +23,9 @@ The books teach their subjects directly. The table below is for maintainers chec
 | Sentence-pattern practice: `internal/drill/slot.go`, `internal/note/handler.go` | Nine combinations for finding a book, six for reading places | Matched by slug; the Japanese and its translation update together |
 | Diary and reports: `internal/nav/nav.go`, `internal/report` | The 9/22 cancellation diary, a Markdown review, an HTML case | That day's content opens; the HTML is self-contained CSS with no script or external resource |
 | Resume, freshness and preferences: `internal/mark`, `internal/note/freshness.go`, `internal/preference` | Complete lessons and long programs that can be returned to | Save a position and return from the home page; an outside edit to the copy shows a notice; narrow widths and large text stay readable |
-| Contract, diagnostics, replacement and privacy: `internal/schema`, `internal/judge` | Handbooks in both languages, deliberate faults, a startup lesson that took over a deleted lesson's name | The diagnostics list, the deleted name resolving through `aliases`, and the Diary privacy scope are kept |
+| Rules file, diagnostics, replacement and privacy: `internal/schema`, `internal/judge` | Handbooks in both languages, deliberate faults, a startup lesson that took over a deleted lesson's name | The diagnostics list, the deleted name resolving through `aliases`, and the Diary privacy scope are kept |
 
-The Go books add `go` to the example contract's domain list, read from the folders `Concepts/go/` and `Lessons/go/`. No note writes its title, domain or progress: an unfinished one writes `draft: true`.
+The Go books add `go` to the example rules file's domain list, read from the folders `Concepts/go/` and `Lessons/go/`. No note writes its title, domain or progress: an unfinished one writes `draft: true`.
 
 ## Deliberate diagnostics
 

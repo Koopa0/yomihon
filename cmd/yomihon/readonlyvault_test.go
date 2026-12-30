@@ -80,7 +80,7 @@ func theExampleVault(t *testing.T) (site *readingSite, root, configDir string) {
 }
 
 const (
-	exLesson  = "Lessons/L02 Add a contract.md"
+	exLesson  = "Lessons/L02 Add a rules file.md"
 	exDraft   = "Notes/go/提早返回的管線.md"
 	exThought = "Notes/go/可以取消的管線的想法 2026-10-31 0900.md"
 	exCourse  = "Notes/Books/Go 並行入門.md"

@@ -6,7 +6,7 @@ created: 2026-09-22
 lang: en
 ---
 
-On a governed lesson, put this marker immediately above a Japanese paragraph:
+In a lesson, put this marker immediately above a Japanese paragraph:
 
 ```
 <!-- read-aloud: ja -->
@@ -21,7 +21,7 @@ Ruby readings are omitted from speech so pronunciation is not repeated.
 The marker supports `ja` only.
 
 > [!tip]- Where the marker does nothing
-> The note must be a governed `lesson`, outside the template directories.
+> The note must be a `lesson`, outside the template folders.
 > Elsewhere the marker remains an ordinary comment.
 
 [[芭蕉の句]] has the poem on its own, without a speech control.

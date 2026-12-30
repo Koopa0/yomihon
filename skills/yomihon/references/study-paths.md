@@ -88,7 +88,7 @@ the shape. A side branch hanging off a lesson needs **its own row** between the
 lesson and the lessons in the branch:
 
 ```markdown
-- [[L02 Add a contract]]                                 ← the lesson row
+- [[L02 Add a rules file]]                                 ← the lesson row
     - If your notes are not all in English {sequence=local}   ← the branch's own row
         - [[L03 Mark a paragraph to be read aloud]]      ← the branch's lessons
 ```

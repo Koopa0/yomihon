@@ -6,7 +6,7 @@ lang: en
 
 `[[Name]]` resolves by filename, vault-relative path or alias, never by title. Each must identify exactly one file.
 
-`[[Name|other words]]` keeps that target and shows the other words instead: [[The vault contract|the contract]] goes where its filename would have gone.
+`[[Name|other words]]` keeps that target and shows the other words instead: [[The rules file|the rules]] goes where its filename would have gone.
 
 ## The three answers
 
@@ -20,9 +20,9 @@ A name resolves to one file, to several, or to none.
 
 ## Fragments
 
-`[[Name#Section]]` points into a note: [[Drafts#Leaving it out means finished]] lands on that heading. If the note resolves and the section does not, the link goes to the note and says the section was not found instead — [[The vault contract#A section that is not there]] does that here.
+`[[Name#Section]]` points into a note: [[Drafts#Leaving it out means finished]] lands on that heading. If the note resolves and the section does not, the link goes to the note and says the section was not found instead — [[The rules file#A section that is not there]] does that here.
 
-[[The vault contract#^single-source]] goes to one block rather than a whole note, named by the anchor that note carries.
+[[The rules file#^single-source]] goes to one block rather than a whole note, named by the anchor that note carries.
 
 ## Embeds
 

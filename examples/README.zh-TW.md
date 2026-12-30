@@ -23,9 +23,9 @@
 | 句型練習：`internal/drill/slot.go`、`internal/note/handler.go` | 找書位置九種組合、閱讀場所六種組合 | 以 slug 對應，日文與譯文同步更新 |
 | 日記與報告：`internal/nav/nav.go`、`internal/report` | 9/22 的取消案例日記、Markdown 回顧、HTML 案例 | 當日內容可開啟；HTML 自含 CSS、無 script 或外部資源 |
 | 待續、更新與偏好：`internal/mark`、`internal/note/freshness.go`、`internal/preference` | 可返回的完整課文與長程式 | 保存位置後由首頁返回；副本外部修改出現提示；窄幅與大字可讀 |
-| 契約、診斷、取代與隱私：`internal/schema`、`internal/judge` | 中英手冊、刻意故障、接手已刪課文名稱的啟動課 | 保留診斷清單、已刪名稱經 `aliases` 仍可解析、Diary 隱私範圍 |
+| 規則檔、診斷、取代與隱私：`internal/schema`、`internal/judge` | 中英手冊、刻意故障、接手已刪課文名稱的啟動課 | 保留診斷清單、已刪名稱經 `aliases` 仍可解析、Diary 隱私範圍 |
 
-Go 教材在範例契約的 domain 清單新增 `go`，由 `Concepts/go/` 與 `Lessons/go/` 資料夾推導。筆記不寫標題、領域或進度：還沒寫完的寫 `draft: true`。
+Go 教材在範例規則檔的 domain 清單新增 `go`，由 `Concepts/go/` 與 `Lessons/go/` 資料夾推導。筆記不寫標題、領域或進度：還沒寫完的寫 `draft: true`。
 
 ## 刻意保留的診斷
 

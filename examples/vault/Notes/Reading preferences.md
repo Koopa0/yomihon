@@ -27,4 +27,4 @@ Changes save as you choose. With scripting disabled, use Apply; keyboard shortcu
 
 %% These boxes belong to the note; they are not saved preference controls. %%
 
-These choices stay in this browser at this address. They do not edit the note or travel with the vault. The continuation mark separately keeps one reading position per vault on this machine.
+These choices stay in this browser at this address. They do not edit the note or travel with the vault. The bookmark is separate: yomihon keeps it on this computer, one for each course and one for reading outside any.

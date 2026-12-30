@@ -1,6 +1,7 @@
 ---
+aliases: [L02 Add a contract]
 type: lesson
-slug: l02-add-a-contract
+slug: l02-add-a-rules-file
 level: fundamental
 created: 2026-09-22
 lang: en
@@ -22,8 +23,9 @@ If your notes already carry frontmatter, which section should you check first?
 > reading the same report after each edit. If your notes already write only
 > yomihon's fields, you can go straight to the folders.
 
-An invalid contract turns off courses and maps. Reading, folders and search
-remain available.
+Without a rules file, yomihon uses its own types. An invalid one turns off
+courses and maps until it is fixed. Reading, folders and search remain
+available.
 
 ## What each section opens
 
