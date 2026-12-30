@@ -19,8 +19,8 @@ the only findings left are about the links — and run `check` over it:
 2. [[The rules file.md]]
 3. [[Notes/The rules file]]
 4. [[Notes/The rules file.md]]
-5. [[tHe VaUlT cOnTrAcT]]
-6. [[The Vault Contract]]
+5. [[tHe RuLeS fIlE]]
+6. [[The Rules File]]
 7. [[  The rules file  ]]
 8. [[contract]]
 9. [[The contract]]
@@ -32,7 +32,7 @@ frontmatter that leaves out `type` instead and you will also collect a
 resolve: lines 1–4 are the four forms of the note's location; 5–7 are the same
 key after the fold — trimmed, NFC, compared without regard to case; 8 is one of
 the aliases that note declares in its frontmatter (`aliases: [contract,
-vault-schema, An older approach]`; the last is the name of a note that was
+The vault contract, vault-schema, An older approach]`; the last is the name of a note that was
 deleted and replaced by this one). Only the ninth is a name no file answers to.
 
 Two consequences are easy to miss. Because the fold happens before the
