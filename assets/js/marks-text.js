@@ -152,19 +152,21 @@ export function capture(prose, range) {
 }
 
 // sectionAt is the id of the heading a node stands under. Marks are kept only on
-// a note that stands alone on its page, so the id is the section's own.
+// a note that stands alone on its page, so the id is the section's own. A heading
+// that came with an embedded excerpt is no section of this note, and one whose id
+// is too long to be kept names no place a mark can have.
 export function sectionAt(prose, node) {
   const element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
   let heading = null;
   for (const candidate of prose.querySelectorAll(HEADING)) {
-    if (!candidate.id || !candidate.hasAttribute('data-level')) continue;
+    if (!candidate.id || !candidate.hasAttribute('data-level') || candidate.closest('.embed')) continue;
     if (candidate === element || candidate.contains(element) || candidate.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING) {
       heading = candidate;
     } else {
       break;
     }
   }
-  return heading ? heading.id : '';
+  return heading?.hasAttribute('data-mark-anchor') ? heading.id : '';
 }
 
 // The element a note about words ends in is put after: a paragraph, a heading, a

@@ -3,7 +3,7 @@
 // and a reload draws what the page drew.
 import assert from 'node:assert/strict';
 
-import { begin, choose, drawn, field, finish, openMarks, reopen, stored, until } from './support/marks.mjs';
+import { begin, choose, drawn, elsewhere, field, finish, openMarks, reopen, stored, until } from './support/marks.mjs';
 import { done, visit } from './support/open.mjs';
 
 const { page } = await openMarks();
@@ -163,6 +163,15 @@ for (const [width, typed, first, next] of [
   await is(left, `${typed ? 'thought' : 'highlight'}: ${first} | ${typed}`, reading);
   await reading.context().close();
 }
+
+// The words of an embedded note are marked in the section that embeds it.
+await visit(page, '/notes/Notes/prose-type.md');
+await choose(page, 'Beta body, with a footnote');
+await page.keyboard.press('q');
+await until(async () => (await drawn(page)).length === 1, 'the words of an embedded note are not marked');
+const [embedded] = await drawn(page);
+assert.equal((await stored(page, embedded.id)).anchor, '嵌入');
+await elsewhere(page, embedded.id, null);
 
 // The line above a closed question opens a field to answer in between the two;
 // the answer stands with its section, and the keyboard goes back to the line.
