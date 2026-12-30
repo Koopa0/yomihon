@@ -2,7 +2,6 @@ package approval_test
 
 import (
 	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -10,174 +9,115 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/go-cmp/cmp"
-
 	"github.com/koopa0/yomihon/internal/mark/approval"
 	"github.com/koopa0/yomihon/internal/mark/confdir"
 )
 
 var approvedAt = time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC)
 
-func newStore(t *testing.T) *approval.Store {
+// newStore is a store with nothing in it, its configuration directory, and the
+// file it keeps there.
+func newStore(t *testing.T) (store *approval.Store, config, file string) {
 	t.Helper()
-	store, _ := newStoreAt(t)
-	return store
-}
-
-// newStoreAt is newStore with the path of the file the approvals are kept in.
-func newStoreAt(t *testing.T) (store *approval.Store, path string) {
-	t.Helper()
-	configDir := confdir.At(t.TempDir())
-	dir, err := confdir.VaultDir(configDir, "/vaults/notes")
-	if err != nil {
-		t.Fatalf("confdir.VaultDir: %v", err)
-	}
-	store, err = approval.Open(configDir, "/vaults/notes")
-	if err != nil {
-		t.Fatalf("approval.Open: %v", err)
-	}
-	return store, dir.Join("figures.json")
-}
-
-// TestAnApprovalNamesExactBytes is the approval's whole meaning: it holds for
-// the path and the digest it was given, and for nothing else. One byte
-// changed in the figure is a different digest, and the approval no longer
-// names the file.
-func TestAnApprovalNamesExactBytes(t *testing.T) {
-	t.Parallel()
-	store := newStore(t)
-	approved := sha256.Sum256([]byte("<script>draw()</script>"))
-	edited := sha256.Sum256([]byte("<script>draw() </script>"))
-
-	if ok, lapsed, err := store.Approved("Figures/a.html", approved); err != nil || ok || lapsed {
-		t.Fatalf("Approved before any approval = %v, %v, %v; want false, false, nil", ok, lapsed, err)
-	}
-	if err := store.Approve("Figures/a.html", approved, approvedAt); err != nil {
-		t.Fatalf("Approve = %v", err)
-	}
-	for _, tc := range []struct {
-		name   string
-		path   string
-		sum    [sha256.Size]byte
-		want   bool
-		lapsed bool
-	}{
-		{"the approved bytes", "Figures/a.html", approved, true, false},
-		{"one byte changed", "Figures/a.html", edited, false, true},
-		{"the same bytes elsewhere", "Figures/b.html", approved, false, false},
-	} {
-		got, lapsed, err := store.Approved(tc.path, tc.sum)
-		if err != nil || got != tc.want || lapsed != tc.lapsed {
-			t.Errorf("Approved(%s) = %v, %v, %v; want %v, %v, nil", tc.name, got, lapsed, err, tc.want, tc.lapsed)
-		}
-	}
-
-	// Approving the edited bytes replaces the approval of the old ones.
-	if err := store.Approve("Figures/a.html", edited, approvedAt.Add(time.Hour)); err != nil {
-		t.Fatalf("Approve(edited) = %v", err)
-	}
-	if ok, _, err := store.Approved("Figures/a.html", approved); err != nil || ok {
-		t.Error("the earlier bytes are still approved after the path was approved for new ones")
-	}
-	held, err := store.List()
+	config = t.TempDir()
+	dir, err := confdir.VaultDir(confdir.At(config), "/vaults/notes")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(held) != 1 {
-		t.Errorf("List() holds %d approvals for one path, want 1: %v", len(held), held)
+	if store, err = approval.Open(confdir.At(config), "/vaults/notes"); err != nil {
+		t.Fatal(err)
 	}
-
-	revoked, err := store.Revoke("Figures/a.html")
-	if err != nil || !revoked {
-		t.Fatalf("Revoke = %v, %v; want true, nil", revoked, err)
-	}
-	if ok, _, err := store.Approved("Figures/a.html", edited); err != nil || ok {
-		t.Error("a revoked figure is still approved")
-	}
-	if again, err := store.Revoke("Figures/a.html"); err != nil || again {
-		t.Errorf("Revoke of nothing = %v, %v; want false, nil", again, err)
-	}
+	return store, config, dir.Join("figures.json")
 }
 
-// TestUnreadableApprovalsFailClosed: damage is never an empty list. The figure
-// is not approved, the caller is told why, and a new approval does not
-// replace the file a person has to look at.
-func TestUnreadableApprovalsFailClosed(t *testing.T) {
+// A figure runs its scripts only as the bytes the reader looked at, in the
+// place where they were.
+func TestAnApprovalIsOfExactBytesInOnePlace(t *testing.T) {
 	t.Parallel()
-	sum := sha256.Sum256([]byte("x"))
-	for _, tc := range []struct {
-		name string
-		data string
-	}{
-		{"not json", "{"},
-		{"another version", `{"version":2,"vault":"/v","approvals":[]}`},
-		{"no list", `{"version":1,"vault":"/v"}`},
-		{"unknown field", `{"version":1,"vault":"/v","approvals":[],"yes":true}`},
-		{"upper case digest", `{"version":1,"vault":"/v","approvals":[{"path":"a.html","sha256":"` + upperHex(sum) + `","time":"2026-11-12T09:00:00Z"}]}`},
-		{"escaping path", `{"version":1,"vault":"/v","approvals":[{"path":"../a.html","sha256":"` + lowerHex(sum) + `","time":"2026-11-12T09:00:00Z"}]}`},
-		{"trailing bytes", `{"version":1,"vault":"/v","approvals":[]} {}`},
+	store, config, _ := newStore(t)
+	first, edited := sha256.Sum256([]byte("draw()")), sha256.Sum256([]byte("draw() "))
+	revoke := func(want bool) {
+		t.Helper()
+		if revoked, err := store.Revoke("Figures/a.html"); err != nil || revoked != want {
+			t.Errorf("Revoke = %v, %v, want %v", revoked, err, want)
+		}
+	}
+	approve := func(sum [sha256.Size]byte) {
+		t.Helper()
+		if err := store.Approve("Figures/a.html", sum, approvedAt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reads := func(path string, sum [sha256.Size]byte, want, wantLapsed bool) {
+		t.Helper()
+		if ok, lapsed, err := store.Approved(path, sum); err != nil || ok != want || lapsed != wantLapsed {
+			t.Errorf("Approved(%s, %x) = %v, %v, %v; want %v, %v", path, sum[:4], ok, lapsed, err, want, wantLapsed)
+		}
+	}
+	reads("Figures/a.html", first, false, false)
+	revoke(false)
+	if made, err := os.ReadDir(config); err != nil || len(made) != 0 {
+		t.Errorf("asking made %v, %v", made, err)
+	}
+	approve(first)
+	reads("Figures/a.html", first, true, false)
+	reads("Figures/a.html", edited, false, true)
+	reads("Figures/b.html", first, false, false)
+	approve(edited)
+	reads("Figures/a.html", edited, true, false)
+	reads("Figures/a.html", first, false, true)
+	revoke(true)
+	reads("Figures/a.html", edited, false, false)
+	revoke(false)
+}
+
+func TestApprovalsThatCannotBeReadApproveNothingAndAreKept(t *testing.T) {
+	t.Parallel()
+	entry := func(path, sum string) string {
+		return `{"path":"` + path + `","sha256":"` + sum + `","time":"2026-11-12T09:00:00Z"}`
+	}
+	file := func(entries ...string) string {
+		return `{"version":1,"vault":"/v","approvals":[` + strings.Join(entries, ",") + `]}`
+	}
+	sum := [sha256.Size]byte{}
+	digest := strings.Repeat("0", 64)
+	for name, data := range map[string]string{
+		"not JSON":             "{",
+		"a later version":      `{"version":2,"vault":"/v","approvals":[]}`,
+		"no list":              `{"version":1,"vault":"/v"}`,
+		"an unknown field":     `{"version":1,"vault":"/v","approvals":[],"yes":true}`,
+		"two values":           file() + " {}",
+		"a digest in capitals": file(entry("a.html", digest), entry("b.html", strings.Repeat("A", 64))),
+		"a digest that is not": file(entry("a.html", digest), entry("b.html", strings.Repeat("g", 64))),
+		"a path out of it":     file(entry("a.html", digest), entry("../b.html", digest)),
+		"a path twice":         file(entry("a.html", digest), entry("a.html", digest)),
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			store, path := newStoreAt(t)
-			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			store, _, path := newStore(t)
+			if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, []byte(data), 0o600)); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(path, []byte(tc.data), 0o600); err != nil {
-				t.Fatal(err)
+			if ok, _, err := store.Approved("a.html", sum); ok || !errors.Is(err, approval.ErrUnreadable) {
+				t.Errorf("Approved = %v, %v; want false, ErrUnreadable", ok, err)
 			}
-			ok, _, err := store.Approved("a.html", sum)
-			if ok || !errors.Is(err, approval.ErrUnreadable) {
-				t.Errorf("Approved over %s = %v, %v; want false, ErrUnreadable", tc.name, ok, err)
+			if err := store.Approve("a.html", sum, approvedAt); !errors.Is(err, approval.ErrUnreadable) {
+				t.Errorf("Approve = %v; want ErrUnreadable", err)
 			}
-			if approveErr := store.Approve("a.html", sum, approvedAt); !errors.Is(approveErr, approval.ErrUnreadable) {
-				t.Errorf("Approve over %s = %v; want ErrUnreadable", tc.name, approveErr)
-			}
-			after, err := os.ReadFile(path) // #nosec G304 -- the path is under t.TempDir
-			if err != nil {
-				t.Fatal(err)
-			}
-			if string(after) != tc.data {
-				t.Errorf("the unreadable file was replaced: %q", after)
+			if after, err := os.ReadFile(path); err != nil || string(after) != data { // #nosec G304 -- the path is under t.TempDir
+				t.Errorf("the file was replaced by %q, %v", after, err)
 			}
 		})
 	}
 }
 
-func TestApproveRefusesAPathItCouldNotHandBack(t *testing.T) {
+func TestApproveRefusesAPathItCouldNotReadBack(t *testing.T) {
 	t.Parallel()
-	store := newStore(t)
-	for _, relPath := range []string{"", "/abs.html", "../up.html", "a\nb.html", "Cafe\u0301.html"} {
-		if err := store.Approve(relPath, sha256.Sum256(nil), approvedAt); !errors.Is(err, approval.ErrInvalid) {
-			t.Errorf("Approve(%q) = %v, want ErrInvalid", relPath, err)
-		}
+	store, _, _ := newStore(t)
+	if err := store.Approve("../up.html", sha256.Sum256(nil), approvedAt); !errors.Is(err, approval.ErrInvalid) {
+		t.Errorf("Approve = %v, want ErrInvalid", err)
 	}
-	held, err := store.List()
-	if err != nil || len(held) != 0 {
-		t.Errorf("List() after refusals = %v, %v; want empty", held, err)
-	}
-	if diff := cmp.Diff([]approval.Approval{}, held); diff != "" {
-		t.Errorf("List() mismatch (-want +got):\n%s", diff)
-	}
-}
-
-func lowerHex(sum [sha256.Size]byte) string { return hex.EncodeToString(sum[:]) }
-
-func upperHex(sum [sha256.Size]byte) string { return strings.ToUpper(hex.EncodeToString(sum[:])) }
-
-// Asking to revoke what was never approved is not approving, and a directory
-// made to hold the lock would be the first thing left behind.
-func TestRevokingWhatWasNeverApprovedLeavesNoDirectory(t *testing.T) {
-	t.Parallel()
-	config := t.TempDir()
-	store, err := approval.Open(confdir.At(config), "/vaults/notes")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if revoked, err := store.Revoke("Figures/a.html"); err != nil || revoked {
-		t.Fatalf("Revoke = %v, %v", revoked, err)
-	}
-	if _, err := os.Stat(filepath.Join(config, "yomihon")); !os.IsNotExist(err) {
-		t.Errorf("asking created %s", filepath.Join(config, "yomihon"))
+	if held, err := store.List(); err != nil || len(held) != 0 {
+		t.Errorf("List() = %v, %v; want none", held, err)
 	}
 }

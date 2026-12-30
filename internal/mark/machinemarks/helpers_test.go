@@ -1,12 +1,10 @@
 package machinemarks
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -104,6 +102,21 @@ func (c *clone) restart() {
 
 func (c *clone) marksDir() string { return filepath.Join(c.root, "reader-notes", ".yomihon", "marks") }
 
+// file is the machine file of the machine with this id, in c's vault.
+func (c *clone) file(id string) string { return filepath.Join(c.marksDir(), id+".jsonl") }
+
+// receive puts data in c's vault as the machine file of the machine with this
+// id, the way a git pull does.
+func (c *clone) receive(id string, data []byte) {
+	c.t.Helper()
+	if err := os.MkdirAll(c.marksDir(), 0o750); err != nil {
+		c.t.Fatal(err)
+	}
+	if err := os.WriteFile(c.file(id), data, 0o600); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
 // id is this machine's id, which its first write makes.
 func (c *clone) id() string {
 	c.t.Helper()
@@ -184,19 +197,8 @@ func (c *clone) words(n int) string {
 // this working tree has.
 func pull(from, to *clone) {
 	to.t.Helper()
-	name := from.id() + ".jsonl"
-	if name == to.view().MachineID()+".jsonl" {
-		return
-	}
-	data, err := os.ReadFile(filepath.Join(from.marksDir(), name)) // #nosec G304 -- a test's own path
-	if err != nil {
-		to.t.Fatal(err)
-	}
-	if err = os.MkdirAll(to.marksDir(), 0o750); err != nil {
-		to.t.Fatal(err)
-	}
-	if err = os.WriteFile(filepath.Join(to.marksDir(), name), data, 0o600); err != nil { // #nosec G703 -- a test's own path
-		to.t.Fatal(err)
+	if from.id() != to.id() {
+		to.receive(from.id(), readFile(to.t, from.file(from.id())))
 	}
 }
 
@@ -249,33 +251,38 @@ func tree(t *testing.T, dir string) map[string]string {
 	return out
 }
 
-// git runs git in dir, with an environment that is the test's own.
-func git(t *testing.T, dir string, args ...string) {
-	t.Helper()
-	if out, err := gitTry(t, dir, args...); err != nil {
-		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
-	}
-}
-
-// gitTry runs git and answers what it said and whether it failed.
-func gitTry(t *testing.T, dir string, args ...string) (string, error) {
-	t.Helper()
-	cmd := exec.CommandContext(t.Context(), "git", args...) // #nosec G204 -- git, with the test's own arguments
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(),
-		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
-		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
-	err := cmd.Run()
-	return out.String(), err
-}
-
 // ledgerBytes is the ledger file as it is.
 func (c *clone) ledgerBytes() []byte {
 	b, _ := os.ReadFile(c.dir.Join("ledger.jsonl")) //nolint:errcheck // none is the empty ledger
 	return b
 }
 
-// sorted is the keys of a set of words.
-func sorted(s ...string) []string { slices.Sort(s); return s }
+// changedPaths names what differs between two trees, or is empty.
+func changedPaths(before, after map[string]string) string {
+	var out []string
+	for p, d := range after {
+		if was, ok := before[p]; !ok || was != d {
+			out = append(out, p)
+		}
+	}
+	for p := range before {
+		if _, ok := after[p]; !ok {
+			out = append(out, p+" (gone)")
+		}
+	}
+	slices.Sort(out)
+	return strings.Join(out, ", ")
+}
+
+// apart makes a mark both machines hold and each has since changed: B last.
+func apart(t *testing.T) (a, b *clone) {
+	t.Helper()
+	a, b = newClone(t, "A"), newClone(t, "B")
+	a.say(1, "first")
+	pull(a, b)
+	a.say(1, "A's words")
+	b.say(1, "B's words")
+	pull(a, b)
+	pull(b, a)
+	return a, b
+}

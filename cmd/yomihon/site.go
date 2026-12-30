@@ -77,26 +77,14 @@ func logPolicyFaults(log *slog.Logger, contract *schema.Contract) {
 	}
 }
 
-// newReadingSite composes the reading server. configDir is where this
-// platform keeps a program's own files: the marks a reader leaves and the
-// figures the owner approved live under it, in a directory of this vault's
-// own, and nowhere in the vault itself. Only serving builds one. The
-// adjudication commands answer about the vault, never about the reader, and
-// never open this; marks answers about the reader without it, reading the
-// question marks through mark.Store, and the two figure commands open it to
-// approve and revoke.
-func newReadingSite(ctx context.Context, root string, configDir confdir.ConfigDir, log *slog.Logger) (*readingSite, error) {
-	source, err := vault.Open(root)
-	if err != nil {
-		return nil, fmt.Errorf("open vault source: %w", err)
-	}
-	return composeReadingSite(ctx, source, configDir, log, nil)
-}
-
 // composeReadingSite builds the site over a vault already opened, and owns it
 // from here: a failure closes it. The first read is reported into progress,
 // which a nil value leaves unwatched. The serving command opens the vault
 // itself so that it can say which folder it is before the read has finished.
+//
+// configDir is where this platform keeps a program's own files: the reader's
+// place and the figures the owner approved live under it, in a directory of this
+// vault's own.
 func composeReadingSite(ctx context.Context, source *vault.Reader, configDir confdir.ConfigDir, log *slog.Logger, progress *snapshot.Progress) (_ *readingSite, resultErr error) {
 	defer func() {
 		if resultErr != nil {

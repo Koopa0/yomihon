@@ -56,7 +56,7 @@ func (r *Reader) readIgnoreRules(ctx context.Context) (ignoreRules, error) {
 	default:
 		return ignoreRules{}, err
 	}
-	data, err := r.readPrefix(ctx, entry, maxIgnoreBytes, nil)
+	data, err := r.ReadPrefix(ctx, entry, maxIgnoreBytes)
 	if err != nil {
 		return ignoreRules{}, err
 	}

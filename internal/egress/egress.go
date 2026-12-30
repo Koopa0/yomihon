@@ -2,9 +2,8 @@
 // output that leaves this process, and the only way such an output gets out.
 //
 // Every agent-facing command (check, coverage, exists, marks) opens a Gate
-// before it reads a note, asks it before it says a path or a title, has it
-// mask the links in a body it prints, and seals what it assembled through it.
-// What the rules file's [privacy] section withholds reaches none of them, and
+// before it reads a note, asks it before it says a path or a title, and seals
+// what it assembled through it. What the rules file's [privacy] section withholds reaches none of them, and
 // that is a property of this package rather than of each command remembering
 // it: a payload can only be written once the gate has looked at the rules file
 // again, and the archlock walk holds every caller to the same extractor and the
@@ -117,7 +116,7 @@ type Gate struct {
 // folder with no rules file gets a gate that withholds nothing, once it has been
 // looked at above and inside; every other way a rules file can be missing or
 // unusable is a refusal, because that folder may withhold ground this process
-// never learned. links is what Spells and Body read links out of text with.
+// never learned. links is what Spells reads links out of text with.
 func Open(ctx context.Context, reader *vault.Reader, links LinkTargets) (*Gate, error) {
 	if links == nil {
 		panic("egress: Open needs the link extractor")

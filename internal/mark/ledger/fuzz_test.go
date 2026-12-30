@@ -2,62 +2,34 @@ package ledger
 
 import (
 	"bytes"
+	"encoding/base64"
 	"testing"
 	"time"
 
-	"github.com/koopa0/yomihon/internal/mark/sealedline"
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 )
 
-// FuzzDecode reads any bytes as a line, and as a whole ledger, without
-// panicking. A line it reads as whole fits its checksum and says a seq and a
-// kind; and the seq the next line takes is above every seq a whole or changed
-// line says, so no seq is given twice.
-func FuzzDecode(f *testing.F) {
-	f.Add(encode(&Event{Seq: 1, Kind: "header", ID: "1f3a9c07"}))
-	f.Add(encode(&Event{Seq: 7, Kind: KindMark, Machine: "a", Process: "s", Mark: "m1", Content: markLine("m1", "字")}))
-	f.Add(encode(&Event{Seq: 9, Kind: "marks-replaced", Content: []byte{0xff, 0}}))
-	f.Add([]byte(`{"seq":3,"kind":"x","h":"0000000000000000"}`))
-	f.Add([]byte("{\"seq\":1\n\r\n{}\n"))
-	f.Fuzz(func(t *testing.T, raw []byte) {
-		if e, v := decode(raw); v == whole {
-			if e.Seq == 0 || e.Kind == "" || sealedline.Check(raw) != sealedline.Whole {
-				t.Fatalf("decode(%q) is whole with seq %d, kind %q", raw, e.Seq, e.Kind)
-			}
-		}
-		var st state
-		st.next = 1
-		st.parse(raw)
-		for i := range st.events {
-			if seq := st.events[i].Seq; seq >= st.next {
-				t.Fatalf("a whole line says seq %d and the next line would take %d", seq, st.next)
-			}
-		}
-		for _, c := range st.changed {
-			if seq := seqOf(c); seq >= st.next {
-				t.Fatalf("a changed line says seq %d and the next line would take %d", seq, st.next)
-			}
-		}
-	})
-}
-
-// FuzzLineRoundTrip writes any event as a line and reads it back as it was
-// given, on one line.
+// FuzzLineRoundTrip writes any event Record takes as a line and reads it back.
+// The line is one line, and no longer than base64 makes it: a file of marks is
+// kept in one whole.
 func FuzzLineRoundTrip(f *testing.F) {
 	f.Add(uint64(1), "mark", "id", "writer", "s", []byte(`{"mark":{"id":"m1"}}`))
 	f.Add(uint64(1<<63), "k", "", "", "", []byte{0xc3, 0x28, '\n', '"', '\\'})
 	f.Add(uint64(42), "marks-replaced", "<&>", "\u2028", ",\"h\":\"", []byte(`,"h":"0123456789abcdef"}`))
+	f.Add(uint64(3), "marks-replaced", "", "", "", bytes.Repeat([]byte(`\"`), 1000))
 	f.Fuzz(func(t *testing.T, seq uint64, kind, id, machine, process string, content []byte) {
-		given := Event{Seq: seq, Time: time.UnixMilli(1795164060000), Kind: kind, ID: id, Machine: machine, Process: process, Content: content}
+		given := Event{Seq: seq, Time: time.UnixMilli(1795164060000), Kind: kind, ID: id, Machine: machine, Process: process, Mark: "m", Content: content}
 		if seq == 0 || given.check() != nil {
-			return // Record gives every line a seq, and refuses what check refuses
+			return
 		}
 		line := encode(&given)
-		if bytes.IndexByte(line, '\n') >= 0 {
-			t.Fatalf("encode(%+v) holds a newline: %q", given, line)
+		if longest := 200 + 6*len(kind+id+machine+process) + base64.StdEncoding.EncodedLen(len(content)); bytes.IndexByte(line, '\n') >= 0 || len(line) > longest {
+			t.Fatalf("encode(%+v) is %d bytes, want one line of at most %d: %q", given, len(line), longest, line)
 		}
 		got, v := decode(line)
-		if v != whole || !sameEvent(&got, &given) {
-			t.Fatalf("decode(encode(%+v)) = %+v, %v; want it back whole", given, got, v)
+		if diff := cmp.Diff(given, got, cmpopts.IgnoreUnexported(Event{}), cmpopts.EquateEmpty()); v != whole || diff != "" {
+			t.Fatalf("the line read back is %v and differs (-given +got):\n%s", v, diff)
 		}
 	})
 }

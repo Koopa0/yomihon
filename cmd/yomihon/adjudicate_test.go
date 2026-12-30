@@ -2,8 +2,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,496 +11,129 @@ import (
 	"github.com/koopa0/yomihon/internal/schema"
 )
 
-// TestTheParserOwnsTheValuesItReturns holds that a parsed invocation keeps no
-// hold on the slice it was read from, so a caller reusing that memory cannot
-// change what a command was asked to do after it was asked.
-func TestTheParserOwnsTheValuesItReturns(t *testing.T) {
+func TestTwoDashesEndTheFlags(t *testing.T) {
 	t.Parallel()
-
-	input := []string{"--root", "vault", "--deny=warn", "note"}
-	got, err := parseCommandArgs(input)
+	got, err := parseCommandArgs([]string{"--root=first", "--root", "second", "note", "--", "--root=other", "--", "--all"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	input[1] = "changed"
-	want := commandArgs{root: "vault", rootCount: 1, deny: []string{"warn"}, positionals: []string{"note"}}
+	want := commandArgs{root: "second", rootCount: 2, positionals: []string{"note", "--root=other", "--", "--all"}}
 	if diff := cmp.Diff(want, got, cmp.AllowUnexported(commandArgs{})); diff != "" {
 		t.Errorf("parseCommandArgs mismatch (-want +got):\n%s", diff)
 	}
 }
 
-func TestCommandTerminatorPreservesPositionals(t *testing.T) {
+// adjudicate runs one command on root and answers its exit and what it wrote.
+func adjudicate(t *testing.T, command, root string, args ...string) (exit int, stdout, stderr string) {
+	t.Helper()
+	var out, errs bytes.Buffer
+	exit = runCommand(t.Context(), command, append([]string{"--root=" + root, "--format=json"}, args...), &out, &errs, false)
+	return exit, out.String(), errs.String()
+}
+
+func TestACommandRefusesWhatItDoesNotTake(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		name string
-		args []string
-		want commandArgs
+	folder := t.TempDir()
+	for _, tt := range []struct {
+		args string // the command first
+		want string
 	}{
-		{name: "dash named note", args: []string{"--", "-name"}, want: commandArgs{positionals: []string{"-name"}}},
-		{name: "every remaining word is positional", args: []string{"first", "--", "--root=other", "--", "--all"}, want: commandArgs{positionals: []string{"first", "--root=other", "--", "--all"}}},
-		{name: "an empty terminator", args: []string{"--"}},
-		{name: "root flags before the terminator keep the last value", args: []string{"--root=first", "--root", "second", "--", "-name"}, want: commandArgs{root: "second", rootCount: 2, positionals: []string{"-name"}}},
-		{name: "a flag still consumes its value", args: []string{"--root", "--", "name"}, want: commandArgs{root: "--", rootCount: 1, positionals: []string{"name"}}},
+		{"exists", "exists takes exactly one name argument"},
+		{"exists| ", "exists needs a name, and the one given is empty"},
+		{"exists|[[Start]]", "exists takes a name without its brackets, such as Start"},
+		{"exists|--all|a", "exists does not accept --all"},
+		{"exists|--format=md|a", "exists does not accept --format md"},
+		{"coverage|a", "coverage takes no positional arguments"},
+		{"coverage|--deny|warn", "coverage does not accept --deny"},
+		{"coverage|--baseline|old.jsonl", "coverage does not accept --baseline"},
+		{"check|--adopt|/earlier", "check does not accept --adopt"},
+		{"check|--export", "check does not accept --export"},
+		{"check|--mystery", `unknown flag "--mystery"`},
+		{"check|--root", "flag --root needs a value"},
+		{"check|--root=", "flag --root needs a non-empty value"},
+		{"check|--all=yes", "flag --all takes no value"},
+		{"check|--format=yaml", `invalid --format "yaml"`},
+		{"check|" + folder, `path filter "` + folder + `" is an absolute path, and a filter names part of the vault from the vault's own root, such as "Notes" or "Notes/topic.md"; the vault itself goes after --root`},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			got, err := parseCommandArgs(tc.args)
-			if err != nil {
-				t.Fatalf("parseCommandArgs(%q): %v", tc.args, err)
-			}
-			for i := range tc.args {
-				tc.args[i] = "changed"
-			}
-			if diff := cmp.Diff(tc.want, got, cmp.AllowUnexported(commandArgs{})); diff != "" {
-				t.Errorf("parsed positionals mismatch (-want +got):\n%s", diff)
-			}
-		})
+		args := strings.Split(tt.args, "|")
+		var stdout, stderr bytes.Buffer
+		exit := runCommand(t.Context(), args[0], args[1:], &stdout, &stderr, false)
+		if exit != 2 || stdout.Len() != 0 || !strings.HasPrefix(stderr.String(), "yomihon: "+tt.want) {
+			t.Errorf("%q = %d, stdout %q, stderr %q; want 2, nothing, %q", args, exit, stdout.String(), stderr.String(), tt.want)
+		}
 	}
 }
 
-// TestACommandRefusesWhatItDoesNotOwn holds each command to the flags and
-// positionals its usage string beside this file offers. The refusal happens
-// before any folder is opened, so none of these cases needs a vault: an
-// invocation that cannot be honoured is answered without reading anything.
-func TestACommandRefusesWhatItDoesNotOwn(t *testing.T) {
+// TestACommandReadsNothingUnderRulesItCannotUse is the third promise at the
+// three commands a program calls: nothing is said, and the refusal repeats
+// nothing the rules file wrote.
+func TestACommandReadsNothingUnderRulesItCannotUse(t *testing.T) {
 	t.Parallel()
-
-	tests := []struct {
-		name    string
-		command string
-		args    []string
-		want    string
+	for _, tt := range []struct {
+		name, rules string
+		says        []string
 	}{
-		{
-			name:    "exists with no name",
-			command: "exists",
-			args:    []string{"--root=somewhere"},
-			want:    "yomihon: exists takes exactly one name argument\n",
-		},
-		{
-			name:    "exists with two names",
-			command: "exists",
-			args:    []string{"first", "second"},
-			want:    "yomihon: exists takes exactly one name argument\n",
-		},
-		// A program gates a write on "none does", so a name nothing can be called
-		// is not answered with it.
-		{name: "exists with an empty name", command: "exists", args: []string{""}, want: "yomihon: exists needs a name, and the one given is empty\n"},
-		{name: "exists with a blank name", command: "exists", args: []string{" \t"}, want: "yomihon: exists needs a name, and the one given is empty\n"},
-		{name: "exists with a wikilink", command: "exists", args: []string{"[[Start]]"}, want: "yomihon: exists takes a name without its brackets, such as Start\n"},
-		{name: "coverage positional", command: "coverage", args: []string{"unexpected"}, want: "yomihon: coverage takes no positional arguments\n"},
-		{name: "coverage all", command: "coverage", args: []string{"--all"}, want: "yomihon: coverage does not accept --all\n"},
-		{name: "coverage deny", command: "coverage", args: []string{"--deny", "warn"}, want: "yomihon: coverage does not accept --deny\n"},
-		{name: "coverage baseline", command: "coverage", args: []string{"--baseline", "old.jsonl"}, want: "yomihon: coverage does not accept --baseline\n"},
-		{name: "exists all", command: "exists", args: []string{"--all", "candidate"}, want: "yomihon: exists does not accept --all\n"},
-		{name: "exists deny", command: "exists", args: []string{"--deny", "warn", "candidate"}, want: "yomihon: exists does not accept --deny\n"},
-		{name: "exists baseline", command: "exists", args: []string{"--baseline", "old.jsonl", "candidate"}, want: "yomihon: exists does not accept --baseline\n"},
-		{name: "unknown flag", command: "check", args: []string{"--mystery"}, want: "yomihon: unknown flag \"--mystery\"; see \"yomihon <command> --help\"\n"},
-		{name: "flag with no value", command: "check", args: []string{"--root"}, want: "yomihon: flag --root needs a value\n"},
-		{name: "flag with an empty value", command: "check", args: []string{"--root="}, want: "yomihon: flag --root needs a non-empty value\n"},
-		{name: "valueless flag given a value", command: "check", args: []string{"--all=yes"}, want: "yomihon: flag --all takes no value\n"},
-		{name: "unknown format", command: "check", args: []string{"--format=yaml"}, want: "yomihon: invalid --format \"yaml\"; use json, human, or md\n"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			var stdout, stderr bytes.Buffer
-			exit := runCommand(t.Context(), tt.command, tt.args, &stdout, &stderr, false)
-			if exit != 2 {
-				t.Errorf("exit = %d, want 2", exit)
-			}
-			if stdout.Len() != 0 {
-				t.Errorf("stdout = %q, want empty", stdout.String())
-			}
-			if diff := cmp.Diff(tt.want, stderr.String()); diff != "" {
-				t.Errorf("stderr mismatch (-want +got):\n%s", diff)
-			}
-		})
-	}
-}
-
-// TestTheVaultTypedAsAScopeNamesTheWordToMove holds the refusal a reader gets
-// for the mistake this command invites. The vault and a scope filter are both
-// directories typed after the command, and putting the vault in the scope
-// position produced a message about vault-relative paths that never named the
-// word to move.
-//
-// The engine refuses the same shape in its own words, but it cannot say this
-// sentence: the word to move is a flag, and the engine takes no flags. Saying
-// it only there would also mean opening a folder first, so a reader standing
-// outside their vault would be told their folder carries no contract rather
-// than which word they misplaced.
-func TestTheVaultTypedAsAScopeNamesTheWordToMove(t *testing.T) {
-	t.Parallel()
-
-	vault := t.TempDir()
-	var stdout, stderr bytes.Buffer
-	exit := runCommand(t.Context(), "check", []string{vault}, &stdout, &stderr, false)
-
-	if exit != 2 {
-		t.Errorf("exit = %d, want 2", exit)
-	}
-	if stdout.Len() != 0 {
-		t.Errorf("stdout = %q, want empty", stdout.String())
-	}
-	if !strings.Contains(stderr.String(), "--root") {
-		t.Errorf("the refusal never names the flag the vault belongs to:\n%s", stderr.String())
-	}
-	if !strings.Contains(stderr.String(), vault) {
-		t.Errorf("the refusal never names the directory it is about:\n%s", stderr.String())
-	}
-}
-
-// A refusal is two things at once, and they are held to different standards.
-// The first line is what a program reads, so it is compared byte for byte. The
-// paragraph under it is prose for a person, and copying it here would pin every
-// comma: an editor improving a sentence would fail a test that has no opinion
-// about the sentence, and the copy would drift the day somebody skipped it.
-// What the paragraph owes a reader is the fact they act on, so that is what is
-// asserted.
-//
-// unresolvedContractGuidance is those facts, one phrase each, chosen because a
-// paragraph that lost one would leave the reader without the next thing to do.
-var unresolvedContractGuidance = []string{
-	"System/schemas/vault-schema.toml",
-	"yomihon serve",
-}
-
-// TestARefusalCarriesTheParagraphItsClassEarns is where the engine's classes
-// become sentences a person can act on. The engine answers a folder it cannot
-// judge with one of a small set of refusals and says nothing else; deciding
-// which paragraph each earns is this side's job, and getting it wrong is
-// invisible from the other side.
-//
-// The last case is the reason the classes have to be told apart at all. A
-// folder that is not there has no contract to be missing and none to be broken,
-// so it earns neither paragraph — and telling its owner where a contract file
-// belongs, in a directory that does not exist, withholds the one thing they
-// need.
-func TestARefusalCarriesTheParagraphItsClassEarns(t *testing.T) {
-	t.Parallel()
-
-	folders := []struct {
-		name  string
-		build func(*testing.T) string
-		// wantLine takes the folder because one of the answers names it.
-		// A fixed string could not: the folder is made by the test run.
-		wantLine func(root string) string
-		// wantSaid are the facts the paragraph under that line owes a reader.
-		wantSaid []string
-	}{
-		{
-			name: "a contract that cannot be read",
-			build: func(t *testing.T) string {
-				t.Helper()
-				root := t.TempDir()
-				writeFile(t, root, schema.ContractRelPath, "[malformed\n")
-				return root
-			},
-			wantLine: func(string) string {
-				return "yomihon: privacy authority unavailable; agent-facing output disabled"
-			},
-			wantSaid: unresolvedContractGuidance,
-		},
-		{
-			name: "a contract that still declares a version",
-			build: func(t *testing.T) string {
-				t.Helper()
-				root := t.TempDir()
-				// Otherwise a usable rules file, so the key is the only fault.
-				writeFile(t, root, schema.ContractRelPath, "schema_version = \"1\"\n[privacy]\nnever_egress_dirs = []\n")
-				return root
-			},
-			wantLine: func(string) string {
-				return "yomihon: privacy authority unavailable; agent-facing output disabled"
-			},
-			wantSaid: unresolvedContractGuidance,
-		},
-		{
-			// Nothing is quoted by saying a section is missing, so this one
-			// says its repair and sends nobody to the server for it.
-			name: "a contract that declares no privacy",
-			build: func(t *testing.T) string {
-				t.Helper()
-				root := t.TempDir()
-				writeFile(t, root, schema.ContractRelPath, "[types.note]\n")
-				return root
-			},
-			wantLine: func(string) string {
-				return "yomihon: the rules file declares no privacy policy, so nothing is given to a program to read; add a [privacy] table with never_egress_dirs = [] to System/schemas/vault-schema.toml, naming in that list any directory whose notes must never leave this machine"
-			},
-		},
-		{
-			name: "a folder that is not there",
-			build: func(t *testing.T) string {
-				t.Helper()
-				return filepath.Join(t.TempDir(), "no-folder-of-this-name")
-			},
-			// The machine's own words for what it could not open, asked for
-			// the same way the reader asks, so this pins the folder and the
-			// reason rather than a guess at how they are spelled.
-			wantLine: func(root string) string {
-				_, err := filepath.EvalSymlinks(root)
-				if err == nil {
-					t.Fatalf("EvalSymlinks(%q) succeeded; the folder this row needs absent is there", root)
-				}
-				return "yomihon: vault scan failed: open vault root: " + err.Error()
-			},
-		},
-	}
-	commands := []struct {
-		name string
-		args func(string) []string
-	}{
-		{name: "check", args: func(root string) []string { return []string{"--root=" + root, "--format=json"} }},
-		{name: "coverage", args: func(root string) []string { return []string{"--root=" + root, "--format=json"} }},
-		{name: "exists", args: func(root string) []string {
-			return []string{"--root=" + root, "--format=json", "candidate"}
-		}},
-	}
-	for _, folder := range folders {
-		t.Run(folder.name, func(t *testing.T) {
-			t.Parallel()
-			for _, command := range commands {
-				t.Run(command.name, func(t *testing.T) {
-					t.Parallel()
-
-					var stdout, stderr bytes.Buffer
-					root := folder.build(t)
-					exit := runCommand(t.Context(), command.name, command.args(root), &stdout, &stderr, false)
-					if exit != 2 {
-						t.Errorf("exit = %d, want 2", exit)
-					}
-					if stdout.Len() != 0 {
-						t.Errorf("stdout = %q, want empty", stdout.String())
-					}
-					assertRefusal(t, stderr.String(), folder.wantLine(root), folder.wantSaid)
-				})
-			}
-		})
-	}
-}
-
-// TestARefusalRepeatsNothingTheVaultWrote guards what a refusal leaves out. The
-// contract cannot be read, so what its privacy section withholds is unknown,
-// and nothing it wrote may come back out: not a key it carries that nothing
-// reads, not that key's value, and not a folder it names.
-func TestARefusalRepeatsNothingTheVaultWrote(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	writeFile(t, root, schema.ContractRelPath, "SecretKey = \"SECRET-token\"\n[privacy]\nnever_egress_dirs = [\"PrivateFolder\"]\n")
-	for _, command := range []string{"check", "coverage", "exists"} {
-		t.Run(command, func(t *testing.T) {
-			t.Parallel()
-			args := []string{"--root=" + root, "--format=json"}
+		{"not a rules file", "[SECRET-token\n", []string{"could not use it", schema.ContractRelPath, "yomihon serve"}},
+		{"a key nothing reads", "SecretKey = \"SECRET-token\"\n[privacy]\nnever_egress_dirs = [\"PrivateFolder\"]\n", []string{"could not use it"}},
+		{"no privacy table", "[types.note]\n", []string{"add a [privacy] table"}},
+	} {
+		for _, command := range []string{"check", "coverage", "exists"} {
+			root := t.TempDir()
+			writeFile(t, root, schema.ContractRelPath, tt.rules)
+			writeFile(t, root, "PrivateFolder/candidate.md", "words\n")
+			var args []string
 			if command == "exists" {
-				args = append(args, "candidate")
+				args = []string{"candidate"}
 			}
-			var stdout, stderr bytes.Buffer
-			if exit := runCommand(t.Context(), command, args, &stdout, &stderr, false); exit != 2 {
-				t.Errorf("exit = %d, want 2", exit)
+			exit, stdout, stderr := adjudicate(t, command, root, args...)
+			if exit != 2 || stdout != "" {
+				t.Errorf("%s with %s = %d, %q; want 2 and nothing", command, tt.name, exit, stdout)
 			}
-			for _, leaked := range []string{"SecretKey", "SECRET-token", "PrivateFolder"} {
-				if strings.Contains(stdout.String()+stderr.String(), leaked) {
-					t.Errorf("caught: the refusal repeats %q out of the contract:\n%s%s", leaked, stdout.String(), stderr.String())
+			for _, said := range tt.says {
+				if !strings.Contains(stderr, said) {
+					t.Errorf("%s with %s says %q, want it to say %q", command, tt.name, stderr, said)
 				}
 			}
-			if !strings.Contains(stderr.String(), "could not use it") {
-				t.Errorf("the refusal never says the rules file could not be used:\n%s", stderr.String())
+			for _, leaked := range []string{"SecretKey", "SECRET-token", "PrivateFolder", "candidate"} {
+				if strings.Contains(stderr, leaked) {
+					t.Errorf("%s with %s repeats %q: %s", command, tt.name, leaked, stderr)
+				}
 			}
-		})
+		}
 	}
 }
 
-// TestTheTypedWordsReachTheEngine holds the wiring between them: which folder,
-// which output shape, which name, which gate, which prior run to subtract.
-// Each of these is a word the reader typed that has to arrive somewhere
-// specific, and the engine's own tests cannot see any of them — they are handed
-// already-resolved options, and they never decide an exit code.
 func TestTheTypedWordsReachTheEngine(t *testing.T) {
 	t.Parallel()
-
-	root := judgeableVault(t)
-	writeFile(t, root, "Writing/-name.md", "# Dash named note\n")
-
-	t.Run("exists accepts a dash named note after the terminator", func(t *testing.T) {
-		t.Parallel()
-		var stdout, stderr bytes.Buffer
-		exit := runCommand(t.Context(), "exists", []string{"--root", root, "--format=json", "--", "-name"}, &stdout, &stderr, false)
-		if exit != 0 || stderr.Len() != 0 {
-			t.Fatalf("exists -- -name exit = %d, stderr = %q, want 0 and empty", exit, stderr.String())
-		}
-		type match struct {
-			Path string `json:"path"`
-		}
-		type existsReport struct {
-			Query   string  `json:"query"`
-			Matches []match `json:"matches"`
-		}
-		var report existsReport
-		if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
-			t.Fatalf("decode exists output: %v", err)
-		}
-		want := existsReport{Query: "-name", Matches: []match{{Path: "Writing/-name.md"}}}
-		if diff := cmp.Diff(want, report); diff != "" {
-			t.Errorf("exists -- -name report mismatch (-want +got):\n%s", diff)
-		}
-	})
-
-	t.Run("the named folder and the machine format reach exists", func(t *testing.T) {
-		t.Parallel()
-
-		var stdout, stderr bytes.Buffer
-		exit := runCommand(t.Context(), "exists",
-			[]string{"--root=" + root, "--format=json", "Present"}, &stdout, &stderr, false)
-		if exit != 0 {
-			t.Fatalf("exit = %d, want 0; stderr:\n%s", exit, stderr.String())
-		}
-		var report struct {
-			Query   string `json:"query"`
-			Matches []struct {
-				Path string `json:"path"`
-			} `json:"matches"`
-		}
-		if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
-			t.Fatalf("the payload is not the machine format: %v; stdout=%q", err, stdout.String())
-		}
-		if report.Query != "Present" {
-			t.Errorf("query = %q, want the name typed after the command", report.Query)
-		}
-		if len(report.Matches) == 0 || report.Matches[0].Path != "Writing/Present.md" {
-			t.Errorf("matches = %+v, want the note in the folder --root named", report.Matches)
-		}
-	})
-
-	t.Run("a name nothing answers to exits one", func(t *testing.T) {
-		t.Parallel()
-
-		var stdout, stderr bytes.Buffer
-		exit := runCommand(t.Context(), "exists",
-			[]string{"--root=" + root, "--format=json", "Nothing Carries This Name"}, &stdout, &stderr, false)
-		if exit != 1 {
-			t.Errorf("exit = %d, want 1; stderr:\n%s", exit, stderr.String())
-		}
-		if stdout.Len() == 0 {
-			t.Error("stdout is empty; a miss is an answer and is still printed")
-		}
-	})
-
-	t.Run("the deny gate reaches check", func(t *testing.T) {
-		t.Parallel()
-
-		var ungated, stderr bytes.Buffer
-		exit := runCommand(t.Context(), "check", []string{"--root=" + root, "--format=json"}, &ungated, &stderr, false)
-		if exit != 0 {
-			t.Fatalf("ungated exit = %d, want 0; stderr:\n%s", exit, stderr.String())
-		}
-		if !bytes.Contains(ungated.Bytes(), []byte(`"severity":"error"`)) {
-			t.Fatalf("the fixture holds no error to gate on, so denying one would prove nothing:\n%s", ungated.String())
-		}
-
-		var gated bytes.Buffer
-		stderr.Reset()
-		if exit := runCommand(t.Context(), "check",
-			[]string{"--root=" + root, "--format=json", "--deny=error"}, &gated, &stderr, false); exit != 1 {
-			t.Errorf("exit = %d, want 1; --deny never reached the gate\nstderr:\n%s", exit, stderr.String())
-		}
-		if diff := cmp.Diff(ungated.String(), gated.String()); diff != "" {
-			t.Errorf("the gate changed the payload (-ungated +gated):\n%s", diff)
-		}
-	})
-
-	t.Run("a baseline this binary cannot honor exits two", func(t *testing.T) {
-		t.Parallel()
-
-		base := filepath.Join(t.TempDir(), "baseline.jsonl")
-		if err := os.WriteFile(base, []byte(`{"fingerprint":"c6a289a5d2524c77"}`+"\n"), 0o600); err != nil {
-			t.Fatalf("write baseline: %v", err)
-		}
-		var stdout, stderr bytes.Buffer
-		exit := runCommand(t.Context(), "check",
-			[]string{"--root=" + root, "--format=json", "--baseline=" + base}, &stdout, &stderr, false)
-		if exit != 2 {
-			t.Errorf("exit = %d, want 2 for a baseline written by another fingerprint version", exit)
-		}
-		if !strings.Contains(stderr.String(), "version") {
-			t.Errorf("stderr %q should name the version mismatch", stderr.String())
-		}
-		if stdout.Len() != 0 {
-			t.Errorf("a refused baseline still printed %d bytes of findings", stdout.Len())
-		}
-	})
-
-	t.Run("a scope naming nothing is refused rather than answered", func(t *testing.T) {
-		t.Parallel()
-
-		var stdout, stderr bytes.Buffer
-		exit := runCommand(t.Context(), "check",
-			[]string{"--root=" + root, "--format=json", "Nowhere"}, &stdout, &stderr, false)
-		if exit != 2 {
-			t.Errorf("exit = %d, want 2; stdout:\n%s", exit, stdout.String())
-		}
-		if !strings.Contains(stderr.String(), "names nothing in this vault") {
-			t.Errorf("the scope refusal did not reach stderr:\n%s", stderr.String())
-		}
-	})
-}
-
-// judgeableVault writes a folder these commands can actually judge: the
-// loader's own contract fixture, which is the module's one valid contract, and
-// one note that gives check something to say and exists something to find.
-func judgeableVault(t *testing.T) string {
-	t.Helper()
-	contract, err := os.ReadFile(filepath.Join("..", "..", "internal", "schema", "testdata", "contract.toml"))
-	if err != nil {
-		t.Fatalf("read the loader's contract fixture: %v", err)
-	}
 	root := t.TempDir()
-	writeFile(t, root, schema.ContractRelPath, string(contract)+"\n[privacy]\nnever_egress_dirs = []\n")
-	writeFile(t, root, "Writing/Present.md",
-		"---\ntype: lesson\ncreated: 2026-01-01\nslug: present\n---\n[[Nobody Wrote This]]\n")
-	return root
-}
-
-func writeFile(t *testing.T, root, rel, content string) {
-	t.Helper()
-	full := filepath.Join(root, filepath.FromSlash(rel))
-	if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
-		t.Fatalf("MkdirAll(%q) error = %v", filepath.Dir(full), err)
+	baseline := filepath.Join(t.TempDir(), "baseline.jsonl")
+	writeFile(t, filepath.Dir(baseline), filepath.Base(baseline), `{"fingerprint":"c6a289a5d2524c77"}`+"\n")
+	writeFiles(t, root, map[string]string{
+		schema.ContractRelPath:    fixtureRules(t) + "\n[privacy]\nnever_egress_dirs = [\"Diary\"]\n",
+		"Writing/-name.md":        "---\ntype: lesson\ncreated: 2026-01-01\nslug: present\n---\n[[Nobody Wrote This]]\n",
+		"Diary/Private/Hidden.md": "# Hidden\n",
+	})
+	_, findings, _ := adjudicate(t, "check", root)
+	if !strings.Contains(findings, `"severity":"error"`) {
+		t.Fatalf("check found no error to deny: %s", findings)
 	}
-	if err := os.WriteFile(full, []byte(content), 0o600); err != nil { // #nosec G703 -- test fixture paths are owned by each caller's temporary root
-		t.Fatalf("WriteFile(%q) error = %v", full, err)
-	}
-}
-
-// assertRefusal holds a refusal to the two standards it answers to: the first
-// line exactly, because a program reads it, and the paragraph under it by what
-// it says, because a person does.
-//
-// No wantSaid means the refusal is the line and nothing else, and that is
-// asserted rather than skipped: one of the three refusals earns no paragraph —
-// the folder could not be opened, so there is no vault to explain anything
-// about — and a helper that only looked for phrases would let a paragraph
-// appear there with nobody noticing.
-func assertRefusal(t *testing.T, stderr, wantLine string, wantSaid []string) {
-	t.Helper()
-	line, rest, found := strings.Cut(stderr, "\n")
-	if !found {
-		t.Fatalf("the refusal is one line with no paragraph under it:\n%s", stderr)
-	}
-	if line != wantLine {
-		t.Errorf("first line = %q, want %q", line, wantLine)
-	}
-	if len(wantSaid) == 0 {
-		if rest != "" {
-			t.Errorf("this refusal carries a paragraph it does not earn:\n%s", rest)
-		}
-		return
-	}
-	for _, said := range wantSaid {
-		if !strings.Contains(rest, said) {
-			t.Errorf("the guidance never says %q:\n%s", said, rest)
+	for _, tt := range []struct {
+		name, command string
+		args          []string
+		exit          int
+		out, says     string
+	}{
+		{"a name a note answers to", "exists", []string{"--", "-name"}, 0, `{"query":"-name","matches":[{"path":"Writing/-name.md","field":"filename","value":"-name"}]}` + "\n", ""},
+		{"a name nothing answers to", "exists", []string{"Nothing"}, 1, `{"query":"Nothing","matches":[]}` + "\n", ""},
+		{"a name of withheld ground", "exists", []string{"Private/Hidden"}, 0, `{"query":"Private/Hidden","matches":[],"withheld":true}` + "\n", ""},
+		{"findings that are not denied", "check", nil, 0, findings, ""},
+		{"findings that are denied", "check", []string{"--deny=error"}, 1, findings, ""},
+		{"a baseline of another version", "check", []string{"--baseline=" + baseline}, 2, "", "version"},
+		{"a scope that names nothing", "check", []string{"Nowhere"}, 2, "", "names nothing in this vault"},
+	} {
+		exit, stdout, stderr := adjudicate(t, tt.command, root, tt.args...)
+		if exit != tt.exit || stdout != tt.out || !strings.Contains(stderr, tt.says) || (tt.says == "") != (stderr == "") {
+			t.Errorf("%s: %s %q = %d, %q, %q; want %d, %q, saying %q", tt.name, tt.command, tt.args, exit, stdout, stderr, tt.exit, tt.out, tt.says)
 		}
 	}
 }

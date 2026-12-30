@@ -1,9 +1,6 @@
 package main
 
-import (
-	"fmt"
-	"strconv"
-)
+import "fmt"
 
 // outputFormat is the shape a command prints its answer in.
 type outputFormat int
@@ -16,20 +13,6 @@ const (
 	// formatMarkdown is check's markdown report body; no other command has one.
 	formatMarkdown
 )
-
-// String is the word --format takes for f.
-func (f outputFormat) String() string {
-	switch f {
-	case formatJSON:
-		return "json"
-	case formatHuman:
-		return "human"
-	case formatMarkdown:
-		return "md"
-	default:
-		panic("main: unknown outputFormat: " + strconv.Itoa(int(f)))
-	}
-}
 
 // parseFormat maps a --format value to its format, reporting false for a value
 // that is none of json, human or md.

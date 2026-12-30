@@ -912,24 +912,16 @@ func (r *Reader) readFile(ctx context.Context, e Entry, hook readHook) (data []b
 // ReadPrefix reads at most n bytes from the beginning of e through this
 // Reader. A negative n is invalid.
 func (r *Reader) ReadPrefix(ctx context.Context, e Entry, n int64) ([]byte, error) {
-	return r.readPrefix(ctx, e, n, nil)
-}
-
-func (r *Reader) readPrefix(ctx context.Context, e Entry, n int64, hook readHook) ([]byte, error) {
 	if n < 0 {
 		return nil, fmt.Errorf("read vault entry prefix: %w", fs.ErrInvalid)
 	}
-	return r.readEntry(ctx, e, readExtent{prefix: true, limit: n}, hook)
+	return r.readEntry(ctx, e, readExtent{prefix: true, limit: n}, nil)
 }
 
 // OpenFile opens e through this Reader and returns a stable handle to the
 // selected regular file. Parent and leaf identity are established before the
 // handle is returned; later path replacement does not retarget the handle.
 func (r *Reader) OpenFile(ctx context.Context, e Entry) (*File, error) {
-	return r.openFile(ctx, e, nil)
-}
-
-func (r *Reader) openFile(ctx context.Context, e Entry, hook readHook) (*File, error) {
 	if !r.owns(e) {
 		return nil, errors.New("entry does not belong to vault reader")
 	}
@@ -940,12 +932,13 @@ func (r *Reader) openFile(ctx context.Context, e Entry, hook readHook) (*File, e
 		return nil, err
 	}
 
-	checkedHook := readHookWithContext(ctx, hook)
-	parent, openedRoots, err := r.openParent(e, checkedHook)
+	// Between the steps of an open, a request that is over stops it.
+	over := func(readStage, string) error { return ctx.Err() }
+	parent, openedRoots, err := r.openParent(e, over)
 	if err != nil {
 		return nil, errors.Join(err, closeRoots(openedRoots))
 	}
-	leaf, err := openLeaf(parent, e, checkedHook)
+	leaf, err := openLeaf(parent, e, over)
 	if err != nil {
 		return nil, errors.Join(err, closeRoots(openedRoots))
 	}
@@ -1182,15 +1175,6 @@ func callReadHook(hook readHook, stage readStage, relPath string) error {
 		return nil
 	}
 	return hook(stage, relPath)
-}
-
-func readHookWithContext(ctx context.Context, hook readHook) readHook {
-	return func(stage readStage, relPath string) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		return callReadHook(hook, stage, relPath)
-	}
 }
 
 // refuse names why a present path cannot be used at the position it occupies.

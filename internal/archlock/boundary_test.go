@@ -418,6 +418,13 @@ func (u *unit) at(pos token.Pos, text string) site {
 	return site{path: path, line: line, text: text}
 }
 
+// site is one line of one file, and what is said of it.
+type site struct {
+	path string
+	line int
+	text string
+}
+
 // check is everything the walk says about one package.
 func check(u *unit, starters map[string]string) []site {
 	found := forbidden(u)
@@ -941,7 +948,7 @@ func (w *world) Import(path string) (*types.Package, error) {
 
 // fixtureImports are the packages a fixture names that the tree does not
 // import, loaded on top of it.
-var fixtureImports = []string{"io/ioutil", "mime/multipart", "net/http/cgi", "os/exec", "plugin", "runtime/coverage", "runtime/debug"}
+var fixtureImports = []string{"io/ioutil", "net/http/cgi", "os/exec", "plugin"}
 
 // target is a system the release is built for.
 type target struct{ goos, goarch string }
@@ -1065,6 +1072,10 @@ func TestShippedCodeKeepsToItsBoundaries(t *testing.T) {
 
 // notGo are the extensions of the files the go command builds besides Go.
 var notGo = []string{".s", ".S", ".sx", ".syso", ".c", ".h", ".hh", ".hpp", ".cc", ".cpp", ".cxx", ".m", ".f", ".F", ".for", ".f90", ".swig", ".swigcxx"}
+
+// outsideTheTree are directories that hold no source of the module: git's own,
+// the tools' and the build's.
+var outsideTheTree = []string{".agents", ".claude", ".codex", ".git", "bin", "node_modules", "tmp"}
 
 // TestTheModuleIsBuiltFromWhatTheWalkReads refuses what would build the
 // program from code the walk does not read: a file the go command builds that

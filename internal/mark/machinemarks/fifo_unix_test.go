@@ -3,7 +3,6 @@
 package machinemarks
 
 import (
-	"path/filepath"
 	"syscall"
 	"testing"
 	"time"
@@ -15,7 +14,7 @@ func TestANamedPipeIsNotOpened(t *testing.T) {
 	t.Parallel()
 	a := newClone(t, "A")
 	a.say(1, "from A")
-	if err := syscall.Mkfifo(filepath.Join(a.marksDir(), otherFile), 0o600); err != nil {
+	if err := syscall.Mkfifo(a.file("deadbeef"), 0o600); err != nil {
 		t.Skipf("no named pipes here: %v", err)
 	}
 	done := make(chan *View, 1)

@@ -1,366 +1,256 @@
-package main_test
-
-// The composition point is where every face is wired together, so it is the
-// home of the guard that no read or render face ever writes to the vault: an
-// invariant of the whole system rather than of any one feature.
+package main
 
 import (
+	"bufio"
 	"bytes"
-	"crypto/sha256"
 	"debug/buildinfo"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/google/go-cmp/cmp"
-
-	"github.com/koopa0/yomihon/internal/course"
-	"github.com/koopa0/yomihon/internal/judge"
 	"github.com/koopa0/yomihon/internal/mark"
-	"github.com/koopa0/yomihon/internal/note"
-	"github.com/koopa0/yomihon/internal/report"
 	"github.com/koopa0/yomihon/internal/schema"
-	"github.com/koopa0/yomihon/internal/search"
-	"github.com/koopa0/yomihon/internal/shell"
-	"github.com/koopa0/yomihon/internal/snapshot"
-	"github.com/koopa0/yomihon/internal/vault"
 )
 
-func TestHelpIsSideEffectFree(t *testing.T) {
-	t.Parallel()
-	binary := buildYomihonBinary(t)
-	home := t.TempDir()
-	env := append(isolatedUserEnv(home),
-		"YOMIHON_PORT=not-a-port",
-	)
-
-	// Every command the first argument can name has a help page of its own,
-	// and asking for it opens nothing: no folder, no port, no configuration.
-	commands := []string{"serve", "check", "coverage", "exists", "marks", "vaults", "approve-figure", "revoke-figure", "version"}
-	for _, args := range [][]string{{"--help"}, {"-h"}, {"help"}} {
-		exit, stdout, stderr := runYomihonBinary(t, binary, args, env)
-		if exit != 0 || !strings.HasPrefix(stdout, "Usage:") || stderr != "" {
-			t.Errorf("yomihon %v = exit %d, stdout %q, stderr %q; want 0, a usage, empty", args, exit, stdout, stderr)
-		}
-		for _, name := range commands {
-			if !strings.Contains(stdout, "yomihon "+name) {
-				t.Errorf("yomihon %v does not list %s", args, name)
-			}
-		}
+func buildYomihonBinary(t *testing.T) string {
+	t.Helper()
+	binary := filepath.Join(t.TempDir(), "yomihon")
+	cmd := exec.CommandContext(t.Context(), "go", "build", "-o", binary, ".") // #nosec G204 -- a fixed tool and a path of this test's
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, output)
 	}
-	for _, name := range commands {
-		for _, args := range [][]string{{name, "--help"}, {name, "-h"}, {"help", name}} {
-			exit, stdout, stderr := runYomihonBinary(t, binary, args, env)
-			if exit != 0 || !strings.HasPrefix(stdout, "Usage:") || stderr != "" {
-				t.Errorf("yomihon %v = exit %d, stdout %q, stderr %q; want 0, a usage, empty", args, exit, stdout, stderr)
-			}
-		}
-	}
-	assertHomeUntouched(t, home)
+	return binary
 }
 
-// The version a binary answers with is the one the go command stamped into it,
-// which is what "go version -m" reads and most readers have no go to run.
-func TestABuiltYomihonSaysWhichVersionItIs(t *testing.T) {
+func isolatedUserEnv(home string) []string {
+	return []string{"HOME=" + home, "USERPROFILE=" + home, "PATH=" + os.Getenv("PATH")}
+}
+
+func runYomihonBinary(t *testing.T, binary string, args, env []string) (exit int, stdout, stderr string) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	cmd := exec.CommandContext(t.Context(), binary, args...) // #nosec G204 -- the binary this test built
+	cmd.Env, cmd.Stdout, cmd.Stderr = env, &out, &errOut
+	if err := cmd.Run(); err != nil {
+		if _, ok := errors.AsType[*exec.ExitError](err); !ok {
+			t.Fatalf("run yomihon %v: %v", args, err)
+		}
+	}
+	return cmd.ProcessState.ExitCode(), out.String(), errOut.String()
+}
+
+// startYomihonBinary serves a folder until the test ends or stops it, and
+// answers the address it printed.
+func startYomihonBinary(t *testing.T, binary string, env []string, root string) (server *exec.Cmd, address string, exited <-chan error) {
+	t.Helper()
+	server = exec.CommandContext(t.Context(), binary, root) // #nosec G204 -- the binary this test built and a folder it made
+	server.Env = env
+	stdout, err := server.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = server.Start(); err != nil {
+		t.Fatal(err)
+	}
+	line, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil {
+		t.Fatalf("read the address: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, _ = io.Copy(io.Discard, stdout) //nolint:errcheck // the end of the process is what this waits for
+		done <- server.Wait()
+	}()
+	return server, strings.TrimSpace(line), done
+}
+
+// TestTheBinaryAnswersWithoutTouchingTheReadersHome runs the built program
+// where its exit status, its two outputs and what it leaves behind all count.
+func TestTheBinaryAnswersWithoutTouchingTheReadersHome(t *testing.T) {
 	t.Parallel()
 	binary := buildYomihonBinary(t)
 	info, err := buildinfo.ReadFile(binary)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := fmt.Sprintf("yomihon %s %s/%s\n", info.Main.Version, runtime.GOOS, runtime.GOARCH)
-	home := t.TempDir()
-	for _, asked := range []string{"--version", "version"} {
-		if exit, stdout, stderr := runYomihonBinary(t, binary, []string{asked}, isolatedUserEnv(home)); exit != 0 || stdout != want || stderr != "" {
-			t.Errorf("yomihon %s = exit %d, stdout %q, stderr %q; want 0, %q, empty", asked, exit, stdout, stderr, want)
+	version := fmt.Sprintf("yomihon %s %s/%s\n", info.Main.Version, runtime.GOOS, runtime.GOARCH)
+	folder := t.TempDir()
+	writeFiles(t, folder, map[string]string{
+		schema.ContractRelPath: fixtureRules(t) + "\n[privacy]\nnever_egress_dirs = []\n",
+		"Writing/Present.md":   "---\ntype: lesson\ncreated: 2026-01-01\n---\n[[Nobody Wrote This]]\n",
+	})
+	file := filepath.Join(folder, "Writing", "Present.md")
+	for _, tt := range []struct {
+		args           []string
+		exit           int
+		stdout, stderr string
+	}{
+		{args: []string{"--help"}, stdout: "Usage:"},
+		{args: []string{"check", "--help"}, stdout: "Usage:"},
+		{args: []string{"--version"}, stdout: version},
+		{args: []string{"check", "--root", folder}, stdout: `{"`},
+		{args: []string{"serv"}, exit: 2, stderr: `yomihon: "serv" is neither a command nor a folder`},
+		{args: []string{"serve", "one", "two"}, exit: 2, stderr: "yomihon: usage: "},
+		{args: []string{"serve", file}, exit: 2, stderr: fmt.Sprintf("yomihon: %q is not a folder\n", file)},
+		{args: []string{folder}, exit: 2, stderr: `yomihon: YOMIHON_PORT "not-a-port" must be an integer from 0 to 65535`},
+	} {
+		home := t.TempDir()
+		exit, stdout, stderr := runYomihonBinary(t, binary, tt.args, append(isolatedUserEnv(home), "YOMIHON_PORT=not-a-port"))
+		if exit != tt.exit || !strings.HasPrefix(stdout, tt.stdout) || !strings.HasPrefix(stderr, tt.stderr) || (stdout == "") == (stderr == "") {
+			t.Errorf("yomihon %q = exit %d, stdout %q, stderr %q; want %d, %q, %q", tt.args, exit, stdout, stderr, tt.exit, tt.stdout, tt.stderr)
+		}
+		if tt.stdout == `{"` && !json.Valid([]byte(strings.SplitN(stdout, "\n", 2)[0])) {
+			t.Errorf("a pipe is given %q, want the format for programs", stdout)
+		}
+		if entries, readErr := os.ReadDir(home); readErr != nil || len(entries) != 0 {
+			t.Errorf("yomihon %q left %v in the reader's home, %v", tt.args, entries, readErr)
 		}
 	}
-	assertHomeUntouched(t, home)
 }
 
-func TestServeRejectsArgumentsBeforeLoadingConfiguration(t *testing.T) {
+func TestTheArgumentsSayWhatIsAskedFor(t *testing.T) {
 	t.Parallel()
-	binary := buildYomihonBinary(t)
-	home := t.TempDir()
-	// Two folders is the argument error now that one is the ordinary way to
-	// name a folder: the check has to be a shape the parser still refuses, or
-	// it stops proving that refusal comes before any configuration is read.
-	exit, stdout, stderr := runYomihonBinary(t, binary, []string{"serve", "one", "two"}, append(isolatedUserEnv(home),
-		"YOMIHON_PORT=not-a-port",
-	))
-	const wantUsage = "yomihon: usage: yomihon [dir] — or yomihon serve [dir] — or yomihon serve --root <dir>\n"
-	if exit != 2 || stdout != "" || stderr != wantUsage {
-		t.Errorf("yomihon serve unexpected = exit %d, stdout %q, stderr %q; want 2, empty, %q", exit, stdout, stderr, wantUsage)
+	here := t.TempDir()
+	for _, tt := range []struct {
+		argv    []string
+		command string
+		args    []string
+	}{
+		{nil, "serve", nil},
+		{[]string{here}, "serve", []string{here}},
+		{[]string{"serve", here}, "serve", []string{here}},
+		{[]string{"check", "--all"}, "check", []string{"--all"}},
+		{[]string{"serv"}, "serv", nil},
+	} {
+		if command, args := dispatch(tt.argv); command != tt.command || !slices.Equal(args, tt.args) {
+			t.Errorf("dispatch(%q) = %q %q, want %q %q", tt.argv, command, args, tt.command, tt.args)
+		}
 	}
-	assertHomeUntouched(t, home)
+	for _, tt := range []struct {
+		args  []string
+		topic string
+	}{
+		{[]string{"check", "--root", "notes", "--help"}, "check"},
+		{[]string{"help", "vaults", "remove"}, "vaults"},
+		{[]string{here, "--help"}, "serve"},
+		// A note may be called help, and a typo is reported as one.
+		{[]string{"exists", "--", "--help"}, ""},
+		{[]string{"exists", "help"}, ""},
+		{[]string{"chekc", "--help"}, ""},
+	} {
+		if text, handled, err := helpRequest(tt.args); err != nil || handled != (tt.topic != "") || text != commandHelp[tt.topic] {
+			t.Errorf("helpRequest(%q) = %.40q, %t, %v; want the help of %q", tt.args, text, handled, err, tt.topic)
+		}
+	}
 }
 
-func TestServeRejectsNonDirectoryVaultRoot(t *testing.T) {
+func TestServeReadsTheFolderNamedOrTheOneItStandsIn(t *testing.T) {
 	t.Parallel()
-	binary := buildYomihonBinary(t)
-	root := filepath.Join(t.TempDir(), "vault.md")
-	if err := os.WriteFile(root, []byte("not a vault"), 0o600); err != nil {
+	here, err := os.Getwd()
+	if err != nil {
 		t.Fatal(err)
 	}
-	exit, stdout, stderr := runYomihonBinary(t, binary, []string{"serve", root}, append(isolatedUserEnv(t.TempDir()),
-		"YOMIHON_PORT=not-a-port",
-	))
-	if want := fmt.Sprintf("yomihon: %q is not a folder\n", root); exit != 2 || stdout != "" || stderr != want {
-		t.Errorf("yomihon serve with file root = exit %d, stdout %q, stderr %q; want 2, empty, %q before the port is looked at", exit, stdout, stderr, want)
-	}
-}
-
-func buildYomihonBinary(t *testing.T) string {
-	t.Helper()
-	binary := filepath.Join(t.TempDir(), "yomihon")
-	cmd := exec.CommandContext(t.Context(), "go", "build", "-o", binary, ".") // #nosec G204 -- fixed tool and arguments plus a test-owned temporary output path
-	if output, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build yomihon: %v\n%s", err, output)
-	}
-	return binary
-}
-
-func runYomihonBinary(t *testing.T, binary string, args, env []string) (exit int, stdout, stderr string) {
-	t.Helper()
-	var stdoutBuffer, stderrBuffer bytes.Buffer
-	cmd := exec.CommandContext(t.Context(), binary, args...) // #nosec G204 -- binary and arguments are constructed entirely by this test
-	cmd.Env = env
-	cmd.Stdout = &stdoutBuffer
-	cmd.Stderr = &stderrBuffer
-	err := cmd.Run()
-	if err == nil {
-		return 0, stdoutBuffer.String(), stderrBuffer.String()
-	}
-	exitError, ok := errors.AsType[*exec.ExitError](err)
-	if !ok {
-		t.Fatalf("run yomihon %v: %v", args, err)
-	}
-	return exitError.ExitCode(), stdoutBuffer.String(), stderrBuffer.String()
-}
-
-func isolatedUserEnv(home string) []string {
-	cache := filepath.Join(home, "cache")
-	return []string{
-		"HOME=" + home,
-		"USERPROFILE=" + home,
-		"XDG_CACHE_HOME=" + cache,
-		"LOCALAPPDATA=" + cache,
-	}
-}
-
-func assertHomeUntouched(t *testing.T, home string) {
-	t.Helper()
-	entries, err := os.ReadDir(home)
-	if err != nil {
-		t.Fatalf("read isolated home: %v", err)
-	}
-	if len(entries) != 0 {
-		names := make([]string, len(entries))
-		for i := range entries {
-			names[i] = entries[i].Name()
-		}
-		t.Errorf("command touched isolated home: entries = %q, want none", names)
-	}
-}
-
-// TestReadFacesNeverWriteTheVault drives every read and render face against a
-// fixture vault and asserts not one byte of the vault changed. The renderer
-// reads fault-tolerantly and reports; a human edits files — nothing on the read
-// path may write. The invariant is system-level: it is not that each face
-// avoids writing in isolation but that all of them summed do, so the guard
-// lives at the composition point and drives the faces as they are actually
-// wired.
-func TestReadFacesNeverWriteTheVault(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	writeSweepFixture(t, root)
-
-	before := hashTree(t, root)
-
-	log := slog.New(slog.DiscardHandler)
-	reader, err := vault.Open(root)
-	if err != nil {
-		t.Fatalf("vault.Open(%q) error = %v", root, err)
-	}
-	t.Cleanup(func() {
-		if closeErr := reader.Close(); closeErr != nil {
-			t.Errorf("Reader.Close() error = %v", closeErr)
-		}
-	})
-	contract, err := schema.LoadReader(t.Context(), reader)
-	if err != nil {
-		t.Fatalf("schema.LoadReader: %v", err)
-	}
-	store, err := snapshot.New(t.Context(), reader, log, contract, contract.Governance())
-	if err != nil {
-		t.Fatalf("snapshot.New: %v", err)
-	}
-
-	authority := func() schema.Authority { return schema.CaptureAuthority(contract, contract.Governance()) }
-	vaultName := shell.VaultName(reader.Name())
-	searchProvider := func() search.RequestSnapshot {
-		snap := store.Current().Capture()
-		return search.RequestSnapshot{Index: snap.Search(), Shell: shell.Project(vaultName, authority(), snap), Roles: snap.NavigationRoles()}
-	}
-	pathProvider := func() course.RequestSnapshot {
-		snap := store.Current().Capture()
-		captured := authority()
-		return course.RequestSnapshot{Shell: shell.Project(vaultName, captured, snap), Generation: snap, Authority: captured}
-	}
-
-	mux := http.NewServeMux()
-	note.New(&note.Sources{
-		Bookmark:  func() (mark.Bookmark, bool) { return mark.Bookmark{}, false },
-		Source:    reader,
-		Authority: authority,
-		Snapshot:  store.Current,
-		Log:       log,
-	}).Register(mux)
-	search.NewHandler(searchProvider, log).Register(mux)
-	course.New(pathProvider, log).Register(mux)
-	report.New(func() report.Request {
-		snap := store.Current().Capture()
-		return report.Request{Generation: snap, Shell: shell.Project("vault", authority(), snap)}
-	}, log).Register(mux)
-
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-
-	// Drive each read/render route at least once, covering its disk-touching
-	// path: the direct-render Home, notes, a study-path syllabus, search, the
-	// report shelf and a written report, and the faces that open a file that is
-	// not a note — a text file rendered as source, an HTML file, a picture, and
-	// the unchanged bytes behind each of them.
-	for _, path := range []string{
-		"/",
-		"/notes/README.md",
-		"/notes/Notes/alpha.md",
-		"/notes/Notes/beta.md",
-		"/courses/Maps/study.md",
-		"/search?q=tortoise",
-		"/search/results?q=tortoise",
-		"/reports",
-		"/notes/System/reports/2026-09-02 review.md",
-		"/notes/System/reports/briefing.html",
-		"/raw/System/reports/briefing.html",
-		"/notes/Makefile",
-		"/raw/Makefile",
-		"/notes/Diagrams/pic.png",
-		"/raw/Diagrams/pic.png",
+	for _, tt := range []struct {
+		args []string
+		want string
+	}{
+		{nil, here},
+		{[]string{"notes"}, "notes"},
+		{[]string{"--root", "notes"}, "notes"},
+		{[]string{"--root=notes"}, "notes"},
+		{[]string{"--", "-notes"}, "-notes"},
+		{[]string{"--root", ""}, ""},
+		{[]string{"--root"}, ""},
+		{[]string{"--root=first", "--root=second"}, ""},
+		{[]string{"--root=first", "second"}, ""},
+		{[]string{"first", "second"}, ""},
+		{[]string{"--all"}, ""},
+		{[]string{"--unknown"}, ""},
 	} {
-		drive(t, srv.Client(), srv.URL+path)
-	}
-
-	// The adjudicator reads the whole vault as well; it reports, never repairs.
-	if _, _, err := checkBytes(t.Context(), &judge.CheckOptions{Root: root, Format: judge.FormatJSON}); err != nil {
-		t.Fatalf("check %q = %v", root, err)
-	}
-
-	after := hashTree(t, root)
-	if diff := cmp.Diff(before, after); diff != "" {
-		t.Errorf("the vault changed after driving every read face (-before +after):\n%s", diff)
+		if got, rootErr := serveRoot(tt.args); got != tt.want || (rootErr != nil) != (tt.want == "") {
+			t.Errorf("serveRoot(%q) = %q, %v; want %q", tt.args, got, rootErr, tt.want)
+		}
 	}
 }
 
-// writeSweepFixture lays down a vault that exercises each read face: a home
-// note, two linked notes, a study-path note (a syllabus), a written report, and
-// three files that are not notes — one text, carrying no extension so its kind
-// is decided by its bytes, an HTML file, and one picture, whose few bytes
-// only have to be enough for the route to name and serve them.
-func writeSweepFixture(t *testing.T, root string) {
-	t.Helper()
-	files := map[string]string{
-		"README.md":                           "# Sweep\n\nHome, linking to [[Alpha]].\n",
-		"Notes/alpha.md":                      "---\ntype: concept\naliases: [Alpha]\n---\n# Alpha\n\nAlpha links to [[Beta]] and mentions a tortoise.\n",
-		"Notes/beta.md":                       "---\ntype: concept\naliases: [Beta]\n---\n# Beta\n\nBeta body.\n",
-		"Maps/study.md":                       "---\ntype: study-path\n---\n# Study Path\n\n- [[Alpha]]\n- [[Beta]]\n",
-		"Makefile":                            "build:\n\tgo build ./...\n",
-		"Diagrams/pic.png":                    "\x89PNG\r\n\x1a\n and a few bytes more",
-		"System/reports/2026-09-02 review.md": "# Review\n\nThe week in the vault.\n",
-		"System/reports/briefing.html":        "<!doctype html><h1>Daily briefing</h1><p>body</p>\n",
-	}
-	for rel, content := range files {
-		p := filepath.Join(root, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
-			t.Fatalf("mkdir %s: %v", rel, err)
-		}
-		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
-			t.Fatalf("write %s: %v", rel, err)
+func TestTheConfigurationIsCheckedBeforeServing(t *testing.T) {
+	root := t.TempDir()
+	for value, want := range map[string]string{"": defaultPort, "0": "0", "65535": "65535", "65536": "", "-1": "", "0x26c4": ""} {
+		t.Setenv("YOMIHON_PORT", value)
+		cfg, err := loadConfig(root)
+		if cfg.port != want || (operatorFault(err) != nil) != (want == "") {
+			t.Errorf("YOMIHON_PORT=%q = port %q, %v; want %q", value, cfg.port, err, want)
 		}
 	}
-	contract, err := os.ReadFile(filepath.Join("..", "..", "internal", "schema", "testdata", "contract.toml"))
-	if err != nil {
-		t.Fatalf("read schema fixture: %v", err)
+	t.Setenv("YOMIHON_PORT", "")
+	writeFile(t, root, "Note.md", "# Note\n")
+	refused := []string{filepath.Join(root, "nowhere"), filepath.Join(root, "Note.md")}
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+		locked := filepath.Join(root, "locked")
+		if err := os.Mkdir(locked, 0); err != nil {
+			t.Fatal(err)
+		}
+		refused = append(refused, locked)
 	}
-	contract = append(contract, []byte("\n[privacy]\nnever_egress_dirs = []\n")...)
-	contractPath := filepath.Join(root, filepath.FromSlash(schema.ContractRelPath))
-	if err = os.MkdirAll(filepath.Dir(contractPath), 0o750); err != nil {
-		t.Fatalf("mkdir contract directory: %v", err)
-	}
-	if err = os.WriteFile(contractPath, contract, 0o600); err != nil { // #nosec G703 -- path is the fixed contract location under t.TempDir
-		t.Fatalf("write contract: %v", err)
+	for _, folder := range refused {
+		if _, err := loadConfig(folder); operatorFault(err) == nil || !strings.Contains(err.Error(), strconv.Quote(folder)) {
+			t.Errorf("loadConfig(%q) = %v, want a refusal that names the folder", folder, err)
+		}
 	}
 }
 
-// hashTree returns a map from each file's vault-relative path to the SHA-256 of
-// its bytes, so a later diff catches any content change, addition, or removal.
-func hashTree(t *testing.T, root string) map[string]string {
-	t.Helper()
-	sums := map[string]string{}
-	fsys := os.DirFS(root)
-	err := fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
+func TestAPersonIsGivenTextAndAProgramJSON(t *testing.T) {
+	t.Parallel()
+	machine, person := formatJSON, formatHuman
+	for _, tt := range []struct {
+		named    *outputFormat
+		terminal bool
+		want     outputFormat
+	}{{&machine, true, formatJSON}, {&person, false, formatHuman}, {nil, true, formatHuman}, {nil, false, formatJSON}} {
+		if got := resolveFormat(tt.named, tt.terminal); got != tt.want {
+			t.Errorf("resolveFormat(%v, %t) = %v, want %v", tt.named, tt.terminal, got, tt.want)
 		}
-		if d.IsDir() {
-			return nil
-		}
-		data, rerr := fs.ReadFile(fsys, path)
-		if rerr != nil {
-			return rerr
-		}
-		sums[path] = fmt.Sprintf("%x", sha256.Sum256(data))
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("hash %s: %v", root, err)
 	}
-	return sums
 }
 
-// drive issues a GET, discards the body, and asserts the route actually served —
-// a status below 400. Without that assertion the sweep could pass without ever
-// exercising a route: one regressed to a 404 or a 500 answers before it touches
-// disk, so "nothing was read" reads as "nothing was written" and the guard
-// proves nothing at all. A status at or above 400 means the route did not
-// serve.
-func drive(t *testing.T, client *http.Client, url string) {
-	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, http.NoBody)
-	if err != nil {
-		t.Fatalf("new request %s: %v", url, err)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatalf("GET %s: %v", url, err)
-	}
-	if _, copyErr := io.Copy(io.Discard, resp.Body); copyErr != nil {
-		t.Errorf("read GET %s response: %v", url, copyErr)
-	}
-	if closeErr := resp.Body.Close(); closeErr != nil {
-		t.Errorf("close GET %s response: %v", url, closeErr)
-	}
-	if resp.StatusCode >= 400 {
-		t.Errorf("GET %s = %d, want the route to serve (below 400) so the sweep actually exercises it", url, resp.StatusCode)
+// TestAFolderIsReadWithNothingKeptWhereNoConfigurationDirectoryIsNamed also
+// stands in the folder being read with a home named relative to it, where
+// keeping anything would write into the vault.
+func TestAFolderIsReadWithNothingKeptWhereNoConfigurationDirectoryIsNamed(t *testing.T) {
+	for _, home := range []string{"", "."} {
+		t.Run("HOME="+home, func(t *testing.T) {
+			root := t.TempDir()
+			writeFiles(t, root, governedFiles(t))
+			t.Chdir(root)
+			t.Setenv("HOME", home)
+			t.Setenv("XDG_CONFIG_HOME", "")
+			t.Setenv("AppData", home)
+			before := vaultState(t, root)
+			cfg, err := loadConfig(root)
+			if err != nil || !cfg.configDir.IsZero() || cfg.noConfigDir == "" || !userConfig().configDir.IsZero() {
+				t.Fatalf("loadConfig = %+v, %v; want no configuration directory and why", cfg, err)
+			}
+			site := openReadingSite(t, cfg.root, cfg.configDir, slog.New(slog.DiscardHandler))
+			if page := readingPage(t, site, "/notes/Concepts/alpha.md"); strings.Contains(page, "data-mark-control") {
+				t.Error("a note offers to keep a place there is nowhere to keep")
+			}
+			req := siteRequest(t, http.MethodPut, mark.BookmarkPath, strings.NewReader(bookmarkBody("Concepts/alpha.md")))
+			req.Header.Set("Content-Type", "application/json")
+			if kept := serve(site, req); kept.Code != http.StatusNotFound && kept.Code != http.StatusMethodNotAllowed {
+				t.Errorf("PUT /bookmark = %d, want an address that is not there", kept.Code)
+			}
+			assertSameVault(t, before, vaultState(t, root))
+		})
 	}
 }

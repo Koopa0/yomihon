@@ -2,19 +2,10 @@ package main
 
 import (
 	"bytes"
-	"context"
-	"encoding/json"
 	"fmt"
-	"io"
-	"io/fs"
-	"log"
-	"maps"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -22,22 +13,30 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/koopa0/yomihon/internal/egress"
-	"github.com/koopa0/yomihon/internal/mark"
 	"github.com/koopa0/yomihon/internal/mark/confdir"
 	"github.com/koopa0/yomihon/internal/mark/machinemarks"
 	"github.com/koopa0/yomihon/internal/schema"
-	"github.com/koopa0/yomihon/internal/vault"
 )
 
-// marksContract is the shelf tests' contract with one withheld directory.
-var marksContract = strings.Replace(thoughtContract, "never_egress_dirs = []", `never_egress_dirs = ["Private"]`, 1)
+const marksContract = `[folders]
+checked = ["Inside"]
+templates = ["Templates"]
+[fields]
+common = ["type", "draft", "created"]
+required = ["type"]
+[types.reflection]
+role = "thought"
+fields = ["based_on"]
+[types.other]
+[privacy]
+never_egress_dirs = ["Private", "Café"]
+`
 
 type marksResult struct {
 	stdout, stderr string
 	exit           int
 }
 
-// runMarksCommand runs the command the way main does, through its argument parser.
 func runMarksCommand(t *testing.T, root, configDir string, args ...string) marksResult {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
@@ -46,1509 +45,643 @@ func runMarksCommand(t *testing.T, root, configDir string, args ...string) marks
 	return marksResult{stdout: stdout.String(), stderr: stderr.String(), exit: exit}
 }
 
-// keepMarks keeps marks for root under configDir, as the reading room would: in
-// the vault's own machine files, admitting any location so a lost one can be
-// kept too.
-func keepMarks(t *testing.T, root, configDir string, marks ...machinemarks.Mark) {
+func assertMarks(t *testing.T, what string, got, want marksResult) {
 	t.Helper()
-	keptMarks{t: t, root: root, config: configDir}.keep(marks...)
+	if diff := cmp.Diff(want, got, cmp.AllowUnexported(marksResult{})); diff != "" {
+		t.Errorf("%s (-want +got):\n%s", what, diff)
+	}
 }
 
 func marksDay(day int) time.Time { return time.Date(2026, 9, day, 3, 4, 5, 0, time.UTC) }
 
-// marksVault is the fixture the golden lists: every kind of item and every
-// shape a location can resolve to, and nothing withheld.
-func marksVault(t *testing.T) (root, configDir string) {
+func question(path, anchor string, day int) machinemarks.Mark {
+	return machinemarks.Mark{Kind: machinemarks.Question, Path: path, Anchor: anchor, At: marksDay(day)}
+}
+
+// thoughtNote is a thought of the reader's still open, written on a day of
+// September.
+func thoughtNote(title string, day int) string {
+	return fmt.Sprintf("---\ntype: reflection\ndraft: true\ncreated: 2026-09-%02d\nbased_on: '[[Source#Chapter]]'\n---\n# %s\n\nA thought.\n", day, title)
+}
+
+// thoughtsFolder is a folder with rules and one thought still open.
+func thoughtsFolder(t *testing.T) (root, configDir string) {
 	t.Helper()
-	root, configDir = t.TempDir(), t.TempDir()
-	putVaultFile(t, root, schema.ContractRelPath, marksContract)
-	putVaultFile(t, root, "Source.md", "# Source\n\n## Chapter\n\nwords\n\n## Twice\n\none\n\n## Twice\n\ntwo\n")
-	putVaultFile(t, root, "Titled.md", "# Titled\n\nbody\n")
-	putVaultFile(t, root, "Inside/Thought.md", thoughtNote("A thought", "reflection", draftFlag, "2026-09-06"))
-	putVaultFile(t, root, "Outside/Alternate.md", thoughtNote("Outside the layer", "reflection", draftFlag, "2026-09-08"))
-	putVaultFile(t, root, "Inside/Done.md", thoughtNote("Done note", "reflection", "draft: false\n", "2026-09-10"))
-	putVaultFile(t, root, "Inside/Undated.md", "---\ntype: reflection\ndraft: true\n---\n# Undated\n\nA thought.\n")
-	keepMarks(t, root, configDir,
-		machinemarks.Mark{Kind: machinemarks.Question, Path: "Source.md", Anchor: "chapter", At: marksDay(7)},
-		// Marked west of UTC on the evening before: the list says the moment in
-		// UTC, and so the day UTC gives it, never the zone the reader was in.
-		machinemarks.Mark{Kind: machinemarks.Question, Path: "Source.md", At: time.Date(2026, 9, 4, 20, 4, 5, 0, time.FixedZone("", -7*60*60))},
-		machinemarks.Mark{Kind: machinemarks.Question, Path: "Source.md", Anchor: "vanished", At: marksDay(4)},
-		machinemarks.Mark{Kind: machinemarks.Question, Path: "Source.md", Anchor: "twice", At: marksDay(3)},
-		machinemarks.Mark{Kind: machinemarks.Question, Path: "Gone.md", Anchor: "x", At: marksDay(2)},
-		machinemarks.Mark{Kind: machinemarks.Question, Path: "Titled.md", Anchor: "titled", At: marksDay(1)},
-		machinemarks.Mark{Kind: machinemarks.Question, Path: "Titled.md", Anchor: "gone-heading", At: marksDay(0)},
-	)
-	return root, configDir
+	root = t.TempDir()
+	writeFiles(t, root, map[string]string{
+		schema.ContractRelPath: marksContract,
+		"Source.md":            "# Source\n\n## Chapter\n\nwords\n",
+		"Inside/Open.md":       thoughtNote("Open thought", 1),
+	})
+	return root, t.TempDir()
 }
 
-// The golden is the wire: field names, their order, every value shape, and the
-// order of the items. It is compared byte for byte against a file written by
-// hand from the fixture above, so a change to any of them shows as a diff.
-func TestMarksWritesTheGoldenList(t *testing.T) {
-	t.Parallel()
-	root, configDir := marksVault(t)
-	for _, tt := range []struct {
-		format, golden string
-	}{
-		{format: "json", golden: "list.jsonl"},
-		{format: "human", golden: "list.txt"},
-	} {
-		t.Run(tt.format, func(t *testing.T) {
-			t.Parallel()
-			got := runMarksCommand(t, root, configDir, "--format", tt.format)
-			want, err := os.ReadFile(filepath.Join("testdata", "marks", tt.golden))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got.exit != 0 || got.stderr != "" {
-				t.Fatalf("marks --format %s: exit %d, stderr %q", tt.format, got.exit, got.stderr)
-			}
-			if diff := cmp.Diff(string(want), got.stdout); diff != "" {
-				t.Errorf("caught: marks --format %s differs from %s (-want +got):\n%s", tt.format, tt.golden, diff)
-			}
-		})
-	}
-}
-
-// A title is the note's first level-one heading and nothing else: not a
-// heading inside a fence, not a lesser heading, not a title the frontmatter
-// writes, and not the file name when the note has no such heading.
-func TestMarksTitlesANoteOnlyByItsFirstHeading(t *testing.T) {
+func TestMarksListsWhatIsOpenAndLeavesTheReadersWordsOut(t *testing.T) {
 	t.Parallel()
 	root, configDir := t.TempDir(), t.TempDir()
-	putVaultFile(t, root, schema.ContractRelPath, marksContract)
-	putVaultFile(t, root, "Inside/Unheaded.md", "---\ntype: reflection\ndraft: true\ncreated: 2026-09-04\n---\nWords only.\n\n## A lesser heading\n")
-	putVaultFile(t, root, "Inside/Fenced.md", "---\ntype: reflection\ndraft: true\ncreated: 2026-09-03\n---\n```\n# Inside a fence\n```\n\n# Past the fence\n")
-	putVaultFile(t, root, "Inside/Written.md", "---\ntitle: Written above\ntype: reflection\ndraft: true\ncreated: 2026-09-02\n---\n# Said in the body\n")
-	putVaultFile(t, root, "Plain.md", "Words.\n\n## Part\n\nmore\n")
-	keepMarks(t, root, configDir, machinemarks.Mark{Kind: machinemarks.Question, Path: "Plain.md", Anchor: "part", At: marksDay(1)})
-	got := runMarksCommand(t, root, configDir, "--format", "json")
-	if got.exit != 0 {
-		t.Fatalf("marks exit %d: %s", got.exit, got.stderr)
+	writeFiles(t, root, map[string]string{
+		schema.ContractRelPath:  marksContract,
+		"Source.md":             "# Source\n\n## Chapter\n\nwords\n\n## Twice\n\none\n\n## Twice\n\ntwo\n",
+		"Titled.md":             "# Titled\n\nbody\n",
+		"Inside/Thought.md":     thoughtNote("A thought", 6),
+		"Outside/Alternate.md":  thoughtNote("Outside the layer", 8),
+		"Templates/Template.md": thoughtNote("A template", 8),
+		"Inside/Done.md":        strings.Replace(thoughtNote("Done note", 10), "draft: true", "draft: false", 1),
+		"Inside/Undated.md":     strings.Replace(thoughtNote("Undated", 1), "created: 2026-09-01\n", "", 1),
+	})
+	elsewhere := question("Source.md", "", 0)
+	elsewhere.At = time.Date(2026, 9, 4, 20, 4, 5, 0, time.FixedZone("", -7*60*60))
+	marks := []machinemarks.Mark{
+		question("Source.md", "chapter", 7), elsewhere, question("Source.md", "vanished", 4), question("Source.md", "twice", 3),
+		question("Gone.md", "x", 2), question("Titled.md", "titled", 1), question("Titled.md", "gone-heading", 0),
+		{Kind: machinemarks.Thought, Path: "Source.md", Body: "READER'S WORDS", At: marksDay(9)},
 	}
-	titles := map[string]any{}
-	for _, item := range marksItems(t, got.stdout) {
-		path, _ := item["path"].(string) //nolint:errcheck // a missing path shows in the diff
-		titles[path] = item["title"]
-	}
-	want := map[string]any{
-		"Inside/Unheaded.md": nil,
-		"Inside/Fenced.md":   "Past the fence",
-		"Inside/Written.md":  "Said in the body",
-		"Plain.md":           nil,
-	}
-	if diff := cmp.Diff(want, titles); diff != "" {
-		t.Errorf("caught: a title came from somewhere other than the first level-one heading (-want +got):\n%s", diff)
-	}
-}
-
-// The shelf and the command answer from one selection. Read in shelf order,
-// every row the page links to and every item the command lists name the same
-// note, in the same order.
-func TestMarksListsWhatTheShelfShowsInItsOrder(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	putVaultFile(t, root, schema.ContractRelPath, marksContract)
-	putVaultFile(t, root, "Source.md", "# Source\n\n## Chapter\n\nwords\n")
-	putVaultFile(t, root, "Other.md", "# Other\n")
-	for i, rel := range []string{"Inside/A.md", "Inside/B.md", "Outside/C.md"} {
-		putVaultFile(t, root, rel, thoughtNote("Thought "+rel, "reflection", draftFlag, marksDay(2*i+2).Format(time.DateOnly)))
-	}
-	putVaultFile(t, root, "Inside/Same day.md", thoughtNote("Same day", "reflection", draftFlag, marksDay(4).Format(time.DateOnly)))
-	site, marks := marksSite(t, root)
-	marks.keep(
-		machinemarks.Mark{Kind: machinemarks.Question, Path: "Source.md", Anchor: "chapter", At: marksDay(5)},
-		machinemarks.Mark{Kind: machinemarks.Question, Path: "Other.md", At: marksDay(4)},
-		machinemarks.Mark{Kind: machinemarks.Question, Path: "Source.md", At: marksDay(1)},
-	)
-	page := getMarksPage(t, site, "/marks", "en")
-	var shelf []string
-	name := regexp.MustCompile(`class="y-openitem__name" href="/notes/([^"]*)"`)
-	for _, row := range strings.Split(page, "data-index-row")[1:] {
-		found := name.FindStringSubmatch(row)
-		if found == nil {
-			t.Fatalf("a shelf row leads nowhere, which none of this fixture's rows does:\n%s", row)
-		}
-		address, err := url.PathUnescape(found[1])
+	marks[0].Body, marks[0].Quote = "READER'S WORDS", "words"
+	keep(t, root, configDir, marks...)
+	vaultBefore, configBefore := vaultState(t, root), vaultState(t, configDir)
+	for format, golden := range map[string]string{"json": "list.jsonl", "human": "list.txt"} {
+		want, err := os.ReadFile(filepath.Join("testdata", "marks", golden)) // #nosec G304 -- a fixture of this package
 		if err != nil {
 			t.Fatal(err)
 		}
-		shelf = append(shelf, address)
+		assertMarks(t, "marks --format "+format, runMarksCommand(t, root, configDir, "--format", format), marksResult{stdout: string(want)})
 	}
-	if len(shelf) == 0 {
-		t.Fatalf("no shelf row was read from the page:\n%s", page)
+	if got := runMarksCommand(t, root, configDir, "--export"); got.exit != 0 {
+		t.Errorf("marks --export = %d, %q", got.exit, got.stderr)
 	}
-	got := runMarksCommand(t, root, marks.config, "--format", "json")
-	if got.exit != 0 {
-		t.Fatalf("marks exit %d: %s", got.exit, got.stderr)
-	}
-	var listed []string
-	for _, item := range marksItems(t, got.stdout) {
-		at, ok := item["path"].(string)
-		if !ok {
-			t.Fatalf("item without a path: %v", item)
-		}
-		if anchor, ok := item["anchor"].(string); ok {
-			at += "#" + anchor
-		}
-		listed = append(listed, at)
-	}
-	if diff := cmp.Diff(shelf, listed); diff != "" {
-		t.Errorf("caught: marks and the shelf disagree on the open items or their order (-shelf +marks):\n%s", diff)
-	}
+	assertSameVault(t, vaultBefore, vaultState(t, root))
+	assertSameVault(t, configBefore, vaultState(t, configDir))
 }
 
-// marksItems decodes the JSON Lines output.
-func marksItems(t *testing.T, stdout string) []map[string]any {
-	t.Helper()
-	var items []map[string]any
-	for line := range strings.SplitSeq(strings.TrimSuffix(stdout, "\n"), "\n") {
-		if line == "" {
-			continue
-		}
-		var item map[string]any
-		if err := json.Unmarshal([]byte(line), &item); err != nil {
-			t.Fatalf("output line %q is not JSON: %v", line, err)
-		}
-		items = append(items, item)
-	}
-	return items
+// withheldTitles each spell withheld ground in a way the page or a person would
+// still read as it; the tests of internal/egress hold the other spellings.
+var withheldTitles = []string{
+	"Plain words of Private/Secret plan.md",
+	"On [[Private/Secret plan]]",
+	"On [[secret plan]]",
+	"On [[Cafe\u0301 menu]]",
+	"On `[x](Secret%20plan.md)`",
+	`On <a href="Secret plan.md">x</a>`,
+	"On &#80;ri\u200bvate&#x2F;Secret plan",
 }
 
-// marksPrivateVault holds open items in withheld ground and items that
-// point into it from outside, beside one plainly allowed thought and mark.
-func marksPrivateVault(t *testing.T) (root, configDir string) {
+// withheldFolder holds, beside two marks and a thought any rule lets out, one of
+// everything that says something of withheld ground.
+func withheldFolder(t *testing.T, rules string) (root, configDir string) {
 	t.Helper()
-	var marks []machinemarks.Mark
 	root, configDir = t.TempDir(), t.TempDir()
-	putVaultFile(t, root, schema.ContractRelPath, marksContract)
-	putVaultFile(t, root, "Source.md", "# Source\n\n## Chapter\n\nwords\n")
-	putVaultFile(t, root, "Inside/Visible.md", thoughtNote("Visible thought", "reflection", draftFlag, "2026-09-01"))
-	putVaultFile(t, root, "Private/Secret plan.md", "# Secret plan\n\n## Hidden heading\n\nwords\n")
-	putVaultFile(t, root, "Private/Hidden thought.md", thoughtNote("Hidden thought", "reflection", draftFlag, "2026-09-02"))
-	putVaultFile(t, root, "Inside/Cites private.md",
-		"---\ntype: reflection\ndraft: true\ncreated: 2026-09-03\nbased_on: '[[Private/Secret plan#Hidden heading]]'\n---\n# Cites quietly\n\nA thought.\n")
-	putVaultFile(t, root, "Public.md", "# Public\n\n## About [[Private/Secret plan]]\n\nwords\n")
-	// The only link to withheld ground is the one the title writes, and it
-	// cites no heading the anchor could be made from.
-	putVaultFile(t, root, "Inside/Titled cite.md",
-		"---\ntype: reflection\ndraft: true\ncreated: 2026-09-07\n---\n# On [[Private/Secret plan]]\n\nA thought.\n")
-	putVaultFile(t, root, "Retitled.md", "# Re [[Private/Secret plan]]\n\n## Sec\n\nwords\n")
-	// A title is never rendered, so Markdown that would hide a link on a page
-	// — a code span, a backslash — hides nothing in the list, and a Markdown
-	// link names its destination as plainly as a wikilink does.
-	putVaultFile(t, root, "Private/Caf\u00e9.md", "# Caf\u00e9\n")
-	for i, title := range marksRawTitles {
-		putVaultFile(t, root, fmt.Sprintf("Inside/Raw %d.md", i),
-			fmt.Sprintf("---\ntype: reflection\ndraft: true\ncreated: 2026-09-07\n---\n# %s\n\nA thought.\n", title))
-		putVaultFile(t, root, fmt.Sprintf("Raw %d.md", i), fmt.Sprintf("# %s\n\n## Sec\n\nwords\n", title))
-		marks = append(marks, machinemarks.Mark{Kind: machinemarks.Question, Path: fmt.Sprintf("Raw %d.md", i), Anchor: "sec", At: marksDay(7)})
+	if rules != "" {
+		writeFile(t, root, schema.ContractRelPath, rules)
 	}
-	// The heading the anchor was made from has been rewritten since; the
-	// anchor still spells the withheld note it once cited.
-	putVaultFile(t, root, "Renamed.md", "# Renamed\n\n## Other\n\nwords\n")
-	// The note is gone, and with it any way to tell what its anchor's words cited.
-	keepMarks(t, root, configDir, append(marks,
-		machinemarks.Mark{Kind: machinemarks.Question, Path: "Source.md", Anchor: "chapter", At: marksDay(4)},
-		machinemarks.Mark{Kind: machinemarks.Question, Path: "Private/Secret plan.md", Anchor: "hidden-heading", At: marksDay(5)},
-		machinemarks.Mark{Kind: machinemarks.Question, Path: "Public.md", Anchor: "about-private-secret-plan", At: marksDay(6)},
-		machinemarks.Mark{Kind: machinemarks.Question, Path: "Retitled.md", Anchor: "sec", At: marksDay(7)},
-		machinemarks.Mark{Kind: machinemarks.Question, Path: "Renamed.md", Anchor: "about-private-secret-plan", At: marksDay(8)},
-		machinemarks.Mark{Kind: machinemarks.Question, Path: "Deleted.md", Anchor: "about-private-secret-plan", At: marksDay(9)},
-	)...)
+	writeFiles(t, root, map[string]string{ // #nosec G101 -- notes, not credentials
+		"Source.md":                 "# Source\n\n## Chapter\n\nPUBLIC-QUOTE\n",
+		"Head.md":                   "# Head\n\n## About [[Private/Secret plan]]\n\ntext\n",
+		"Inside/Open.md":            thoughtNote("Open thought", 1),
+		"Inside/Cites.md":           strings.Replace(thoughtNote("Cites quietly", 3), "Source#Chapter", "Private/Secret plan#Hidden heading", 1),
+		"Private/Secret plan.md":    "# Secret plan\n\n## Hidden heading\n\nwords\n",
+		"Private/Hidden thought.md": thoughtNote("Hidden thought", 2),
+		"Café/Café menu.md":         "# Café menu\n",
+	})
+	marks := []machinemarks.Mark{
+		question("Source.md", "chapter", 4),
+		question("Private/Secret plan.md", "hidden-heading", 5),
+		question("private/Secret plan.md", "", 5),
+		question("CAFÉ/Café menu.md", "", 5),
+		question("Private/Gone.md", "", 5),
+		question("Head.md", "about-private-secret-plan", 6),
+		question("Deleted.md", "about-private-secret-plan", 9),
+		{Kind: machinemarks.Thought, Path: "Source.md", Quote: "PUBLIC-QUOTE", Body: "PUBLIC-WORDS", At: marksDay(1)},
+		{Kind: machinemarks.Thought, Path: "Private/Secret plan.md", Quote: "SECRET-QUOTE", Body: "SECRET-BODY", At: marksDay(2)},
+		{Kind: machinemarks.Thought, Path: "Source.md", Body: "see Private/Secret plan.md SECRET-PATH", At: marksDay(3)},
+		{Kind: machinemarks.Thought, Path: "Source.md", Body: "a link [[Secret plan]] SECRET-LINK", At: marksDay(4)},
+		{Kind: machinemarks.Highlight, Path: "Source.md", Quote: "SECRET-CITED in Private/Secret plan", At: marksDay(5)},
+	}
+	for i, title := range withheldTitles {
+		rel := fmt.Sprintf("Raw %d.md", i)
+		writeFile(t, root, rel, "# "+title+"\n\n## Sec\n\nwords\n")
+		writeFile(t, root, "Inside/"+rel, thoughtNote(title, 7))
+		marks = append(marks, question(rel, "sec", 7))
+	}
+	keep(t, root, configDir, marks...)
 	return root, configDir
 }
 
-// marksRawTitles are titles that cite withheld ground, each written once
-// as a thought's title and once as a marked location's note title. A title is
-// written out as it stands, so none of them may reach the list however a
-// Markdown reading of it would treat it. The first group names withheld ground
-// through link syntax and holds the destination to CommonMark's own rules;
-// the second spells a withheld directory followed by a slash, which no link
-// syntax is needed for, through encodings and invisible characters.
-var marksRawTitles = []string{
-	// Link syntax: wikilinks, inline links, reference definitions and HTML.
-	"On `[[Private/Secret plan]]`",
-	`On \[[Private/Secret plan]]`,
-	"On [x](Private/Secret plan.md)",
-	"On [x](../Private/Secret%20plan.md)",
-	"On [x](Pri%76ate/Secret%20plan.md)",
-	"On `[[Secret plan#Hidden heading|the plan]]`",
-	"On [[private/secret plan]]",
-	"On [[Secret plan]]",
-	"On [[secret plan]]",
-	"On [x](Private%2FSecret%20plan.md)",
-	"On [x](Secret%20plan.md)",
-	"On [[Cafe\u0301]]",
-	"On [[Private/Cafe\u0301]]",
-	"On `[[Private/Secret plan|alias]]`",
-	"On [[Private/Se\ncret plan]]",
-	"On [[ Private/Secret plan ]]",
-	`On [x](Private/Secret%20plan.md "t")`,
-	"On [x](Private/(a)/Secret plan.md)",
-	`On [[Private\Secret plan]]`,
-	"On [x](<Secret plan.md>)",
-	"On [x](<Private/Secret plan.md>)",
-	"On [x][r]\n\n[r]: Private/Secret plan.md",
-	"On [x][r]\n\n[r]: <Secret plan.md>",
-	"On [r]\n\n[r]: Secret%20plan.md \"t\"",
-	`On <a href="Private/Secret plan.md">x</a>`,
-	`On <a href="Secret plan.md">x</a>`,
-	`On <a href='Secret%20plan.md'>x</a>`,
-	// A withheld directory and a slash, spelled through what hides it.
-	"On Private/Secret plan.md",
-	"On <Private/Secret plan.md>",
-	"On [[Private%2FSecret plan]]",
-	"On &#91;&#91;Private/Secret plan&#93;&#93;",
-	"On &#80;rivate&#x2F;Secret plan",
-	"On \uff3b\uff3bPrivate/Secret plan\uff3d\uff3d",
-	"On [[Pri\u200bvate/Secret plan]]",
-	"On Pri\u200dvate\ufeff/Secret plan",
-	"On PRIVATE/Secret plan",
-	"On Pri%2576ate/Secret plan",
-	"On \uff30\uff52\uff49\uff56\uff41\uff54\uff45\uff0fSecret plan",
-	`On Private\Secret plan`,
-	// Characters that draw nothing, or draw over another, inside the name:
-	// format characters, a variation selector, a default-ignorable letter and
-	// combining marks; and the solidus's look-alikes in place of the slash.
-	"On Pri\u200evate/Secret plan",
-	"On Pri\u2062vate/Secret plan",
-	"On Pri\U000e0041vate/Secret plan",
-	"On Pri\ufe0fvate/Secret plan",
-	"On Pri\u034fvate/Secret plan",
-	"On Pri\u115fvate/Secret plan",
-	"On Pri\u0307vate/Secret plan",
-	"On Private\u2215Secret plan",
-	"On Private\u2044Secret plan",
-	"On Private\u29f8Secret plan",
-	"On semi-Private/public",
-}
-
-// The words that would describe withheld ground: its directory, its file
-// names, its headings and the anchors made from them.
-var marksPrivateWords = []string{"Private", "PRIVATE", "Pri", "Secret", "secret", "Hidden", "hidden", "Cites", "Caf"}
-
 func TestMarksSaysNothingOfWithheldGround(t *testing.T) {
 	t.Parallel()
-	root, configDir := marksPrivateVault(t)
-	for _, format := range []string{"json", "human"} {
-		got := runMarksCommand(t, root, configDir, "--format", format)
-		if got.exit != 0 {
-			t.Fatalf("--format %s: exit %d: %s", format, got.exit, got.stderr)
-		}
-		for _, word := range marksPrivateWords {
-			if strings.Contains(got.stdout, word) || strings.Contains(got.stderr, word) {
-				t.Errorf("caught: --format %s says %q about withheld ground:\nstdout %s\nstderr %s", format, word, got.stdout, got.stderr)
-			}
-		}
-		for _, want := range []string{"Inside/Visible.md", "Source.md", "Renamed.md", "Deleted.md"} {
-			if !strings.Contains(got.stdout, want) {
-				t.Errorf("--format %s lost the allowed item %s:\n%s", format, want, got.stdout)
-			}
-		}
-	}
-}
-
-// Every key an item may carry, by kind. A key outside these — based_on, a
-// body excerpt — is a second path or vault text the list does not hand out.
-var marksKeys = map[string][]string{
-	"location": {"anchor", "anchor_text", "create_time", "kind", "lost", "path", "title", "wikilink"},
-	"thought":  {"create_date", "kind", "path", "title", "wikilink"},
-}
-
-func TestMarksCarriesNoFieldBeyondItsOwn(t *testing.T) {
-	t.Parallel()
-	root, configDir := marksVault(t)
-	got := runMarksCommand(t, root, configDir, "--format", "json")
-	items := marksItems(t, got.stdout)
-	if len(items) == 0 {
-		t.Fatal("the fixture listed nothing, so no key was looked at")
-	}
-	for _, item := range items {
-		kind, ok := item["kind"].(string)
-		if !ok {
-			t.Fatalf("item without a kind: %v", item)
-		}
-		allowed, known := marksKeys[kind]
-		if !known {
-			t.Errorf("caught: unknown kind in %v", item)
-			continue
-		}
-		for key := range item {
-			if !slices.Contains(allowed, key) {
-				t.Errorf("caught: %s item carries %q: %v", item["kind"], key, item)
-			}
-		}
-	}
-}
-
-// A list assembled under one contract is not handed over under another: when
-// the contract changes between assembly and output, the command refuses.
-func TestMarksChecksAuthorityAgainAfterAssembly(t *testing.T) {
-	t.Parallel()
-	root, configDir := marksPrivateVault(t)
-	narrowed := strings.Replace(marksContract, `never_egress_dirs = ["Private"]`, `never_egress_dirs = ["Private", "Inside"]`, 1)
-	var stdout, stderr bytes.Buffer
-	request := marksRequest{root: root, configDir: confdir.At(configDir), format: formatJSON, afterAssemble: func() {
-		putVaultFile(t, root, schema.ContractRelPath, narrowed)
-	}}
-	exit := request.run(t.Context(), &stdout, &stderr)
-	if exit != 2 || stdout.Len() != 0 || strings.Contains(stdout.String(), "Inside/") {
-		t.Errorf("caught: a contract narrowed after assembly still got the list: exit %d, stdout %q", exit, stdout.String())
-	}
-	if !strings.Contains(stderr.String(), egress.ErrUnavailable.Error()) {
-		t.Errorf("stderr = %q, want the privacy refusal", stderr.String())
-	}
-}
-
-// The marks command started from a folder inside a vault, or above one, is not
-// started from a folder with no rules file. Each shape is refused before any
-// list is built, since the withheld folder the vault's rules name would
-// otherwise be listed as an ordinary one.
-func TestMarksRefusesAFolderInsideOrAboveAVault(t *testing.T) {
-	t.Parallel()
-	// A thought is what a folder with no rules file lists, so a leak shows up as
-	// this one's path on stdout.
-	hidden := thoughtNote("Hidden thought", "thought", draftFlag, "2026-09-02")
-	shapes := []struct {
-		name string
-		// unknown is what is said of a shape whose surroundings cannot be looked
-		// at, which is refused as such rather than as a rules file found. It
-		// names what stopped the look, which no rules file withholds: every
-		// folder on the way there was looked in first.
-		unknown string
-		build   func(t *testing.T) string
+	root, configDir := withheldFolder(t, marksContract)
+	openRoot, openConfig := withheldFolder(t, strings.Replace(marksContract, `"Private", "Café"`, "", 1))
+	for _, form := range []struct {
+		args            []string
+		public, control []string
 	}{
-		{"started inside the folder the rules withhold", "", func(t *testing.T) string {
-			t.Helper()
-			wrap := t.TempDir()
-			putVaultFile(t, wrap, "v/"+schema.ContractRelPath, marksContract)
-			putVaultFile(t, wrap, "v/Private/Hidden thought.md", hidden)
-			return filepath.Join(wrap, "v", "Private")
-		}},
-		{"started two folders inside the vault", "", func(t *testing.T) string {
-			t.Helper()
-			wrap := t.TempDir()
-			putVaultFile(t, wrap, "v/"+schema.ContractRelPath, marksContract)
-			putVaultFile(t, wrap, "v/Private/2026/Hidden thought.md", hidden)
-			return filepath.Join(wrap, "v", "Private", "2026")
-		}},
-		{"started one folder above a vault", "", func(t *testing.T) string {
-			t.Helper()
-			wrap := t.TempDir()
-			putVaultFile(t, wrap, "v/"+schema.ContractRelPath, marksContract)
-			putVaultFile(t, wrap, "v/Private/Hidden thought.md", hidden)
-			return wrap
-		}},
-		{"started above a vault nested below the root", "", func(t *testing.T) string {
-			t.Helper()
-			wrap := t.TempDir()
-			putVaultFile(t, wrap, "a/b/v/"+schema.ContractRelPath, marksContract)
-			putVaultFile(t, wrap, "a/b/v/Private/Hidden thought.md", hidden)
-			return wrap
-		}},
-		// What the scan leaves out is where a rules file hides. The withheld
-		// folder is an ordinary one to a command that never learned the rules.
-		{"above a vault whose rules file is a symlink", "", func(t *testing.T) string {
-			t.Helper()
-			wrap, shared := t.TempDir(), t.TempDir()
-			putVaultFile(t, shared, "vault-schema.toml", marksContract)
-			putVaultFile(t, wrap, "Vs/Private/Hidden thought.md", hidden)
-			linkTo(t, filepath.Join(shared, "vault-schema.toml"), filepath.Join(wrap, "Vs", "System", "schemas", "vault-schema.toml"))
-			return wrap
-		}},
-		{"above a vault whose schemas folder is a symlink", "", func(t *testing.T) string {
-			t.Helper()
-			wrap, shared := t.TempDir(), t.TempDir()
-			putVaultFile(t, shared, "vault-schema.toml", marksContract)
-			putVaultFile(t, wrap, "Vs/Private/Hidden thought.md", hidden)
-			linkTo(t, shared, filepath.Join(wrap, "Vs", "System", "schemas"))
-			return wrap
-		}},
-		{"above a vault whose System folder is a symlink", "", func(t *testing.T) string {
-			t.Helper()
-			wrap, shared := t.TempDir(), t.TempDir()
-			putVaultFile(t, shared, "schemas/vault-schema.toml", marksContract)
-			putVaultFile(t, wrap, "Vs/Private/Hidden thought.md", hidden)
-			linkTo(t, shared, filepath.Join(wrap, "Vs", "System"))
-			return wrap
-		}},
-		{"above a vault whose System is a file", "", func(t *testing.T) string {
-			t.Helper()
-			wrap := t.TempDir()
-			putVaultFile(t, wrap, "Vf/System", "not a folder\n")
-			putVaultFile(t, wrap, "Vf/Private/Hidden thought.md", hidden)
-			return wrap
-		}},
-		{"above a vault whose rules file an ignore rule hides from the scan", "", func(t *testing.T) string {
-			t.Helper()
-			wrap := t.TempDir()
-			putVaultFile(t, wrap, ".gitignore", "schemas/\n")
-			putVaultFile(t, wrap, "Vg/"+schema.ContractRelPath, marksContract)
-			putVaultFile(t, wrap, "Vg/Private/Hidden thought.md", hidden)
-			return wrap
-		}},
-		{"above a vault whose System folder cannot be listed", "because Vu/System could not be listed: permission denied", func(t *testing.T) string {
-			t.Helper()
-			if os.Geteuid() == 0 {
-				t.Skip("directory permissions do not hold for root")
+		{[]string{"--format=json"}, []string{"Inside/Open.md", `"anchor":"chapter"`, "Deleted.md"}, []string{"Private/Hidden thought.md", "Inside/Cites.md", "about-private", "Inside/Raw 0.md", `"Raw 5.md"`}},
+		{[]string{"--format=human"}, []string{"Inside/Open.md", "Source.md  Chapter", "Deleted.md"}, []string{"Private/Hidden thought.md", "Inside/Cites.md", "Hidden heading"}},
+		{[]string{"--export"}, []string{"PUBLIC-QUOTE", "PUBLIC-WORDS"}, []string{"SECRET-QUOTE", "SECRET-BODY", "SECRET-PATH", "SECRET-LINK", "SECRET-CITED", "<Raw 5.md>"}},
+	} {
+		got := runMarksCommand(t, root, configDir, form.args...)
+		if got.exit != 0 || got.stderr != "" {
+			t.Fatalf("marks %v = %d, %q; want 0 and no count of what was left out", form.args, got.exit, got.stderr)
+		}
+		for _, want := range form.public {
+			if !strings.Contains(got.stdout, want) {
+				t.Errorf("marks %v lost %q, which no rule withholds:\n%s", form.args, want, got.stdout)
 			}
-			wrap := t.TempDir()
-			putVaultFile(t, wrap, "Vu/"+schema.ContractRelPath, marksContract)
-			putVaultFile(t, wrap, "Vu/Private/Hidden thought.md", hidden)
-			lockDir(t, filepath.Join(wrap, "Vu", "System"))
-			return wrap
-		}},
-		// The parent is not this vault's, and a folder that was reached through
-		// a link has parents the reader never typed.
-		{"below a folder that cannot be listed", "because a folder above it could not be listed", func(t *testing.T) string {
-			t.Helper()
-			if os.Geteuid() == 0 {
-				t.Skip("directory permissions do not hold for root")
+		}
+		for _, word := range []string{"rivate", "PRIVATE", "Pri", "ecret", "SECRET", "idden", "Cites", "Gone", "Caf", "Raw"} {
+			if strings.Contains(got.stdout, word) {
+				t.Errorf("marks %v says %q of withheld ground:\n%s", form.args, word, got.stdout)
 			}
-			wrap := t.TempDir()
-			putVaultFile(t, wrap, "above/notes/Hidden thought.md", hidden)
-			// Entered and not listed: the folder below still opens.
-			above := filepath.Join(wrap, "above")
-			if err := os.Chmod(above, 0o100); err != nil { // #nosec G302 -- the test's own temp dir
-				t.Fatal(err)
+		}
+		open := runMarksCommand(t, openRoot, openConfig, form.args...)
+		for _, word := range form.control {
+			if !strings.Contains(open.stdout, word) {
+				t.Errorf("with nothing withheld marks %v does not say %q, so its silence above proves nothing:\n%s", form.args, word, open.stdout)
 			}
-			t.Cleanup(func() {
-				if err := os.Chmod(above, 0o750); err != nil { // #nosec G302 -- restoring the read bit lets cleanup remove the temp dir
-					t.Errorf("restore %q: %v", above, err)
-				}
-			})
-			return filepath.Join(above, "notes")
-		}},
-		// The colliding pair is in ground the nested vault withholds, so what is
-		// said is the vault, never the pair.
-		{"above a vault that withholds two names that are one", "", func(t *testing.T) string {
-			t.Helper()
-			wrap := t.TempDir()
-			putVaultFile(t, wrap, "v/"+schema.ContractRelPath, marksContract)
-			putTwoNamesThatAreOne(t, wrap, "v/Private", hidden)
-			return wrap
-		}},
-		{"above a vault whose rules cannot be looked for, over two names that are one", "because Vu/System could not be listed: permission denied", func(t *testing.T) string {
-			t.Helper()
-			if os.Geteuid() == 0 {
-				t.Skip("directory permissions do not hold for root")
-			}
-			wrap := t.TempDir()
-			putVaultFile(t, wrap, "Vu/"+schema.ContractRelPath, marksContract)
-			putTwoNamesThatAreOne(t, wrap, "Vu/Private", hidden)
-			lockDir(t, filepath.Join(wrap, "Vu", "System"))
-			return wrap
-		}},
-	}
-	for _, shape := range shapes {
-		for _, format := range []outputFormat{formatJSON, formatHuman} {
-			t.Run(fmt.Sprintf("%s/%v", shape.name, format), func(t *testing.T) {
-				t.Parallel()
-				root := shape.build(t)
-				var stdout, stderr bytes.Buffer
-				request := marksRequest{root: root, configDir: confdir.At(t.TempDir()), format: format}
-				exit := request.run(t.Context(), &stdout, &stderr)
-				if exit != 2 || stdout.Len() != 0 {
-					t.Errorf("caught: marks listed from a folder inside or above a vault: exit %d, stdout %q", exit, stdout.String())
-				}
-				if shape.unknown != "" {
-					if !strings.Contains(stderr.String(), shape.unknown) {
-						t.Errorf("stderr = %q, want %q", stderr.String(), shape.unknown)
-					}
-					for _, named := range []string{root, "Vu", "System", "Private"} {
-						if strings.Contains(strings.ReplaceAll(stderr.String(), shape.unknown, ""), named) {
-							t.Errorf("stderr names a path (%q): %q", named, stderr.String())
-						}
-					}
-					return
-				}
-				// The one path said is the vault's own folder, which its rules
-				// cannot withhold.
-				said := regexp.MustCompile(`the vault at ("[^"]+")`).FindStringSubmatch(stderr.String())
-				if said == nil {
-					t.Fatalf("stderr = %q, want it to name the folder of the vault", stderr.String())
-				}
-				folder, err := strconv.Unquote(said[1])
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := os.Lstat(filepath.Join(folder, "System")); err != nil {
-					t.Errorf("%q is said to be the vault and holds no rules file: %v", folder, err)
-				}
-				if strings.Contains(stderr.String(), "Private") {
-					t.Errorf("stderr names what the rules withhold: %q", stderr.String())
-				}
-			})
 		}
 	}
 }
 
-func linkTo(t *testing.T, target, link string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(link), 0o750); err != nil {
-		t.Fatal(err)
+// everyForm runs the command as the list and as the export.
+var everyForm = map[string][]string{"the list": {"--format=json"}, "the export": {"--export"}}
+
+func TestMarksRefusesWithoutRulesItCanUse(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ name, rules, first, says string }{
+		{"no privacy table", strings.Split(marksContract, "[privacy]")[0], egress.ErrUndeclared.Error(), ""},
+		{"a privacy table that cannot be used", strings.Replace(marksContract, `"Private"`, `"../Private"`, 1), egress.ErrUnavailable.Error(), ""},
+		{"a key nothing reads", "SecretKey = \"SECRET-token\"\n[privacy]\nnever_egress_dirs = [\"Private\"]\n", egress.ErrUnavailable.Error(), "could not use it"},
+	} {
+		for form, args := range everyForm {
+			root, configDir := withheldFolder(t, tt.rules)
+			got := runMarksCommand(t, root, configDir, args...)
+			first, _, _ := strings.Cut(got.stderr, "\n")
+			if got.exit != 2 || got.stdout != "" || first != "yomihon: "+tt.first || !strings.Contains(got.stderr, tt.says) {
+				t.Errorf("%s, %s = %d, %q, %q; want 2, nothing, %q", form, tt.name, got.exit, got.stdout, got.stderr, tt.first)
+			}
+			for _, leaked := range []string{"SecretKey", "SECRET", "Private", egress.NoRulesFile} {
+				if strings.Contains(got.stderr, leaked) {
+					t.Errorf("%s, %s repeats %q: %q", form, tt.name, leaked, got.stderr)
+				}
+			}
+		}
 	}
-	if err := os.Symlink(target, link); err != nil {
-		t.Skipf("symlinks are not available here: %v", err)
+
+	root, configDir := thoughtsFolder(t)
+	writeFile(t, root, schema.ContractRelPath, strings.Replace(marksContract, `"Templates"`, `"../Quoted"`, 1))
+	if got := runMarksCommand(t, root, configDir); got.exit != 2 || got.stdout != "" || !strings.Contains(got.stderr, "Correct templates in") || strings.Contains(got.stderr, "Quoted") {
+		t.Errorf("template folders that cannot be used = %+v; want 2, nothing, and the key to correct", got)
 	}
 }
 
-// putTwoNamesThatAreOne writes a note under both spellings of one name, composed
-// and decomposed, where the filesystem keeps the two apart.
-func putTwoNamesThatAreOne(t *testing.T, root, dir, content string) {
-	t.Helper()
-	putVaultFile(t, root, dir+"/\u304c.md", content)
-	putVaultFile(t, root, dir+"/\u304b\u3099.md", content)
-	entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(dir)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 2 {
-		t.Skip("this filesystem folds the two spellings into one file")
+func TestMarksRefusesWhenTheRulesChangeWhileItReads(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, was, rel, now string
+		beforeTheScan       bool
+		says                string
+	}{
+		{"the rules are narrowed", marksContract, schema.ContractRelPath, strings.Replace(marksContract, `"Private"`, `"Private", "Inside"`, 1), false, egress.ErrUnavailable.Error()},
+		{"rules appear", "", schema.ContractRelPath, marksContract, false, egress.ErrUnavailable.Error()},
+		{"a vault is moved in", "", "Later/" + schema.ContractRelPath, marksContract, true, "Later"},
+	} {
+		for _, export := range []bool{false, true} {
+			root, configDir := withheldFolder(t, tt.was)
+			change := func() { writeFile(t, root, tt.rel, tt.now) }
+			request := marksRequest{root: root, configDir: confdir.At(configDir), format: formatJSON, export: export, afterAssemble: change}
+			if tt.beforeTheScan {
+				request.afterRules, request.afterAssemble = change, nil
+			}
+			var stdout, stderr bytes.Buffer
+			if exit := request.run(t.Context(), &stdout, &stderr); exit != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), tt.says) {
+				t.Errorf("%s, export %t = %d, %q, %q; want 2, nothing, and %q", tt.name, export, exit, stdout.String(), stderr.String(), tt.says)
+			}
+		}
 	}
 }
 
-// lockDir makes a directory impossible to list and puts its mode back when the
-// test ends, so the temp dir can be removed.
-func lockDir(t *testing.T, dir string) {
+func lockFolder(t *testing.T, dir string, mode os.FileMode) {
 	t.Helper()
-	if err := os.Chmod(dir, 0o000); err != nil { // #nosec G302 -- the test's own temp dir
+	if os.Geteuid() == 0 {
+		t.Skip("directory permissions do not hold for root")
+	}
+	if err := os.Chmod(dir, mode); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := os.Chmod(dir, 0o750); err != nil { // #nosec G302 -- restoring the execute bit lets cleanup remove the temp dir
-			t.Errorf("restore %q: %v", dir, err)
+		if err := os.Chmod(dir, 0o750); err != nil { // #nosec G302 -- lets cleanup remove the temporary folder
+			t.Error(err)
 		}
 	})
 }
 
-// The first look at the folder ends before the list is read, and a vault moved
-// in between would be listed as ordinary ground. The hook puts one there at
-// that moment: after the rules are read and before the vault is read for the
-// list. The refusal has to come from what the walk the list is read from entered.
-func TestMarksRefusesAVaultMovedInAfterTheFirstLook(t *testing.T) {
+// twoNamesThatAreOne writes two files whose names are one name to a reader.
+func twoNamesThatAreOne(t *testing.T, dir string) {
+	t.Helper()
+	writeFile(t, dir, "\u304c.md", "words\n")
+	writeFile(t, dir, "\u304b\u3099.md", "words\n")
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) < 2 {
+		t.Skipf("this filesystem folds the two spellings into one file, %v", err)
+	}
+}
+
+// TestMarksRefusesAFolderInsideOrAboveAVault holds the ways a vault beside the
+// folder can be hard to see. The rules of that vault may withhold what is read
+// here, so nothing is listed.
+func TestMarksRefusesAFolderInsideOrAboveAVault(t *testing.T) {
 	t.Parallel()
-	for _, format := range []outputFormat{formatJSON, formatHuman} {
-		t.Run(format.String(), func(t *testing.T) {
-			t.Parallel()
-			root := t.TempDir()
-			putVaultFile(t, root, "Notes/a.md", "# a\n")
-			request := marksRequest{root: root, configDir: confdir.At(t.TempDir()), format: format, afterRules: func() {
-				putVaultFile(t, root, "Later/"+schema.ContractRelPath, marksContract)
-				putVaultFile(t, root, "Later/Private/Hidden thought.md", thoughtNote("Hidden thought", "thought", draftFlag, "2026-09-02"))
-			}}
-			var stdout, stderr bytes.Buffer
-			exit := request.run(t.Context(), &stdout, &stderr)
-			if exit != 2 || stdout.Len() != 0 {
-				t.Errorf("caught: marks listed a note read from a folder that holds a rules file: exit %d, stdout %q", exit, stdout.String())
+	const unlistable = "because v/System could not be listed: permission denied"
+	link := func(target, name string) func(*testing.T, string) {
+		return func(t *testing.T, wrap string) {
+			t.Helper()
+			path := filepath.Join(wrap, filepath.FromSlash(name))
+			if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+				t.Fatal(err)
 			}
-			resolved, err := filepath.EvalSymlinks(root)
+			if err := os.Symlink(filepath.Join(wrap, filepath.FromSlash(target)), path); err != nil {
+				t.Skipf("symlinks are not available here: %v", err)
+			}
+		}
+	}
+	for _, tt := range []struct {
+		name, open, rules string
+		arrange           func(t *testing.T, wrap string)
+		unknown           string
+	}{
+		{name: "inside", open: "top/v/Private", rules: "top/v/" + schema.ContractRelPath},
+		{name: "above", open: "top", rules: "top/v/" + schema.ContractRelPath},
+		{name: "a rules file that is a symlink", open: "top", rules: "shared/schemas/vault-schema.toml", arrange: link("shared/schemas/vault-schema.toml", "top/v/"+schema.ContractRelPath)},
+		{name: "a schemas folder that is a symlink", open: "top", rules: "shared/schemas/vault-schema.toml", arrange: link("shared/schemas", "top/v/System/schemas")},
+		{name: "a System folder that is a symlink", open: "top", rules: "shared/schemas/vault-schema.toml", arrange: link("shared", "top/v/System")},
+		{name: "a System that is a file", open: "top", rules: "top/v/System"},
+		{name: "a rules file an ignore rule hides", open: "top", rules: "top/v/" + schema.ContractRelPath, arrange: func(t *testing.T, wrap string) {
+			t.Helper()
+			writeFile(t, wrap, "top/.gitignore", "schemas/\n")
+		}},
+		{name: "names that are one", open: "top", rules: "top/v/" + schema.ContractRelPath, arrange: func(t *testing.T, wrap string) {
+			t.Helper()
+			twoNamesThatAreOne(t, filepath.Join(wrap, "top", "v", "Private"))
+		}},
+		{name: "a System folder that cannot be listed", open: "top", rules: "top/v/" + schema.ContractRelPath, unknown: unlistable, arrange: func(t *testing.T, wrap string) {
+			t.Helper()
+			twoNamesThatAreOne(t, filepath.Join(wrap, "top", "v", "Private"))
+			lockFolder(t, filepath.Join(wrap, "top", "v", "System"), 0)
+		}},
+		{name: "a folder above that cannot be listed", open: "top/v/Private", rules: "top/v/notes.md", unknown: "because a folder above it could not be listed", arrange: func(t *testing.T, wrap string) {
+			t.Helper()
+			lockFolder(t, filepath.Join(wrap, "top", "v"), 0o100)
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			wrap, err := filepath.EvalSymlinks(t.TempDir())
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(stderr.String(), strconv.Quote(filepath.Join(resolved, "Later"))) {
-				t.Errorf("stderr = %q, want the refusal that names the vault moved in", stderr.String())
+			writeFile(t, wrap, tt.rules, marksContract)
+			writeFile(t, wrap, "top/v/Private/Hidden thought.md", thoughtNote("Hidden thought", 2))
+			if tt.arrange != nil {
+				tt.arrange(t, wrap)
+			}
+			got := runMarksCommand(t, filepath.Join(wrap, filepath.FromSlash(tt.open)), t.TempDir())
+			says, silent := fmt.Sprintf("the vault at %q", filepath.Join(wrap, "top", "v")), "Private"
+			if tt.unknown != "" {
+				says, silent = tt.unknown, wrap
+			}
+			if got.exit != 2 || got.stdout != "" || !strings.Contains(got.stderr, says) || strings.Contains(got.stderr, silent) {
+				t.Errorf("marks = %+v; want 2, nothing, %q and no %q", got, says, silent)
 			}
 		})
 	}
 }
 
-// A stopped command is the reader's own doing and gets its own words, not the
-// refusal about a rules file that never failed.
-func TestMarksCancelledIsNotAPrivacyRefusal(t *testing.T) {
+// TestMarksNamesWhatItCouldNotReadUnlessItIsWithheld runs the built program, so
+// that a line anything in it logs is seen too.
+func TestMarksNamesWhatItCouldNotReadUnlessItIsWithheld(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	putVaultFile(t, root, "Notes/a.md", "# a\n")
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	var stdout, stderr bytes.Buffer
-	exit := (&marksRequest{root: root, configDir: confdir.At(t.TempDir()), format: formatJSON}).run(ctx, &stdout, &stderr)
-	if exit != 2 || stdout.Len() != 0 {
-		t.Errorf("exit %d, stdout %q, want a refusal and nothing listed", exit, stdout.String())
-	}
-	if strings.Contains(stderr.String(), egress.ErrUnavailable.Error()) || !strings.Contains(stderr.String(), "context canceled") {
-		t.Errorf("stderr = %q, want the stopped command's own words and not the privacy refusal", stderr.String())
-	}
-}
-
-// A folder with no rules file withheld nothing when the list was assembled. A
-// rules file written since may withhold exactly what was listed, so the list is
-// not handed over: the command refuses, as it does when a rules file changes.
-func TestMarksRefusesWhenARulesFileAppearsAfterAssembly(t *testing.T) {
-	t.Parallel()
-	root, configDir := t.TempDir(), t.TempDir()
-	putVaultFile(t, root, "Source.md", "# Source\n")
-	putVaultFile(t, root, "Private/Thought.md", thoughtNote("A private thought", "thought", draftFlag, "2026-09-01"))
-	keepMarks(t, root, configDir, machinemarks.Mark{Kind: machinemarks.Question, Path: "Source.md", At: marksDay(1)})
-	var stdout, stderr bytes.Buffer
-	request := marksRequest{root: root, configDir: confdir.At(configDir), format: formatJSON, afterAssemble: func() {
-		putVaultFile(t, root, schema.ContractRelPath, marksContract)
-	}}
-	exit := request.run(t.Context(), &stdout, &stderr)
-	if exit != 2 || stdout.Len() != 0 {
-		t.Errorf("caught: a rules file that appeared after assembly still got the list: exit %d, stdout %q", exit, stdout.String())
-	}
-	if !strings.Contains(stderr.String(), egress.ErrUnavailable.Error()) {
-		t.Errorf("stderr = %q, want the privacy refusal", stderr.String())
-	}
-}
-
-// A withheld note that cannot be read changes nothing: not the list, not the
-// exit, and no line names it. The vault generation logs such a read by path,
-// so its logger must say nothing anywhere this process writes.
-//
-// Not parallel: it swaps the process's stderr and the standard logger's
-// output, which is where a logger that was not discarded would write.
-func TestMarksWithheldReadFailureIsSilent(t *testing.T) {
-	root, configDir := marksPrivateVault(t)
-	before := runMarksCommand(t, root, configDir, "--format", "json")
-	locked := filepath.Join(root, "Private", "Locked plan.md")
-	putVaultFile(t, root, "Private/Locked plan.md", thoughtNote("Locked", "reflection", draftFlag, "2026-09-09"))
-	if err := os.Chmod(locked, 0); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(locked, 0o600) }) //nolint:errcheck // TempDir removal reports what is left
-	if data, err := os.ReadFile(locked); err == nil { // #nosec G304 -- a path under this test's TempDir
-		t.Skipf("this user can read a mode-0 file (%d bytes), so no read fails", len(data))
-	}
-
-	process := captureProcessOutput(t)
-	after := runMarksCommand(t, root, configDir, "--format", "json")
-	written := process()
-
-	if diff := cmp.Diff(before, after, cmp.AllowUnexported(marksResult{})); diff != "" {
-		t.Errorf("caught: an unreadable withheld note changed the answer (-readable +unreadable):\n%s", diff)
-	}
-	for _, word := range []string{"Locked", "Private"} {
-		if strings.Contains(after.stderr, word) || strings.Contains(written, word) {
-			t.Errorf("caught: %q reached stderr:\ncommand stderr %q\nprocess output %q", word, after.stderr, written)
-		}
-	}
-}
-
-// captureProcessOutput points the process's stderr and the standard logger at
-// a pipe until the returned function is called, which restores both and
-// returns what was written.
-func captureProcessOutput(t *testing.T) func() string {
-	t.Helper()
-	reader, writer, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stderr, logOut := os.Stderr, log.Writer()
-	os.Stderr = writer
-	log.SetOutput(writer)
-	done := make(chan string, 1)
-	go func() {
-		data, _ := io.ReadAll(reader) //nolint:errcheck // a short read still shows what leaked
-		done <- string(data)
-	}()
-	return func() string {
-		os.Stderr = stderr
-		log.SetOutput(logOut)
-		if err := writer.Close(); err != nil {
-			t.Error(err)
-		}
-		return <-done
-	}
-}
-
-// A note that cannot be read outside withheld ground might be a thought still
-// open, so the list is refused rather than handed over without it.
-func TestMarksRefusesAListMissingAnUnreadableNote(t *testing.T) {
-	t.Parallel()
-	root, configDir := marksPrivateVault(t)
-	locked := filepath.Join(root, "Inside", "Locked.md")
-	putVaultFile(t, root, "Inside/Locked.md", thoughtNote("Locked", "reflection", draftFlag, "2026-09-09"))
-	if err := os.Chmod(locked, 0); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(locked, 0o600) }) //nolint:errcheck // TempDir removal reports what is left
-	if data, err := os.ReadFile(locked); err == nil { // #nosec G304 -- a path under this test's TempDir
-		t.Skipf("this user can read a mode-0 file (%d bytes), so no read fails", len(data))
-	}
-	got := runMarksCommand(t, root, configDir, "--format", "json")
-	want := marksResult{
-		exit:   2,
-		stderr: "yomihon: Inside/Locked.md could not be read, so whether it is a thought still open is unknown; nothing was listed\n",
-	}
-	if diff := cmp.Diff(want, got, cmp.AllowUnexported(marksResult{})); diff != "" {
-		t.Errorf("caught: unreadable note (-want +got):\n%s", diff)
-	}
-}
-
-func TestMarksRefusesWithoutPrivacyAuthority(t *testing.T) {
-	t.Parallel()
-	undeclared := regexp.MustCompile(`(?s)\[privacy\]\nnever_egress_dirs = \[\]\n`).ReplaceAllString(thoughtContract, "")
-	if undeclared == thoughtContract {
-		t.Fatal("the fixture contract no longer declares [privacy] the way this test removes it")
+	binary := buildYomihonBinary(t)
+	note := func(content string) func(*testing.T, string) {
+		return func(t *testing.T, dir string) { t.Helper(); writeFile(t, dir, "Broken.md", content) }
 	}
 	for _, tt := range []struct {
-		name     string
-		contract string // empty writes no contract at all
-		want     string
+		name    string
+		make    func(t *testing.T, dir string)
+		says    string
+		refuses bool
 	}{
-		{name: "no privacy section", contract: undeclared, want: "yomihon: the rules file declares no privacy policy, so nothing is given to a program to read; add a [privacy] table with never_egress_dirs = [] to System/schemas/vault-schema.toml, naming in that list any directory whose notes must never leave this machine\n"},
-		{name: "invalid privacy section", contract: strings.Replace(thoughtContract, "never_egress_dirs = []", `never_egress_dirs = ["../Quoted secret"]`, 1), want: "yomihon: privacy authority unavailable; agent-facing output disabled\n"},
+		{"frontmatter that does not parse", note("---\naliases: \"Broken\ntype: reflection\ndraft: true\n---\n# B\n"), unplacedFrontmatter + "Inside/Broken.md", false},
+		{"frontmatter that does not close", note("---\ntype: reflection\ndraft: true\nA thought.\n"), unplacedFrontmatter + "Inside/Broken.md", false},
+		{"a draft that is not yes or no", note("---\ntype: reflection\ndraft: \"true\"\n---\n# B\n"), unplacedFrontmatter + "Inside/Broken.md", false},
+		{"a type that is not text", note("---\ntype: [reflection]\ndraft: true\n---\n# B\n"), unplacedFrontmatter + "Inside/Broken.md", false},
+		{"a note too large", note(thoughtNote("Large", 9) + strings.Repeat("words\n", 200_000)), unplacedOversize + "Inside/Broken.md", false},
+		{"two names that are one", twoNamesThatAreOne, unplacedName + "Inside/\u304c.md", false},
+		{"a note that cannot be read", func(t *testing.T, dir string) {
+			t.Helper()
+			writeFile(t, dir, "Broken.md", thoughtNote("Locked", 9))
+			lockFolder(t, filepath.Join(dir, "Broken.md"), 0)
+		}, "Inside/Broken.md could not be read, so whether it is a thought still open is unknown; nothing was listed", true},
+		{"a folder that cannot be listed", func(t *testing.T, dir string) {
+			t.Helper()
+			writeFile(t, dir, "Locked/Thought.md", thoughtNote("Locked", 9))
+			lockFolder(t, filepath.Join(dir, "Locked"), 0)
+		}, "Inside/Locked could not be listed, so whether it holds a thought still open is unknown; nothing was listed", true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			root, configDir := t.TempDir(), t.TempDir()
-			if tt.contract != "" {
-				putVaultFile(t, root, schema.ContractRelPath, tt.contract)
+			root, home := thoughtsFolder(t)
+			list := func() (got marksResult) {
+				got.exit, got.stdout, got.stderr = runYomihonBinary(t, binary, []string{"marks", "--root", root}, isolatedUserEnv(home))
+				return got
 			}
-			putVaultFile(t, root, "Source.md", "# Source\n")
-			putVaultFile(t, root, "Inside/Thought.md", thoughtNote("A thought", "reflection", draftFlag, "2026-09-01"))
-			keepMarks(t, root, configDir, machinemarks.Mark{Kind: machinemarks.Question, Path: "Source.md", At: marksDay(1)})
-			got := runMarksCommand(t, root, configDir, "--format", "json")
-			if got.exit != 2 || got.stdout != "" {
-				t.Errorf("caught: %s: exit %d, stdout %q; want 2 and nothing", tt.name, got.exit, got.stdout)
+			before := list()
+			if before.exit != 0 || before.stdout == "" {
+				t.Fatalf("the folder lists nothing: %+v", before)
 			}
-			if first, _, _ := strings.Cut(got.stderr, "\n"); first+"\n" != tt.want {
-				t.Errorf("%s: stderr first line = %q, want %q", tt.name, first, tt.want)
+			tt.make(t, filepath.Join(root, "Private"))
+			assertMarks(t, "a withheld one changed the answer", list(), before)
+			tt.make(t, filepath.Join(root, "Inside"))
+			want := before
+			want.stderr += "yomihon: " + tt.says + "\n"
+			if tt.refuses {
+				want = marksResult{exit: 2, stderr: "yomihon: " + tt.says + "\n"}
 			}
-			if strings.Contains(got.stderr, "Quoted secret") {
-				t.Errorf("caught: the refusal quotes the contract back: %q", got.stderr)
-			}
+			assertMarks(t, "one that may be said", list(), want)
 		})
 	}
 }
 
-// A rules file that cannot be used is a refusal, never a folder with no rules
-// file: what it withholds is unknown, so a note under it must not be listed,
-// and nothing the file wrote comes back out.
-func TestMarksRefusesARulesFileItCannotUse(t *testing.T) {
+func TestMarksOfAFolderWithNoRulesFileSaysNothingIsWithheld(t *testing.T) {
 	t.Parallel()
+	root, configDir := withheldFolder(t, "")
+	list := runMarksCommand(t, root, configDir, "--format=json")
+	if list.exit != 0 || strings.Contains(list.stdout+list.stderr, egress.NoRulesFile) {
+		t.Errorf("a program is given %d, %q; want the list alone", list.exit, list.stderr)
+	}
+	if human := runMarksCommand(t, root, configDir, "--format=human"); !strings.HasPrefix(human.stdout, egress.NoRulesFile+"\n") {
+		t.Errorf("a person's list opens with %.80q, want the sentence", human.stdout)
+	}
+	if export := runMarksCommand(t, root, configDir, "--export"); export.stderr != "yomihon: "+egress.NoRulesFile+"\n" || !strings.HasPrefix(export.stdout, "# Marks\n") {
+		t.Errorf("the export opens with %.80q and says %q, want the sentence beside it", export.stdout, export.stderr)
+	}
+}
+
+func TestMarksTellsNoMarksFromMarksItCannotRead(t *testing.T) {
+	t.Parallel()
+	const (
+		none       = "yomihon: no question is listed from the marks file for this folder\n"
+		noFile     = "yomihon: no question is listed; there is no marks file for this folder\n"
+		unreadable = "yomihon: the marks for this folder cannot be read; nothing was listed\n"
+		noMarks    = "# Marks\n\nLinks are relative to the vault's root folder.\n\nNo marks.\n"
+	)
 	for _, tt := range []struct {
-		name  string
-		rules string
-		want  string
+		name         string
+		arrange      func(t *testing.T, root, configDir string)
+		list, export marksResult
 	}{
-		{"a key nothing reads", "unknown_key = true\n[privacy]\nnever_egress_dirs = [\"Private\"]\n", "could not use it"},
-		{"a key whose value is a secret", "SecretKey = \"SECRET-token\"\n[privacy]\nnever_egress_dirs = [\"Private\"]\n", "could not use it"},
+		{"no file", func(*testing.T, string, string) {}, marksResult{stderr: noFile}, marksResult{stdout: noMarks}},
+		{"every mark deleted", func(t *testing.T, root, configDir string) {
+			t.Helper()
+			m := question("Source.md", "", 1)
+			m.ID = markID(1)
+			keep(t, root, configDir, m)
+			forget(t, root, configDir, m.ID)
+		}, marksResult{stderr: none}, marksResult{stdout: noMarks}},
+		{"only withheld marks", func(t *testing.T, root, configDir string) {
+			t.Helper()
+			keep(t, root, configDir, question("Private/Secret plan.md", "", 1))
+		}, marksResult{stderr: none}, marksResult{stdout: noMarks}},
+		{"a reader folder that is a file", func(t *testing.T, root, _ string) {
+			t.Helper()
+			writeFile(t, root, "reader-notes", "not a folder")
+		}, marksResult{exit: 2, stderr: unreadable}, marksResult{exit: 2, stderr: unreadable}},
+		{"one file that cannot be read", func(t *testing.T, root, _ string) {
+			t.Helper()
+			writeFile(t, root, marksFolder+"/deadbeef.jsonl/x", "")
+		}, marksResult{stderr: none + "yomihon: some marks could not be read; this list may be incomplete\n"},
+			marksResult{stdout: noMarks, stderr: "yomihon: Some marks could not be read; this export may be incomplete.\n"}},
 	} {
-		for _, format := range []string{"json", "human"} {
-			t.Run(tt.name+"/"+format, func(t *testing.T) {
-				t.Parallel()
-				root, configDir := t.TempDir(), t.TempDir()
-				putVaultFile(t, root, schema.ContractRelPath, tt.rules)
-				putVaultFile(t, root, "Private/Hidden thought.md", thoughtNote("Hidden thought", "thought", draftFlag, "2026-09-02"))
-				got := runMarksCommand(t, root, configDir, "--format", format)
-				if got.exit != 2 || got.stdout != "" {
-					t.Errorf("caught: marks read a folder whose rules file cannot be used: exit %d, stdout %q; want 2 and nothing", got.exit, got.stdout)
-				}
-				if first, _, _ := strings.Cut(got.stderr, "\n"); first != "yomihon: "+egress.ErrUnavailable.Error() {
-					t.Errorf("stderr first line = %q, want the unavailable-authority refusal", first)
-				}
-				if !strings.Contains(got.stderr, tt.want) {
-					t.Errorf("stderr = %q, want it to say %q", got.stderr, tt.want)
-				}
-				for _, leaked := range []string{"SecretKey", "SECRET-token", "Private", "Hidden thought", egress.NoRulesFile} {
-					if strings.Contains(got.stdout+got.stderr, leaked) {
-						t.Errorf("caught: the refusal or the output carries %q: %q", leaked, got.stdout+got.stderr)
-					}
-				}
-			})
-		}
-	}
-}
-
-// Which notes are templates is unknown where the rules file names a folder that
-// cannot be used, and a template listed as a thought would be read as one. The
-// refusal says which key to correct and quotes nothing the file wrote.
-func TestMarksRefusesTemplateFoldersItCannotUse(t *testing.T) {
-	t.Parallel()
-	root, configDir := t.TempDir(), t.TempDir()
-	putVaultFile(t, root, schema.ContractRelPath, strings.Replace(thoughtContract, "templates = []", `templates = ["../Quoted"]`, 1))
-	putVaultFile(t, root, "Quoted/Template.md", thoughtNote("A template row", "reflection", draftFlag, "2026-09-02"))
-	got := runMarksCommand(t, root, configDir, "--format", "json")
-	if got.exit != 2 || got.stdout != "" || !strings.Contains(got.stderr, "Correct templates in "+schema.ContractRelPath) || strings.Contains(got.stderr, "Quoted") {
-		t.Errorf("exit %d, stdout %q, stderr %q; want 2, nothing, and the key to correct", got.exit, got.stdout, got.stderr)
-	}
-}
-
-// A folder with no rules file is read: it declared nothing, so nothing is
-// withheld, and the list says so first where a person reads it. The machine
-// form is the list alone.
-func TestMarksReadsAFolderWithNoRulesFile(t *testing.T) {
-	t.Parallel()
-	root, configDir := t.TempDir(), t.TempDir()
-	putVaultFile(t, root, "Source.md", "# Source\n")
-	putVaultFile(t, root, "Private/Thought.md", thoughtNote("Under a directory a rules file might withhold", "thought", draftFlag, "2026-09-01"))
-	keepMarks(t, root, configDir, machinemarks.Mark{Kind: machinemarks.Question, Path: "Source.md", At: marksDay(1)})
-
-	machine := runMarksCommand(t, root, configDir, "--format", "json")
-	if machine.exit != 0 {
-		t.Fatalf("exit = %d, stderr %q; want 0", machine.exit, machine.stderr)
-	}
-	for _, want := range []string{"Source.md", "Private/Thought.md"} {
-		if !strings.Contains(machine.stdout, want) {
-			t.Errorf("the list is missing %q although no rules file withholds it:\n%s", want, machine.stdout)
-		}
-	}
-	if strings.Contains(machine.stdout, egress.NoRulesFile) {
-		t.Errorf("the sentence for a person is in the machine form:\n%s", machine.stdout)
-	}
-
-	human := runMarksCommand(t, root, configDir, "--format", "human")
-	if first, _, _ := strings.Cut(human.stdout, "\n"); first != egress.NoRulesFile {
-		t.Errorf("the list opens with %q, want %q", first, egress.NoRulesFile)
-	}
-}
-
-// noLocationListed is the one line for a marks file that lists no
-// location, whatever the reason: cleared marks and withheld ones read alike.
-const noLocationListed = "yomihon: no question is listed from the marks file for this folder\n"
-
-// No marks file and one that lists nothing both list nothing; stderr says
-// which, and only that. Marks that cannot be read at all are refused without
-// naming where they live, since that path spells the home directory; a file of
-// them that cannot be is said beside the rest.
-func TestMarksTellsTheStatesOfTheMarksFileApart(t *testing.T) {
-	t.Parallel()
-	// The reader's marks live in the vault's own files, so each state has a
-	// vault of its own: one vault shared between them would hand every state
-	// the marks of the others.
-	fresh := func() string {
-		root := t.TempDir()
-		putVaultFile(t, root, schema.ContractRelPath, marksContract)
-		putVaultFile(t, root, "Source.md", "# Source\n")
-		return root
-	}
-
-	missingRoot, missing := fresh(), t.TempDir()
-	clearedRoot, cleared := fresh(), t.TempDir()
-	keepMarks(t, clearedRoot, cleared, machinemarks.Mark{ID: markID(1), Kind: machinemarks.Question, Path: "Source.md", At: marksDay(1)})
-	keptMarks{t: t, root: clearedRoot, config: cleared}.forget(markID(1))
-	// Marks that all lie in withheld ground list nothing, and must say exactly
-	// what a file whose marks were all cleared says.
-	withheldRoot, withheld := fresh(), t.TempDir()
-	keepMarks(t, withheldRoot, withheld,
-		machinemarks.Mark{Kind: machinemarks.Question, Path: "Private/Secret plan.md", Anchor: "hidden-heading", At: marksDay(1)},
-		machinemarks.Mark{Kind: machinemarks.Question, Path: "Private/Gone.md", At: marksDay(2)})
-	// A file where the reader folder should be, and a folder where another
-	// computer's file of marks should be: nothing can be read of the first, and
-	// the second hides only its own marks.
-	blockedRoot, blocked := fresh(), t.TempDir()
-	putVaultFile(t, blockedRoot, "reader-notes", "not a folder")
-	partRoot, part := fresh(), t.TempDir()
-	if err := os.MkdirAll(filepath.Join(partRoot, filepath.FromSlash(marksFolder), "deadbeef.jsonl"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-
-	for _, tt := range []struct {
-		name      string
-		root      string
-		configDir string
-		want      marksResult
-	}{
-		{name: "no marks file", root: missingRoot, configDir: missing, want: marksResult{stderr: "yomihon: no question is listed; there is no marks file for this folder\n"}},
-		{name: "every mark cleared", root: clearedRoot, configDir: cleared, want: marksResult{stderr: noLocationListed}},
-		{name: "only withheld marks", root: withheldRoot, configDir: withheld, want: marksResult{stderr: noLocationListed}},
-		{name: "a reader folder that is a file", root: blockedRoot, configDir: blocked, want: marksResult{exit: 2, stderr: "yomihon: the marks for this folder cannot be read; nothing was listed\n"}},
-		{name: "a file of marks that cannot be read", root: partRoot, configDir: part, want: marksResult{stderr: noLocationListed + "yomihon: some marks could not be read; this list may be incomplete\n"}},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got := runMarksCommand(t, tt.root, tt.configDir, "--format", "json")
-			if strings.Contains(got.stderr, tt.configDir) || strings.Contains(got.stderr, filepath.Base(tt.configDir)) {
-				t.Errorf("caught: %s: stderr names the configuration directory: %q", tt.name, got.stderr)
-			}
-			if diff := cmp.Diff(tt.want, got, cmp.AllowUnexported(marksResult{})); diff != "" {
-				t.Errorf("caught: %s (-want +got):\n%s", tt.name, diff)
-			}
-		})
-	}
-	if entries, err := os.ReadDir(missing); err != nil || len(entries) != 0 {
-		t.Errorf("caught: listing created %d entries under a configuration directory with no marks (err %v)", len(entries), err)
-	}
-	if _, err := os.Stat(filepath.Join(missingRoot, "reader-notes")); !os.IsNotExist(err) {
-		t.Errorf("caught: listing made the reader folder in a vault with no marks (err %v)", err)
-	}
-}
-
-func TestMarksRefusesWithoutAConfigurationDirectory(t *testing.T) {
-	t.Parallel()
-	root, _ := marksVault(t)
-	var stdout, stderr bytes.Buffer
-	exit := runMarks(t.Context(), []string{"--root", root}, config{noConfigDir: "neither $XDG_CONFIG_HOME nor $HOME are defined"}, &stdout, &stderr, false)
-	want := "yomihon: no configuration directory, so the marks for this folder cannot be found: neither $XDG_CONFIG_HOME nor $HOME are defined; nothing was listed\n"
-	if exit != 2 || stdout.Len() != 0 || stderr.String() != want {
-		t.Errorf("caught: exit %d, stdout %q, stderr %q; want 2, nothing, %q", exit, stdout.String(), stderr.String(), want)
+		root, configDir := t.TempDir(), t.TempDir()
+		writeFile(t, root, schema.ContractRelPath, marksContract)
+		writeFile(t, root, "Source.md", "# Source\n")
+		tt.arrange(t, root, configDir)
+		before := vaultState(t, root)
+		assertMarks(t, tt.name+", list", runMarksCommand(t, root, configDir, "--format=json"), tt.list)
+		assertMarks(t, tt.name+", export", runMarksCommand(t, root, configDir, "--export"), tt.export)
+		assertSameVault(t, before, vaultState(t, root))
 	}
 }
 
 func TestMarksRefusesWhatItDoesNotTake(t *testing.T) {
 	t.Parallel()
-	root, configDir := marksVault(t)
-	for _, tt := range []struct {
-		args []string
-		want string
-	}{
-		{args: []string{"--all"}, want: "yomihon: marks does not accept --all\n"},
-		{args: []string{"--deny", "error"}, want: "yomihon: marks does not accept --deny\n"},
-		{args: []string{"--baseline", "x"}, want: "yomihon: marks does not accept --baseline\n"},
-		{args: []string{"Notes"}, want: "yomihon: marks takes no positional arguments\n"},
-		{args: []string{"--format", "csv"}, want: "yomihon: invalid --format \"csv\"; use json, human, or md\n"},
-		{args: []string{"--sort", "path"}, want: "yomihon: unknown flag \"--sort\"; see \"yomihon <command> --help\"\n"},
+	root, configDir := thoughtsFolder(t)
+	for _, tt := range []struct{ args, want string }{
+		{"--all", "marks does not accept --all"},
+		{"--deny error", "marks does not accept --deny"},
+		{"--baseline x", "marks does not accept --baseline"},
+		{"Notes", "marks takes no positional arguments"},
+		{"--format md", "marks does not accept --format md; use json or human"},
+		{"--export --format json", "--export writes Markdown and does not accept --format"},
+		{"--export --adopt " + t.TempDir(), "--export writes nothing and does not accept --adopt"},
 	} {
-		got := runMarksCommand(t, root, configDir, tt.args...)
-		if got.exit != 2 || got.stdout != "" || got.stderr != tt.want {
-			t.Errorf("marks %v: exit %d, stdout %q, stderr %q; want 2, nothing, %q", tt.args, got.exit, got.stdout, got.stderr, tt.want)
+		assertMarks(t, "marks "+tt.args, runMarksCommand(t, root, configDir, strings.Fields(tt.args)...), marksResult{exit: 2, stderr: "yomihon: " + tt.want + "\n"})
+	}
+	assertMarks(t, "a folder that is not there", runMarksCommand(t, filepath.Join(root, "nobody-here"), configDir),
+		marksResult{exit: 2, stderr: "yomihon: this folder cannot be opened as a vault; nothing was listed\n"})
+	for _, args := range [][]string{nil, {"--export"}, {"--adopt", filepath.Join(root, "earlier")}} {
+		var stdout, stderr bytes.Buffer
+		exit := runMarks(t.Context(), append([]string{"--root", root}, args...), config{noConfigDir: "$HOME is not defined"}, &stdout, &stderr, false)
+		if exit != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "no configuration directory") || !strings.Contains(stderr.String(), "$HOME is not defined") {
+			t.Errorf("marks %v with no configuration directory = %d, %q, %q; want 2, nothing, and why", args, exit, stdout.String(), stderr.String())
 		}
 	}
 }
 
-// The command reads and writes nothing: the vault and the marks file are the
-// same bytes after it runs.
-func TestMarksChangesNothing(t *testing.T) {
-	t.Parallel()
-	root, configDir := marksVault(t)
-	before := treeBytes(t, root, configDir)
-	if got := runMarksCommand(t, root, configDir, "--format", "json"); got.exit != 0 {
-		t.Fatalf("exit %d: %s", got.exit, got.stderr)
-	}
-	if diff := cmp.Diff(before, treeBytes(t, root, configDir)); diff != "" {
-		t.Errorf("caught: marks changed files (-before +after):\n%s", diff)
-	}
-}
-
-func treeBytes(t *testing.T, roots ...string) map[string]string {
-	t.Helper()
-	files := make(map[string]string)
-	for _, root := range roots {
-		tree := os.DirFS(root)
-		err := fs.WalkDir(tree, ".", func(path string, entry fs.DirEntry, err error) error {
-			if err != nil || entry.IsDir() {
-				return err
-			}
-			data, err := fs.ReadFile(tree, path)
-			files[filepath.Join(root, path)] = string(data)
-			return err
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	return files
-}
-
-func TestMarksHasHelp(t *testing.T) {
-	t.Parallel()
-	text, handled, err := helpRequest([]string{marksCommand, "--help"})
-	if !handled || err != nil || !strings.HasPrefix(text, "Usage: yomihon marks ") || !strings.Contains(text, "--adopt") {
-		t.Errorf("marks --help = %q, %t, %v", text, handled, err)
-	}
-	if command, _ := dispatch([]string{marksCommand}); command != marksCommand {
-		t.Errorf("dispatch(%q) = %q", marksCommand, command)
-	}
-}
-
-func FuzzParseMarksArgs(f *testing.F) {
-	for _, seed := range []string{"--root\x00v", "--format=md", "--all", "--\x00x", "--format\x00csv", "--adopt\x00/x", "--adopt\x00x", "x", ""} {
-		f.Add(seed, false)
-	}
-	f.Fuzz(func(t *testing.T, joined string, terminal bool) {
-		var args []string
-		if joined != "" {
-			args = strings.Split(joined, "\x00")
-		}
-		request, err := parseMarksArgs(args, terminal)
-		if err != nil {
-			return
-		}
-		if request.format != formatJSON && request.format != formatHuman {
-			t.Errorf("parseMarksArgs(%q) accepted format %v, which this command does not write", args, request.format)
-		}
-		if request.root == "" {
-			t.Errorf("parseMarksArgs(%q) left the root unresolved", args)
-		}
-		if request.adopt != "" && !filepath.IsAbs(request.adopt) {
-			t.Errorf("parseMarksArgs(%q) accepted the earlier path %q, which is not absolute", args, request.adopt)
-		}
-	})
-}
-
-// A note in allowed ground whose frontmatter cannot be read might be a thought
-// still open, so it is named beside the list; the reader's questions, which no
-// frontmatter decides, are listed all the same. The same note in withheld
-// ground changes nothing.
-func TestMarksNamesANoteWhoseFrontmatterCannotBeRead(t *testing.T) {
-	t.Parallel()
-	for _, tt := range []struct {
-		name, content string
-	}{
-		{name: "unclosed quotation", content: "---\naliases: \"Broken\ntype: reflection\ndraft: true\n---\n# Broken\n\nA thought.\n"},
-		{name: "unclosed draft list", content: "---\ntype: reflection\ndraft: [true\n---\n# Broken\n\nA thought.\n"},
-		{name: "unclosed fence", content: "---\ncreated: 2026-09-01\ntype: reflection\ndraft: true\nA thought.\n"},
-		{name: "draft not a boolean", content: "---\ntype: reflection\ndraft: \"true\"\n---\n# Broken\n\nA thought.\n"},
-		{name: "type a list", content: "---\ntype: [reflection]\ndraft: true\n---\n# Broken\n\nA thought.\n"},
-		{name: "type a number", content: "---\ntype: 1\ndraft: true\n---\n# Broken\n\nA thought.\n"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			root, configDir := marksPrivateVault(t)
-			before := runMarksCommand(t, root, configDir, "--format", "json")
-			if before.exit != 0 || before.stdout == "" {
-				t.Fatalf("the fixture lists nothing: %+v", before)
-			}
-			putVaultFile(t, root, "Private/Broken.md", tt.content)
-			if got := runMarksCommand(t, root, configDir, "--format", "json"); !cmp.Equal(before, got, cmp.AllowUnexported(marksResult{})) {
-				t.Errorf("caught: a withheld note changed the answer:\n%s", cmp.Diff(before, got, cmp.AllowUnexported(marksResult{})))
-			}
-			putVaultFile(t, root, "Inside/Broken.md", tt.content)
-			got := runMarksCommand(t, root, configDir, "--format", "json")
-			want := before
-			want.stderr += "yomihon: " + unplacedFrontmatter + "Inside/Broken.md\n"
-			if diff := cmp.Diff(want, got, cmp.AllowUnexported(marksResult{})); diff != "" {
-				t.Errorf("caught: %s (-want +got):\n%s", tt.name, diff)
-			}
-		})
-	}
-}
-
-// A note over the size that is read is named beside the list for the same
-// reason, and in withheld ground is not.
-func TestMarksNamesANoteTooLargeToRead(t *testing.T) {
-	t.Parallel()
-	root, configDir := marksPrivateVault(t)
-	before := runMarksCommand(t, root, configDir, "--format", "json")
-	oversize := thoughtNote("Large", "reflection", draftFlag, "2026-09-09") + strings.Repeat("words\n", 200_000)
-	putVaultFile(t, root, "Private/Large.md", oversize)
-	if got := runMarksCommand(t, root, configDir, "--format", "json"); !cmp.Equal(before, got, cmp.AllowUnexported(marksResult{})) {
-		t.Errorf("caught: a withheld note changed the answer:\n%s", cmp.Diff(before, got, cmp.AllowUnexported(marksResult{})))
-	}
-	putVaultFile(t, root, "Inside/Large.md", oversize)
-	want := before
-	want.stderr += "yomihon: " + unplacedOversize + "Inside/Large.md\n"
-	if diff := cmp.Diff(want, runMarksCommand(t, root, configDir, "--format", "json"), cmp.AllowUnexported(marksResult{})); diff != "" {
-		t.Errorf("caught: an oversize note is left out without a word (-want +got):\n%s", diff)
-	}
-}
-
-// Of two names that are one in Unicode only the first is read, so the other is
-// named beside the list, and in withheld ground is not.
-func TestMarksNamesANoteWhoseNameCannotBeUsed(t *testing.T) {
-	t.Parallel()
-	root, configDir := marksPrivateVault(t)
-	before := runMarksCommand(t, root, configDir, "--format", "json")
-	putTwoNamesThatAreOne(t, root, "Private", "words\n")
-	if got := runMarksCommand(t, root, configDir, "--format", "json"); !cmp.Equal(before, got, cmp.AllowUnexported(marksResult{})) {
-		t.Errorf("caught: a withheld name changed the answer:\n%s", cmp.Diff(before, got, cmp.AllowUnexported(marksResult{})))
-	}
-	putTwoNamesThatAreOne(t, root, "Inside", "words\n")
-	want := before
-	want.stderr += "yomihon: " + unplacedName + "Inside/\u304c.md\n"
-	if diff := cmp.Diff(want, runMarksCommand(t, root, configDir, "--format", "json"), cmp.AllowUnexported(marksResult{})); diff != "" {
-		t.Errorf("caught: a note is left out without a word (-want +got):\n%s", diff)
-	}
-}
-
-// A folder the scan could not enter may hold a thought, so the list is refused
-// and the folder named; in withheld ground it changes nothing.
-func TestMarksRefusesAListMissingAFolder(t *testing.T) {
-	t.Parallel()
-	root, configDir := marksPrivateVault(t)
-	before := runMarksCommand(t, root, configDir, "--format", "json")
-	putVaultFile(t, root, "Private/Locked/Thought.md", thoughtNote("Locked", "reflection", draftFlag, "2026-09-09"))
-	lockDir(t, filepath.Join(root, "Private", "Locked"))
-	if got := runMarksCommand(t, root, configDir, "--format", "json"); !cmp.Equal(before, got, cmp.AllowUnexported(marksResult{})) {
-		t.Errorf("caught: a withheld folder changed the answer:\n%s", cmp.Diff(before, got, cmp.AllowUnexported(marksResult{})))
-	}
-	putVaultFile(t, root, "Inside/Locked/Thought.md", thoughtNote("Locked", "reflection", draftFlag, "2026-09-09"))
-	lockDir(t, filepath.Join(root, "Inside", "Locked"))
-	want := marksResult{
-		exit:   2,
-		stderr: "yomihon: Inside/Locked could not be listed, so whether it holds a thought still open is unknown; nothing was listed\n",
-	}
-	if diff := cmp.Diff(want, runMarksCommand(t, root, configDir, "--format", "json"), cmp.AllowUnexported(marksResult{})); diff != "" {
-		t.Errorf("caught: a folder is left out without a word (-want +got):\n%s", diff)
-	}
-}
-
-// The terminal view is one line per item whatever the vault's names and
-// titles hold: a line break, an escape sequence or a direction override is
-// shown as an escape, never written to the terminal as itself.
-func TestMarksHumanViewEscapesControlCharacters(t *testing.T) {
+func TestMarksGivesATerminalNothingItActsOn(t *testing.T) {
 	t.Parallel()
 	root, configDir := t.TempDir(), t.TempDir()
-	putVaultFile(t, root, schema.ContractRelPath, marksContract)
-	putVaultFile(t, root, "Source.md", "# Source\n")
-	putVaultFile(t, root, "Inside/Loud.md",
-		"---\ntype: reflection\ndraft: true\ncreated: 2026-09-02\n---\n# \x1b]0;pwned\a \x1b[2J\u202Eevil\u200E\u200F\u061C\n\nA thought.\n")
-	// A title's whitespace is collapsed, so a next-line character reaches the
-	// list through a path instead.
-	putVaultFile(t, root, "Inside/b\u0085c.md", thoughtNote("Next line", "reflection", draftFlag, "2026-09-03"))
-	putVaultFile(t, root, "Inside/a\n2099-01-01  thought   Inside/Forged.md  Forged.md",
-		thoughtNote("Two lines", "reflection", draftFlag, "2026-09-01"))
-	got := runMarksCommand(t, root, configDir, "--format", "human")
-	want := marksResult{
-		stdout: "2026-09-03  thought   Inside/b\\u0085c.md  Next line\n" +
-			"2026-09-02  thought   Inside/Loud.md  \\u001b]0;pwned\\u0007 \\u001b[2J\\u202eevil\\u200e\\u200f\\u061c\n" +
+	writeFiles(t, root, map[string]string{
+		schema.ContractRelPath: marksContract,
+		"Inside/Loud.md":       thoughtNote("\x1b]0;pwned\a \u202Eevil\u200E\u200F\u061C", 2),
+		"Inside/a\n2099-01-01  thought   Inside/Forged.md  Forged.md": thoughtNote("Two lines", 1),
+		"Escapes.md": "# Esc\u202etitle\n\n## Sec\u202etion\n\ntext\n",
+	})
+	assertMarks(t, "marks --format human", runMarksCommand(t, root, configDir, "--format=human"), marksResult{
+		stdout: "2026-09-02  thought   Inside/Loud.md  \\u001b]0;pwned\\u0007 \\u202eevil\\u200e\\u200f\\u061c\n" +
 			"2026-09-01  thought   Inside/a\\n2099-01-01  thought   Inside/Forged.md  Forged.md  Two lines\n",
 		stderr: "yomihon: no question is listed; there is no marks file for this folder\n",
+	})
+	keep(t, root, configDir, machinemarks.Mark{Kind: machinemarks.Thought, Path: "Escapes.md", Anchor: "sec-tion", Quote: "q\x1b[31mred\u0085x\u2028y", Body: "w\x1b]0;title\x07 w\u202ex\rline", At: marksDay(1)})
+	out := runMarksCommand(t, root, configDir, "--export").stdout
+	for _, r := range out {
+		if r != '\n' && actsOnTerminal(r) {
+			t.Fatalf("the export holds %U, which acts on a terminal:\n%q", r, out)
+		}
 	}
-	if diff := cmp.Diff(want, got, cmp.AllowUnexported(marksResult{})); diff != "" {
-		t.Errorf("caught: the terminal view wrote a control character as itself (-want +got):\n%s", diff)
+	if !strings.Contains(out, `\u001b[31mred`) || !strings.Contains(out, `\u202etitle`) || !strings.Contains(out, `\u202etion`) {
+		t.Errorf("the export does not show what it left out:\n%s", out)
 	}
 }
 
-// A root that cannot be opened is refused without repeating the path the
-// machine's error spells.
-func TestMarksRefusesAnUnopenableRootWithoutNamingIt(t *testing.T) {
+func TestExportWritesTheReadersMarks(t *testing.T) {
 	t.Parallel()
-	missing := filepath.Join(t.TempDir(), "nobody-here")
-	got := runMarksCommand(t, missing, t.TempDir(), "--format", "json")
-	want := marksResult{exit: 2, stderr: "yomihon: this folder cannot be opened as a vault; nothing was listed\n"}
-	if diff := cmp.Diff(want, got, cmp.AllowUnexported(marksResult{})); diff != "" {
-		t.Errorf("caught: an unopenable root (-want +got):\n%s", diff)
-	}
-}
-
-// Words an author writes without link syntax are the author's own and are
-// listed unfiltered, a withheld note's bare file name included: filtering
-// every title that happens to share a word with a withheld note would empty
-// lists for reasons nobody could see. A title is its heading's words with
-// their whitespace collapsed, so a tab arrives as one space and a heading
-// ends at its line. These are the boundary the documentation states, so a
-// change to it shows here.
-func TestMarksListsAnAuthorsPlainWordsUnfiltered(t *testing.T) {
-	t.Parallel()
-	root, configDir := t.TempDir(), t.TempDir()
-	putVaultFile(t, root, schema.ContractRelPath, marksContract)
-	putVaultFile(t, root, "Private/Secret plan.md", "# Secret plan\n")
-	written := []string{
-		"Secret plan",
-		"On [x](Secret plan.md)",
-		"On Priv\nate/Secret plan",
-		"On Private\t/Secret plan",
-		"Private matters",
-	}
-	for i, title := range written {
-		putVaultFile(t, root, fmt.Sprintf("Inside/Plain %d.md", i),
-			fmt.Sprintf("---\ntype: reflection\ndraft: true\ncreated: 2026-09-0%d\n---\n# %s\n\nA thought.\n", i+1, title))
-	}
-	got := runMarksCommand(t, root, configDir, "--format", "json")
-	var titles []string
-	for _, item := range marksItems(t, got.stdout) {
-		title, _ := item["title"].(string) //nolint:errcheck // a missing title shows in the diff
-		titles = append(titles, title)
-	}
-	slices.Reverse(titles)
-	listed := []string{
-		"Secret plan",
-		"On [x](Secret plan.md)",
-		"On Priv",
-		"On Private /Secret plan",
-		"Private matters",
-	}
-	if diff := cmp.Diff(listed, titles); diff != "" {
-		t.Errorf("caught: an author's plain words were filtered (-want +got):\n%s", diff)
-	}
-}
-
-// A withheld directory is matched as a name, not as letters inside another
-// word: it counts only at the start of the text or after a character that is
-// neither a letter nor a digit, judged once what draws nothing is gone.
-func TestMarksMatchesAWithheldDirectoryOnlyAsAName(t *testing.T) {
-	t.Parallel()
-	root, configDir := t.TempDir(), t.TempDir()
-	putVaultFile(t, root, schema.ContractRelPath, strings.Replace(thoughtContract, "never_egress_dirs = []", `never_egress_dirs = ["AI", "Caf\u00e9"]`, 1))
-	for i, title := range []string{
-		"OpenAI/GPT notes",
-		"MAI/x",
-		"AI/models",
-		"On semi-ai/public",
-		"On (AI/x)",
-		// A filler letter draws nothing, so it puts no letter before the name;
-		// a space that draws nothing leaves the name inside the word it joins.
-		"On \u3164AI/models",
-		"On x\u200bAI/models",
-		// A variation selector between a letter and its accent would keep the
-		// two from composing into the letter the directory's name is spelled with.
-		"On Cafe\ufe0f\u0301/menu",
-	} {
-		putVaultFile(t, root, fmt.Sprintf("Inside/Named %d.md", i),
-			fmt.Sprintf("---\ntype: reflection\ndraft: true\ncreated: 2026-09-%02d\n---\n# %s\n\nA thought.\n", i+1, title))
-	}
-	got := runMarksCommand(t, root, configDir, "--format", "json")
-	var titles []string
-	for _, item := range marksItems(t, got.stdout) {
-		title, _ := item["title"].(string) //nolint:errcheck // a missing title shows in the diff
-		titles = append(titles, title)
-	}
-	slices.Reverse(titles)
-	if diff := cmp.Diff([]string{"OpenAI/GPT notes", "MAI/x", "On x\u200bAI/models"}, titles); diff != "" {
-		t.Errorf("caught: a withheld directory was matched inside a word, or missed as a name (-want +got):\n%s", diff)
-	}
-}
-
-// movedFolder is a folder that moved. It withholds Private, and what the
-// reader kept was kept for the path it had before: a question on a note it
-// still has, one on a note in withheld ground that it still has, and two on
-// notes it has not got, one of which was in withheld ground.
-func movedFolder(t *testing.T) (root, configDir, earlier string) {
-	t.Helper()
-	root, configDir = t.TempDir(), t.TempDir()
-	putVaultFile(t, root, schema.ContractRelPath, marksContract)
-	putVaultFile(t, root, "Source.md", "# Source\n\n## Chapter\n\nwords\n")
-	putVaultFile(t, root, "Private/Secret plan.md", "# Secret plan\n\n## Hidden heading\n\nwords\n")
-	earlier = leftForAFolderThatMoved(t, configDir,
-		machinemarks.Mark{ID: markID(1), Kind: machinemarks.Question, Path: "Source.md", Anchor: "chapter", At: marksDay(1)},
-		machinemarks.Mark{ID: markID(2), Kind: machinemarks.Question, Path: "Private/Secret plan.md", Anchor: "hidden-heading", At: marksDay(2)},
-		machinemarks.Mark{ID: markID(3), Kind: machinemarks.Question, Path: "Private/Gone.md", Anchor: "lost", At: marksDay(3)},
-		machinemarks.Mark{ID: markID(4), Kind: machinemarks.Question, Path: "NotHere.md", Anchor: "elsewhere", At: marksDay(4)},
+	root, configDir := exportVault(t, marksContract)
+	keep(t, root, configDir,
+		machinemarks.Mark{ID: markID(1), Kind: machinemarks.Question, Path: exPipeline, Anchor: "two-signals", Body: "Why does cancel not wait?", At: marksDay(1)},
+		machinemarks.Mark{ID: markID(2), Kind: machinemarks.Question, Path: exPipeline, Anchor: "other", At: marksDay(2)},
+		machinemarks.Mark{ID: markID(3), Kind: machinemarks.Thought, Path: exSpace, Quote: "plain words", Body: "line one\r\nline two", At: marksDay(3)},
+		machinemarks.Mark{ID: markID(4), Kind: machinemarks.Highlight, Path: exPipeline, Quote: "1. a\n2. b", At: marksDay(5)},
+		machinemarks.Mark{ID: markID(5), Kind: machinemarks.Question, Path: exPipeline, Anchor: "other", Quote: "more", Body: "answered", Resolved: marksDay(6), At: marksDay(6)},
+		machinemarks.Mark{ID: markID(6), Kind: machinemarks.Thought, Path: exPipeline, Body: "deleted words", At: marksDay(7)},
 	)
-	return root, configDir, earlier
+	forget(t, root, configDir, markID(6))
+	assertMarks(t, "marks --export", runMarksCommand(t, root, configDir, "--export"), marksResult{stdout: `# Marks
+
+Links are relative to the vault's root folder.
+
+## Open questions
+
+— [Pipeline](Notes/go/Pipeline.md), Two signals
+
+Why does cancel not wait?
+
+— [Pipeline](Notes/go/Pipeline.md), Other
+
+## Thoughts
+
+> plain words
+
+— [A title \[with\] marks](<Notes/My notes (draft)/Space.md>)
+
+line one
+line two
+
+## Highlights
+
+> ` + "```" + `
+> 1. a
+> 2. b
+> ` + "```" + `
+
+— [Pipeline](Notes/go/Pipeline.md)
+
+## Resolved questions
+
+> more
+
+— [Pipeline](Notes/go/Pipeline.md), Other
+
+answered
+`})
 }
 
-func TestMarksAdoptListsWhatWasKeptForTheEarlierPath(t *testing.T) {
-	t.Parallel()
-	root, configDir, earlier := movedFolder(t)
-	if got := runMarksCommand(t, root, configDir, "--format", "json"); got.exit != 0 || strings.Contains(got.stdout, "Source.md") {
-		t.Fatalf("before adopting the folder already lists the marks: exit %d, %s", got.exit, got.stdout)
+const (
+	exPipeline = "Notes/go/Pipeline.md"
+	exSpace    = "Notes/My notes (draft)/Space.md"
+)
+
+func exportVault(t *testing.T, rules string) (root, configDir string) {
+	t.Helper()
+	root = t.TempDir()
+	if rules != "" {
+		writeFile(t, root, schema.ContractRelPath, rules)
 	}
-	got := runMarksCommand(t, root, configDir, "--adopt", earlier, "--format", "json")
-	if got.exit != 0 {
-		t.Fatalf("exit %d: %s", got.exit, got.stderr)
-	}
-	if !strings.Contains(got.stdout, `"path":"Source.md"`) || !strings.Contains(got.stdout, `"anchor":"chapter"`) {
-		t.Errorf("the question kept for the earlier path is not listed:\n%s", got.stdout)
-	}
-	if want := "yomihon: " + adoptedNotice + "\n"; got.stderr != want {
-		t.Errorf("stderr = %q, want %q", got.stderr, want)
-	}
-	// Once adopted they are the folder's own, listed without being asked again.
-	if again := runMarksCommand(t, root, configDir, "--format", "json"); again.exit != 0 || again.stdout != got.stdout {
-		t.Errorf("after adopting, the list is %q, want %q", again.stdout, got.stdout)
-	}
+	writeFiles(t, root, map[string]string{
+		exPipeline:               "# Pipeline\n\n## Two signals\n\ncancel() does not wait.\n\n## Other\n\nmore\n",
+		exSpace:                  "# A title [with] *marks*\n\nplain words\n",
+		"Private/Secret plan.md": "# Secret plan\n",
+	})
+	return root, t.TempDir()
 }
 
-// What the folder withholds, and what it has not got, stays where it was kept.
-// A path a list prints for a mark whose note is gone would otherwise be the way
-// another folder's withheld ground reached this folder's output.
-func TestMarksAdoptBringsAcrossNothingThisFolderWithholdsOrHasNot(t *testing.T) {
-	t.Parallel()
-	root, configDir, earlier := movedFolder(t)
-	for _, format := range []string{"json", "human"} {
-		got := runMarksCommand(t, root, configDir, "--adopt", earlier, "--format", format)
-		if got.exit != 0 {
-			t.Fatalf("--format %s: exit %d: %s", format, got.exit, got.stderr)
-		}
-		for _, word := range append([]string{"Gone", "NotHere", "elsewhere", "lost"}, marksPrivateWords...) {
-			if strings.Contains(got.stdout, word) || strings.Contains(got.stderr, word) {
-				t.Errorf("caught: --format %s says %q of what the folder withholds or has not got:\nstdout %s\nstderr %s", format, word, got.stdout, got.stderr)
+// saying is one computer's change of one mark; an empty path deletes it.
+type saying struct {
+	on                 int // which computer, 0 or 1
+	path, anchor, body string
+	sync               bool // the two computers bring their files together first
+}
+
+// exportAfter is what computer 0 exports once two computers changed one
+// thought, whose file each holds the other's of.
+func exportAfter(t *testing.T, rules string, steps ...saying) string {
+	t.Helper()
+	var roots, configs [2]string
+	for i := range roots {
+		roots[i], configs[i] = exportVault(t, rules)
+	}
+	sync := func() {
+		for from, root := range roots {
+			view, err := openMarks(t, root, configs[from]).View()
+			if err != nil {
+				t.Fatal(err)
 			}
+			if view.MachineID() == "" {
+				continue
+			}
+			rel := marksFolder + "/" + view.MachineID() + ".jsonl"
+			data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel))) // #nosec G304 -- a test's own path
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, roots[1-from], rel, string(data))
 		}
 	}
-	held := heldQuestions(t, root, configDir)
-	if len(held) != 1 || held[0].Path != "Source.md" {
-		t.Errorf("the folder holds %+v after adopting, want only the question on Source.md", held)
+	for _, step := range steps {
+		if step.sync {
+			sync()
+		}
+		time.Sleep(3 * time.Millisecond) // a line's time is to the millisecond, and decides which value is shown
+		if step.path == "" {
+			forget(t, roots[step.on], configs[step.on], markID(1))
+			continue
+		}
+		sayAgain(t, roots[step.on], configs[step.on], &machinemarks.Mark{ID: markID(1), Kind: machinemarks.Thought, Path: step.path, Anchor: step.anchor, Body: step.body, At: marksDay(1)})
 	}
+	sync()
+	got := runMarksCommand(t, roots[0], configs[0], "--export")
+	if got.exit != 0 || got.stderr != "" {
+		t.Fatalf("marks --export = %d, %q", got.exit, got.stderr)
+	}
+	return regexp.MustCompile(`\d{4}-\d\d-\d\d \d\d:\d\d UTC`).ReplaceAllString(got.stdout, "<time>")
 }
 
-// Marks come from another folder's ledger one by one, under the rules: a path the
-// reader gave may be another folder's, and its ledger holds every mark of that
-// folder, those on ground it withholds among them.
-func TestMarksAdoptTakesNoWithheldMarkOutOfAnotherFoldersLedger(t *testing.T) {
+func TestExportPrintsEveryValueTwoComputersGaveAMark(t *testing.T) {
 	t.Parallel()
-	const secret = "SECRET thought"
+	const secret = "SECRET words of Private/Secret plan.md"
+	first := saying{on: 0, path: exPipeline, body: "first"}
+	apart := func(one, other saying) []saying {
+		other.on, other.sync = 1, true
+		return []saying{first, other, one}
+	}
 	for _, tt := range []struct {
-		name string
-		make func(t *testing.T, root string)
+		name  string
+		rules string
+		steps []saying
+		want  string // what follows the link to the note
 	}{
-		{"a folder without the notes and without rules", func(*testing.T, string) {}},
-		{"a folder that holds the note and withholds it", func(t *testing.T, root string) {
-			t.Helper()
-			putVaultFile(t, root, schema.ContractRelPath, marksContract)
-			putVaultFile(t, root, "Private/Secret plan.md", "# Secret plan\n\n## Hidden heading\n\nwords\n")
-		}},
-		{"a folder that holds the note and has no rules", func(t *testing.T, root string) {
-			t.Helper()
-			putVaultFile(t, root, "Private/Secret plan.md", "# Secret plan\n\n## Hidden heading\n\nwords\n")
-		}},
+		{"changed on the other alone", marksContract, []saying{first, {on: 1, path: exPipeline, body: "changed", sync: true}}, "\n\nchanged\n"},
+		{"the same words on both", marksContract, apart(saying{path: exPipeline, body: "same"}, saying{path: exPipeline, body: "same"}), "\n\nsame\n"},
+		{"different words", marksContract, apart(saying{path: exPipeline, body: "newest"}, saying{path: exPipeline, body: "other\nover two lines"}),
+			"\n\nnewest\n\nOther version:\n- <time>: thought. other\n  over two lines\n"},
+		{"deleted on the other", marksContract, apart(saying{path: exPipeline, body: "newest"}, saying{}), "\n\nnewest\n\nOther version:\n- <time>: deleted.\n"},
+		{"moved on the other", marksContract, apart(saying{path: exPipeline, body: "same"}, saying{path: exSpace, body: "same"}),
+			"\n\nsame\n\nOther version:\n- <time>: thought. — [A title \\[with\\] marks](<Notes/My notes (draft)/Space.md>)\n  same\n"},
+		{"moved to another heading", marksContract, apart(saying{path: exPipeline, body: "same"}, saying{path: exPipeline, anchor: "other", body: "same"}),
+			"\n\nsame\n\nOther version:\n- <time>: thought. — [Pipeline](Notes/go/Pipeline.md), Other\n  same\n"},
+		{"set aside by this computer", marksContract, []saying{first, {on: 0, path: exPipeline, body: "mine", sync: true}, {on: 1, path: exPipeline, body: "theirs"}, {on: 0, path: exPipeline, body: "last", sync: true}},
+			"\n\nlast\n\nOther version:\n- <time>: thought. mine\n"},
+		{"withheld words on the other", marksContract, apart(saying{path: exPipeline, body: "newest"}, saying{path: exPipeline, body: secret}), ""},
+		{"the same with nothing withheld", strings.Replace(marksContract, `"Private", `, ``, 1), apart(saying{path: exPipeline, body: "newest"}, saying{path: exPipeline, body: secret}),
+			"\n\nnewest\n\nOther version:\n- <time>: thought. " + secret + "\n"},
+		{"withheld words set aside", marksContract, []saying{first, {on: 0, path: exPipeline, body: secret, sync: true}, {on: 1, path: exPipeline, body: "theirs"}, {on: 0, path: exPipeline, body: "last", sync: true}}, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			other, root, configDir := t.TempDir(), t.TempDir(), t.TempDir()
-			for _, dir := range []string{other, root} {
-				putVaultFile(t, dir, "Source.md", "# Source\n\n## Chapter\n\nwords\n")
+			want := "# Marks\n\nLinks are relative to the vault's root folder.\n\n## Thoughts\n\n— [Pipeline](Notes/go/Pipeline.md)" + tt.want
+			if tt.want == "" {
+				want = "# Marks\n\nLinks are relative to the vault's root folder.\n\nNo marks.\n"
 			}
-			putVaultFile(t, other, schema.ContractRelPath, marksContract)
-			putVaultFile(t, other, "Private/Secret plan.md", "# Secret plan\n\n## Hidden heading\n\nwords\n")
-			putVaultFile(t, other, "NotHere.md", "# NotHere\n")
-			keptMarks{t: t, root: other, config: configDir}.keep(
-				machinemarks.Mark{Kind: machinemarks.Question, Path: "Source.md", Anchor: "chapter", At: marksDay(1)},
-				machinemarks.Mark{Kind: machinemarks.Question, Path: "Private/Secret plan.md", Anchor: "hidden-heading", At: marksDay(2)},
-				machinemarks.Mark{Kind: machinemarks.Thought, Path: "Private/Secret plan.md", Anchor: "hidden-heading", Quote: "words", Body: secret, At: marksDay(3)},
-				machinemarks.Mark{Kind: machinemarks.Thought, Path: "NotHere.md", Quote: "NotHere", Body: secret, At: marksDay(4)},
-			)
-			tt.make(t, root)
-
-			listed := runMarksCommand(t, root, configDir, "--adopt", vaultNameOf(t, other), "--format", "json")
-			exported := runMarksCommand(t, root, configDir, "--export")
-			if listed.exit != 0 || exported.exit != 0 {
-				t.Fatalf("exits %d and %d: %s%s", listed.exit, exported.exit, listed.stderr, exported.stderr)
-			}
-			if !strings.Contains(listed.stdout, `"path":"Source.md"`) {
-				t.Errorf("the question on a note both folders hold did not come across:\n%s", listed.stdout)
-			}
-			written := map[string]string{"the list": listed.stdout, "the export": exported.stdout}
-			maps.Copy(written, treeBytes(t, filepath.Join(root, "reader-notes")))
-			for where, text := range written {
-				for _, word := range []string{secret, "Secret plan", "hidden-heading", "NotHere"} {
-					if strings.Contains(text, word) {
-						t.Errorf("caught: %s holds %q, which did not belong to this folder:\n%s", where, word, text)
-					}
-				}
+			if diff := cmp.Diff(want, exportAfter(t, tt.rules, tt.steps...)); diff != "" {
+				t.Errorf("marks --export (-want +got):\n%s", diff)
 			}
 		})
-	}
-}
-
-// Adopting takes the marks into the vault's own machine files, so the reader
-// folder is where it writes in the vault, and nowhere else: not a note, not the
-// rules, and not the earlier marks.
-func TestMarksAdoptLeavesTheEarlierMarksAndTheNotesAsTheyWere(t *testing.T) {
-	t.Parallel()
-	root, configDir, earlier := movedFolder(t)
-	earlierDir := keptDir(t, configDir, earlier)
-	readerFolder := filepath.Join(root, "reader-notes")
-	outsideReaderFolder := func() map[string]string {
-		files := treeBytes(t, root)
-		for path := range files {
-			if strings.HasPrefix(path, readerFolder+string(filepath.Separator)) {
-				delete(files, path)
-			}
-		}
-		return files
-	}
-	beforeEarlier, beforeVault := treeBytes(t, earlierDir), outsideReaderFolder()
-	if got := runMarksCommand(t, root, configDir, "--adopt", earlier); got.exit != 0 {
-		t.Fatalf("exit %d: %s", got.exit, got.stderr)
-	}
-	if diff := cmp.Diff(beforeEarlier, treeBytes(t, earlierDir)); diff != "" {
-		t.Errorf("the marks kept for the earlier path changed (-before +after):\n%s", diff)
-	}
-	if diff := cmp.Diff(beforeVault, outsideReaderFolder()); diff != "" {
-		t.Errorf("caught: adopting wrote into the folder beyond the reader folder (-before +after):\n%s", diff)
-	}
-	if _, err := os.Stat(filepath.Join(readerFolder, ".yomihon", "marks")); err != nil {
-		t.Errorf("adopting left no machine file of marks in the reader folder: %v", err)
-	}
-}
-
-func TestMarksAdoptTwiceChangesNothingTheSecondTime(t *testing.T) {
-	t.Parallel()
-	root, configDir, earlier := movedFolder(t)
-	first := runMarksCommand(t, root, configDir, "--adopt", earlier, "--format", "json")
-	if first.exit != 0 {
-		t.Fatalf("exit %d: %s", first.exit, first.stderr)
-	}
-	after := treeBytes(t, configDir)
-	second := runMarksCommand(t, root, configDir, "--adopt", earlier, "--format", "json")
-	if second.exit != 0 || second.stdout != first.stdout {
-		t.Errorf("the second run is exit %d, %q; want exit 0, %q", second.exit, second.stdout, first.stdout)
-	}
-	if diff := cmp.Diff(after, treeBytes(t, configDir)); diff != "" {
-		t.Errorf("the second adopting changed a file (-first +second):\n%s", diff)
-	}
-}
-
-// Each refusal is fixed text that names no path, and writes nothing.
-func TestMarksAdoptRefusesWhatItCannotAdoptWithoutNamingAPath(t *testing.T) {
-	t.Parallel()
-	root, configDir, earlier := movedFolder(t)
-	source, err := vault.Open(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	own := source.Name()
-	if err = source.Close(); err != nil {
-		t.Fatal(err)
-	}
-	// A directory copied by hand to the name another path gives records the path
-	// it was made for.
-	copiedRoot := filepath.Join(t.TempDir(), "copied")
-	copiedDir := keptDir(t, configDir, copiedRoot)
-	progress, err := mark.Open(confdir.At(configDir), earlier)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = progress.SetFinished("Source.md", true); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(filepath.Join(progress.Dir(), "progress.json")) // #nosec G304 -- a file of this test's own temporary directory
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = os.MkdirAll(copiedDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err = os.WriteFile(filepath.Join(copiedDir, "progress.json"), data, 0o600); err != nil { // #nosec G703 -- fixture path under t.TempDir
-		t.Fatal(err)
-	}
-
-	damagedRoot := filepath.Join(t.TempDir(), "damaged")
-	damagedDir := keptDir(t, configDir, damagedRoot)
-	if err = os.MkdirAll(damagedDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err = os.WriteFile(filepath.Join(damagedDir, "progress.json"), []byte("not a file this wrote"), 0o600); err != nil { // #nosec G703 -- fixture path under t.TempDir
-		t.Fatal(err)
-	}
-	unruledRoot := vaultNameOf(t, t.TempDir())
-	putVaultFile(t, unruledRoot, schema.ContractRelPath, "not a rules file")
-
-	for _, tt := range []struct {
-		name string
-		path string
-		want error
-	}{
-		{"an earlier file that cannot be read", damagedRoot, errAdoptUnreadable},
-		{"a folder whose rules cannot be read", unruledRoot, errAdoptRules},
-		{"a relative path", filepath.Join("earlier", "vault"), errAdoptRelative},
-		{"this folder's own path", own, errAdoptOwn},
-		{"a path with no marks kept for it", filepath.Join(t.TempDir(), "never"), errAdoptNothing},
-		{"a directory that records another folder", copiedRoot, errAdoptOther},
-	} {
-		before := treeBytes(t, configDir)
-		got := runMarksCommand(t, root, configDir, "--adopt", tt.path)
-		if want := "yomihon: " + tt.want.Error() + "\n"; got.exit != 2 || got.stdout != "" || got.stderr != want {
-			t.Errorf("%s: exit %d, stdout %q, stderr %q; want 2, nothing, %q", tt.name, got.exit, got.stdout, got.stderr, want)
-		}
-		if strings.Contains(got.stderr, filepath.Base(tt.path)) {
-			t.Errorf("%s: the refusal names the path it was given: %q", tt.name, got.stderr)
-		}
-		if diff := cmp.Diff(before, treeBytes(t, configDir)); diff != "" {
-			t.Errorf("%s: a refusal changed a file (-before +after):\n%s", tt.name, diff)
-		}
-	}
-
-	var stdout, stderr bytes.Buffer
-	exit := runMarks(t.Context(), []string{"--root", root, "--adopt", earlier}, config{noConfigDir: "the environment names none"}, &stdout, &stderr, false)
-	if exit != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "no configuration directory") {
-		t.Errorf("with no configuration directory: exit %d, stdout %q, stderr %q", exit, stdout.String(), stderr.String())
-	}
-}
-
-func TestOnlyMarksTakesAdopt(t *testing.T) {
-	t.Parallel()
-	const want = "yomihon: usage: yomihon [dir] — or yomihon serve [dir] — or yomihon serve --root <dir>\n"
-	if _, err := serveRoot([]string{"--adopt", filepath.Join(t.TempDir(), "x")}); err == nil || "yomihon: "+err.Error()+"\n" != want {
-		t.Errorf("serve --adopt: %v, want the usage line", err)
-	}
-	for _, command := range []string{"check", "coverage", "exists"} {
-		args := []string{"--adopt", filepath.Join(t.TempDir(), "x")}
-		if command == "exists" {
-			args = append(args, "candidate")
-		}
-		var stdout, stderr bytes.Buffer
-		exit := runCommand(t.Context(), command, args, &stdout, &stderr, false)
-		if wantLine := "yomihon: " + command + " does not accept --adopt\n"; exit != 2 || stdout.Len() != 0 || stderr.String() != wantLine {
-			t.Errorf("%s --adopt: exit %d, stdout %q, stderr %q; want 2, nothing, %q", command, exit, stdout.String(), stderr.String(), wantLine)
-		}
 	}
 }
