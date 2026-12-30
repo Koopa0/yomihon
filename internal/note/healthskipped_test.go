@@ -2,6 +2,7 @@ package note_test
 
 import (
 	"fmt"
+	"html"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/koopa0/yomihon/internal/render"
+	"github.com/koopa0/yomihon/internal/vault"
 	"github.com/koopa0/yomihon/internal/wording"
 )
 
@@ -56,6 +58,41 @@ func TestHealthNamesAPathTheScanPassedOver(t *testing.T) {
 	linkCode, _ := get(t, srv.Client(), srv.URL+"/notes/Concepts/Linked.md")
 	if linkCode != http.StatusNotFound {
 		t.Errorf("the symlink is served with status %d; reporting it must not start following it", linkCode)
+	}
+}
+
+// A name that has to change is no use as machine text to the reader who has to
+// change it: the row says what is wrong in the language they chose, and spells
+// the two names of a pair so they can be told apart.
+func TestHealthSaysWhichNameHasToChange(t *testing.T) {
+	t.Parallel()
+
+	const composed, decomposed, notUTF8 = "Notes/\u304c.md", "Notes/\u304b\u3099.md", "\x93\xfa.md"
+	root := t.TempDir()
+	writeVaultNote(t, root, composed, "# Composed\n")
+	writeVaultNote(t, root, decomposed, "# Decomposed\n")
+	if err := os.WriteFile(filepath.Join(root, "Notes", notUTF8), []byte("x"), 0o600); err != nil {
+		t.Skipf("this filesystem takes no name that is not UTF-8: %v", err)
+	}
+	if entries, err := os.ReadDir(filepath.Join(root, "Notes")); err != nil || len(entries) != 3 {
+		t.Skipf("this filesystem folds the two spellings into one: %d entries, %v", len(entries), err)
+	}
+
+	srv := newServer(t, root)
+	for _, lang := range []wording.Lang{wording.ZhHant, wording.En} {
+		page := getInLanguage(t, srv.Client(), srv.URL+"/health", lang)
+		for _, want := range []string{
+			"Notes/%93%FA.md",
+			wording.SkippedNotUTF8.In(lang),
+			fmt.Sprintf(wording.SkippedSameNameFmt.In(lang), vault.Spelled(composed), vault.Spelled(decomposed)),
+		} {
+			if !strings.Contains(page, html.EscapeString(want)) {
+				t.Errorf("the health page in %s does not say %q", lang, want)
+			}
+		}
+	}
+	if code, body := get(t, srv.Client(), srv.URL+"/notes/"+composed); code != http.StatusOK || !strings.Contains(body, "Decomposed") {
+		t.Errorf("the pair's path answers %d, want the note that is read, which the page says is the decomposed one", code)
 	}
 }
 

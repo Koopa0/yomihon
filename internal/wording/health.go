@@ -48,8 +48,19 @@ var (
 	BlockedTitle = both("讀不進來的檔案", "Files that could not be read")
 	SkippedTitle = both("掃描略過的路徑", "Paths the scan passed over")
 	SkippedLede  = both(
-		"這些路徑掃描看過了卻沒編進索引。符號連結和不是一般檔案的路徑不會出現在導覽、搜尋或判讀裡；超過來源大小上限的筆記會列在書架上，但搜尋找不到它。",
-		"These paths were seen and not indexed. A symbolic link or anything that is not a regular file appears in no navigation, no search and no check; a note over the source bound stays on the shelf, but search will not find it.",
+		"這些路徑掃描看過了卻沒編進索引。符號連結、不是一般檔案的路徑，以及名稱要先改過才能讀的檔案和資料夾，不會出現在導覽、搜尋或判讀裡；超過來源大小上限的筆記會列在書架上，但搜尋找不到它。",
+		"These paths were seen and not indexed. A symbolic link, anything that is not a regular file, and a file or folder whose name has to change before it can be read appear in no navigation, no search and no check; a note over the source bound stays on the shelf, but search will not find it.",
+	)
+	// SkippedNotUTF8 and SkippedSameNameFmt say what is wrong with a name. The
+	// second is given the name passed over and then the one read, each with its
+	// escapes, since the two print alike.
+	SkippedNotUTF8 = both(
+		"名稱不是 UTF-8 編碼，讀不出文字。請改名。",
+		"The name is not UTF-8 text. Rename it.",
+	)
+	SkippedSameNameFmt = both(
+		"%s 和 %s 是同一個名稱，只差在 Unicode 正規化形式，頁面用的是後者。請刪除或改名其中一個。",
+		"%s and %s are one name in two Unicode normalization forms, and the pages use the second. Delete or rename one of them.",
 	)
 	UnwrittenTitle = both("連到不存在的目標", "Links to something that is not there")
 	UnwrittenLede  = both(

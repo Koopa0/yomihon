@@ -227,7 +227,7 @@ explains the words. All `warn`.
 
 | `rule_id` | Severity | What it means |
 |---|---|---|
-| `scan.skipped` | warn | the scan saw a path and read nothing from it, because a note is read only out of a regular file. A symbolic link is the usual cause: it holds no note, answers no link, and appears in no listing |
+| `scan.skipped` | warn | the scan saw a path and read nothing from it, so it holds no note, answers no link, and appears in no listing. A symbolic link is the usual cause, since a note is read only out of a regular file. A name that is not UTF-8 is another: rename it, reading the `%XX` in the path as its bytes. So is a name that differs from another in the same folder only in Unicode normalization: the evidence spells both, and one has to be deleted or renamed |
 | `scan.unreadable` | error | the scan saw the file and the read could not open it — a permission taken away is the usual cause — so nothing was judged from it. The rest of the vault is still judged, but the five rules that conclude something is *nowhere* say nothing for that run: see below. Restore read access and judge again. A file under a `[privacy] never_egress_dirs` directory carries no path here and one fixed sentence in place of the reason, because both would describe ground the rules file closed |
 | `callout.title_markup` | info | a recognised callout's title carries markup — a wikilink, an HTML tag, emphasis, a code span, a markdown link or an image. Titles are escaped, not parsed, so it would render as visible text. Move it into the body |
 

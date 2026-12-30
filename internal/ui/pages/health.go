@@ -378,7 +378,11 @@ func (v *HealthView) sourceRows(lang wording.Lang) []healthRow {
 			id = sourceBoundHealthID(source.Path)
 			detail = append(detail, healthDetail{Text: humanSize(source.Size, lang)})
 		}
-		detail = append(detail, machineDetail(source.Reason)...)
+		if source.Says != "" {
+			detail = append(detail, healthDetail{Text: source.Says})
+		} else {
+			detail = append(detail, machineDetail(source.Reason)...)
+		}
 		out = append(out, healthRow{Kind: healthSkipped, ID: id, FilePath: source.Path, Detail: detail, Count: 1})
 	}
 	return out

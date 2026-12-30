@@ -80,7 +80,7 @@ func (h *Handler) home(w http.ResponseWriter, r *http.Request) {
 		PrivacyRestart: privacyRestart,
 		Degraded:       degradedNotice(&fresh, lang),
 		DegradedDetail: blockedDetail(fresh.Blocked),
-		Notices:        folderNotices(fresh.Collision, fresh.Root, lang),
+		Notices:        folderNotices(fresh.Root, lang),
 		Blocks:         blocks,
 		ReadmeMissing:  !hasReadme,
 		Continue:       keptRow,

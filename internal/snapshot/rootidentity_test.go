@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+
+	"github.com/koopa0/yomihon/internal/vault"
 )
 
 // TestRootObservationCauseStaysInWarning keeps the scanner's original cause
@@ -144,9 +146,21 @@ func TestRootNoticeTracksRecoveryAcrossRetainedAndRebuiltCaptures(t *testing.T) 
 	}
 }
 
+// refusingSource answers every scan with refusal and leaves the rest to the
+// reader beneath it.
+type refusingSource struct {
+	Source
+
+	refusal error
+}
+
+func (s *refusingSource) ScanAvailable(context.Context) (vault.Scan, error) {
+	return vault.Scan{}, s.refusal
+}
+
 func TestRootNoticeSurvivesScanRefusalBackoffAndDegradedPublication(t *testing.T) {
 	t.Parallel()
-	for _, outcome := range []string{"collision", "scan error", "incomplete"} {
+	for _, outcome := range []string{"scan error", "incomplete"} {
 		t.Run(outcome, func(t *testing.T) {
 			t.Parallel()
 			root := filepath.Join(t.TempDir(), "vault")
@@ -166,10 +180,7 @@ func TestRootNoticeSurvivesScanRefusalBackoffAndDegradedPublication(t *testing.T
 				t.Fatal(err)
 			}
 			writeNote(t, root, "Replacement.md", "replacement\n")
-			switch outcome {
-			case "collision":
-				store.source = &refusingSource{Source: reader, refusal: refusedForTheCollision()}
-			case "scan error":
+			if outcome == "scan error" {
 				store.source = &refusingSource{Source: reader, refusal: errors.New("refused scan")}
 			}
 			want := &RootNotice{SelectedPath: root, OpenedName: reader.Name()}
@@ -189,9 +200,6 @@ func TestRootNoticeSurvivesScanRefusalBackoffAndDegradedPublication(t *testing.T
 					t.Fatalf("degraded publication lost root notice (-want +got):\n%s", diff)
 				}
 			}
-			if outcome == "collision" && len(retained.Freshness().Collision) != 2 {
-				t.Fatal("root notice displaced the collision")
-			}
 			store.source = reader
 			if err := os.RemoveAll(root); err != nil {
 				t.Fatal(err)
@@ -208,9 +216,41 @@ func TestRootNoticeSurvivesScanRefusalBackoffAndDegradedPublication(t *testing.T
 			clock = clock.Add(time.Minute)
 			store.rescan(t.Context())
 			fresh := retained.Freshness()
-			if fresh.Root != nil || len(fresh.Collision) != 0 {
-				t.Fatalf("recovery left independent notices: %+v", fresh)
+			if fresh.Root != nil {
+				t.Fatalf("recovery left the root notice standing: %+v", fresh)
 			}
 		})
+	}
+}
+
+// A folder can stay refused for as long as nobody repairs it, and a scan is made
+// every two seconds: the log has one line when that begins, one when the cause
+// is another, and one when it ends.
+func TestARefusedScanIsLoggedOnceForEachCauseAndWhenItEnds(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	writeNote(t, root, "Notes/Existing.md", "existing\n")
+	contract := testContract(t, root)
+	reader := openReader(t, root)
+	log, logged := newRecordingLogger()
+	store := buildStore(t, reader, log, contract)
+
+	for _, cause := range []string{"permission denied", "permission denied", "too many open files"} {
+		store.source = &refusingSource{Source: reader, refusal: errors.New(cause)}
+		store.rescan(t.Context())
+	}
+	store.source = reader
+	store.rescan(t.Context())
+	store.rescan(t.Context())
+
+	var causes []string
+	for _, line := range linesWith(logged(), logScanRefused) {
+		causes = append(causes, line.Attrs["error"])
+	}
+	if diff := cmp.Diff([]string{"permission denied", "too many open files"}, causes); diff != "" {
+		t.Errorf("refused scans logged (-want +got):\n%s", diff)
+	}
+	if ended := linesWith(logged(), logScanResumed); len(ended) != 1 {
+		t.Errorf("the end of the refusal logged %d lines, want 1", len(ended))
 	}
 }

@@ -100,10 +100,12 @@ type HealthBlockedSource struct {
 
 // HealthSkippedSource is one path the generation saw and did not index, with
 // what it is instead of a captured note. Size is set for a note refused
-// because it is over the source bound; a scan skip has no size to report.
+// because it is over the source bound; a scan skip has no size to report. Says,
+// where it is set, stands in the reader's language in place of Reason.
 type HealthSkippedSource struct {
 	Path   string
 	Reason string
+	Says   string
 	Size   int64
 }
 

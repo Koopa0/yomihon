@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 )
 
 // ErrSourceChanged means the filesystem object a vault entry selected is no
@@ -42,31 +43,6 @@ var ErrSymbolicLink = errors.New("vault path is a symbolic link")
 // it never observed, leaving the file's containment chain unestablished. It
 // stays unexported because no decision outside this package turns on it.
 var errUnobservedParent = errors.New("vault parent directory was not observed in this scan")
-
-// ErrCanonicalCollision means two filesystem names normalize to the same
-// vault-relative NFC path. Such a tree cannot be projected without guessing.
-// A scan reports it as a [*CollisionError], which carries the two names.
-var ErrCanonicalCollision = errors.New("vault contains canonically colliding paths")
-
-// CollisionError is [ErrCanonicalCollision] with the two names that caused it.
-// The scan refuses the whole tree rather than guess, and the repair is to
-// delete or rename one of the two, which nobody can do without knowing which
-// two they are.
-type CollisionError struct {
-	// Paths are the two filesystem spellings as the directory lists them,
-	// slash-separated and relative to the vault root, in byte order. They are
-	// distinct strings that normalize to one path, so a listing prints them
-	// alike; [Spelled] is how a message tells them apart.
-	Paths [2]string
-}
-
-// Error names both paths, each written so that the pair can be told apart.
-func (e *CollisionError) Error() string {
-	return ErrCanonicalCollision.Error() + ": " + Spelled(e.Paths[0]) + " and " + Spelled(e.Paths[1])
-}
-
-// Unwrap lets errors.Is find [ErrCanonicalCollision] under the names.
-func (e *CollisionError) Unwrap() error { return ErrCanonicalCollision }
 
 // Spelled writes a vault path for a person who has to tell it from its twin.
 // Two names that differ only in normalization print identically — a composed
@@ -194,6 +170,8 @@ func (d Diagnostic) Err() error { return d.err }
 type SkipDiagnostic struct {
 	path string
 	kind SkipKind
+	// spelled and kept are set for SkipSameName alone.
+	spelled, kept string
 }
 
 // SkipKind is why a path the scan saw is not one of the vault's files. It is a
@@ -213,6 +191,13 @@ const (
 	// SkipNotRegular is anything else a note cannot be read out of: a socket,
 	// a device file, a named pipe.
 	SkipNotRegular
+	// SkipNotUTF8 is a file or folder whose name is not UTF-8, which no address
+	// and no link can write.
+	SkipNotUTF8
+	// SkipSameName is a file or folder whose name differs from that of one
+	// beside it only in Unicode normalization, so both would answer to one
+	// path. The first in byte order is the one read.
+	SkipSameName
 	// skipKindEnd is one past the last member, so a walk over the set has a
 	// bound that does not depend on String() answering. A terminator that
 	// asked String() would stop at exactly the member somebody forgot to give
@@ -233,13 +218,17 @@ func SkipKinds() []SkipKind {
 }
 
 // String is the phrase the scan reports this kind by. It is part of what the
-// judging commands emit, so these two strings are frozen.
+// judging commands emit, so these strings are frozen.
 func (k SkipKind) String() string {
 	switch k {
 	case SkipSymlink:
 		return "symbolic link"
 	case SkipNotRegular:
 		return "not a regular file"
+	case SkipNotUTF8:
+		return "name is not UTF-8"
+	case SkipSameName:
+		return "name differs from another only in Unicode normalization"
 	case skipKindEnd:
 		// Not a member of the set: the bound a walk over it stops at, named
 		// here so the compiler's own exhaustiveness answer covers the whole
@@ -248,8 +237,15 @@ func (k SkipKind) String() string {
 	return "unknown"
 }
 
-// Path returns the canonical vault-relative path that was not indexed.
+// Path returns the canonical vault-relative path that was not indexed. A name
+// that is not UTF-8 is given with the bytes that are not text, and % and \, as
+// percent escapes, so the path is text wherever it is shown.
 func (s SkipDiagnostic) Path() string { return s.path }
+
+// SameName returns the two names of a [SkipSameName] as the filesystem spells
+// them: the one passed over and the one read in its place. They print alike;
+// [Spelled] is how a message tells them apart. Both are empty for other kinds.
+func (s SkipDiagnostic) SameName() (spelled, kept string) { return s.spelled, s.kept }
 
 // Kind returns why the path is not one of the vault's files.
 func (s SkipDiagnostic) Kind() SkipKind { return s.kind }
@@ -367,13 +363,14 @@ func (s Scan) Skipped() []SkipDiagnostic {
 
 // SameFiles reports whether s and other observed the same rooted file domain.
 // It compares every regular file's canonical and raw path, metadata, object
-// identity, and parent-chain identity, and the paths the walk left out by rule:
-// an edit to the vault's .gitignore can change those while every file stays
-// the same, and a scan that answers from them has then changed.
+// identity, and parent-chain identity, the paths passed over, and the paths the
+// walk left out by rule: an edit to the vault's .gitignore can change those while
+// every file stays the same, and a scan that answers from them has then changed.
 func (s Scan) SameFiles(other Scan) bool {
 	if s.state == nil || other.state == nil ||
 		s.state.rootName != other.state.rootName || !sameObject(s.state.rootInfo, other.state.rootInfo) ||
 		len(s.state.files) != len(other.state.files) ||
+		!slices.Equal(s.state.skipped, other.state.skipped) ||
 		!maps.Equal(s.state.leftOut, other.state.leftOut) {
 		return false
 	}
@@ -568,8 +565,7 @@ func (r *Reader) Close() error {
 // nor under a directory the boundary excludes, nor left out by the vault's
 // .gitignore or the built-in folder names. Nested paths that cannot be
 // observed are recorded as problems while usable neighbors remain available.
-// Root errors, cancellation, and canonical collisions fail the scan without
-// returning a partial value.
+// Root errors and cancellation fail the scan without returning a partial value.
 func (r *Reader) ScanAvailable(ctx context.Context) (Scan, error) {
 	return r.scan(ctx, scanAvailable)
 }
@@ -634,7 +630,10 @@ func (r *Reader) scan(ctx context.Context, completeness scanCompleteness) (Scan,
 		if byPath := strings.Compare(a.path, b.path); byPath != 0 {
 			return byPath
 		}
-		return int(a.kind) - int(b.kind)
+		if byKind := int(a.kind) - int(b.kind); byKind != 0 {
+			return byKind
+		}
+		return strings.Compare(a.spelled, b.spelled)
 	})
 	entries := make(map[string]Entry, len(walk.entries))
 	for _, entry := range walk.entries {
@@ -667,7 +666,7 @@ type sourceWalk struct {
 	ignore       ignoreRules
 	completeness scanCompleteness
 	watch        *rulesWatch
-	seen         map[string]string
+	seen         map[string]string // the raw name each canonical path is read under
 	directories  map[string]fs.FileInfo
 	contains     map[string]struct{}
 	leftOut      map[string]struct{}
@@ -700,21 +699,21 @@ func (w *sourceWalk) visit(ctx context.Context, raw string, d fs.DirEntry, walkE
 		}
 		return nil
 	}
-	if err := recordCanonicalPath(w.seen, raw, canonical); err != nil {
-		return err
+	if !utf8.ValidString(raw) {
+		return w.skip(d, SkipDiagnostic{path: escapedPath(raw), kind: SkipNotUTF8})
 	}
 	info, err := d.Info()
 	if err != nil {
 		return w.problem(raw, d, err)
 	}
+	if skipped, ok := w.unusable(raw, canonical, info); ok {
+		return w.skip(d, skipped)
+	}
+	w.seen[canonical] = raw
 	if d.IsDir() {
 		w.directories[raw] = info
 		w.contains[canonical] = struct{}{}
 		w.lookIn(raw)
-		return nil
-	}
-	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-		w.skipped = append(w.skipped, SkipDiagnostic{path: canonical, kind: skipKind(info.Mode())})
 		return nil
 	}
 	observed, err := observedSource(raw, w.directories, info)
@@ -724,6 +723,48 @@ func (w *sourceWalk) visit(ctx context.Context, raw string, d fs.DirEntry, walkE
 	w.entries = append(w.entries, Entry{token: w.token, rawPath: raw, path: canonical, observed: observed})
 	w.contains[canonical] = struct{}{}
 	return nil
+}
+
+// unusable reports the path as passed over when no note can be read out of it
+// or another entry was already read under its name. The walk meets the names of
+// a directory in byte order, so which of two is read does not turn on the
+// filesystem's own order.
+func (w *sourceWalk) unusable(raw, canonical string, info fs.FileInfo) (SkipDiagnostic, bool) {
+	if !info.IsDir() && !info.Mode().IsRegular() {
+		return SkipDiagnostic{path: canonical, kind: skipKind(info.Mode())}, true
+	}
+	if kept, taken := w.seen[canonical]; taken {
+		return SkipDiagnostic{path: canonical, kind: SkipSameName, spelled: raw, kept: kept}, true
+	}
+	return SkipDiagnostic{}, false
+}
+
+// skip records a path the walk passes over, with everything under it.
+func (w *sourceWalk) skip(d fs.DirEntry, skipped SkipDiagnostic) error {
+	w.skipped = append(w.skipped, skipped)
+	if d.IsDir() {
+		return fs.SkipDir
+	}
+	return nil
+}
+
+// escapedPath is raw, whose last name is not UTF-8, as text: the bytes of that
+// name that are not, and the two characters an escape would be mistaken for,
+// are written as percent escapes. The folders above it are known to be text,
+// since a folder that is not is never entered.
+func escapedPath(raw string) string {
+	dir, name := path.Split(raw)
+	var b strings.Builder
+	for i := 0; i < len(name); {
+		c, size := utf8.DecodeRuneInString(name[i:])
+		if (c == utf8.RuneError && size == 1) || c == '%' || c == '\\' {
+			fmt.Fprintf(&b, "%%%02X", name[i])
+		} else {
+			b.WriteString(name[i : i+size])
+		}
+		i += size
+	}
+	return NormalizeNFC(dir + b.String())
 }
 
 // lookIn has the reader's watch, if it has one, ask a directory this walk has
@@ -746,11 +787,7 @@ func (w *sourceWalk) problem(raw string, d fs.DirEntry, err error) error {
 	if raw == "." || w.completeness == scanComplete {
 		return err
 	}
-	canonical := NormalizeNFC(filepath.ToSlash(raw))
-	if collisionErr := recordCanonicalPath(w.seen, raw, canonical); collisionErr != nil {
-		return collisionErr
-	}
-	w.problems = append(w.problems, Diagnostic{path: canonical, err: err})
+	w.problems = append(w.problems, Diagnostic{path: NormalizeNFC(filepath.ToSlash(raw)), err: err})
 	if d != nil && d.IsDir() {
 		return fs.SkipDir
 	}
@@ -772,18 +809,6 @@ func observedSource(rawPath string, directories map[string]fs.FileInfo, leaf fs.
 		observed = append(observed, sourceObservation{rawPath: name, info: info})
 	}
 	return observed, nil
-}
-
-func recordCanonicalPath(seen map[string]string, raw, canonical string) error {
-	if previous, ok := seen[canonical]; ok && previous != raw {
-		// Byte order rather than discovery order, so the same pair is reported
-		// the same way however the walk happened to reach it.
-		pair := [2]string{previous, raw}
-		slices.Sort(pair[:])
-		return &CollisionError{Paths: pair}
-	}
-	seen[canonical] = raw
-	return nil
 }
 
 // Lookup resolves one canonical vault-relative path without reading its bytes.

@@ -100,12 +100,6 @@ type Freshness struct {
 	// because "this page is seconds old" and "the folder was last seen whole an
 	// hour ago" are two facts a reader needs.
 	LastComplete time.Time
-	// Collision is the two files, as the filesystem spells them, whose names
-	// fold to one path. While it is set every scan is refused, so nothing
-	// written since the last good one is being published. The two print alike,
-	// so a surface that shows them has to tell them apart itself. Nil means no
-	// scan is being refused for that.
-	Collision []string
 	// Root is a standing directory identity problem, independent of file reads.
 	Root *RootNotice
 }
@@ -121,19 +115,14 @@ type buildFacts struct {
 }
 
 // liveAttempt is a Store's continuously updated account of its latest rebuild
-// attempt: the sources it currently cannot have, how many attempts in a row
-// came back incomplete, and the pair of colliding files the latest refused scan
-// named. Every Generation published while one is current shares a pointer to
-// it, so a page serving a retained generation can say so. A value is never
-// changed once stored; the loop that writes it stores a replacement.
+// attempt: the sources it currently cannot have, and how many attempts in a row
+// came back incomplete. Every Generation published while one is current shares a
+// pointer to it, so a page serving a retained generation can say so. A value is
+// never changed once stored; the loop that writes it stores a replacement.
 type liveAttempt struct {
 	blocked       []BlockedSource
 	failedRetries int
-	// collision is nil unless the latest scan was refused for naming two files
-	// that fold to one path. A scan that completes always clears it before any
-	// build stores a record of its own, so a build never has to carry it.
-	collision []string
-	root      *RootNotice
+	root          *RootNotice
 }
 
 // BlockedSource is one vault path a build wanted, with why it could not have it.
@@ -282,7 +271,6 @@ func (g *Generation) Freshness() Freshness {
 		return out
 	}
 	out.FailedRetries = attempt.failedRetries
-	out.Collision = slices.Clone(attempt.collision)
 	if attempt.root != nil {
 		root := *attempt.root
 		out.Root = &root
@@ -377,6 +365,10 @@ type Skipped struct {
 	Path   string
 	Reason string
 	Size   int64
+	// Kind is why the scan passed the path over, zero for a size skip. Spelled
+	// and Kept are the two names of a [vault.SkipSameName].
+	Kind          vault.SkipKind
+	Spelled, Kept string
 }
 
 // overSourceBound is the reason a size skip carries, the phrase the health
@@ -396,7 +388,8 @@ func (g *Generation) Skipped() []Skipped {
 	}
 	out := make([]Skipped, 0, len(scan)+len(g.sizeSkipped))
 	for _, source := range scan {
-		out = append(out, Skipped{Path: source.Path(), Reason: source.Kind().String()})
+		spelled, kept := source.SameName()
+		out = append(out, Skipped{Path: source.Path(), Reason: source.Kind().String(), Kind: source.Kind(), Spelled: spelled, Kept: kept})
 	}
 	out = append(out, g.sizeSkipped...)
 	slices.SortFunc(out, func(a, b Skipped) int {
@@ -523,10 +516,9 @@ type Store struct {
 	ptr atomic.Pointer[Generation]
 
 	// fresh is the live account of the latest build attempt: the sources it
-	// could not have and how many attempts in a row came back incomplete, and
-	// the pair of colliding files the latest refused scan named. It carries no
-	// build facts — those belong to a generation. The reconciliation loop is its
-	// only writer.
+	// could not have and how many attempts in a row came back incomplete. It
+	// carries no build facts — those belong to a generation. The reconciliation
+	// loop is its only writer.
 	fresh atomic.Pointer[liveAttempt]
 
 	// figureApprovals is how a page asks whether a figure's bytes are
@@ -803,12 +795,10 @@ func (s *Store) rescan(ctx context.Context) {
 	s.incompleteScan = vault.Scan{}
 }
 
-// noteScan keeps what the pages and the log are told of the latest scan: refused
-// for err, or complete when err is nil. The log has a line only where that differs
-// from the scan before. The error carries the two files when the refusal is a name
-// collision, so the line says which ones to repair.
+// noteScan keeps what the log is told of the latest scan: refused for err, or
+// complete when err is nil. The log has a line only where that differs from the
+// scan before.
 func (s *Store) noteScan(err error) {
-	s.setCollision(collidingPair(err))
 	cause := ""
 	if err != nil {
 		cause = err.Error()
@@ -822,15 +812,6 @@ func (s *Store) noteScan(err error) {
 		return
 	}
 	s.log.Info(logScanResumed)
-}
-
-// collidingPair is the two files a refused scan names as colliding, as a copy
-// the caller owns, or nil when the refusal is for any other reason.
-func collidingPair(err error) []string {
-	if collision, ok := errors.AsType[*vault.CollisionError](err); ok {
-		return slices.Clone(collision.Paths[:])
-	}
-	return nil
 }
 
 // observeRoot updates the independent live notice before any scan fast path.
@@ -866,21 +847,6 @@ func (s *Store) observeRoot(ctx context.Context) bool {
 	next.root = root
 	s.fresh.Store(&next)
 	return true
-}
-
-// setCollision puts the pair a scan named in the live account, or takes it out
-// when pair is nil. The sources a build could not read and the retry count are
-// left as they were: they are about builds, and a scan that did not get as far
-// as a build says nothing about them. Only the reconciliation loop calls it,
-// because only that loop writes the account.
-func (s *Store) setCollision(pair []string) {
-	current := s.fresh.Load()
-	if slices.Equal(current.collision, pair) {
-		return
-	}
-	next := *current
-	next.collision = pair
-	s.fresh.Store(&next)
 }
 
 // publishOnceDegraded publishes an attempt that could not read every source it

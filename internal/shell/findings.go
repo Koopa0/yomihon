@@ -48,11 +48,6 @@ type Findings struct {
 	// LastComplete is when the folder was last read whole, zero when no whole
 	// read has happened since start-up.
 	LastComplete time.Time
-	// Collision is the two files whose names fold to one path, as the
-	// filesystem spells them, or nil. It says whether the findings are current
-	// rather than being one, so it is not a list of findings; the health page
-	// draws it above its tables rather than as a row in one.
-	Collision []string
 	// Root reports selected-path identity trouble without adding a finding row.
 	Root *snapshot.RootNotice
 }
@@ -79,7 +74,6 @@ func GatherFindings(snap *snapshot.Generation) Findings {
 		EmptyBranches:         health.EmptyBranches,
 		InstanceScopeUnknown:  health.InstanceScopeUnknown,
 		LastComplete:          fresh.LastComplete,
-		Collision:             fresh.Collision,
 		Root:                  fresh.Root,
 	}
 }

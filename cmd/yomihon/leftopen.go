@@ -95,8 +95,8 @@ var (
 		`the marks for this folder cannot be read; nothing was listed`)
 
 	// errOpenScan is what a scan that could not complete answers with. The
-	// scan's own error can name two colliding files, either of which may lie
-	// in withheld ground, so it is not repeated.
+	// scan's own error can name a path in withheld ground, so it is not
+	// repeated.
 	errOpenScan = errors.New("vault scan failed")
 
 	// errOpenTemplates is the whole answer about a rules file whose list of

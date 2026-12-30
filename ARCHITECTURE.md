@@ -29,7 +29,7 @@ A wikilink cites a note, `based_on` declares a source, and a study path orders l
 
 `vault.Reader` pins the selected directory with `os.Root`. A scanned entry carries its observed file and parent identities and belongs to the reader that produced it. Reads resolve through that capability rather than joining an arbitrary request path to a directory name. The exposed file handle permits reading, seeking, and closing, not writing.
 
-Paths use Unicode NFC internally while retaining the filesystem's spelling for lookup. Symbolic links and special files are skipped; hidden paths are outside the scan. Two filesystem names that normalize to the same path stop the scan, because the reader cannot assign them distinct identities. A link alias shared by two notes is a different problem: the link resolver reports both candidates without stopping the vault scan. See [rooted reads][vault-reader] and [link resolution][graph].
+Paths use Unicode NFC internally while retaining the filesystem's spelling for lookup. Symbolic links and special files are skipped; hidden paths are outside the scan. Of two filesystem names that normalize to the same path, the first in byte order is read and the other is skipped, because the reader cannot assign them distinct identities; a name that is not UTF-8 is skipped too. The health page and the check name each. A link alias shared by two notes is a different problem: both notes are read, and the link resolver reports both candidates. See [rooted reads][vault-reader] and [link resolution][graph].
 
 A selected descriptor survives a rename, but does not freeze bytes another program writes through an open descriptor. File identity checks protect selection; they do not create a transaction across the folder.
 
@@ -63,7 +63,7 @@ This is consistency between projections, not a point-in-time filesystem snapshot
 | Initial build cannot read some sources | Publish the readable portion and identify the blocked sources. |
 | A later build is incomplete | Initially retain the published generation and retry. |
 | Three incomplete attempts since the last complete read | Publish readable updates, carrying previous copies of unreadable sources where available. |
-| Scan fails or finds colliding canonical paths | Keep the published generation; no candidate can safely replace it. |
+| Scan fails | Keep the published generation; no candidate can safely replace it. |
 | Cancellation aborts a build | Do not publish the unfinished candidate. |
 
 Retries back off to a minute; a metadata-visible change can trigger an earlier attempt. The three-attempt threshold prevents one damaged file from indefinitely hiding new, readable notes elsewhere. `Freshness` reports blocked sources and the last complete read alongside the view being served.
@@ -171,7 +171,7 @@ Useful end-to-end experiments are:
 | --- | --- |
 | Edit a note and an embedded source while pages load | Each reading uses a published generation; freshness identifies changed material. |
 | Make a source unreadable, add another note, then restore permissions | Retention, degraded publication, and recovery occur with visible blocked-source information. |
-| Introduce NFC filename collisions and ambiguous aliases | A scan refusal and a link ambiguity remain distinct diagnoses. |
+| Introduce NFC filename collisions and ambiguous aliases | A skipped path and a link ambiguity remain distinct diagnoses. |
 | Change the contract during a command | Output is withheld when its source authority no longer holds. |
 | Load hostile Markdown or an HTML file | Authored content cannot acquire the reading application's script or form authority. |
 | Grow the vault and alternate edits with queries | Measure distributions for build time, visibility lag, search latency, and peak memory, not just note count. |

@@ -1,6 +1,7 @@
 package note
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/koopa0/yomihon/internal/snapshot"
 	"github.com/koopa0/yomihon/internal/ui/layouts"
 	"github.com/koopa0/yomihon/internal/ui/pages"
+	"github.com/koopa0/yomihon/internal/vault"
 	"github.com/koopa0/yomihon/internal/wording"
 )
 
@@ -38,8 +40,8 @@ func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
 		IslandCount:           healthIslandCount(found.Islands),
 		Collisions:            healthCollisions(found.Collisions, articleLang),
 		Blocked:               healthBlocked(found.Blocked),
-		Notices:               folderNotices(found.Collision, found.Root, lang),
-		Skipped:               healthSkipped(found.Skipped),
+		Notices:               folderNotices(found.Root, lang),
+		Skipped:               healthSkipped(found.Skipped, lang),
 		FrontmatterUnreadable: healthNoteFindings(found.FrontmatterUnreadable, snap, lang, contract, articleLang),
 		SchemaFaults:          healthNoteFindings(found.SchemaFaults, snap, lang, contract, articleLang),
 		NavigationFaults:      healthNavigationFaults(found.NavigationFaults, articleLang),
@@ -188,11 +190,19 @@ func healthBlocked(blocked []snapshot.BlockedSource) []pages.HealthBlockedSource
 // healthSkipped carries the generation's unindexed paths across to the page.
 // They are not a freshness fact like the blocked list: a later reading will
 // skip them again, so the page states them as they are rather than as
-// something that may recover.
-func healthSkipped(skipped []snapshot.Skipped) []pages.HealthSkippedSource {
+// something that may recover. A name at fault is explained in the reader's own
+// language, since the repair is to change it.
+func healthSkipped(skipped []snapshot.Skipped, lang wording.Lang) []pages.HealthSkippedSource {
 	out := make([]pages.HealthSkippedSource, 0, len(skipped))
 	for _, source := range skipped {
-		out = append(out, pages.HealthSkippedSource{Path: source.Path, Reason: source.Reason, Size: source.Size})
+		row := pages.HealthSkippedSource{Path: source.Path, Reason: source.Reason, Size: source.Size}
+		if source.Kind == vault.SkipNotUTF8 {
+			row.Says = wording.SkippedNotUTF8.In(lang)
+		}
+		if source.Kind == vault.SkipSameName {
+			row.Says = fmt.Sprintf(wording.SkippedSameNameFmt.In(lang), vault.Spelled(source.Spelled), vault.Spelled(source.Kept))
+		}
+		out = append(out, row)
 	}
 	return out
 }

@@ -8,6 +8,7 @@ import (
 	"go/token"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -243,34 +244,6 @@ func TestReaderScansRejectCancellation(t *testing.T) {
 				t.Fatalf("scan(canceled) = %#v, want unusable zero scan", scan)
 			}
 		})
-	}
-}
-
-func TestSourceWalkRejectsCanonicalCollisionInEveryScan(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	writeReaderFixture(t, root, "entry", "one")
-	info, err := os.Stat(filepath.Join(root, "entry"))
-	if err != nil {
-		t.Fatalf("Stat(entry) error = %v", err)
-	}
-
-	for _, completeness := range []scanCompleteness{scanAvailable, scanComplete} {
-		walk := newTestSourceWalk(t, completeness)
-		if err := walk.visit(t.Context(), "Cafe\u0301.md", testDirEntry{name: "Cafe\u0301.md", info: info}, nil); err != nil {
-			t.Fatalf("visit(first spelling) error = %v", err)
-		}
-		err := walk.visit(t.Context(), "Caf\u00e9.md", testDirEntry{name: "Caf\u00e9.md", info: info}, nil)
-		if !errors.Is(err, ErrCanonicalCollision) {
-			t.Errorf("visit(canonical collision, completeness=%d) error = %v, want ErrCanonicalCollision", completeness, err)
-		}
-		collision, ok := errors.AsType[*CollisionError](err)
-		if !ok {
-			t.Fatalf("visit(canonical collision, completeness=%d) error %T carries no CollisionError, so it names no file", completeness, err)
-		}
-		if want := [2]string{cafeDecomposed, cafeComposed}; collision.Paths != want {
-			t.Errorf("visit(canonical collision, completeness=%d) paths = %q, want %q", completeness, collision.Paths, want)
-		}
 	}
 }
 
@@ -1289,54 +1262,86 @@ const (
 	cafeDecomposed = "Cafe" + string(rune(0x301)) + ".md"
 )
 
-// TestReaderRejectsCanonicalPathCollision pins what the refusal carries. The
-// repair for two names with one canonical path is to delete or rename one of
-// them, and nobody can do that from "vault contains canonically colliding
-// paths" alone. The pair is reported in byte order whichever name the walk met
-// first, so the same folder reads the same way every time it is refused.
-func TestReaderRejectsCanonicalPathCollision(t *testing.T) {
+// Two names that differ only in normalization answer to one path. The first in
+// byte order is read, the other is passed over with everything under it, and
+// every other file is read as if the pair were not there.
+func TestAScanReadsOneOfTwoNamesThatFoldTogether(t *testing.T) {
 	t.Parallel()
 
-	// The decomposed spelling sorts first: its fourth byte is the e, 0x65,
-	// where the composed one has the 0xc3 that opens the accented letter.
-	want := [2]string{"Notes/" + cafeDecomposed, "Notes/" + cafeComposed}
-	canonical := "Notes/" + cafeComposed
-	for _, tt := range []struct {
-		name  string
-		first string
-		then  string
-	}{
-		{name: "the composed name first", first: "Notes/" + cafeComposed, then: "Notes/" + cafeDecomposed},
-		{name: "the decomposed name first", first: "Notes/" + cafeDecomposed, then: "Notes/" + cafeComposed},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			seen := make(map[string]string)
-			if err := recordCanonicalPath(seen, tt.first, canonical); err != nil {
-				t.Fatalf("record first spelling %q: %v", tt.first, err)
+	root := t.TempDir()
+	const folderComposed, folderDecomposed = "Notes/\u30d7", "Notes/\u30d5\u309a"
+	writeReaderFixture(t, root, "Notes/"+cafeComposed, "composed")
+	writeReaderFixture(t, root, "Notes/"+cafeDecomposed, "decomposed")
+	writeReaderFixture(t, root, folderComposed+"/a.md", "in the composed folder")
+	writeReaderFixture(t, root, folderDecomposed+"/b.md", "in the decomposed folder")
+	writeReaderFixture(t, root, "Notes/other.md", "other")
+	if entries, err := os.ReadDir(filepath.Join(root, "Notes")); err != nil || len(entries) != 5 {
+		t.Skipf("this filesystem folds the two spellings into one: %d entries, %v", len(entries), err)
+	}
+	reader := openTestReader(t, root)
+
+	for _, scan := range []func(context.Context) (Scan, error){reader.ScanAvailable, reader.ScanComplete} {
+		got, err := scan(t.Context())
+		if err != nil {
+			t.Fatalf("scan() error = %v", err)
+		}
+		contents := map[string]string{}
+		for _, entry := range got.Files() {
+			data, err := reader.ReadFile(t.Context(), entry)
+			if err != nil {
+				t.Fatalf("ReadFile(%q) error = %v", entry.Path(), err)
 			}
-			err := recordCanonicalPath(seen, tt.then, canonical)
-			if !errors.Is(err, ErrCanonicalCollision) {
-				t.Fatalf("record canonical collision = %v, want ErrCanonicalCollision", err)
-			}
-			collision, ok := errors.AsType[*CollisionError](err)
-			if !ok {
-				t.Fatalf("the refusal %T carries no CollisionError, so it names no file", err)
-			}
-			if collision.Paths != want {
-				t.Errorf("collision paths = %q, want %q", collision.Paths, want)
-			}
-			for _, raw := range want {
-				if !strings.Contains(err.Error(), Spelled(raw)) {
-					t.Errorf("the refusal %q does not name %q", err, raw)
-				}
-			}
-		})
+			contents[entry.Path()] = string(data)
+		}
+		want := map[string]string{
+			"Notes/" + cafeComposed:  "decomposed",
+			folderComposed + "/b.md": "in the decomposed folder",
+			"Notes/other.md":         "other",
+		}
+		if !maps.Equal(contents, want) {
+			t.Errorf("the scan read %q, want %q", contents, want)
+		}
+		wantSkipped := []SkipDiagnostic{
+			{path: "Notes/" + cafeComposed, kind: SkipSameName, spelled: "Notes/" + cafeComposed, kept: "Notes/" + cafeDecomposed},
+			{path: folderComposed, kind: SkipSameName, spelled: folderComposed, kept: folderDecomposed},
+		}
+		if !slices.Equal(got.Skipped(), wantSkipped) {
+			t.Errorf("Skipped() = %+v, want %+v", got.Skipped(), wantSkipped)
+		}
 	}
 }
 
-// TestSpelledTellsTwoNamesThatPrintAlikeApart holds the reason the refusal is
-// not just two quoted names. The two spellings above are one word on every
+// A name written in another encoding is no path a link or an address can write.
+// It is passed over whole and named as text, and costs the scan nothing else.
+func TestAScanPassesOverANameThatIsNotUTF8(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeReaderFixture(t, root, "Notes/n.md", "n")
+	// 表 in Shift-JIS, whose second byte is a backslash.
+	const notUTF8 = "\x95\x5c.md"
+	if err := os.WriteFile(filepath.Join(root, "Notes", notUTF8), []byte("x"), 0o600); err != nil {
+		t.Skipf("this filesystem takes no name that is not UTF-8: %v", err)
+	}
+	writeReaderFixture(t, root, "Notes/100%\x93\xfa/inside.md", "inside")
+	got, err := openTestReader(t, root).ScanComplete(t.Context())
+	if err != nil {
+		t.Fatalf("ScanComplete() error = %v", err)
+	}
+	if files := got.Files(); len(files) != 1 || files[0].Path() != "Notes/n.md" {
+		t.Errorf("Files() = %v, want n.md alone", files)
+	}
+	want := []SkipDiagnostic{
+		{path: "Notes/%95%5C.md", kind: SkipNotUTF8},
+		{path: "Notes/100%25%93%FA", kind: SkipNotUTF8},
+	}
+	if !slices.Equal(got.Skipped(), want) {
+		t.Errorf("Skipped() = %+v, want %+v", got.Skipped(), want)
+	}
+}
+
+// TestSpelledTellsTwoNamesThatPrintAlikeApart holds the reason a report of the
+// pair is not just two quoted names. The two spellings above are one word on every
 // screen, so a message quoting them plainly shows the reader the same name
 // twice; the escapes beside them are where the two differ.
 func TestSpelledTellsTwoNamesThatPrintAlikeApart(t *testing.T) {
