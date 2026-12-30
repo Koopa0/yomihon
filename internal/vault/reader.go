@@ -623,8 +623,8 @@ func (r *Reader) at(raw string) (*os.Root, fs.FileInfo, error) {
 		if raw[end] != '/' {
 			continue
 		}
-		child, err := enter(dir, raw[:end])
-		if err = errors.Join(err, dir.Close()); err != nil {
+		child, enterErr := enter(dir, raw[:end])
+		if err = errors.Join(enterErr, dir.Close()); err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
 				// An absent folder means the caller's whole path is absent, so
 				// the error names what the caller asked for.
