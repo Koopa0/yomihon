@@ -1359,6 +1359,15 @@ func embedClass(withheld bool) string {
 	return "embed"
 }
 
+// saidClass is the class of what the interface says in place of an embed or
+// beside it, which is no part of the note's words: it changes with the language
+// the interface is read in.
+const saidClass = "embed__said"
+
+func said(markup string) string {
+	return `<span class="` + saidClass + `">` + markup + `</span>`
+}
+
 // mediaStub stands where an embedded file the page cannot show inline would
 // have been: the sentence saying so, carrying a link to the file's own page
 // where it names it, so the reader is left a way to the thing they asked for.
@@ -1370,14 +1379,14 @@ func mediaStub(relPath string, lang wording.Lang) string {
 	//nolint:gocritic // sprintfQuotedString false positive: the quotes are HTML attribute syntax, not Go string quoting; the href is percent-escaped as a URL and then escaped for the attribute, and the name is html.EscapeString'd
 	named := fmt.Sprintf(`<a href="%s">%s</a>`,
 		attributeEscaper.Replace(notesHref(relPath)), html.EscapeString(path.Base(relPath)))
-	return `<div class="embed-media">` + fmt.Sprintf(wording.EmbedMediaFmt.In(lang), named) + `</div>`
+	return `<div class="embed-media">` + said(fmt.Sprintf(wording.EmbedMediaFmt.In(lang), named)) + `</div>`
 }
 
 // embedSourceLine opens an excerpt with the name of the note its words came from,
 // as a link there, because the page around it otherwise never says whose words
 // these are. The name is the file's own, the one a citation resolves by.
 func embedSourceLine(relPath string, lang wording.Lang) string {
-	return `<p class="embed__source"><span lang="` + lang.Tag() + `">` + html.EscapeString(wording.EmbedSourceFrom.In(lang)) + `</span>` +
+	return `<p class="embed__source"><span class="` + saidClass + `" lang="` + lang.Tag() + `">` + html.EscapeString(wording.EmbedSourceFrom.In(lang)) + `</span>` +
 		`<a href="` + attributeEscaper.Replace(notesHref(relPath)) + `">` + html.EscapeString(noteName(relPath)) + `</a></p>`
 }
 
@@ -1386,7 +1395,7 @@ func embedSourceLine(relPath string, lang wording.Lang) string {
 // on a narrow viewport, and a block that shows nothing says nothing about
 // whether anything was asked for unless it says this.
 func withheldNotice(relPath, fragment string, lang wording.Lang) string {
-	return `<p class="embed__note" lang="` + lang.Tag() + `">` + html.EscapeString(ExcerptWithheld(relPath, fragment, lang)) + `</p>`
+	return `<p class="embed__note" lang="` + lang.Tag() + `">` + said(html.EscapeString(ExcerptWithheld(relPath, fragment, lang))) + `</p>`
 }
 
 // repeatedNotice states, above the excerpt, that the fragment named a section the
@@ -1398,7 +1407,7 @@ func repeatedNotice(heading string, matches int, lang wording.Lang) string {
 		return ""
 	}
 	return `<p class="embed__note" lang="` + lang.Tag() + `">` +
-		html.EscapeString(fmt.Sprintf(wording.EmbedRepeatedHeadingFmt.In(lang), matches, heading)) +
+		said(html.EscapeString(fmt.Sprintf(wording.EmbedRepeatedHeadingFmt.In(lang), matches, heading))) +
 		`</p>`
 }
 
@@ -1409,7 +1418,7 @@ func notExpandedNotice(heldBack bool, lang wording.Lang) string {
 	if !heldBack {
 		return ""
 	}
-	return `<p class="embed__note" lang="` + lang.Tag() + `">` + html.EscapeString(wording.EmbedNotExpanded.In(lang)) + `</p>`
+	return `<p class="embed__note" lang="` + lang.Tag() + `">` + said(html.EscapeString(wording.EmbedNotExpanded.In(lang))) + `</p>`
 }
 
 // headingAnchorMayExist reports whether any line of body could stamp the id a

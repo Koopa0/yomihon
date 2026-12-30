@@ -23,7 +23,7 @@ try {
   assert.equal(await drawn(body), true, 'a closed fold keeps its body from the paper');
 
   for (const [path, selectors] of [
-    ['/notes/Notes/Reading%20flow.md', ['.y-header', '.y-related', '.y-colophon__foot', '.y-margin__act', '.y-predict', 'nav.y-steps:not(.y-steps--course)']],
+    ['/notes/Notes/Reading%20flow.md', ['.y-header', '.y-related', '.y-colophon__foot', '.y-margin__act', '.y-predict', 'nav.y-steps']],
     ['/notes/Examples/code-copy.go', ['.y-crumbs', '.y-metarow']],
     ['/notes/Writing/lessons/japanese/L01.md', ['.y-notetools']],
     ['/marks', ['.y-choices']],

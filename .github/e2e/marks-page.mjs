@@ -119,6 +119,18 @@ for (const width of [1512, 1000, 390]) {
   await page.keyboard.press('{');
   assert.equal(await at(), inText.at(-2), '{ does not go to the mark before');
 
+  // A mark in a closed fold is met where the fold stands, and opens it.
+  const folded = await page.context().newPage();
+  const path = 'Notes/prose-type.md';
+  const met = [];
+  for (const quote of ['寫偏斜是一種競爭條件的通稱', '讀者要按一下才看得到這一行', '作者預設打開的摺疊']) met.push((await keep(page, { kind: 'highlight', quote, path })).id);
+  await visit(folded, `/notes/${path}`);
+  for (const id of met) {
+    await folded.keyboard.press('}');
+    assert.equal(await folded.evaluate(() => document.activeElement.dataset.mark), id, '} does not go through a closed fold');
+  }
+  await folded.close();
+
   // m hides every mark, for the next page too; } then says so and offers them.
   const thought = page.locator(`#mn-${kept[1].id}`);
   const wash = () => page.locator(`mark[data-mark="${kept[1].id}"]`).first().evaluate((mark) => getComputedStyle(mark).backgroundColor);

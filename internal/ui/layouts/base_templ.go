@@ -265,7 +265,7 @@ func Base(c Chrome) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "\">\n\t\t\t\t\t{\n\t\t\t\t\t\ttry {\n\t\t\t\t\t\t\tconst d = document.documentElement;\n\t\t\t\t\t\t\tconst way = performance.getEntriesByType(\"navigation\")[0];\n\t\t\t\t\t\t\tif (d.dataset.position === \"on\" && !location.hash && way && way.type === \"navigate\") {\n\t\t\t\t\t\t\t\tconst kept = JSON.parse(localStorage.getItem(\"yomihon.positions\") || \"[]\");\n\t\t\t\t\t\t\t\tif (kept.some((p) => p.vault === d.dataset.noteVault && p.path === d.dataset.notePath)) d.dataset.arrival = \"kept\";\n\t\t\t\t\t\t\t}\n\t\t\t\t\t\t} catch {\n\t\t\t\t\t\t\t// A tab without storage has no places; the note opens at its top.\n\t\t\t\t\t\t}\n\t\t\t\t\t}\n\t\t\t\t</script>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "\">\n\t\t\t\t\t{\n\t\t\t\t\t\ttry {\n\t\t\t\t\t\t\tconst d = document.documentElement;\n\t\t\t\t\t\t\tconst way = performance.getEntriesByType(\"navigation\")[0];\n\t\t\t\t\t\t\tif (d.dataset.position === \"on\" && !location.hash && way && way.type === \"navigate\" && !way.name.includes(\":~:\")) {\n\t\t\t\t\t\t\t\tconst kept = JSON.parse(localStorage.getItem(\"yomihon.positions\") || \"[]\");\n\t\t\t\t\t\t\t\tif (kept.some((p) => p.vault === d.dataset.noteVault && p.path === d.dataset.notePath)) d.dataset.arrival = \"kept\";\n\t\t\t\t\t\t\t}\n\t\t\t\t\t\t} catch {\n\t\t\t\t\t\t\t// A tab without storage has no places; the note opens at its top.\n\t\t\t\t\t\t}\n\t\t\t\t\t}\n\t\t\t\t</script>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

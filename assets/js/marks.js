@@ -62,10 +62,17 @@ export function initMarks() {
     layout.relayout({ settle: true });
   }
 
-  // The marks in the order they stand in the text.
+  const foldOver = (element) => element.parentElement.closest('details:not([open])');
+
+  // The marks in the order they stand in the text. One in a closed fold has no
+  // place of its own, and stands where the outermost of its folds does.
   function stops() {
     const found = [...prose.querySelectorAll('mark.y-mark[tabindex], .y-mnote[data-section], .y-mnote[data-changed]')];
-    const top = (element) => element.getBoundingClientRect().top + scrollY;
+    const top = (element) => {
+      let drawn = element;
+      for (let fold = foldOver(element); fold; fold = foldOver(fold)) drawn = fold;
+      return drawn.getBoundingClientRect().top + scrollY;
+    };
     return found.map((element, index) => ({ element, y: top(element), index })).sort((a, b) => a.y - b.y || a.index - b.index).map((s) => s.element);
   }
 
@@ -83,6 +90,7 @@ export function initMarks() {
     if (all.length === 0) return true;
     const at = all.indexOf(document.activeElement.closest?.('mark.y-mark, .y-mnote') ?? null);
     const next = event.key === '}' ? all[(at + 1) % all.length] : all[(at - 1 + all.length) % all.length];
+    for (let fold = foldOver(next); fold; fold = foldOver(fold)) fold.open = true;
     next.scrollIntoView({ block: 'center' });
     next.focus({ preventScroll: true });
     return true;
@@ -1460,7 +1468,8 @@ export function initMarks() {
 
   // A browser starts no selection on the first half of the first letter of
   // something that can be focused, so while the pointer is down a mark is plain
-  // text. A press that did not drag puts the keyboard on it.
+  // text. A press that did not drag puts the keyboard on it, or on its note,
+  // where what can be done with it stands.
   let pressed = null;
   prose.addEventListener('pointerdown', (event) => {
     const piece = event.button === 0 && event.target.closest?.('mark.y-mark[tabindex]');
@@ -1478,7 +1487,8 @@ export function initMarks() {
   });
   prose.addEventListener('click', (event) => {
     const piece = event.target.closest?.('mark.y-mark[tabindex="0"]');
-    if (piece && pressed && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 4) piece.focus({ preventScroll: true });
+    if (!piece || !pressed || Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) >= 4) return;
+    (noteOf(piece.dataset.mark) ?? piece).focus({ preventScroll: true });
   });
 
   // --- the section's own thought ------------------------------------------

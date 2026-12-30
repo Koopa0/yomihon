@@ -1,8 +1,9 @@
 // The line at the bottom of the page where a change to a mark says what it did.
 //
-// It stays until the next thing is said or the reader dismisses it: nothing here
-// takes it away on a timer, because a line that goes by itself is read by those
-// who happened to look. A failure is a separate region with the alert role, so a
+// It stays until the next thing is said, the reader dismisses it, or they have
+// read on for a screen's length: nothing here takes it away on a timer, because a
+// line that goes by itself is read by those who happened to look. What failed
+// stays however far they go. A failure is a separate region with the alert role, so a
 // screen reader says it at once; everything else is polite.
 //
 // The two regions are in the page from the start and never taken out of it: a
@@ -21,6 +22,12 @@ export function createStatus(element) {
   element.addEventListener('focusin', (event) => {
     if (!element.contains(event.relatedTarget)) from = event.relatedTarget;
   });
+
+  let saidAt = 0;
+  addEventListener('scroll', () => {
+    if (said.textContent === '' || element.contains(document.activeElement)) return;
+    if (Math.abs(scrollY - saidAt) > innerHeight) clear();
+  }, { passive: true });
 
   function clear() {
     const held = element.contains(document.activeElement);
@@ -41,6 +48,7 @@ export function createStatus(element) {
     said.textContent = '';
     alert.textContent = '';
     (failed ? alert : said).textContent = text;
+    saidAt = scrollY;
     run = action?.run ?? null;
     act.hidden = !action;
     act.textContent = action?.label ?? '';

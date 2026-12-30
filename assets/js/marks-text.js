@@ -9,8 +9,8 @@
 // the toolbar, the layer the notes are laid out in, the control that copies code
 // and the empty place it is put in, the controls that read aloud, or the drills,
 // whose words the reader changes. A callout's label, a footnote's number and way
-// back, and what is said out of sight are not either, but a selection may begin
-// or end in one.
+// back, what is said of an embed and what is said out of sight are not either,
+// but a selection may begin or end in one.
 
 const HIDES = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'RP', 'RT', 'RTC', 'SVG']);
 const LINES = new Set([
@@ -20,7 +20,7 @@ const LINES = new Set([
   'TFOOT', 'TH', 'THEAD', 'TR', 'UL',
 ]);
 const OURS = '.y-margin, .y-predict, .y-mnote, .y-mfield, .y-mlayer, .y-mbar, .y-mstatus, .y-codecopy, .y-codecopy-slot, .y-ttsbar, .y-slotmachine, [data-mark-skip]';
-const ADDED = '.callout-type, .footnote-ref, .footnote-backref, .y-offscreen:not(.mermaid-diagram > *)';
+const ADDED = '.callout-type, .footnote-ref, .footnote-backref, .embed__said, .y-offscreen:not(.mermaid-diagram > *)';
 
 // A heading's id names the section a mark is made under.
 const HEADING = 'h1, h2, h3, h4, h5, h6';

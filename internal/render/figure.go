@@ -105,8 +105,8 @@ func figureEmbed(relPath string, link graph.Wikilink, state *FigureState, col *c
 			title = link.Display
 		}
 	}
-	standIn := fmt.Sprintf(wording.FigureStandInFmt.In(lang),
-		`<a href="`+attributeEscaper.Replace(notesHref(relPath))+`">`+html.EscapeString(title)+`</a>`)
+	standIn := said(fmt.Sprintf(wording.FigureStandInFmt.In(lang),
+		`<a href="`+attributeEscaper.Replace(notesHref(relPath))+`">`+html.EscapeString(title)+`</a>`))
 	if col.page.figureStandIns {
 		return `<div class="figure-embed figure-embed--stand-in"><p class="embed-media">` + standIn + `</p></div>`
 	}
@@ -116,7 +116,7 @@ func figureEmbed(relPath string, link graph.Wikilink, state *FigureState, col *c
 		finding.Target = link.Target
 		col.report(&finding)
 		return `<div class="figure-embed figure-embed--refused"><p class="embed-media">` + standIn + `</p>` +
-			`<p class="embed__note figure-embed__note">` + html.EscapeString(FigureFindingNote(finding.Kind, finding.Detail, lang)) + `</p></div>`
+			`<p class="embed__note figure-embed__note">` + said(html.EscapeString(FigureFindingNote(finding.Kind, finding.Detail, lang))) + `</p></div>`
 	}
 
 	scripted := state.Read && state.Inspection.Scripted()
@@ -135,7 +135,7 @@ func figureEmbed(relPath string, link graph.Wikilink, state *FigureState, col *c
 		attributeEscaper.Replace(figureHref(relPath)), html.EscapeString(title), sandbox, sized, marker)
 	b.WriteString(`</div><p class="figure-embed__print">` + standIn + `</p>`)
 	if scripted && !runs {
-		b.WriteString(`<p class="embed__note figure-embed__note">` + html.EscapeString(idleSentence(state).In(lang)) + `</p>`)
+		b.WriteString(`<p class="embed__note figure-embed__note">` + said(html.EscapeString(idleSentence(state).In(lang))) + `</p>`)
 	}
 	b.WriteString(`</div>`)
 	return b.String()

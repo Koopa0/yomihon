@@ -523,7 +523,7 @@ templ obsidianDoor(v NoteView, lang wording.Lang) {
 // declared nothing.
 templ sequenceSteps(v NoteView, lang wording.Lang) {
 	if v.hasSteps() {
-		<nav class={ "y-steps", templ.KV("y-steps--course", v.StepsCourse) } aria-label={ v.StepsLabel }>
+		<nav class="y-steps" aria-label={ v.StepsLabel }>
 			if v.StepsCourse && v.StepsPath.RelPath != "" {
 				<p class="y-steps__source"><a class="y-steps__path" href={ templ.URL(courseHrefFrom(v.StepsPath.RelPath, v.RelPath)) } { authoredLanguageAttrs(v.StepsPath.Language)... }>{ v.StepsPath.Name }</a></p>
 			}
@@ -734,7 +734,7 @@ templ diagnostics(v NoteView, lang wording.Lang) {
 							if d.Target != "" {
 								<code class="y-diag__target">{ diagnosticAddress(&d) }</code>
 							}
-							if d.Message != "" {
+							if d.Message != "" && d.Kind != render.DiagWikilinkBroken {
 								<code lang="en">{ d.Message }</code>
 							}
 						</p>

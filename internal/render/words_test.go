@@ -117,6 +117,7 @@ func TestTextContentIsTheWordsASelectionHolds(t *testing.T) {
 		`<p>a</p><script>"<p>b</p>"</script><style>c</style>`:             " a ",
 		`<a>b<span class="y-offscreen">（c）</span></a>。`:                   "b。",
 		`a<sup><a class="footnote-ref">1</a></sup>。`:                      "a。",
+		`<p><span class="embed__said">From</span> <a>b</a></p>`:           "  b ",
 		`<template>x<template>y</template>z</template><p>w</p><rt>r</rt>`: " w ",
 	} {
 		if got := render.TextContent(in); got != want {

@@ -53,6 +53,17 @@ await page.locator('[data-nav-filter]').focus();
 await page.evaluate(() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true })));
 assert.equal((await state()).open, true, 'Escape inside a composition closed the drawer');
 
+// What the header's search finds would lie under the drawer's shade, so a search
+// closes the drawer.
+const box = page.locator('.y-header [data-live-search-input]');
+await box.click();
+assert.equal((await state()).open, false, 'the drawer stays open over a search');
+await box.fill('Glass Tide');
+await page.locator('[data-live-search-row][href*="Glass%20Tide"]').first().click();
+await page.waitForURL('**/Glass%20Tide.md*');
+await page.goto(BASE + NOTE);
+await button.press('Enter');
+
 // A window made wide enough has the text back.
 await page.setViewportSize({ width: 1500, height: 800 });
 await page.waitForFunction(() => !document.getElementById('_y-main').inert);

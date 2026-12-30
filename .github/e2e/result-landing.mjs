@@ -75,6 +75,29 @@ try {
       await context.close();
     }
   }
+
+  // A note read to its end before opens at the words at once, and not first at
+  // the place it was left.
+  const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+  await page.goto(`${BASE}/notes/Notes/Glass%20Tide.md`);
+  await arrived(page);
+  await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+  await page.waitForFunction(() => (localStorage.getItem('yomihon.positions') ?? '').includes('Glass Tide'));
+  await page.addInitScript(() => {
+    window.__furthest = 0;
+    const look = () => {
+      window.__furthest = Math.max(window.__furthest, scrollY);
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  await page.goto(`${BASE}/search?q=${encodeURIComponent('"marked line clear"')}`);
+  await page.locator('a.y-found__item[href*="Glass%20Tide"]').first().click();
+  await page.waitForURL('**/Glass%20Tide.md*');
+  await arrived(page);
+  await settled(page);
+  const [end, furthest] = await page.evaluate(() => [scrollY, window.__furthest]);
+  assert.ok(end > 0 && furthest <= end + 2, `the note went to ${furthest} on its way to the words at ${end}`);
 } finally {
   await browser.close();
 }

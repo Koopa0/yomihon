@@ -46,7 +46,7 @@ func TestEveryHealthFindingReachesThePage(t *testing.T) {
 	}
 
 	page := drawHealth(t, &full)
-	inOrder(t, page, `<span class="y-healthshape__total">13 `, `y-severity--error`, "Sources/Raw.md", "permission denied",
+	inOrder(t, page, `<span class="y-healthshape__total">12 `, `y-severity--error`, "Sources/Raw.md", "permission denied",
 		"Notes/Linked.md", "symbolic link", "navigation build failed", "Ghost", "Phantom", `href="/notes/Concepts/go/C02.md"`,
 		`href="/notes/A/Repeat.md"`, `href="/notes/B/Repeat.md"`, `data-health-coverage="concepts"`, `data-health-coverage="branches"`, "Waiting")
 	if got := strings.Count(page, "y-severity--unreadable"); got != 1 {

@@ -40,7 +40,7 @@ two lines</h3>
 <h3 id="listed" data-level="2">Listed</h3>
 </li>
 </ul>
-<div class="embed"><p class="embed__source"><span lang="en">From </span><a href="/notes/Notes/Other.md">Other</a></p><h4 id="under" data-level="3">Under</h4>
+<div class="embed"><p class="embed__source"><span class="embed__said" lang="en">From </span><a href="/notes/Notes/Other.md">Other</a></p><h4 id="under" data-level="3">Under</h4>
 <p>Deeper. <span></span></p>
 </div>
 contents: h1 "One bold code" #one-bold-code
@@ -166,7 +166,7 @@ Setext {sequence=local}
 <h2 id="sequence-primary" data-level="2">{sequence=primary}</h2>
 <h2 id="shown-sequence-primary" data-level="2">Shown <code>{sequence=primary}</code></h2>
 <h2 id="setext" data-level="2">Setext</h2>
-<div class="embed"><p class="embed__source"><span lang="en">From </span><a href="/notes/Notes/Wide.md">Wide</a></p><p class="embed__note" lang="en">This excerpt contains an embed of its own; embeds expand one level, so it is shown as a link.</p><h2 id="a-b" data-level="2">A &amp; B</h2>
+<div class="embed"><p class="embed__source"><span class="embed__said" lang="en">From </span><a href="/notes/Notes/Wide.md">Wide</a></p><p class="embed__note" lang="en"><span class="embed__said">This excerpt contains an embed of its own; embeds expand one level, so it is shown as a link.</span></p><h2 id="a-b" data-level="2">A &amp; B</h2>
 <p>Primary. <a href="/notes/Notes/Wide.md#a-b" class="wikilink">#A &amp; B</a> <a href="/notes/Notes/Other.md">up</a></p>
 <h2 id="what-s-new" data-level="2">What's new?</h2>
 <p><a href="/notes/Notes/Child.md#brought" class="wikilink">Child#Brought</a></p>

@@ -298,10 +298,11 @@ func (r *corpusReader) endBlock() {
 }
 
 // ofTheInterface are the classes of an element whose words the page adds to
-// the author's: an explanation out of sight, a callout's label, and a
-// footnote's number and the way back from it.
+// the author's: an explanation out of sight, a callout's label, a
+// footnote's number and the way back from it, and what is said of an embed.
 var ofTheInterface = map[string]bool{
 	offscreenNoteClass: true, "callout-type": true, "footnote-ref": true, "footnote-backref": true,
+	saidClass: true,
 }
 
 func tagAttribute(tokens *html.Tokenizer, name string) string {

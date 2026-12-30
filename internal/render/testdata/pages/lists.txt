@@ -102,7 +102,7 @@ lines {sequence=local}</label></p>
 <p><label class="y-task"><input disabled="" type="checkbox"> <span lang="en">Task without text</span></label></p>
 </li>
 <li>
-<p><label class="y-task"><input disabled="" type="checkbox"> <span class="y-offscreen" lang="en">Task without text</span></label> </p><div class="embed-media">[Embedded file: <a href="/notes/Files/plan.pdf">plan.pdf</a> — it cannot be shown in the page yet]</div>
+<p><label class="y-task"><input disabled="" type="checkbox"> <span class="y-offscreen" lang="en">Task without text</span></label> </p><div class="embed-media"><span class="embed__said">[Embedded file: <a href="/notes/Files/plan.pdf">plan.pdf</a> — it cannot be shown in the page yet]</span></div>
 </li>
 <li>
 <p><label class="y-task"><input disabled="" type="checkbox"> Parent</label></p>

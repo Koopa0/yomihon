@@ -192,6 +192,10 @@ export function initDrawer() {
   toggleButton.addEventListener('click', toggle);
   document.querySelector('[data-nav-close]')?.addEventListener('click', closeAndRestoreFocus);
   window.addEventListener('keydown', containFocus);
+  // What the header's search finds is drawn where the scrim lies.
+  document.querySelector('.y-header [data-live-search-input]')?.addEventListener('focus', () => {
+    if (isOpen()) setOpen(false);
+  });
   // Crossing the width closes the drawer. Focus inside the column goes back to
   // the button when the column it is in stops being drawn: a drawer that has
   // just closed, or a panel the reader had folded, which leaves the tree.

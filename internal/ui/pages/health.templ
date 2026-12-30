@@ -226,9 +226,15 @@ templ healthGroupSection(v HealthView, group healthGroup, c layouts.Chrome) {
 			<thead>
 				<tr>
 					for _, col := range healthColumns {
-						<th scope="col" class={ "y-findings__head", "y-findings__head--" + string(col) } { healthSortedAttrs(col, v.Sort)... }>
-							<a class="y-findings__sort" href={ templ.URL(col.href()) }>{ col.name(c.Lang) }</a>
-						</th>
+						if group.Kind.answers(col) {
+							<th scope="col" class={ "y-findings__head", "y-findings__head--" + string(col) } { healthSortedAttrs(col, v.Sort)... }>
+								<a class="y-findings__sort" href={ templ.URL(col.href()) }>{ col.name(c.Lang) }</a>
+							</th>
+						} else if col == HealthByFinding {
+							<th scope="col" class="y-findings__head">{ group.Kind.detailColumn(c.Lang) }</th>
+						} else {
+							<td class="y-findings__head"></td>
+						}
 					}
 				</tr>
 			</thead>
@@ -242,7 +248,7 @@ templ healthGroupSection(v HealthView, group healthGroup, c layouts.Chrome) {
 								<span class="y-findings__path">{ row.FilePath }</span>
 							}
 						</td>
-						<td data-col={ wording.HealthColumnFinding.In(c.Lang) }>
+						<td data-col={ group.Kind.detailColumn(c.Lang) }>
 							if len(row.Detail) > 0 {
 								<span class="y-findings__detail">
 									for i, detail := range row.Detail {
@@ -259,7 +265,11 @@ templ healthGroupSection(v HealthView, group healthGroup, c layouts.Chrome) {
 								@healthSeverityBadge(row.Severity, row.Kind == healthBlocked)
 							}
 						</td>
-						<td class="y-findings__count" data-col={ wording.HealthColumnCount.In(c.Lang) }>{ strconv.Itoa(row.Count) }</td>
+						<td class="y-findings__count" data-col={ wording.HealthColumnCount.In(c.Lang) }>
+							if group.Kind.answers(HealthByCount) {
+								{ strconv.Itoa(row.Count) }
+							}
+						</td>
 					</tr>
 				}
 			</tbody>

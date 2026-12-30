@@ -187,7 +187,7 @@ export function initLesson(enhanceCodeCopy) {
 
   function refreshRunControls() {
     playAllButton?.setAttribute('aria-pressed', String(running));
-    stopButton?.closest('.y-ttsbar').toggleAttribute('data-running', running);
+    stopButton?.closest('.y-ttsbar')?.toggleAttribute('data-running', running);
     // Refused at the ends rather than wrapping: a note read in order has a
     // first paragraph with nothing before it and a last with nothing after.
     setStep(previousButton, cursor <= 0);
@@ -322,11 +322,13 @@ export function initLesson(enhanceCodeCopy) {
     return bottom > 0 && top < innerHeight;
   };
 
-  // Brings the paragraph about to be read into sight, where all of it is not.
+  // Brings the paragraph about to be read into sight, where all of it is not. Its
+  // scroll margin is what the header and the bar cover.
   function follow(button) {
-    const { top, bottom } = (button.closest('.y-reading') ?? button).getBoundingClientRect();
-    if (top >= 0 && bottom <= innerHeight) return;
-    (button.closest('.y-reading') ?? button).scrollIntoView({
+    const passage = button.closest('.y-reading') ?? button;
+    const { top, bottom } = passage.getBoundingClientRect();
+    if (top >= parseFloat(getComputedStyle(passage).scrollMarginTop) - 1 && bottom <= innerHeight) return;
+    passage.scrollIntoView({
       behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
     });
   }
@@ -454,10 +456,11 @@ export function initLesson(enhanceCodeCopy) {
     toolbar.append(speed);
     if (speechStatus) toolbar.append(speechStatus);
     // A page whose whole subject is listening says where the bar goes; a note
-    // has no such place, and the bar opens the first paragraph that speaks.
+    // has no such place, and the bar stands over the first paragraph that speaks,
+    // outside any box it is in, since the bar goes no further than its own box.
     const anchor = document.querySelector('[data-readaloud-bar]');
     if (anchor) anchor.append(toolbar);
-    else readingButtons[0].closest('.y-reading')?.before(toolbar);
+    else readingButtons[0].closest('.y-prose > *')?.before(toolbar);
     refreshRunControls();
 
     readingButtons.forEach((button) => {

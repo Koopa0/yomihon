@@ -63,7 +63,7 @@ a block</u>
 
 <u>a ![x</u>](photo.png)
 --->
-<p>&lt;u&gt;before </p><div class="embed"><p class="embed__source"><span lang="en">From </span><a href="/notes/Notes/Child.md">Child</a></p><p class="embed__note" lang="en">This excerpt contains an embed of its own; embeds expand one level, so it is shown as a link.</p><p>A child paragraph<sup id="y1-fnref:1"><a href="#y1-fn:1" class="footnote-ref" role="doc-noteref">1</a></sup>. <span></span></p>
+<p>&lt;u&gt;before </p><div class="embed"><p class="embed__source"><span class="embed__said" lang="en">From </span><a href="/notes/Notes/Child.md">Child</a></p><p class="embed__note" lang="en"><span class="embed__said">This excerpt contains an embed of its own; embeds expand one level, so it is shown as a link.</span></p><p>A child paragraph<sup id="y1-fnref:1"><a href="#y1-fn:1" class="footnote-ref" role="doc-noteref">1</a></sup>. <span></span></p>
 <h2 id="brought" data-level="2">Brought</h2>
 <p><img src="/raw/Notes/photo.png" alt=""> and <a href="/notes/Notes/Other.md" class="wikilink">Other</a>.</p>
 <div class="footnotes" role="doc-endnotes">

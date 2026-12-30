@@ -79,7 +79,7 @@ templ Base(c Chrome) {
 			// this note will open at: a note nothing is kept for is never held.
 			// The way in decides it with the same three questions the module that
 			// puts the place back asks. The setting is on; the address names no
-			// section, because a fragment is where the reader asked to go; and
+			// section and no words, because either is where the reader asked to go; and
 			// the document was opened afresh, because Back, Forward and a reload
 			// are put back by the browser itself. The module reveals the column
 			// whatever it finds, and the stylesheet does after a delay if the
@@ -90,7 +90,7 @@ templ Base(c Chrome) {
 						try {
 							const d = document.documentElement;
 							const way = performance.getEntriesByType("navigation")[0];
-							if (d.dataset.position === "on" && !location.hash && way && way.type === "navigate") {
+							if (d.dataset.position === "on" && !location.hash && way && way.type === "navigate" && !way.name.includes(":~:")) {
 								const kept = JSON.parse(localStorage.getItem("yomihon.positions") || "[]");
 								if (kept.some((p) => p.vault === d.dataset.noteVault && p.path === d.dataset.notePath)) d.dataset.arrival = "kept";
 							}

@@ -360,7 +360,9 @@ const STOPPED_FOR = 400;
 function placeToOpenAt() {
   const note = readingNote();
   if (!note || !positionOn() || location.hash !== '') return null;
-  if (performance.getEntriesByType('navigation')[0]?.type !== 'navigate') return null;
+  const way = performance.getEntriesByType('navigation')[0];
+  // The words a search result leads to are left out of location.
+  if (way?.type !== 'navigate' || way.name.includes(':~:')) return null;
   return recallPosition(note.vault, note.path);
 }
 

@@ -93,6 +93,7 @@ var (
 var (
 	HealthColumnFile     = both("檔案", "File")
 	HealthColumnFinding  = both("發現", "Finding")
+	HealthColumnFolder   = both("資料夾", "Folder")
 	HealthColumnSeverity = both("嚴重度", "Severity")
 	HealthColumnCount    = both("次數", "Count")
 )

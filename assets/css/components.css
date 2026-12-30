@@ -350,7 +350,7 @@ samp {
   display: none;
 }
 
-@media (pointer: coarse) {
+@media (pointer: coarse), (max-width: 720px) {
   :is(.y-mbar, .y-mfield, .y-searchfield) .ui-kbd {
     display: none;
   }
@@ -1181,7 +1181,6 @@ html:not([data-js]) .y-toolbtn {
   color: var(--fg-muted);
   font-family: var(--font-serif);
   font-size: var(--fs-13);
-  font-style: italic;
   line-height: 1.6;
   margin: var(--sp-2) 0 var(--sp-1);
 }
@@ -4122,7 +4121,6 @@ button.y-freshness__action {
   color: var(--fg-muted);
   font-family: var(--font-serif);
   font-size: var(--fs-13);
-  font-style: italic;
   margin: var(--sp-1) 0 0;
 }
 
@@ -5633,9 +5631,16 @@ html {
   overflow-wrap: normal;
 }
 
-/* Only a paragraph's first line keeps its full-width opening bracket. */
+/* Running text keeps the full width of its marks, which is what parts its
+   clauses; only two that meet are drawn together, and a line's first bracket
+   unless it opens the paragraph. */
 .y-prose {
+  font-feature-settings: 'kern' 1;
   text-spacing-trim: space-first;
+}
+
+.y-prose [data-level] {
+  font-feature-settings: var(--default-font-feature-settings);
 }
 
 /* Han beside a Latin letter is set apart, typed with a space or not. */
@@ -6302,17 +6307,17 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
   .y-seg,
   .y-listfilter,
   .y-choices,
+  .y-mbar,
   .y-mstatus,
   .y-ribbon {
     display: none !important;
   }
 
-  /* A page's own previous and next go with the foot; a course's are part of
-     the book. */
+  /* The ways to other pages. */
   .y-crumbs,
   .y-metarow,
   .y-colophon__foot,
-  .y-steps:not(.y-steps--course) {
+  .y-steps {
     display: none !important;
   }
 
@@ -6403,7 +6408,6 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
   .y-mnote,
   .y-openitem,
   .y-slotcard,
-  .y-steps,
   .y-findings tr {
     break-inside: avoid;
   }
@@ -8189,10 +8193,11 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
   margin: 0;
 }
 
-.y-continue__kicker::before,
-.y-continue__age::before {
+.y-continue__tag::after,
+.y-continue__kicker::after {
+  color: var(--fg-faint);
   content: '·';
-  margin-inline-end: var(--sp-2);
+  margin-inline-start: var(--sp-2);
 }
 
 .y-continue__age {
@@ -9038,7 +9043,10 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
   text-decoration: none;
 }
 
-.y-sp__row:hover,
+.y-sp__row:hover {
+  background: var(--wash);
+}
+
 .y-sp__row[data-current],
 .y-sp__all[data-current] {
   background: var(--selected);
@@ -9393,6 +9401,7 @@ mark[data-mark] {
 .y-mnote {
   border-inline-start: 1.5px solid var(--reader);
   color: var(--fg);
+  cursor: pointer;
   font-family: var(--font-sans);
   font-size: var(--fs-13);
   line-height: 1.5;
@@ -9462,8 +9471,8 @@ mark[data-mark] {
   content: attr(datetime);
 }
 
-/* The actions come with the keyboard's focus; a pointer only lights the
-   words. */
+/* The actions come with a press or the keyboard's focus; a pointer passing over
+   only lights the words. */
 .y-mnote__acts {
   align-items: flex-start;
   display: none;

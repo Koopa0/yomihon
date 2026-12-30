@@ -150,6 +150,21 @@ func (k healthKind) title(lang wording.Lang) string {
 	return ""
 }
 
+// answers says whether the rows of this kind have a value to order by in col. A
+// note nothing links to is told by its folder: nothing was found in it, so
+// there is no finding, weight or count.
+func (k healthKind) answers(col HealthColumn) bool {
+	return k != healthIsland || col == HealthByFile
+}
+
+// detailColumn is what the second column holds for this kind.
+func (k healthKind) detailColumn(lang wording.Lang) string {
+	if k == healthIsland {
+		return wording.HealthColumnFolder.In(lang)
+	}
+	return wording.HealthColumnFinding.In(lang)
+}
+
 // healthRule is the judging face's account of a kind of finding: the rule it
 // reports the same thing under, and the weight that rule gives it. The page
 // states the weight so a reader can sort by it, and names the rule so the two
@@ -500,7 +515,7 @@ type healthWeightTally struct {
 // table names. A kind no rule weighs contributes no entry to Weights — it has
 // no word in the judge's vocabulary to be counted under — and its file still
 // counts toward Files, because the table still lists it. Total includes every
-// finding, whether or not a rule weighs it.
+// finding, whether or not a rule weighs it, and no note that is only listed.
 type healthShape struct {
 	Total   int
 	Weights []healthWeightTally
@@ -516,6 +531,9 @@ func healthShapeOf(rows []healthRow) healthShape {
 	files := make(map[healthFileKey]struct{}, len(rows))
 	for i := range rows {
 		row := &rows[i]
+		if !row.Kind.answers(HealthByCount) {
+			continue
+		}
 		total += row.Count
 		if row.Weighed {
 			byWeight[row.Severity] += row.Count
