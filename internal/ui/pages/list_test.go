@@ -195,7 +195,7 @@ func TestAFolderListsWhatLiesInIt(t *testing.T) {
 	// One heading over the whole list says how many there are once.
 	course := drawFolder(t, modelOf(t, map[string]string{"Writing/a.md": lesson("'Go: a'", ""), "Writing/b.md": lesson("'Go: b'", ""), "Writing/c.md": lesson("'Go: c'", "")}), "Writing", ListQuery{})
 	inOrder(t, course, `y-lgroup__name--authored">Go</h2>`, ">3</span>", `">a</span>`)
-	lacks(t, course, ">3 notes")
+	lacks(t, course, "3 notes")
 
 	recent := FolderRows([]ListFolder{{Name: "Old", RelPath: "Old", Latest: day("2025-01-01")}, {Name: "None", RelPath: "None", Notes: 1}, {Name: "New", RelPath: "New", Latest: day("2026-11-01")}}, SortByRecent, now, wording.En)
 	if got := outline([]ListGroup{{Rows: recent}}); got != ": New(11-01) Old(2025-01-01) None(1 note)\n" {
@@ -210,6 +210,9 @@ func TestAFolderListsWhatLiesInIt(t *testing.T) {
 	model = modelOf(t, long)
 	page := drawFolder(t, model, "Writing", ListQuery{Sort: SortByName})
 	contains(t, page, "data-list-filter", `<input type="hidden" name="sort" value="name">`, `href="/folders/Writing" data-list-link>`, `href="/folders/Writing?sort=name" data-list-link aria-current="true">`)
+	// What is left is said aloud, and so is that nothing is.
+	contains(t, drawFolder(t, model, "Writing", ListQuery{Filter: "03"}), `data-list-said="1 note"`)
+	contains(t, drawFolder(t, model, "Writing", ListQuery{Filter: "zzz"}), `data-list-said="No note matches`)
 }
 
 // A list the rules withhold claims nothing: not that it is empty, nor how

@@ -65,7 +65,13 @@ templ listFilter(f *ListFilter, lang wording.Lang) {
 // ListBody is the groups of a list, or what it says when there are none. It is
 // the part a filter replaces, so it stands alone.
 templ ListBody(l List, lang wording.Lang) {
-	<div class={ "y-listbody", templ.KV("y-listbody--wide", l.Wide) } data-list-body data-list-said={ l.Said }>
+	<div
+		class={ "y-listbody", templ.KV("y-listbody--wide", l.Wide) }
+		data-list-body
+		if l.Filter != nil {
+			data-list-said={ l.Said }
+		}
+	>
 		for _, g := range l.Groups {
 			@listGroup(g)
 		}
