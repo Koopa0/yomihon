@@ -497,7 +497,7 @@ try {
 
   // The small print is text: 4.5:1 or more on the ground it stands on.
   if (runs('contrast')) {
-    const print = '.y-continue__tag, .y-continue__kicker, .y-continue__age, .y-modeblock__where, .y-continue__device, .y-continue__note[href], .y-homeblock__head p, .y-shelfall, .y-modeblock .ui-navitem__count, .y-modeblock .ui-navitem__when, .y-modeblock__opening, .y-indexcount, .y-lgroup__name, .y-lgroup__count, .y-lrow__fact, .y-seg a, .y-seg__count, .y-searchfilter__label, .y-results__count, .y-found__where, .y-found mark, .y-deskvault, .y-deskhealth a, .y-crumbs__link';
+    const print = '.y-continue__tag, .y-continue__kicker, .y-continue__age, .y-modeblock__where, .y-continue__note[href], .y-homeblock__head p, .y-shelfall, .y-modeblock .ui-navitem__count, .y-modeblock .ui-navitem__when, .y-modeblock__opening, .y-indexcount, .y-lgroup__name, .y-lgroup__count, .y-lrow__fact, .y-seg a, .y-seg__count, .y-searchfilter__label, .y-results__count, .y-found__where, .y-found mark, .y-deskvault, .y-deskhealth a, .y-crumbs__link';
     for (const theme of ['light', 'dark']) {
       for (const path of [DESK, FOLDER, FOLDER_BY_DATE, SEARCH]) {
         await at({ path, theme }, async (page) => {

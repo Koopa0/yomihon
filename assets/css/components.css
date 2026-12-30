@@ -5234,10 +5234,24 @@ button.y-colophon__door {
   text-underline-offset: 0.25em;
 }
 
+/* A finger is given the height of a control on every link that stands alone on
+   its line, taken out of the space around it rather than added to the line. */
 @media (pointer: coarse), (max-width: 720px) {
-  .y-back {
+  .y-back,
+  .y-findings__sort,
+  .y-modeblock .y-shelfall,
+  .y-months__step {
+    align-items: center;
+    display: inline-flex;
     margin-block: -12px;
     min-height: 44px;
+  }
+
+  /* A running head can take a second line, so its links stop short of the one
+     above. */
+  :is(.y-crumbs, .y-notewhere) a {
+    margin: calc(-1 * var(--sp-2));
+    padding: var(--sp-2);
   }
 }
 
@@ -6655,12 +6669,15 @@ button.y-colophon__door {
 /* The words end on a space and the arrow follows as inline text, the way the
    rest of the interface sets "All of it →". A flex or grid box here would drop
    that space, since the space is trailing whitespace inside a box of its own,
-   and leave the arrow touching the last word. */
+   and leave the arrow touching the last word; so the height a finger needs is a
+   padding here, which moves nothing beside it. */
 .y-syl-read {
   color: var(--fg);
   font-family: var(--font-sans);
   font-size: var(--fs-13);
   font-weight: var(--fw-medium);
+  margin-block: -14px;
+  padding-block: 14px;
 }
 
 /* What the author kept out of the course and listed after it: titles with the
