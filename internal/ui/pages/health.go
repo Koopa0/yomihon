@@ -195,7 +195,7 @@ var healthRules = map[healthKind]healthRule{
 // them — a link target, the error a read returned — and the
 // note they point at where there is one.
 type healthDetail struct {
-	// Parts separates declared values from localized enum guidance.
+	// Parts is a sentence that holds values the note or the rules wrote.
 	Parts []wording.SchemaPart
 	// Text is shown as written, in whatever language its author wrote it.
 	Text string
@@ -422,21 +422,25 @@ func (v *HealthView) citationRows(lang wording.Lang) []healthRow {
 	return out
 }
 
-// schemaRows carries the schema's count and weight, with declared vocabularies
-// for enum repair. Other details stay on the note's own page.
+// schemaRows are the notes whose frontmatter could not be read and the ones the
+// schema disagrees with, each with what was said of it.
 func (v *HealthView) schemaRows() []healthRow {
 	out := make([]healthRow, 0, len(v.FrontmatterUnreadable)+len(v.SchemaFaults))
 	for _, found := range v.FrontmatterUnreadable {
-		out = append(out, healthRow{Kind: healthUnreadableFrontmatter, File: found.Note, Severity: found.Severity, Weighed: true, Count: found.Count})
+		out = append(out, schemaRow(healthUnreadableFrontmatter, &found))
 	}
 	for _, found := range v.SchemaFaults {
-		row := healthRow{Kind: healthSchemaFault, File: found.Note, Severity: found.Severity, Weighed: true, Count: found.Count}
-		for _, parts := range found.EnumNotices {
-			row.Detail = append(row.Detail, healthDetail{Parts: parts})
-		}
-		out = append(out, row)
+		out = append(out, schemaRow(healthSchemaFault, &found))
 	}
 	return out
+}
+
+func schemaRow(kind healthKind, found *HealthNoteFindings) healthRow {
+	row := healthRow{Kind: kind, File: found.Note, Severity: found.Severity, Weighed: true, Count: found.Count}
+	for _, parts := range found.Says {
+		row.Detail = append(row.Detail, healthDetail{Parts: parts})
+	}
+	return row
 }
 
 func (v *HealthView) collisionRows(lang wording.Lang) []healthRow {

@@ -166,8 +166,14 @@ var (
 		"Notes that don't meet the schema")
 
 	HealthSchemaLede = both(
-		"這些筆記的 frontmatter 讀得出來，但有 schema 不接受的地方。每一篇的細節在它自己的頁面上。",
-		"These notes' frontmatter reads, and something in it is not what the schema accepts. Each note's own page says which.")
+		"這些筆記的 frontmatter 讀得出來，但有 schema 不接受的地方。",
+		"These notes' frontmatter reads, and something in it is not what the schema accepts.")
+
+	// HealthFrontmatterUnclosed is one row's account of a note whose block
+	// never ends. The note's own page says what went unread because of it.
+	HealthFrontmatterUnclosed = both(
+		"第一行是 ---，後面沒有結尾的 ---。",
+		"It opens with --- on line 1, and the closing --- never comes.")
 )
 
 // AllowedEnumValues names a field's whole declared vocabulary as text pieces.

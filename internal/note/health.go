@@ -2,6 +2,7 @@ package note
 
 import (
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/koopa0/yomihon/internal/nav"
@@ -39,8 +40,8 @@ func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
 		Blocked:               healthBlocked(found.Blocked),
 		Notices:               folderNotices(found.Collision, found.Root, lang),
 		Skipped:               healthSkipped(found.Skipped),
-		FrontmatterUnreadable: healthNoteFindings(found.FrontmatterUnreadable, articleLang),
-		SchemaFaults:          healthEnumFindings(healthNoteFindings(found.SchemaFaults, articleLang), snap, lang, contract),
+		FrontmatterUnreadable: healthNoteFindings(found.FrontmatterUnreadable, snap, lang, contract, articleLang),
+		SchemaFaults:          healthNoteFindings(found.SchemaFaults, snap, lang, contract, articleLang),
 		NavigationFaults:      healthNavigationFaults(found.NavigationFaults, articleLang),
 		UnmappedConcepts:      noteRefs(found.UnmappedConcepts, articleLang),
 		EmptyBranches:         healthEmptyBranches(found.EmptyBranches, articleLang),
@@ -80,19 +81,24 @@ func healthEmptyBranches(found []snapshot.HealthEmptyBranch, articleLang pages.A
 }
 
 // healthNoteFindings carries the gathered notes the schema had something to say
-// about across to the page. The rows carry no words of their own: each note's
-// own page says which field and why, and one file described twice in two places
-// is how two accounts of it start to disagree. What they do carry is how many
-// things were said about the note and how heavy the heaviest was — a number and
-// a weight the note's own page never states, and the only way the table can
-// tell one note that drew a single complaint from one that drew nine.
-func healthNoteFindings(found []snapshot.HealthNoteFindings, articleLang pages.ArticleLanguageFor) []pages.HealthNoteFindings {
+// about across to the page, each with what was said, in the sentences the note's
+// own page says it in, so one fault is not described twice in two ways.
+func healthNoteFindings(found []snapshot.HealthNoteFindings, snap *snapshot.Generation, lang wording.Lang, contract *schema.Contract, articleLang pages.ArticleLanguageFor) []pages.HealthNoteFindings {
 	out := make([]pages.HealthNoteFindings, 0, len(found))
 	for _, row := range found {
+		reading, _ := snap.Note(row.Note.RelPath)
+		var says [][]wording.SchemaPart
+		if reading.FrontmatterUnclosed {
+			says = append(says, []wording.SchemaPart{{Text: wording.HealthFrontmatterUnclosed.In(lang)}})
+		}
+		for _, notice := range schemaNotices(snap.SchemaFindings(row.Note.RelPath), &reading, lang, contract) {
+			says = append(says, slices.Concat(notice.Says, wording.AllowedEnumValues(lang, notice.Field, notice.Known)))
+		}
 		out = append(out, pages.HealthNoteFindings{
 			Note:     noteRef(row.Note, articleLang),
 			Severity: row.Severity,
 			Count:    row.Count,
+			Says:     says,
 		})
 	}
 	return out
@@ -230,24 +236,4 @@ func healthNavigationFaults(found []nav.CoreFault, articleLang pages.ArticleLang
 		out[i] = nav.CoreFault{Note: noteRef(fault.Note, articleLang), Reason: fault.Reason}
 	}
 	return out
-}
-
-// healthEnumFindings adds the same field vocabulary the reading page names.
-// Other diagnostics stay on the note; only enum repair needs the whole list.
-func healthEnumFindings(rows []pages.HealthNoteFindings, snap *snapshot.Generation, lang wording.Lang, contract *schema.Contract) []pages.HealthNoteFindings {
-	for i := range rows {
-		findings := snap.SchemaFindings(rows[i].Note.RelPath)
-		for j := range findings {
-			finding := &findings[j]
-			if finding.RuleID != "schema.enum" {
-				continue
-			}
-			field := deref(finding.Field)
-			parts := wording.AllowedEnumValues(lang, field, enumValues(contract, field))
-			if len(parts) > 0 {
-				rows[i].EnumNotices = append(rows[i].EnumNotices, parts)
-			}
-		}
-	}
-	return rows
 }

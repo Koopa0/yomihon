@@ -10,6 +10,7 @@ import (
 	"github.com/koopa0/yomihon/internal/shell"
 	"github.com/koopa0/yomihon/internal/snapshot"
 	"github.com/koopa0/yomihon/internal/vault"
+	"github.com/koopa0/yomihon/internal/wording"
 )
 
 const healthLanguageRel = "Writing/lessons/japanese/L01.md"
@@ -73,8 +74,8 @@ func TestHealthCarriesDeclaredArticleLanguage(t *testing.T) {
 			name: "healthNoteFindings",
 			got: func(t *testing.T) string {
 				t.Helper()
-				gathered := shell.GatherFindings(healthLanguageSchemaSnapshot(t))
-				faults := healthNoteFindings(gathered.SchemaFaults, articleLang)
+				snap := healthLanguageSchemaSnapshot(t)
+				faults := healthNoteFindings(shell.GatherFindings(snap).SchemaFaults, snap, wording.En, nil, articleLang)
 				if len(faults) != 1 {
 					t.Fatalf("healthNoteFindings() faults = %d, want 1", len(faults))
 				}

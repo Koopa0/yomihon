@@ -6,6 +6,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/net/html"
+
+	"github.com/koopa0/yomihon/internal/wording"
 )
 
 // writeOneNote lays down a single note and serves the folder holding it.
@@ -64,6 +68,45 @@ func TestHealthIsNotCleanWhileTheSchemaHasSomethingToSay(t *testing.T) {
 				t.Error("the page lists a finding and says the folder has nothing to answer for, in the same breath")
 			}
 		})
+	}
+}
+
+// Each row says what is wrong with its note, whichever rule said it, so nobody
+// has to open the note to learn which field to change.
+func TestHealthSaysWhatIsWrongWithEachNotesFrontmatter(t *testing.T) {
+	t.Parallel()
+
+	root := writeNotes(t, map[string]string{
+		"Concepts/golang/Keys.md":  "---\ntype: concept\ncreated: 2026-06-01\nbased_on: \"[[x]]\"\ntitle: T\nfoo: 1\n---\nbody\n",
+		"Concepts/golang/Type.md":  "---\ntype: recipe\ncreated: 2026-06-01\n---\nbody\n",
+		"Concepts/golang/Open.md":  "---\ntype: concept\nbody\n",
+		"Concepts/golang/Twice.md": "---\ntype: concept\ntype: note\n---\nbody\n",
+	})
+	srv := newServerWithContract(t, root, loadHomeContract(t))
+	page := enumGuidancePage(t, srv.Client(), srv.URL+"/health", wording.En)
+	finding := func(rel string) string {
+		var says []string
+		for _, row := range enumElements(page, func(n *html.Node) bool { return n.Data == "tr" }) {
+			if len(enumElements(row, func(n *html.Node) bool { return enumAttribute(n, "href") == "/notes/"+rel })) == 0 {
+				continue
+			}
+			for _, detail := range enumElements(row, func(n *html.Node) bool { return enumHasClass(n, "y-findings__detail") }) {
+				says = append(says, enumText(detail))
+			}
+		}
+		return strings.Join(says, "\n")
+	}
+	for rel, wants := range map[string][]string{
+		"Concepts/golang/Keys.md":  {"title is not a field", "foo is not a field"},
+		"Concepts/golang/Type.md":  {"type is written as recipe", "Allowed type values"},
+		"Concepts/golang/Open.md":  {wording.HealthFrontmatterUnclosed.In(wording.En)},
+		"Concepts/golang/Twice.md": {`mapping key "type" already defined`},
+	} {
+		for _, want := range wants {
+			if got := finding(rel); !strings.Contains(got, want) {
+				t.Errorf("the row of %s says %q, want it to say %q", rel, got, want)
+			}
+		}
 	}
 }
 
