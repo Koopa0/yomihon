@@ -2,8 +2,6 @@ package lexical
 
 import (
 	"slices"
-
-	"github.com/koopa0/yomihon/internal/render"
 )
 
 // spelling is a block written with its readings, either in the place of the
