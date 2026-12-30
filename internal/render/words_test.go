@@ -115,6 +115,8 @@ func TestTextContentIsTheWordsASelectionHolds(t *testing.T) {
 		`<table><tr><td>a</td><td>b</td></tr></table>`:                    "   a  b   ",
 		`<ruby>漢<rp>(</rp><rt>かん</rt>字<rtc>じ</rtc></ruby>の<!-- c -->話`:    "漢字の話",
 		`<p>a</p><script>"<p>b</p>"</script><style>c</style>`:             " a ",
+		`<a>b<span class="y-offscreen">（c）</span></a>。`:                   "b。",
+		`a<sup><a class="footnote-ref">1</a></sup>。`:                      "a。",
 		`<template>x<template>y</template>z</template><p>w</p><rt>r</rt>`: " w ",
 	} {
 		if got := render.TextContent(in); got != want {

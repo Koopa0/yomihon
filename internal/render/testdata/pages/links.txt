@@ -87,7 +87,7 @@ fault: link-section-missing "Loose" section words: no heading in "Notes/Loose.md
 <figure class="mat mat--page"><img src="/raw/Notes/photo.png" alt="c Other d  e"><figcaption aria-hidden="true">c Other d  e</figcaption></figure>
 <ul>
 <li>
-<div class="y-code"><div class="y-code__head"><span class="y-code__lang" data-text="onclick=x (There is no note called &#34;onclick=x&#34; yet)"></span><div class="y-codecopy-slot"></div></div><pre class="chroma"><code><span class="line"><span class="cl">code
+<div class="y-code"><div class="y-code__head"><span class="y-code__lang" data-text="onclick=x"></span><div class="y-codecopy-slot"></div></div><pre class="chroma"><code><span class="line"><span class="cl">code
 </span></span></code></pre></div></li>
 </ul>
 fault: wikilink-broken "onclick=x": wikilink "onclick=x" does not resolve to any note or file

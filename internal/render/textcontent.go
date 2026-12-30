@@ -16,6 +16,8 @@ import (
 // A script, a style and a template are not words. Neither is a ruby reading or
 // the bracket around it: the page does not let a reading be selected, so what a
 // reader selects across a ruby is its base text, with the reading shown or not.
+// Nor is what the page adds to the author's words, which differs with the
+// language of the page and with the notes around this one.
 func TextContent(fragment string) string {
 	var words wordReader
 	tokens := html.NewTokenizer(strings.NewReader(fragment))
@@ -59,7 +61,7 @@ func (r *wordReader) opens(token *html.Token, hasContents bool) {
 		if token.Data == r.skipping && hasContents {
 			r.depth++
 		}
-	case hidesItsWords[token.Data] && hasContents:
+	case hasContents && (hidesItsWords[token.Data] || ofTheInterface[attribute(token, "class")]):
 		r.skipping, r.depth = token.Data, 1
 	case endsALine[token.Data]:
 		r.text.WriteByte(' ')
