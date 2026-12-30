@@ -62,8 +62,8 @@ templ Compare(v CompareView, c layouts.Chrome) {
 					@readingsSwitch(c.Ruby == "on", lang)
 				}
 			</nav>
-			<h1 class="y-offscreen" lang={ lang.Tag() }>{ fmt.Sprintf(wording.CompareTitleFmt.In(lang), v.A.Title, v.B.Title) }</h1>
 			<main id="_y-main" tabindex="-1" class="y-compare" { compareReadAloudAttrs(&v, lang)... } data-preview-endpoint="/preview/">
+				<h1 class="y-offscreen" lang={ lang.Tag() }>{ fmt.Sprintf(wording.CompareTitleFmt.In(lang), v.A.Title, v.B.Title) }</h1>
 				@compareColumn(v.A, CompareAnchorA, lang)
 				@compareColumn(v.B, CompareAnchorB, lang)
 			</main>
@@ -90,7 +90,7 @@ templ compareColumn(v NoteView, anchor string, lang wording.Lang) {
 	{{ nested := v }}
 	{{ nested.NestedTitle = true }}
 	{{ nested.BodyHTML = render.NestHeadings(v.BodyHTML) }}
-	<section id={ anchor } class="y-compare__column" data-note-column>
+	<section id={ anchor } class="y-compare__column" aria-label={ v.Title } data-note-column>
 		<div class="y-compare__head" lang={ lang.Tag() }>
 			<a class="y-compare__alone" href={ templ.URL(notesHref(v.RelPath)) }>{ wording.CompareOpenAlone.In(lang) }</a>
 		</div>
