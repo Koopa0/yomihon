@@ -14,7 +14,7 @@ this document.
 
 | Data | Where it lives | How long | Who can reach it |
 |---|---|---|---|
-| Vault files — body, frontmatter, path, attachments, contract-private content | The vault, which stays the truth; yomihon never edits, renames or deletes one, and writes in the vault only the reader's own marks (next rows) | Vault and sync policy own it | The same OS account, and any client that can open the loopback port |
+| Vault files — body, frontmatter, path, attachments, content the rules withhold | The vault, which stays the truth; yomihon never edits, renames or deletes one, and writes in the vault only the reader's own marks (next rows) | Vault and sync policy own it | The same OS account, and any client that can open the loopback port |
 | `System/schemas/vault-schema.toml`, the machine authority | The vault; `internal/schema` is its only reader | Vault policy | As above |
 | Parsed notes, rendered HTML, diagnostics, graph, search index | Process memory, rebuilt from the vault | Until the snapshot is replaced or the process exits | The process and the request being served |
 | HTTP method, path, query, headers, request bodies; CLI flags and arguments | Request and output buffers | The request or action | The local caller |
@@ -133,7 +133,7 @@ jq -c -n -R '[inputs | fromjson? | select(type == "object" and .v == 1)]
   included beyond the words of a heading or
   drill card and the title. The vault is scanned whole, withheld
   ground included, as every command scans it; an item whose path is under the
-  contract's `never_egress_dirs` is left out before anything about it is
+  rules file's `never_egress_dirs` is left out before anything about it is
   resolved into the output, and so is a location whose heading or note title,
   or a thought whose title or `based_on`, names withheld ground. Words name
   withheld ground when they link there in any link syntax — a wikilink, an
@@ -156,7 +156,7 @@ jq -c -n -R '[inputs | fromjson? | select(type == "object" and .v == 1)]
   location is listed, stderr says only whether a marks file exists for the
   folder. A note or a folder that could not be read and that the rules let be
   said is named on stderr. There is no separate sensitivity level for marks:
-  the contract's privacy declaration is the whole of the filter; a rules file
+  the rules file's privacy declaration is the whole of the filter; a rules file
   without one makes the command refuse, and a folder with no rules file
   withholds nothing. What it writes is handled by the program that
   called it, usually an agent, and from there it can leave this machine
@@ -239,7 +239,7 @@ jq -c -n -R '[inputs | fromjson? | select(type == "object" and .v == 1)]
   a log. A failed query records its byte count and filter keys.
 - **A local reader may see any vault file, private paths included**, because
   local reading is the product. Agent output is filtered instead: the
-  contract's `[privacy]` never-egress directories are scanned so links resolve,
+  rules file's `[privacy]` never-egress directories are scanned so links resolve,
   and never described. An `exists` report on a name, including a vault path or
   path suffix, may carry a bare `withheld` flag, naming no path, field, or
   value.
