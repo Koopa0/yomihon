@@ -287,8 +287,11 @@ func (r *corpusReader) endBlock() {
 		if last := len(r.readings) - 1; last >= 0 {
 			r.readings[last].End = min(r.readings[last].End, len(r.text))
 		}
-		r.block.Start, r.block.End = r.open, len(r.text)
-		r.blocks = append(r.blocks, r.block)
+		// A fence that holds nothing but spaces leaves no words.
+		if len(r.text) > r.open {
+			r.block.Start, r.block.End = r.open, len(r.text)
+			r.blocks = append(r.blocks, r.block)
+		}
 		r.open = -1
 	}
 	r.block, r.ruby, r.broken = Block{}, "", false

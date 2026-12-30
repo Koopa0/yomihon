@@ -49,7 +49,7 @@ func TestTheCorpusIsWhatThePageShows(t *testing.T) {
 // What an excerpt and a landing have to know about those words.
 func TestTheCorpusSaysHowThePageShowsItsWords(t *testing.T) {
 	t.Parallel()
-	got := render.ReadCorpus("## A [[Path/To#Sec|b]] {sequence=none}\n\n~~cut~~ to[^1] ![[pic.png|300]]\n\n```\nx\n```\n\n<ruby>字<rt>じ</rt></ruby>\n\n[^1]: n\n")
+	got := render.ReadCorpus("## A [[Path/To#Sec|b]] {sequence=none}\n\n~~cut~~ to[^1] ![[pic.png|300]]\n\n```\nx\n```\n\n```\n  \n```\n\n<ruby>字<rt>じ</rt></ruby>\n\n[^1]: n\n")
 	want := render.Corpus{
 		Text: "A b\ncut to\nx\n字\nn",
 		Blocks: []render.Block{
