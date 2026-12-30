@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/koopa0/yomihon/internal/wording"
 )
@@ -91,6 +93,21 @@ func TestANoteWithNothingToReadSaysSo(t *testing.T) {
 		}
 		lacks(t, "the page", body, "hidden draft", "Never closed")
 	}
+}
+
+// The words read last are better than none, and the reader is told that is what
+// they are.
+func TestANoteThatShutAfterItWasReadIsShownAsItLastWas(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		root := writeNotes(t, map[string]string{"n.md": "The words as first read.\n"})
+		from := sources(t, root, nil)
+		store := scan(t, from.Source, nil)
+		from.Snapshot = store.Current
+		lock(t, root, "n.md")
+		go store.Run(t.Context())
+		time.Sleep(time.Minute)
+		holds(t, "the page", page(t, handlerOf(from), "/notes/n.md", inEnglish), "The words as first read.", "data-note-stale")
+	})
 }
 
 func TestAFileTheReaderCannotOpenIsSaidOnEveryPageThatMeetsIt(t *testing.T) {

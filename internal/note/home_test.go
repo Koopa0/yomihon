@@ -3,6 +3,7 @@ package note_test
 import (
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"html"
 	"os"
 	"path/filepath"
@@ -41,6 +42,20 @@ func TestTheDeskOfAPlainFolderOffersWhatTheFolderHolds(t *testing.T) {
 	empty := page(t, open(t, t.TempDir(), nil), "/")
 	holds(t, "the desk of an empty folder", empty, `data-home-block="folders"`)
 	lacks(t, "the desk of an empty folder", empty, `data-home-block="courses"`, `data-home-block="indexes"`, "vault-schema.toml", "data-desk-item")
+}
+
+func TestTheDeskOffersWhatChangedLast(t *testing.T) {
+	root := t.TempDir()
+	for day := 1; day <= 6; day++ {
+		name := fmt.Sprintf("n%d.md", day)
+		write(t, root, name, "words\n")
+		if err := os.Chtimes(filepath.Join(root, name), time.Time{}, time.Date(2026, 3, day, 0, 0, 0, 0, time.UTC)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	recent := deskBlock(t, page(t, open(t, root, nil), "/"), "recent")
+	holds(t, "what changed last", recent, `href="/notes/n6.md"`, `href="/notes/n2.md"`)
+	lacks(t, "what changed last", recent, `href="/notes/n1.md"`)
 }
 
 func TestTheDeskShortensTheReadersHomeFolder(t *testing.T) {

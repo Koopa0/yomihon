@@ -108,6 +108,8 @@ func TestTheMarksPageListsQuestionsAndDraftedThoughts(t *testing.T) {
 	body := page(t, h, "/marks", inEnglish)
 	holds(t, "the marks page", body, ">2026-03-03<", `<a href="/notes/Notes/Source.md#cancel">Source › Cancel</a>`, `<a href="/notes/Notes/Other.md">Other</a>`)
 	lacks(t, "the marks page", body, "2026-12-31", "[[", "Settled")
+	rail, _ := sidebarOf(t, body)
+	holds(t, "the way to the marks", between(t, rail, `href="/marks"`, "</a>"), ">6<")
 }
 
 // A mark outlives the place it was made on, and only the reader removes it.
@@ -137,6 +139,9 @@ func TestAMarkWhoseNoteOrSectionIsGoneIsKeptUntilTheReaderRemovesIt(t *testing.T
 				if got := strings.Contains(body, `href="/notes/Lost%20%3Cnote%3E.md"`); got == noteGone {
 					t.Errorf("GET %s links the note = %v, and the note is gone = %v", target, got, noteGone)
 				}
+			}
+			if !noteGone {
+				holds(t, "the note", page(t, lists, "/notes/Lost%20%3Cnote%3E.md"), `data-mnote="`+made.ID+`"`)
 			}
 			holds(t, "/marks", page(t, lists, "/marks", inEnglish), `data-mark-act="delete">Delete<`)
 			if held, err := kept.Questions(); err != nil || len(held) != 1 || held[0].Path != rel || held[0].Anchor != "chapter" {

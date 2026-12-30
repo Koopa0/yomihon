@@ -14,13 +14,15 @@ import (
 
 const withholdsPrivate = "[privacy]\nnever_egress_dirs = [\"Private\"]\n\n[rules]\n"
 
-// copying is a folder with one note anyone may copy from, one the owner keeps
-// back, and marks in both. The rules file is the folder's own.
+// copying is a folder with a note anyone may copy from, a note and a drafted
+// thought the owner keeps back, and marks in both notes. The rules file is the
+// folder's own.
 func copying(t *testing.T, privacy string) (h http.Handler, root string, ids map[string]string) {
 	t.Helper()
 	root = writeNotes(t, map[string]string{
 		"Worker.md":        "---\ntype: lesson\ntitle: Worker\n---\nIntro.\n\n## Loop\n\nRead *this* first.\n\n```go\nfor {\n\twork()\n}\n```\n",
 		"Private/Diary.md": "---\ntype: lesson\n---\n## Today\n\nA private sentence.\n",
+		"Private/Draft.md": "---\ntype: thought\ndraft: true\ntitle: A private draft\nbased_on: \"[[Diary]]\"\n---\nIts words.\n",
 	})
 	setRules(t, root, privacy)
 	h, _ = keepingMarks(t, sources(t, root, loadContract(t, filepath.Join(root, filepath.FromSlash(schema.ContractRelPath)))), t.TempDir())
@@ -118,6 +120,7 @@ func TestAWithheldNoteIsNeverCopied(t *testing.T) {
 			copied := serve(t, h, "/marks/copy").Body.String()
 			lacks(t, "the copied list", copied, "private", "Diary")
 			list := page(t, h, "/marks")
+			holds(t, "the list", list, "A private draft")
 			row := func(name string) string {
 				_, row, _ := strings.Cut(list, `data-mark-row="`+ids[name]+`"`)
 				row, _, _ = strings.Cut(row, "data-mark-row=")

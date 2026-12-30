@@ -16,8 +16,8 @@ const lessonAt = "Writing/lessons/japanese/Lesson.md"
 func lessonFiles(rel, noteType string) map[string]string {
 	return map[string]string{
 		rel: "---\ntype: " + noteType + "\nslug: jp-l01\n---\n# L01\n\n| A | B |\n|---|---|\n| x | y |\n\n" +
-			"After the table.\n\n<!-- read-aloud: ja -->\n<ruby>今日<rt>きょう</rt></ruby>は晴れ。\n\nThe particle [[は]].\n",
-		"Concepts/japanese/は.md": "---\ntype: concept\n---\n# は\n\nMarks the topic.\n",
+			"After the table.[^1]\n\n[^1]: The lesson's own.\n\n<!-- read-aloud: ja -->\n<ruby>今日<rt>きょう</rt></ruby>は晴れ。\n\nThe particle [[は]].\n",
+		"Concepts/japanese/は.md": "---\ntype: concept\n---\n# は\n\nMarks the topic.[^1]\n\n[^1]: A concept's footnote.\n",
 		"System/slots/l01.yaml": "lesson: L01\nslug: jp-l01\ntitle: t\npatterns:\n" +
 			"  - id: p1\n    template: \"{A}は {B}です\"\n    gloss_zh: \"A is B\"\n    slots:\n" +
 			"      A: {label_zh: \"主題\", color: topic, fills: [{jp: わたし, reading: わたし, zh: 我}]}\n" +
@@ -57,6 +57,9 @@ func TestOnlyALessonIsGivenItsDrillItsSheetsAndItsVoice(t *testing.T) {
 				return
 			}
 			holds(t, "the lesson", body, append(lessonParts, "Marks the topic.")...)
+			if got := strings.Count(body, `id="fn:1"`); got != 1 {
+				t.Errorf("%d footnotes stand at the address of the lesson's own, want one", got)
+			}
 			table, drill, after := strings.Index(body, "</table>"), strings.Index(body, "y-slotmachine"), strings.Index(body, "After the table.")
 			if table > drill || drill > after {
 				t.Errorf("the drill stands at %d, want it after the table at %d and before the text at %d", drill, table, after)
