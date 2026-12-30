@@ -64,12 +64,12 @@ var (
 	)
 	CoursesAndMapsUnavailable = both("課程與索引目前無法使用。", "Courses and indexes are unavailable.")
 	ArtifactsUnavailable      = both("筆記清單目前無法使用。", "Note listings are unavailable.")
-	JournalUnavailable        = both("日記目前無法使用。", "Journal is unavailable.")
+	JournalUnavailable        = both("日記目前無法使用。", "The journal is unavailable.")
 )
 
 // CourseOnwardOf names the step onward from this note inside a course, which the
 // foot of the article offers.
-var CourseOnwardOf = both("%s 從此步往下", "%s onward from this step")
+var CourseOnwardOf = both("%s 從這裡往下", "%s onward from here")
 
 // FolderAdjacency is the other order the foot can walk: the files either side
 // of this one inside its own folder.

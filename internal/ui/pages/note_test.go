@@ -76,7 +76,7 @@ func TestSchemaNoticesStandInReadingColumn(t *testing.T) {
 		Title:   "Probe",
 		RelPath: "Writing/lessons/japanese/L01.md",
 		SchemaNotices: []SchemaNotice{
-			{Says: []wording.SchemaPart{{Text: "mystery_key", Code: true}, {Text: " 不是 schema 認得的欄位。"}}},
+			{Says: []wording.SchemaPart{{Text: "mystery_key", Code: true}, {Text: " 不是規則檔認得的欄位。"}}},
 		},
 	}
 	var buf bytes.Buffer

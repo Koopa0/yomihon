@@ -55,9 +55,9 @@ func TestFileInfoRawLinkMatchesDelivery(t *testing.T) {
 				if resp.StatusCode != http.StatusOK {
 					t.Fatalf("GET /notes/%s status = %d", file.name, resp.StatusCode)
 				}
-				label := "開啟原始位元組"
+				label := "開啟原始檔"
 				if lang == "en" {
-					label = "Open the raw bytes"
+					label = "Open the raw file"
 				}
 				if file.attachment {
 					label = "下載檔案"

@@ -80,7 +80,7 @@ const MUTATIONS = {
   // it leaves a sentence that still looks like an explanation.
   'strip-split-section': {
     target: 'fragment-split-painted',
-    apply: rewritePath(NOTE_PAGE, '、章節 <code>補足</code>', '', 1, 'fragment-split section'),
+    apply: rewritePath(NOTE_PAGE, '、小節 <code>補足</code>', '', 1, 'fragment-split section'),
   },
 };
 
@@ -193,7 +193,7 @@ try {
       fail('fragment-split-painted', `the reading omits ${JSON.stringify(half)}: ${JSON.stringify(shown.text)}`);
     }
   }
-  if (!shown.text.includes('筆記目標') || !shown.text.includes('章節')) {
+  if (!shown.text.includes('筆記目標') || !shown.text.includes('小節')) {
     fail('fragment-split-painted', `the reading does not name which half is which: ${JSON.stringify(shown.text)}`);
   }
 

@@ -66,7 +66,7 @@ func TestUnwrittenLinkWithSectionFragmentExplainsTheSplit(t *testing.T) {
 		{name: "a plain link", body: "見 [[井號#筆記]]\n"},
 		{name: "an embed", body: "![[井號#筆記]]\n"},
 	}
-	const reason = "還沒有「井號」這篇筆記；「#」之後的「筆記」被讀成章節名稱"
+	const reason = "還沒有「井號」這篇筆記；「#」之後的「筆記」被讀成小節名稱"
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -106,7 +106,7 @@ func TestUnwrittenLinkWithoutSectionFragmentKeepsThePlainExplanation(t *testing.
 			if !strings.Contains(got.HTML, `title="還沒有「井號」這篇筆記"`) {
 				t.Errorf("HTML(%q) lost the plain unwritten explanation:\n%s", tt.body, got.HTML)
 			}
-			if strings.Contains(got.HTML, "章節名稱") {
+			if strings.Contains(got.HTML, "小節名稱") {
 				t.Errorf("HTML(%q) explains a section split no link wrote:\n%s", tt.body, got.HTML)
 			}
 		})

@@ -55,7 +55,7 @@ func TestReadingPageInterfaceBlocksDeclareTheInterfaceLanguage(t *testing.T) {
 				VerifiedAt:   "2026-07-10",
 				SchemaNotices: []SchemaNotice{{Says: []wording.SchemaPart{
 					{Text: "mystery_key", Code: true},
-					{Text: " is not a field the schema knows."},
+					{Text: " is not a field the rules file knows."},
 				}}},
 				Prev:        nav.NoteRef{Name: "L00 はじめに", RelPath: "Writing/lessons/japanese/L00.md", Language: "ja"},
 				Next:        nav.NoteRef{Name: "L02", RelPath: "Writing/lessons/japanese/L02.md"},
@@ -126,7 +126,7 @@ func TestBrowserCopyUsesTraditionalChinese(t *testing.T) {
 			render: func(buf *bytes.Buffer) error {
 				return fileInfo(FileView{Title: "blob", Size: 2, ContentType: "application/octet-stream"}, wording.ZhHant).Render(t.Context(), buf)
 			},
-			want:      []string{"沒有這種檔案的閱讀器", "2 位元組", "開啟原始位元組"},
+			want:      []string{"沒有這種檔案的閱讀器", "2 位元組", "開啟原始檔"},
 			forbidden: []string{"no reader here", "2 bytes", "Open raw bytes"},
 		},
 		{

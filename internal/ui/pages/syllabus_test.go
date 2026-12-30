@@ -957,7 +957,7 @@ func TestACourseActionSpacesItsArrowFromItsWords(t *testing.T) {
 			name: "syllabus",
 			page: func(lang wording.Lang) templ.Component { return Syllabus(walked, layouts.Chrome{Lang: lang}) },
 			want: map[wording.Lang][]string{
-				wording.ZhHant: {"整篇筆記 ", "聆聽 "},
+				wording.ZhHant: {"整篇筆記 ", "朗讀 "},
 				wording.En:     {"The whole note ", "Listen "},
 			},
 		},

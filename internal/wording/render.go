@@ -12,7 +12,7 @@ var UnwrittenTargetFmt = both("還沒有「%s」這篇筆記", "There is no note
 // UnwrittenHeadingFmt is added when the author also wrote a fragment. A file
 // whose own name carries the mark can never be linked whole, and without this
 // the reader is told a shorter name than the one they typed failed.
-var UnwrittenHeadingFmt = both("；「#」之後的「%s」被讀成章節名稱", "; what follows \"#\" was read as the section %q")
+var UnwrittenHeadingFmt = both("；「#」之後的「%s」被讀成小節名稱", "; what follows \"#\" was read as the section %q")
 
 // What a link that placed its note but not its fragment says.
 var (
@@ -28,7 +28,7 @@ var EmbedUnreadable = both("這篇筆記存在，但這次讀取時拿不到它�
 // have been. Its placeholder takes a link to the file's own page, so the
 // sentence names what was asked for and is also the way to it, and it is
 // bracketed because these are the page's words rather than the note's.
-var EmbedMediaFmt = both("［內嵌檔案：%s —— 還沒辦法直接顯示在頁面裡］", "[Embedded media: %s — inline display not yet supported]")
+var EmbedMediaFmt = both("［嵌入檔案：%s —— 還沒辦法直接顯示在頁面裡］", "[Embedded file: %s — it cannot be shown in the page yet]")
 
 // ExcerptWithheldFmt is said where an excerpt would have stood when the note
 // has no such place in it: the address as the author's own link spells it,
@@ -36,7 +36,7 @@ var EmbedMediaFmt = both("［內嵌檔案：%s —— 還沒辦法直接顯示�
 // place and the whole note is a wider answer than the one they wrote. The
 // English is the sentence Obsidian shows for the same fault, so a reader who
 // wrote the note there meets the same words here.
-var ExcerptWithheldFmt = both("找不到「%s」：〈%s〉裡沒有這個位址。", "Unable to find \"%s\" in %s.")
+var ExcerptWithheldFmt = both("找不到「%s」：〈%s〉裡沒有這個小節或區塊。", "Unable to find \"%s\" in %s.")
 
 // EmbedSourceFrom opens an excerpt's provenance line; the source note's name
 // follows it as a link. An excerpt is another note's words, and the one thing
@@ -100,7 +100,7 @@ var TitleOnlyTargetFmt = both(
 // one who knows which they meant.
 var TitleOnlySeveralFmt = both(
 	"「%s」是 %d 篇筆記共同的 title，而 title 不是連結找得到的名字；旁邊的筆記狀況列出了是哪幾篇",
-	"%q is the title of %d notes, and a title is not a name a link finds; the note's conditions beside the article name them")
+	"%q is the title of %d notes, and a title is not a name a link finds; the note's findings beside the text name them")
 
 // AmbiguousTargetFmt is said where a name places more than one file. It is not
 // the sentence a title-only citation gets: that name reaches a note under a
@@ -112,8 +112,8 @@ var TitleOnlySeveralFmt = both(
 // The files are named because there is no guessing between them, and a reader
 // deciding which they meant needs to see what the choices are.
 var AmbiguousTargetFmt = both(
-	"「%s」指向不只一個檔案：%s。yomihon 不替你猜是哪一個",
-	"%q points at more than one file: %s. yomihon does not guess which")
+	"「%s」指向不只一個檔案：%s",
+	"%q points at more than one file: %s")
 
 // EmbedRepeatedHeadingFmt is said above an excerpt whose fragment named a
 // section the source note carries more than once. It states the count and the

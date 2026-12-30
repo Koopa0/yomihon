@@ -17,7 +17,7 @@ var (
 	// MarksHighlight and MarksAskAbout are the toolbar's two verbs; the key is
 	// drawn beside them.
 	MarksHighlight = both("劃線", "Highlight")
-	MarksAskAbout  = both("標為疑問", "Mark as a question")
+	MarksAskAbout  = both("標為疑問", "Mark as question")
 	// MarksCopy is the toolbar's third verb. The control is drawn only where it
 	// works.
 	MarksCopy = both("複製（含出處）", "Copy with source")

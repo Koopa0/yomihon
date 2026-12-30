@@ -90,7 +90,7 @@ func TestAnAmbiguousEmbedExplainsItselfLikeAnAmbiguousLink(t *testing.T) {
 	if end := strings.Index(span, "</span></span>"); end >= 0 {
 		span = span[:end]
 	}
-	if !strings.Contains(span, "does not guess") {
+	if !strings.Contains(span, "points at more than one file") {
 		t.Errorf("the ambiguous embed carries a bare list rather than a sentence; span = %q", span)
 	}
 	if !strings.Contains(span, "y-offscreen") {

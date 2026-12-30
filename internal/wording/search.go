@@ -34,7 +34,7 @@ var (
 	StepBackLabel          = both("改用較短的詞：", "Try a shorter query: ")
 	StepBackOpen           = both("「", "\"")
 	StepBackClose          = both("」", "\"")
-	StepBackCountFmt       = both("（%d 筆）", " (%d)")
+	StepBackCountFmt       = both("（%d 篇）", " (%d)")
 	FolderSuggestionsLabel = both("folder 篩選器要填從書庫根目錄起算的路徑。你是指：", "folder: takes a path from the vault root. Did you mean: ")
 )
 
@@ -66,7 +66,7 @@ func LiteralOperatorSentence(lang Lang, terms []string) string {
 // index behind it cannot answer. The two refusals name what is wrong with the
 // query rather than restating that it failed.
 var (
-	SearchUnavailable   = both("搜尋目前暫時無法使用。", "Search is unavailable right now.")
+	SearchUnavailable   = both("搜尋目前無法使用。", "Search is unavailable right now.")
 	QueryTooLong        = both("搜尋字串過長", "The query is too long")
 	QueryHasControlByte = both("搜尋字串含有控制字元", "The query contains a control character")
 )
@@ -133,8 +133,8 @@ var (
 // in by the server that answered it, so the sentence is whole in the language
 // it is written in.
 var LiveSearchStaleFmt = both(
-	"下方結果回答的是先前的查詢「%s」。",
-	"The results below answer the earlier query \"%s\".")
+	"下方是前一次搜尋「%s」的結果。",
+	"The results below are for the earlier search \"%s\".")
 
 // The words the kind row shows for a note type that the rules give a role. Any
 // other type is the vault's own word and is shown as written.
@@ -151,7 +151,7 @@ var (
 // narrowed to, and how it goes on.
 var (
 	SearchSortRelevance = both("依相關", "By relevance")
-	SearchSortRecent    = both("依最近變更", "By last change")
+	SearchSortRecent    = both("依最近變更", "By latest change")
 	SearchSortLabel     = both("排序", "Order")
 	SearchKindLabel     = both("種類", "Kind")
 	SearchLocationLabel = both("位置", "Location")

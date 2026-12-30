@@ -553,7 +553,7 @@ func TestTheArrowWalksTheCourseThatTeachesTheNote(t *testing.T) {
 		nextCourseRole = `<span class="y-steps__role">下一單元</span>`
 	)
 	for _, want := range []string{
-		`aria-label="Go course 從此步往下"`,
+		`aria-label="Go course 從這裡往下"`,
 		// The foot names the course with a link to its contents, which marks
 		// the lesson the reader is on; the landmark's own name is the step
 		// onward, so the printed words are the title alone.
@@ -599,7 +599,7 @@ func TestTheArrowWalksTheCourseThatTeachesTheNote(t *testing.T) {
 		prevCourseRole,
 		nextCourseRole,
 		`<p class="y-steps__source">`,
-		`aria-label="Go course 從此步往下"`,
+		`aria-label="Go course 從這裡往下"`,
 	} {
 		if strings.Contains(foot, forbidden) {
 			t.Errorf("a folder foot borrows the course's chrome %q; foot = %q", forbidden, foot)

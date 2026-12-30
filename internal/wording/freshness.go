@@ -2,7 +2,7 @@ package wording
 
 // FreshnessNewVersion is what the reading page says once the file has moved on
 // from the words below it and reloading would show the newer ones.
-var FreshnessNewVersion = both("此筆記已有新版本。", "This note has a newer version.")
+var FreshnessNewVersion = both("這篇筆記已有新版本。", "This note has a newer version.")
 
 // FreshnessReload names the control beside that sentence. It is a verb: what
 // the sentence reports and what the control does are two different things, and
@@ -14,9 +14,9 @@ var FreshnessReload = both("重新載入", "Reload")
 // server's, and a second copy inside a JavaScript file would be a second place
 // to translate them.
 var (
-	FreshnessPreparing = both("此筆記已有新版本，頁面資料準備中…", "This note has a newer version; the page is catching up…")
+	FreshnessPreparing = both("這篇筆記已有新版本，頁面資料準備中…", "This note has a newer version; the page is catching up…")
 	FreshnessGone      = both(
-		"此筆記已經不在原本的位置了，可能被搬到別處，也可能已刪除。",
+		"這篇筆記已經不在原本的位置了，可能被搬到別處，也可能已刪除。",
 		"This note is no longer where it was. It may have moved, or it may have been deleted.",
 	)
 	FreshnessSearchTitle = both("搜尋這個標題", "Search for this title")

@@ -131,7 +131,7 @@ func TestEmptySearchOffersFullFolderPaths(t *testing.T) {
 	}
 	link := regexp.MustCompile(`<a[^>]*href="(/search\?q=[^"]*)"[^>]*>`)
 	paragraph := regexp.MustCompile(`(?s)<p[^>]*data-folder-suggestion[^>]*>(.*?)</p>`)
-	count := regexp.MustCompile(`(?:（(\d+) 筆）| \((\d+)\))`)
+	count := regexp.MustCompile(`(?:（(\d+) 篇）| \((\d+)\))`)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

@@ -278,7 +278,7 @@ func serve(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("path")
 	e, ok := registry[name]
 	if !ok {
-		http.Error(w, wording.AssetNotFound.In(origin.Language(r)), http.StatusNotFound)
+		http.Error(w, wording.FileNotFound.In(origin.Language(r)), http.StatusNotFound)
 		return
 	}
 	w.Header().Set("Content-Type", e.contentType)

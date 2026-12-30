@@ -706,8 +706,8 @@ func TestNavigationFaultRowIsLinkedUnweighedAndExplained(t *testing.T) {
 		lang         wording.Lang
 		title, guide string
 	}{
-		{wording.ZhHant, "導覽建構失敗", "這些筆記的導覽無法建構，因此未列入導覽。筆記仍可閱讀與搜尋，其他筆記的導覽仍可使用。"},
-		{wording.En, "Navigation could not be built", "Navigation could not be built for these notes, so their navigation entries are omitted. The notes remain readable and searchable; other notes’ navigation remains available."},
+		{wording.ZhHant, "沒能列進導覽的筆記", "這些筆記的結構讀不出來，所以沒有列進導覽。它們仍可閱讀與搜尋，其他筆記不受影響。"},
+		{wording.En, "Notes left out of navigation", "The structure of these notes could not be read, so navigation leaves them out. They can still be read and searched, and other notes are unaffected."},
 	} {
 		lang := chrome.lang
 		var output bytes.Buffer

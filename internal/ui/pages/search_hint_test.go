@@ -19,7 +19,7 @@ func TestEmptySearchOffersStepBacks(t *testing.T) {
 		t.Fatalf("SearchResults(...).Render() error = %v", err)
 	}
 	got := buf.String()
-	for _, want := range []string{"改用較短的詞", `href="/search?q=20+mg"`, "1 筆"} {
+	for _, want := range []string{"改用較短的詞", `href="/search?q=20+mg"`, "1 篇"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("SearchResults() with step-backs missing %q in:\n%s", want, got)
 		}

@@ -39,11 +39,11 @@ func TestTheFootNamesTheOrderItWalks(t *testing.T) {
 			view: NoteView{
 				Prev:        nav.NoteRef{Name: "Setup", RelPath: "Writing/Setup.md"},
 				Next:        nav.NoteRef{Name: "Basics", RelPath: "Writing/Basics.md"},
-				StepsLabel:  "Go course 從此步往下",
+				StepsLabel:  "Go course 從這裡往下",
 				StepsCourse: true,
 			},
 			want: []string{
-				`<nav class="y-steps y-steps--course" aria-label="Go course 從此步往下">`,
+				`<nav class="y-steps y-steps--course" aria-label="Go course 從這裡往下">`,
 				`<span class="y-steps__role">上一單元</span> <span class="y-steps__name"><span class="y-steps__dir" aria-hidden="true">←</span> Setup</span>`,
 				`<span class="y-steps__role">下一單元</span> <span class="y-steps__name">Basics <span class="y-steps__dir" aria-hidden="true">→</span></span>`,
 				`href="/notes/Writing/Setup.md" rel="prev"`,
@@ -58,7 +58,7 @@ func TestTheFootNamesTheOrderItWalks(t *testing.T) {
 			view: NoteView{
 				Prev:        nav.NoteRef{Name: "Queue", RelPath: "Concepts/Queue.md"},
 				Next:        nav.NoteRef{Name: "Worker", RelPath: "Concepts/Worker.md"},
-				StepsLabel:  "Queue kit 從此步往下",
+				StepsLabel:  "Queue kit 從這裡往下",
 				StepsCourse: true,
 			},
 			want: []string{
@@ -87,7 +87,7 @@ func TestTheFootNamesTheOrderItWalks(t *testing.T) {
 			name: "a first lesson has no step back",
 			view: NoteView{
 				Next:        nav.NoteRef{Name: "Basics", RelPath: "Writing/Basics.md"},
-				StepsLabel:  "Go course 從此步往下",
+				StepsLabel:  "Go course 從這裡往下",
 				StepsCourse: true,
 			},
 			want:      []string{`<span class="y-steps__role">下一單元</span>`},
@@ -158,7 +158,7 @@ func TestTheFootChoosesTheOrderItCanKnow(t *testing.T) {
 			wantPrev: "Course/C01.md",
 			// The folder's neighbour is S01; the course's is C03.
 			wantNext:   "Course/C03.md",
-			wantLabel:  "Branch course 從此步往下",
+			wantLabel:  "Branch course 從這裡往下",
 			wantCourse: true,
 			// Both branches hang from it, in the order they were written, each
 			// by its first lesson.
@@ -177,7 +177,7 @@ func TestTheFootChoosesTheOrderItCanKnow(t *testing.T) {
 			name:       "a side branch's first lesson can go back to where it hangs from",
 			current:    "Course/S01.md",
 			wantNext:   "Course/S02.md",
-			wantLabel:  "Branch course 從此步往下",
+			wantLabel:  "Branch course 從這裡往下",
 			wantCourse: true,
 			wantBack:   "Course/C02.md",
 		},
@@ -188,7 +188,7 @@ func TestTheFootChoosesTheOrderItCanKnow(t *testing.T) {
 			// No next: the branch never rejoins the main line's steps. The way on
 			// is its own, to the lesson after the one the branch hangs from.
 			wantNext:   "",
-			wantLabel:  "Branch course 從此步往下",
+			wantLabel:  "Branch course 從這裡往下",
 			wantCourse: true,
 			wantOnward: "Course/C03.md",
 		},
@@ -198,7 +198,7 @@ func TestTheFootChoosesTheOrderItCanKnow(t *testing.T) {
 			// still the course's.
 			name:       "a branch of one lesson goes back and on and steps nowhere",
 			current:    "Course/X01.md",
-			wantLabel:  "Branch course 從此步往下",
+			wantLabel:  "Branch course 從這裡往下",
 			wantCourse: true,
 			wantBack:   "Course/C02.md",
 			wantOnward: "Course/C03.md",

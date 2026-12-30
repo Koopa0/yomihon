@@ -58,8 +58,8 @@ var (
 		"Once it is mended, restart yomihon.",
 	)
 	ReportIndexLede = both(
-		"寫下的報告。",
-		"Written reports.",
+		"書庫裡的報告，最新的在前。",
+		"The reports in this vault, newest first.",
 	)
 	ReportIndexEmpty = both(
 		"這個書庫裡沒有報告。",

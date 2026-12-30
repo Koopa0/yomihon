@@ -209,10 +209,10 @@ func TestTheFootNamesTheCourseWithALinkToItsContents(t *testing.T) {
 	if want := `<p class="y-steps__source"><a class="y-steps__path" href="/courses/Maps/Course.md?from=Writing%2FC03.md">Course</a></p>`; !strings.Contains(html, want) {
 		t.Errorf("the foot does not name the course with a link to its contents; html = %q", html)
 	}
-	if want := `aria-label="` + foot.Label + `"`; !strings.Contains(html, want) || foot.Label != "Course 從此步往下" {
+	if want := `aria-label="` + foot.Label + `"`; !strings.Contains(html, want) || foot.Label != "Course 從這裡往下" {
 		t.Errorf("the foot's landmark is not named for the step onward (%q); html = %q", foot.Label, html)
 	}
-	if visible := regexp.MustCompile(`<p class="y-steps__source">.*?</p>`).FindString(html); strings.Contains(visible, "從此步往下") {
+	if visible := regexp.MustCompile(`<p class="y-steps__source">.*?</p>`).FindString(html); strings.Contains(visible, "從這裡往下") {
 		t.Errorf("the printed label still says the step onward: %q", visible)
 	}
 	if strings.Contains(html, `aria-label="Course 的順序"`) {

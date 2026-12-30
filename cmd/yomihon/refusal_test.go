@@ -96,14 +96,14 @@ func TestRoutingRefusalsKeepTheReadingShell(t *testing.T) {
 					t.Errorf("Content-Type = %q, want HTML", got)
 				}
 				body := string(data)
-				title, lede := "這個地址不接受這種請求", "請用下方連結重新開啟頁面。"
+				title, lede := "這個網址不接受這種請求", "請用下方連結重新開啟頁面。"
 				if tc.code == 403 {
-					title, lede = "這個請求未通過來源檢查", "請從閱讀頁面重新操作。"
+					title, lede = "這個請求不是從 yomihon 的頁面送出的", "請從閱讀頁面重新操作。"
 				}
 				if language == "en" {
 					title, lede = "This address does not accept this request", "Open the page again using a link below."
 					if tc.code == 403 {
-						title, lede = "This request did not pass the origin check", "Try again from the reading page."
+						title, lede = "This request did not come from a yomihon page", "Try again from the reading page."
 					}
 				}
 				for _, fragment := range []string{`<html lang="` + language + `"`, `id="_y-main"`, `class="y-shell2"`, `id="request-refused-title"`, title, lede, `href="/search"`, `href="/"`} {

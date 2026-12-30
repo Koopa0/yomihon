@@ -16,7 +16,7 @@ func TestRootDetail(t *testing.T) {
 		want string
 	}{
 		{name: "zh-Hant", lang: ZhHant, want: "選取路徑：\"/selected%<&>\"；啟動時開啟的名稱：\"startup\\\"name\""},
-		{name: "en", lang: En, want: "Selected path: \"/selected%<&>\"; Startup opened name: \"startup\\\"name\""},
+		{name: "en", lang: En, want: "Selected path: \"/selected%<&>\"; opened at startup as: \"startup\\\"name\""},
 		{name: "default", want: "選取路徑：\"/selected%<&>\"；啟動時開啟的名稱：\"startup\\\"name\""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

@@ -59,7 +59,7 @@ var (
 	FileName               = both("名稱", "Name")
 	FileSize               = both("大小", "Size")
 	FileType               = both("類型", "Type")
-	OpenRawBytes           = both("開啟原始位元組", "Open the raw bytes")
+	OpenRawBytes           = both("開啟原始檔", "Open the raw file")
 	DownloadFile           = both("下載檔案", "Download the file")
 	FileNotIndexed         = both("這個檔案的內容不會被搜尋讀取。", "This file's contents are not read by search.")
 )

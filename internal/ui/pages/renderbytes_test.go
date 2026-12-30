@@ -542,7 +542,7 @@ func renderedNoteView(t *testing.T, model *nav.Model, current, body string) Note
 		},
 		Prev:        nav.NoteRef{Name: "L00", RelPath: "Writing/lessons/go/L00.md"},
 		Next:        nav.NoteRef{Name: "L02", RelPath: "Writing/lessons/go/L02.md"},
-		StepsLabel:  "Go 從此步往下",
+		StepsLabel:  "Go 從這裡往下",
 		StepsCourse: true,
 		CitedBy:     []nav.NoteRef{{Name: "C01", RelPath: "Concepts/go/C01.md"}},
 		BasedOn: []snapshot.DeclaredSource{

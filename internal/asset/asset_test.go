@@ -405,7 +405,7 @@ func TestAMissingAssetSpeaksTheReadersLanguage(t *testing.T) {
 			if response.Code != http.StatusNotFound {
 				t.Fatalf("status = %d, want %d", response.Code, http.StatusNotFound)
 			}
-			want := wording.AssetNotFound.In(tt.want)
+			want := wording.FileNotFound.In(tt.want)
 			if got := strings.TrimSpace(response.Body.String()); got != want {
 				t.Errorf("refusal = %q, want %q", got, want)
 			}

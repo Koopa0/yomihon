@@ -165,7 +165,7 @@ func TestSearchResultsCarryTheQueryTheyAnswer(t *testing.T) {
 			}
 			html := buf.String()
 
-			note := `<p class="y-live-search__status" data-live-search-stale="tortoise" hidden>下方結果回答的是先前的查詢「tortoise」。</p>`
+			note := `<p class="y-live-search__status" data-live-search-stale="tortoise" hidden>下方是前一次搜尋「tortoise」的結果。</p>`
 			if got := strings.Contains(html, note); got != tt.wantNote {
 				t.Errorf("the answer carries the query it answers = %v, want %v; html = %s", got, tt.wantNote, html)
 			}

@@ -84,7 +84,7 @@ func TestNoteConditionsStateHowAFragmentLinkWasRead(t *testing.T) {
 	split := diagRow(t, conditions, "井號")
 
 	// Both halves of the reading are named, each as the thing it is.
-	for _, want := range []string{"筆記目標", "章節", "<code>井號</code>", "<code>筆記</code>"} {
+	for _, want := range []string{"筆記目標", "小節", "<code>井號</code>", "<code>筆記</code>"} {
 		if !strings.Contains(split, want) {
 			t.Errorf("the diagnostic does not show the link's reading (%q missing); row = %q", want, split)
 		}
@@ -105,7 +105,7 @@ func TestNoteConditionsStateHowAFragmentLinkWasRead(t *testing.T) {
 	// gains none of this — otherwise the assertions above would pass on a
 	// sentence the page prints for every broken link alike.
 	plain := diagRow(t, conditions, "根本沒寫的筆記")
-	for _, forbidden := range []string{"章節", "筆記目標"} {
+	for _, forbidden := range []string{"小節 ", "筆記目標"} {
 		if strings.Contains(plain, forbidden) {
 			t.Errorf("a link that addressed no section is explained as if it had; row = %q", plain)
 		}

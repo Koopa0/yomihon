@@ -45,7 +45,7 @@ var MarkNotFound = both("找不到這則標記。", "That mark is not here.")
 
 // RequestUnreadable is what a route answers a request it cannot read as the
 // one thing it takes.
-var RequestUnreadable = both("請求無法解讀。", "The request could not be read.")
+var RequestUnreadable = both("請求讀不出來。", "The request could not be read.")
 
 // BookmarkNotFound is what a route answers a request to clear a bookmark when
 // none is kept.

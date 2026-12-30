@@ -12,7 +12,7 @@ var (
 	MarksAndDraftsLede = both("你在筆記裡的劃線、想法和疑問，以及還是草稿的想法筆記。", "Your highlights, thoughts and questions, and your thought notes that are still drafts.")
 
 	// MarksNone is the page with nothing on it. It says how a first mark is made.
-	MarksNone = both("還沒有標記。打開一篇筆記，選一段文字，就能劃線、寫想法或標為疑問。", "No marks yet. Open a note and select some text to highlight it, write a thought or ask a question.")
+	MarksNone = both("還沒有標記。打開一篇筆記，選一段文字，就能劃線、寫想法或標為疑問。", "No marks yet. Open a note and select some text to highlight it, write a thought or mark it as a question.")
 	// MarksNoneOfKind is a kind the reader has no mark of, when they have others.
 	MarksNoneOfKind = both("沒有這一類的標記。", "No marks of this kind.")
 
@@ -43,10 +43,10 @@ var (
 	// What a copy answers with. MarksCopiedSome is the copy of a list that
 	// leaves out the marks of notes the rules keep back.
 	MarksCopied     = both("已複製", "Copied")
-	MarksCopiedSome = both("已複製，不含隱私資料夾裡的筆記", "Copied, except marks in withheld folders")
+	MarksCopiedSome = both("已複製，不含隱私資料夾裡的筆記", "Copied, except marks in private folders")
 	MarksNotCopied  = both("沒有複製", "Not copied")
 
 	// CopyWithheld refuses a request for the text of a note the rules keep back.
 	// No page offers it.
-	CopyWithheld = both("這篇筆記在隱私資料夾裡。", "This note is in a withheld folder.")
+	CopyWithheld = both("這篇筆記在隱私資料夾裡。", "This note is in a private folder.")
 )

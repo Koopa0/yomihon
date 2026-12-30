@@ -12,7 +12,7 @@ func TestTheWordsOfAnExport(t *testing.T) {
 		phrase       Phrase
 		zhHant, want string
 	}{
-		{"lede", ExportLede, "連結相對書庫的根目錄。", "Links are relative to the vault's root folder."},
+		{"lede", ExportLede, "連結的路徑從書庫根目錄算起。", "Links are relative to the vault's root folder."},
 		{"open questions", ExportOpenQuestions, "未解決的疑問", "Open questions"},
 		{"thoughts", ExportThoughts, "想法", "Thoughts"},
 		{"highlights", ExportHighlights, "劃線", "Highlights"},

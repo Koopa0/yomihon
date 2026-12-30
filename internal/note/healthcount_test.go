@@ -39,7 +39,7 @@ func TestOneNoteWithSeveralSchemaFaultsCountsThemAll(t *testing.T) {
 	}
 	counted := 0
 	seen := 0
-	for _, row := range findingsRow.FindAllString(healthSectionBody(t, page, "不符合 schema 的筆記"), -1) {
+	for _, row := range findingsRow.FindAllString(healthSectionBody(t, page, "不符合規則檔的筆記"), -1) {
 		seen++
 		match := rowCount.FindStringSubmatch(row)
 		if match == nil {

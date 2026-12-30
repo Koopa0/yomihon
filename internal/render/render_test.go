@@ -754,7 +754,7 @@ func TestEmbedNonMarkdownTargetSpeaksTheReadersLanguage(t *testing.T) {
 		want string
 	}{
 		{name: "the reader chose Chinese", lang: wording.ZhHant, want: "還沒辦法"},
-		{name: "the reader chose English", lang: wording.En, want: "inline display not yet supported"},
+		{name: "the reader chose English", lang: wording.En, want: "it cannot be shown in the page yet"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

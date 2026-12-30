@@ -63,8 +63,8 @@ func TestTypeDependentNotePage(t *testing.T) {
 		want   string
 		absent string
 	}{
-		{lang: wording.En, want: "type-only fields cannot be judged until", absent: "類型限定欄位要等"},
-		{lang: wording.ZhHant, want: "類型限定欄位要等", absent: "type-only fields cannot be judged until"},
+		{lang: wording.En, want: "type-only fields cannot be judged until", absent: "只屬於某些類型的欄位，要等"},
+		{lang: wording.ZhHant, want: "只屬於某些類型的欄位，要等", absent: "type-only fields cannot be judged until"},
 	} {
 		t.Run(string(tt.lang), func(t *testing.T) {
 			t.Parallel()

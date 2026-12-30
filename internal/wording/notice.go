@@ -12,10 +12,10 @@ var (
 		"選取的路徑已不再指向啟動時開啟的資料夾。yomihon 仍在讀取原本的資料夾；請重新啟動，開啟現在選取的資料夾。",
 		"The selected path no longer points to the folder opened at startup. yomihon is still reading the original folder. Restart to open the folder now at the selected path.",
 	)
-	NoticeRootUnconfirmedTitle = both("資料夾身分無法確認", "Folder identity cannot be confirmed")
+	NoticeRootUnconfirmedTitle = both("無法確認選取的資料夾", "The selected folder cannot be confirmed")
 	NoticeRootUnconfirmed      = both(
-		"目前無法確認選取的路徑是否仍指向啟動時開啟的資料夾。yomihon 仍使用原本開啟的資料夾；請恢復路徑的存取權，或重新啟動。",
-		"The selected path cannot currently be confirmed to name the folder opened at startup. yomihon still uses the originally opened folder. Restore access to the path or restart.",
+		"目前無法確認選取的路徑是否仍指向啟動時開啟的資料夾。yomihon 仍在讀取原本的資料夾；請恢復路徑的存取權，或重新啟動。",
+		"It cannot be confirmed right now that the selected path still points to the folder opened at startup. yomihon is still reading the original folder. Restore access to the path, or restart.",
 	)
 )
 
@@ -24,6 +24,6 @@ var (
 func RootDetail(lang Lang, selected, opened string) string {
 	return fmt.Sprintf(both(
 		"選取路徑：%s；啟動時開啟的名稱：%s",
-		"Selected path: %s; Startup opened name: %s",
+		"Selected path: %s; opened at startup as: %s",
 	).In(lang), selected, opened)
 }

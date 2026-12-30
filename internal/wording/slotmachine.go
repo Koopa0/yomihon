@@ -20,5 +20,5 @@ var (
 	BytesSuffix    = both(" 位元組", " bytes")
 	ByteSizeFmt    = both("%.1f %s（%s 位元組）", "%.1f %s (%s bytes)")
 	FileKindSource = both("原始碼", "Source code")
-	FileKindImage  = both("圖片", "Image")
+	FileKindImage  = both("圖片", "Picture")
 )

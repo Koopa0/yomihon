@@ -58,15 +58,15 @@ func TestStorageAccountNamesEveryStoredChoice(t *testing.T) {
 			name: "chinese", lang: wording.ZhHant, column: 0,
 			prefix: "cookie 記著：", separator: "、",
 			local:   "留在這個瀏覽器的：每篇的閱讀位置、最近的搜尋",
-			session: "分頁內的值：側欄各區的展開狀態、側欄篩選字",
-			note:    "設定存成這個位址上的 cookie，每篇的閱讀位置與最近的搜尋留在這個瀏覽器，側欄各區的展開狀態與篩選字只活到分頁關閉；沒有任何一項離開這台機器。",
+			session: "只留到分頁關閉的：側欄各區的展開狀態、側欄篩選字",
+			note:    "設定存成這個位址上的 cookie，每篇的閱讀位置與最近的搜尋留在這個瀏覽器，側欄各區的展開狀態與篩選字在分頁關閉時清掉；沒有任何一項離開這台機器。",
 		},
 		{
 			name: "english", lang: wording.En, column: 1,
 			prefix: "Cookies: ", separator: ", ",
 			local:   "Kept in this browser: where you stopped in each note, recent searches",
-			session: "Per-tab values: sidebar section disclosure, sidebar filter text",
-			note:    "Settings are cookies on this address; where you stopped in each note and recent searches stay in this browser; sidebar section disclosure and filter text die with the tab; none of it leaves this machine.",
+			session: "Kept until the tab closes: which sidebar sections are open, sidebar filter text",
+			note:    "Settings are cookies on this address. Where you stopped in each note and recent searches stay in this browser. Which sidebar sections are open and the filter text last until the tab closes. None of it leaves this machine.",
 		},
 	}
 	for _, tt := range cases {

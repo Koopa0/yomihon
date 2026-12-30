@@ -67,7 +67,7 @@ var (
 	PrefTextSizeExtraLarge = both("特大", "Extra large")
 	PrefTextSizeNote       = both(
 		"只放大內文，介面不變。",
-		"Enlarges the reading column only; the header and rails around it keep their size.",
+		"Enlarges the text only; the interface keeps its size.",
 	)
 )
 
@@ -170,7 +170,7 @@ var (
 var (
 	PrefReset     = both("回到預設", "Back to the defaults")
 	PrefResetNote = both(
-		"清掉這一頁的每一項設定（含介面語言，所以套用後介面語言跟著瀏覽器）；本次分頁的側欄狀態與篩選字不受影響。",
+		"清掉這一頁的每一項設定（含介面語言，所以套用後介面語言跟著瀏覽器）；這個分頁的側欄狀態與篩選字不受影響。",
 		"Clears every setting on this page — including the interface language, so the page comes back in the browser's language; this tab's sidebar state and filter text are untouched.",
 	)
 )
@@ -221,8 +221,8 @@ var PrefSaveRefused = both(
 var (
 	PrefStorageTitle = both("這個瀏覽器記著什麼", "What this browser remembers")
 	PrefStorageNote  = both(
-		"設定存成這個位址上的 cookie，每篇的閱讀位置與最近的搜尋留在這個瀏覽器，側欄各區的展開狀態與篩選字只活到分頁關閉；沒有任何一項離開這台機器。",
-		"Settings are cookies on this address; where you stopped in each note and recent searches stay in this browser; sidebar section disclosure and filter text die with the tab; none of it leaves this machine.",
+		"設定存成這個位址上的 cookie，每篇的閱讀位置與最近的搜尋留在這個瀏覽器，側欄各區的展開狀態與篩選字在分頁關閉時清掉；沒有任何一項離開這台機器。",
+		"Settings are cookies on this address. Where you stopped in each note and recent searches stay in this browser. Which sidebar sections are open and the filter text last until the tab closes. None of it leaves this machine.",
 	)
 	PrefStorageCookies = both(
 		"cookie 記著：介面語言、主題、紙色、字級、字體、顯示讀音、單鍵快捷鍵、側欄、小節旁的按鈕、自動記閱讀位置、文中的標記",
@@ -233,8 +233,8 @@ var (
 		"Kept in this browser: where you stopped in each note, recent searches",
 	)
 	PrefStorageSession = both(
-		"分頁內的值：側欄各區的展開狀態、側欄篩選字",
-		"Per-tab values: sidebar section disclosure, sidebar filter text",
+		"只留到分頁關閉的：側欄各區的展開狀態、側欄篩選字",
+		"Kept until the tab closes: which sidebar sections are open, sidebar filter text",
 	)
 )
 

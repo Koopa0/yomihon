@@ -322,10 +322,10 @@ func TestTheListenDoorIsOfferedOnlyWhereSomethingIsMarked(t *testing.T) {
 			if got := strings.Contains(html, `href="/listen/Maps/Go%20path.md"`); got != tt.wantDoor {
 				t.Errorf("the cover offers the listening page = %t, want %t; html = %q", got, tt.wantDoor, html)
 			}
-			if tt.wantDoor && !strings.Contains(html, `>聆聽 <span aria-hidden="true">→</span></a>`) {
-				t.Errorf("the door is not worded 聆聽 →; html = %q", html)
+			if tt.wantDoor && !strings.Contains(html, `>朗讀 <span aria-hidden="true">→</span></a>`) {
+				t.Errorf("the door is not worded 朗讀 →; html = %q", html)
 			}
-			if got := strings.Contains(html, "聆聽這門課"); got {
+			if got := strings.Contains(html, "朗讀這門課"); got {
 				t.Errorf("the door still calls the path a course; html = %q", html)
 			}
 		})

@@ -1,7 +1,7 @@
 package wording
 
 // The health page: what the vault says about itself that its author would want
-// to know. It reports and never repairs, and says so.
+// to know. It reports and never repairs.
 
 // HealthTitle is the page's own heading.
 var HealthTitle = both("整體狀況", "Health")
@@ -40,8 +40,8 @@ var (
 	BlockedTitle = both("讀不進來的檔案", "Files that could not be read")
 	SkippedTitle = both("掃描略過的路徑", "Paths the scan passed over")
 	SkippedLede  = both(
-		"這些路徑掃描看過了卻沒編進索引。符號連結、不是一般檔案的路徑，以及名稱要先改過才能讀的檔案和資料夾，不會出現在導覽、搜尋或判讀裡；超過來源大小上限的筆記會列在書架上，但搜尋找不到它。",
-		"These paths were seen and not indexed. A symbolic link, anything that is not a regular file, and a file or folder whose name has to change before it can be read appear in no navigation, no search and no check; a note over the source bound stays on the shelf, but search will not find it.",
+		"這些路徑掃描看過了卻沒編進索引。符號連結、不是一般檔案的路徑，以及名稱要先改過才能讀的檔案和資料夾，不會出現在導覽、搜尋或檢查裡；超過大小上限的筆記會列在書架上，但搜尋找不到它。",
+		"These paths were seen and not indexed. A symbolic link, anything that is not a regular file, and a file or folder whose name has to change before it can be read appear in no navigation, no search and no check; a note over the size limit stays on the shelf, but search will not find it.",
 	)
 	// SkippedNotUTF8 and SkippedSameNameFmt say what is wrong with a name. The
 	// second is given the name passed over and then the one read, each with its
@@ -56,8 +56,8 @@ var (
 	)
 	UnwrittenTitle = both("連到不存在的目標", "Links to something that is not there")
 	UnwrittenLede  = both(
-		"這些連結的目標不存在，而且沒有任何缺口帳列出它們。目標是作者寫下的名字或路徑：可能是一篇還沒寫的筆記，也可能是一個不在書庫裡的檔案——兩者要修的東西不一樣。",
-		"These links point at something that does not exist, and no gap ledger lists it. The target is the name or the path the author wrote: it may be a note nobody has written, or a file that is not in the vault at all — and those are different repairs.",
+		"這些連結的目標不存在。目標是作者寫下的名字或路徑：可能是一篇還沒寫的筆記，也可能是一個不在書庫裡的檔案——兩者要修的東西不一樣。",
+		"These links point at something that does not exist. The target is the name or the path the author wrote: it may be a note nobody has written, or a file that is not in the vault at all — and those are different repairs.",
 	)
 	TitleOnlyTitle = both("連結寫的是筆記的標題", "Links written to a note's title")
 	TitleOnlyLede  = both(
@@ -66,13 +66,13 @@ var (
 	)
 	IslandsTitle = both("沒有其他筆記連過來的筆記", "Notes no other note links to")
 	IslandsLede  = both(
-		"沒有其他筆記在正文裡連到它們；frontmatter 的來源聲明不算。很多寫作方式本來就不互相引用——日記、逐字稿、模板、產生出來的報告——所以這裡按資料夾分開，先看形狀，再決定哪一堆值得你看。",
+		"沒有其他筆記在正文裡連到它們；寫在 frontmatter 裡的出處不算。很多寫作方式本來就不互相引用——日記、逐字稿、範本、產生出來的報告——所以這裡按資料夾分開，先看形狀，再決定哪一堆值得你看。",
 		"No other note links to these in its text; a source named in frontmatter does not count. Plenty of writing is not meant to be cited — journals, transcripts, templates, generated reports — so they are grouped by folder: see the shape first, then decide which group is worth your time.",
 	)
 	CollisionsTitle = both("兩個檔案共用的名字", "Names two files answer to")
 	CollisionsLede  = both(
-		"連到這些名字的連結不會生效，因為無法判斷指的是哪一個，而這裡不猜。",
-		"A link to one of these names resolves to nothing, because which file it means cannot be decided, and nothing here guesses.",
+		"連到這些名字的連結不會生效，因為分不出指的是哪一個檔案。",
+		"A link to one of these names resolves to nothing, because which file it means cannot be told.",
 	)
 )
 
@@ -92,7 +92,7 @@ var (
 // translating a heading cannot change what a link asks for.
 var (
 	HealthColumnFile     = both("檔案", "File")
-	HealthColumnFinding  = both("發現事項", "Finding")
+	HealthColumnFinding  = both("發現", "Finding")
 	HealthColumnSeverity = both("嚴重度", "Severity")
 	HealthColumnCount    = both("次數", "Count")
 )
@@ -141,9 +141,9 @@ var (
 )
 
 // The headings for groups of findings that could not be worked out, the last
-// for when one cause closed both. Each
-// sits above the reason the failing declaration gave, so the heading says what
-// is missing and the sentence under it says why.
+// for when one cause closed both. Each sits above the reason the failing
+// declaration gave, so the heading says what is missing and the sentence under
+// it says why.
 var (
 	HealthInstanceScopeUnknown = both(
 		"連結和沒人引用的筆記無法檢查",

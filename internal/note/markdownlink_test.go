@@ -57,9 +57,9 @@ func TestMarkdownTargetsReachTheRegisteredReadingRoutes(t *testing.T) {
 			if strings.Contains(text, "markdown-broken") || strings.Contains(text, "markdown-ambiguous") {
 				t.Errorf("internal diagnostic name reached the page:\n%s", text)
 			}
-			missingSummary := "這個 Markdown 連結沒有可用的書庫目標；已留下文字並標示原因。"
+			missingSummary := "這個 Markdown 連結在書庫裡找不到目標；文字留著，並標出原因。"
 			if lang == "en" {
-				missingSummary = "This Markdown link has no usable vault target; its text remains with an explanation."
+				missingSummary = "This Markdown link finds nothing in the vault; its text stays, with the reason beside it."
 			}
 			if !strings.Contains(text, missingSummary) {
 				t.Errorf("planned wikilink suppressed the independent Markdown path diagnostic: missing %q", missingSummary)

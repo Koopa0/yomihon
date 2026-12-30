@@ -150,7 +150,7 @@ const assertNoticeVisible = async (page, site, width) => {
   if (!onScreen(seen)) {
     fail(site, `at ${width}px the unknown-field notice is not on screen: ${JSON.stringify(seen)}`);
   }
-  if (!seen.text.includes('mystery_key') || !seen.text.includes('不是 schema 認得的欄位')) {
+  if (!seen.text.includes('mystery_key') || !seen.text.includes('不是規則檔認得的欄位')) {
     fail(site, `at ${width}px the notice does not name the unknown key in words: ${JSON.stringify(seen.text)}`);
   }
   const aside = page.locator(`aside ${NOTICE}`);

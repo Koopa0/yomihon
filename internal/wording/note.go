@@ -99,8 +99,8 @@ var FrontmatterUnsupportedYAML = both(
 // keys below were not read as keys, and with them went the type, the status,
 // the slug and the domain.
 var FrontmatterNeverCloses = both(
-	"這篇的第一行是 ---，下一行也像欄位，但後面一直沒有結尾的 ---，所以整段 frontmatter 都沒有被讀進來，type、status、slug、domain 都不算。yomihon 只陳述，不修復；請直接編輯檔案，補上結尾的 ---。",
-	"This note opens a frontmatter block on line 1, and the closing --- never comes, so none of its fields were read: not type, status, slug or domain. yomihon reports and never repairs; edit the file and add the closing ---.",
+	"這篇的第一行是 ---，下一行也像欄位，但後面一直沒有結尾的 ---，所以整段 frontmatter 都沒有被讀進來，type、status、slug、domain 都不算。請直接編輯檔案，補上結尾的 ---。",
+	"This note opens a frontmatter block on line 1, and the closing --- never comes, so none of its fields were read: not type, status, slug or domain. Edit the file and add the closing ---.",
 )
 
 // How a link that named a section was read, for a link whose base name resolved
@@ -109,11 +109,11 @@ var FrontmatterNeverCloses = both(
 // carries the note's name as a format, since nothing there is marked up.
 var (
 	LinkSplitBefore          = both("連結被讀成兩段：筆記目標 ", "The link was read in two parts: the note ")
-	LinkSplitBetween         = both("、章節 ", ", and the section ")
+	LinkSplitBetween         = both("、小節 ", ", and the section ")
 	LinkSplitAfter           = both("。", ".")
 	LinkMissingHalfIsTheNote = both(
-		"缺的是筆記目標「%s」，不是章節；「#」是章節的分隔符號，所以檔名裡真的帶「#」的檔案，wikilink 指不到。",
-		"What is missing is the note %q, not the section. \"#\" separates a section, so a file whose own name contains one cannot be reached by a wikilink at all.",
+		"缺的是筆記目標「%s」，不是小節；「#」後面會讀成小節，所以檔名裡真的帶「#」的檔案，wikilink 指不到。",
+		"What is missing is the note %q, not the section. What follows \"#\" is read as a section, so a file whose own name contains one cannot be reached by a wikilink.",
 	)
 )
 

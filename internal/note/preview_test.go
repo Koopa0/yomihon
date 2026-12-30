@@ -472,11 +472,11 @@ func TestASectionTheNoteDoesNotHaveIsRefusedNotWidened(t *testing.T) {
 		notice  map[wording.Lang]string
 	}{
 		{name: "a section", section: "nowhere-in-this-note", notice: map[wording.Lang]string{
-			wording.ZhHant: "找不到「#nowhere-in-this-note」：〈target〉裡沒有這個位址。",
+			wording.ZhHant: "找不到「#nowhere-in-this-note」：〈target〉裡沒有這個小節或區塊。",
 			wording.En:     "Unable to find &#34;#nowhere-in-this-note&#34; in target.",
 		}},
 		{name: "a block", section: "^nowhere", notice: map[wording.Lang]string{
-			wording.ZhHant: "找不到「#^nowhere」：〈target〉裡沒有這個位址。",
+			wording.ZhHant: "找不到「#^nowhere」：〈target〉裡沒有這個小節或區塊。",
 			wording.En:     "Unable to find &#34;#^nowhere&#34; in target.",
 		}},
 	} {
