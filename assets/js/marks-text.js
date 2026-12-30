@@ -215,12 +215,13 @@ function slotAfter(element) {
 }
 
 // wrap draws a span of the words as marks: each text it runs through is split
-// where the span begins and ends, and the part inside is wrapped. The first
-// piece is the one a keyboard meets. It reports the pieces it made.
+// where the span begins and ends, and the part inside is wrapped. The space
+// between the cells of a table is left alone: an element there becomes a cell.
+// The first piece is the one a keyboard meets. It reports the pieces it made.
 export function wrap(prose, start, end, attributes, first) {
   const words = readWords(prose);
   const made = [];
-  const inside = words.pieces.filter((p) => p.start < end && p.start + p.node.data.length > start);
+  const inside = words.pieces.filter((p) => p.start < end && p.start + p.node.data.length > start && !p.node.parentElement.matches('table, thead, tbody, tfoot, tr'));
   for (const [index, piece] of inside.entries()) {
     let node = piece.node;
     const from = Math.max(start - piece.start, 0);

@@ -159,6 +159,7 @@ func TestOverlay(t *testing.T) {
 		{"a list item keeps its note", "beta", `<ul><li>beta</li><li>x</li></ul>`, `<ul><li><1>beta</mark>N</li><li>x</li></ul>`},
 		{"a scrolling table", "beta", `<div class="y-tablewrap"><table><tr><td>beta</td></tr></table></div>x`, `<div class="y-tablewrap"><table><tr><td><1>beta</mark></td></tr></table></div>Nx`},
 		{"a table", "beta", `<table><tr><th>beta</th></tr></table>x`, `<table><tr><th><1>beta</mark></th></tr></table>Nx`},
+		{"through the cells of a table", "a \n b", "<table><tr><td>a</td>\n<td>b</td></tr></table>", "<table><tr><td><1>a</mark></td>\n<td><2>b</mark></td></tr></table>N"},
 		{"code", "beta", `<div class="y-code"><pre><code>beta</code></pre></div>x`, `<div class="y-code"><pre><code><1>beta</mark></code></pre></div>Nx`},
 		{"a block of loose words", "beta", `<div class="callout-body">beta</div>`, `<div class="callout-body"><1>beta</mark>N</div>`},
 		{"a fold's title", "beta", `<details><summary><div>beta</div></summary><p>x</p></details>y`, `<details><summary><div><1>beta</mark></div></summary><p>x</p></details>Ny`},

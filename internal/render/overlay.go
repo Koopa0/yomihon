@@ -239,7 +239,7 @@ func (o *overlay) text(data string, start int, raw []byte) {
 			o.wait(n.HTML)
 		}
 	}
-	if len(covering) == 0 {
+	if len(covering) == 0 || o.betweenCells(data) {
 		o.out.Write(raw)
 		return
 	}
@@ -252,6 +252,15 @@ func (o *overlay) text(data string, start int, raw []byte) {
 	cuts = slices.Compact(cuts)
 	o.wrap(data, start, covering, cuts)
 }
+
+// betweenCells says the text is the space the source leaves between the parts of
+// a table, where an element that is not a part of one has no place: a browser
+// puts it before the table, or makes a cell of it.
+func (o *overlay) betweenCells(data string) bool {
+	return len(o.stack) > 0 && tableParts[o.stack[len(o.stack)-1].name] && strings.TrimSpace(data) == ""
+}
+
+var tableParts = map[string]bool{"table": true, "thead": true, "tbody": true, "tfoot": true, "tr": true}
 
 // wrap writes a piece of the words cut at the given places, each part inside the
 // marks of the spans that run through all of it.

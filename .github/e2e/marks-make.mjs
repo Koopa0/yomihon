@@ -190,6 +190,20 @@ const [embedded] = await drawn(page);
 assert.equal((await stored(page, embedded.id)).anchor, '嵌入');
 await elsewhere(page, embedded.id, null);
 
+// A mark through the cells of a table leaves its columns where they were.
+await visit(page, '/notes/Notes/tables-plates.md');
+const columns = () => page.locator('.y-prose table').first().locator('th, td').evaluateAll((cells) => cells.map((cell) => Math.round(cell.getBoundingClientRect().left)));
+const before = await columns();
+await page.evaluate(() => {
+  const [, , from, , to] = document.querySelectorAll('.y-prose table :is(th, td)');
+  getSelection().setBaseAndExtent(from.firstChild, 0, to.firstChild, to.firstChild.data.length);
+});
+await page.locator('[data-marks-toolbar]').waitFor();
+await page.keyboard.press('q');
+await until(async () => (await drawn(page)).length === 1, 'the cells are not marked');
+assert.deepEqual(await columns(), before);
+await elsewhere(page, (await drawn(page))[0].id, null);
+
 // The line above a closed question opens a field to answer in between the two;
 // the answer stands with its section, and the keyboard goes back to the line.
 await visit(page, '/notes/Notes/Reading%20flow.md');
