@@ -5776,6 +5776,11 @@ samp,
   min-width: 0;
 }
 
+/* The title is read out and takes no column. */
+.y-compare > .y-offscreen {
+  position: absolute;
+}
+
 /* Without it a long word or a wide table sets the column's least width. */
 .y-compare__column {
   max-height: calc(100dvh - var(--hdr-h));

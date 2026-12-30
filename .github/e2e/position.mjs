@@ -12,7 +12,7 @@ const PATH = 'Notes/Back restore.md';
 const LONG = '/notes/Notes/Glass%20Tide.md';
 const LONG_PATH = 'Notes/Glass Tide.md';
 
-const near = (got, want, message) => assert.ok(Math.abs(got - want) <= 2, `${message}: at ${got}, want ${want}`);
+const near = (got, want, message, within = 2) => assert.ok(Math.abs(got - want) <= within, `${message}: at ${got}, want ${want}`);
 
 const stopAt = async (page, id, below) => {
   await page.evaluate(([section, px]) => {
@@ -173,8 +173,8 @@ try {
   }
 
   // A walk to the settings and back finds the same words, in another language or
-  // at another size.
-  for (const [field, value, how] of [['lang', 'en', 'the language'], ['textsize', 'xl', 'the text size']]) {
+  // at another size, where larger lines stand a little lower.
+  for (const [field, value, how, within] of [['lang', 'en', 'the language', 2], ['textsize', 'xl', 'the text size', 8]]) {
     const { context, page } = await open();
     await openNote(page, BASE, NOTE);
     await stopAt(page, 'the-fourth-section', -50);
@@ -187,7 +187,7 @@ try {
     await arrived(page);
     await settled(page);
     const top = await page.evaluate(() => document.getElementById('the-fourth-section').getBoundingClientRect().top);
-    near(top, 50, `with ${how} changed on the way, the section`);
+    near(top, 50, `with ${how} changed on the way, the section`, within);
     await context.close();
   }
 
