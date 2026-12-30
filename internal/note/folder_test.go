@@ -15,7 +15,8 @@ func TestAFolderPageShowsWhatTheFolderHolds(t *testing.T) {
 		"教案/第二課.md":       "---\ntype: writing\ndraft: true\n---\n# 空氣\n",
 		"教案/a/one.md":     "words\n",
 		"教案/b/two.md":     "words\n",
-		"short/README.md": "# Short\n\nOnly this paragraph.\n",
+		"short/README.md": "# Short\n\nOnly this paragraph. ![[c.html]]\n",
+		"short/c.html":    "<p>drawn</p>",
 		"listy/README.md": "# Listy\n\n- one\n",
 	}), nil)
 	body := page(t, h, "/folders/教案")
@@ -39,7 +40,7 @@ func TestAFolderPageShowsWhatTheFolderHolds(t *testing.T) {
 	}
 	short := page(t, h, "/folders/short")
 	holds(t, "a folder whose README is one paragraph", short, "Only this paragraph.")
-	lacks(t, "a folder whose README is one paragraph", short, "y-cover__more")
+	lacks(t, "a folder whose README is one paragraph", short, "y-cover__more", "<iframe")
 	listy := page(t, h, "/folders/listy")
 	holds(t, "a folder whose README opens on no paragraph", listy, ">Listy</span>")
 	lacks(t, "a folder whose README opens on no paragraph", listy, "y-cover")
