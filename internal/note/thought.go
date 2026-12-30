@@ -131,9 +131,10 @@ func thoughtMarkdown(role string, source *snapshot.Reading, sectionText string, 
 }
 
 // thoughtCitation is the link target, without its brackets, that names rel and
-// the section whose heading reads sectionText: the vault's own path without the
-// note extension, then the heading as Obsidian matches it. An empty section
-// names the whole note.
+// the section whose heading reads sectionText: the vault's own path without its
+// .md, then the heading as Obsidian matches it. An empty section
+// names the whole note. Any other extension is written out: Obsidian finds a
+// file by its bare name only when it ends in .md.
 func thoughtCitation(rel, sectionText string) string {
 	target := strings.TrimSuffix(rel, ".md")
 	if heading := headingLinkText(sectionText); heading != "" {

@@ -69,6 +69,15 @@ func TestThoughtMarkdownWritesHeadingTextNotItsID(t *testing.T) {
 	}
 }
 
+// Obsidian finds a file by its bare name only when it ends in .md, so the
+// citation of any other Markdown file names its extension.
+func TestAThoughtCitesTheLongExtensionInFull(t *testing.T) {
+	t.Parallel()
+	if got, want := thoughtCitation("Notes/long.markdown", "Part"), "Notes/long.markdown#Part"; got != want {
+		t.Errorf("thoughtCitation() = %q, want %q", got, want)
+	}
+}
+
 func TestThoughtMarkdownQuotesSourceWithoutInjectingFrontmatter(t *testing.T) {
 	t.Parallel()
 	source := &snapshot.Reading{RelPath: "Sources/quote\" and & plus+.md"}

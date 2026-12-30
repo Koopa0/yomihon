@@ -151,7 +151,7 @@ func TestMarkdownLocalCopyNeverBecomesAmbiguous(t *testing.T) {
 func TestMarkdownNonNoteAndMalformedPathsAreNotDiagnosed(t *testing.T) {
 	t.Parallel()
 	r := markdownRenderer(t, nil, nil, nil)
-	for _, dest := range []string{"100%.md", "missing.pdf", "folder/", "missing.MD", "/missing.md"} {
+	for _, dest := range []string{"100%.md", "missing.pdf", "folder/", "/missing.md"} {
 		t.Run(dest, func(t *testing.T) {
 			t.Parallel()
 			got := r.HTML("Host/here.md", "", "[label]("+dest+")", wording.En)

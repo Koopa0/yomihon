@@ -167,14 +167,14 @@ export function initPreview() {
   // The last term is the name at the end of the address, because a wikilink may
   // name any file the vault holds and the renderer marks a picture or a plain
   // text file exactly as it marks a note. They travel the same route, so what
-  // tells them apart is that a note's name does end in .md and a file's does
-  // not, and only a note has anything a card could cut.
+  // tells them apart is that a note's name does end in a Markdown extension
+  // and a file's does not, and only a note has anything a card could cut.
   //
   // Prose links and declared-source rows answer to this one test, so a row
   // whose place the source lacks is refused for the reason a prose link to a
   // missing section is: its address falls back to the top of the file, and a
   // card would show that opening as though it were the passage named.
-  const eligible = (link) => link.matches(':not(.wikilink-degraded)[href^="/notes/"]') && link.pathname.endsWith('.md');
+  const eligible = (link) => link.matches(':not(.wikilink-degraded)[href^="/notes/"]') && /\.(md|markdown)$/i.test(link.pathname);
 
   // A concept term in a lesson carries the class of the sheet that opens on
   // click, so a card on it would be a second affordance on one element.

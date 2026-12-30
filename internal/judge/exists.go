@@ -139,7 +139,7 @@ func noteMatchesFolded(n *note, key string) []existsMatch {
 
 func collectFieldMatches(n *note, key string, fold func(string) string) []existsMatch {
 	var matches []existsMatch
-	stem := filenameStem(n.path)
+	stem := graph.FileStem(n.path)
 	if fold(stem) == key {
 		matches = append(matches, existsMatch{Path: n.path, Field: "filename", Value: stem})
 	}
@@ -192,12 +192,6 @@ func filename(path string) string {
 		return after
 	}
 	return path
-}
-
-// filenameStem is a note's filename without its ".md" extension; a non-md
-// resource keeps its full name, since only the markdown extension is a note's.
-func filenameStem(path string) string {
-	return strings.TrimSuffix(filename(path), ".md")
 }
 
 // notesAmong counts the notes the matches name, not the matches: one note

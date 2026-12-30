@@ -741,7 +741,7 @@ func quotesCommandLine(t string) bool {
 	return i >= 0 && !strings.Contains(t[:i], "/")
 }
 
-// isRelativeMdRef reports whether path is a plain relative .md file reference
+// isRelativeMdRef reports whether path is a plain relative Markdown file reference
 // checked as a code token: it names a Markdown note by the vault's extension
 // test and is not a URL, a site-absolute or home path, a glob or placeholder,
 // or percent-encoded.

@@ -273,13 +273,10 @@ func TestHeadingGapMarkMatchesAtWordStartOnly(t *testing.T) {
 	}
 }
 
-// TestPathRefsSplitNoteFromResourceOnTheExactExtension holds the judge to the
-// one Markdown test every other reader uses: the path ends in ".md", those
-// exact bytes. An uppercase spelling names a resource, and a resource is not a
-// checkable note reference — the resolver and the reading page already read it
-// that way, so a judge that counted it would report on a file no other face
-// calls a note.
-func TestPathRefsSplitNoteFromResourceOnTheExactExtension(t *testing.T) {
+// TestPathRefsSplitNoteFromResourceOnTheExtension holds the judge to the one
+// Markdown test every other reader uses, so it reports on every file another
+// face calls a note and on no other.
+func TestPathRefsSplitNoteFromResourceOnTheExtension(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -293,10 +290,10 @@ func TestPathRefsSplitNoteFromResourceOnTheExactExtension(t *testing.T) {
 		// nothing more of a name — so the judge accepts it as a note ref
 		// rather than keeping a private stricter test of its own.
 		{name: "a dotfile named exactly .md is a note ref, by the shared predicate", body: "[doc](Concepts/.md)", want: []string{"Concepts/.md"}},
-		{name: "an uppercase spelling is a resource, not a ref", body: "[doc](Concepts/a.MD)", want: nil},
-		{name: "a mixed-case spelling is not a ref either", body: "[doc](Concepts/a.Md)", want: nil},
+		{name: "an uppercase spelling is checkable", body: "[doc](Concepts/a.MD)", want: []string{"Concepts/a.MD"}},
+		{name: "the long spelling is checkable", body: "[doc](Concepts/a.markdown)", want: []string{"Concepts/a.markdown"}},
 		{name: "a backticked lowercase path is checkable", body: "see `Concepts/a.md`", want: []string{"Concepts/a.md"}},
-		{name: "a backticked uppercase spelling is not", body: "see `Concepts/a.MD`", want: nil},
+		{name: "a backticked uppercase spelling is checkable", body: "see `Concepts/a.MD`", want: []string{"Concepts/a.MD"}},
 		// A code span that opens with a command name quotes a command line, not a
 		// note path. The folder-with-a-space case is the accepted cost of that
 		// reading: it is no longer judged, where the same span without a space

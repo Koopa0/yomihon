@@ -2,7 +2,6 @@ package render
 
 import (
 	"fmt"
-	"path"
 	"strings"
 
 	"github.com/yuin/goldmark/ast"
@@ -309,7 +308,7 @@ func ExcerptWithheld(relPath, fragment string, lang wording.Lang) string {
 // extension. A provenance line and a withheld notice both call a note this,
 // because it is the name a citation resolves by.
 func noteName(relPath string) string {
-	return strings.TrimSuffix(path.Base(relPath), ".md")
+	return graph.FileStem(relPath)
 }
 
 // ExcerptHeading is the words a reader sees in the heading an excerpt opens on,

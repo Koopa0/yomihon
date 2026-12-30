@@ -449,32 +449,36 @@ func TestSplitFrontmatterStepsOverAByteOrderMark(t *testing.T) {
 	}
 }
 
-// TestIsMarkdownAcceptsOnlyTheExactLowercaseFinalExtension pins the one test
-// every reader splits note from resource on: the path ends in ".md", those
-// exact bytes. Any case variant, a missing dot, or a longer final extension
-// names a resource.
-func TestIsMarkdownAcceptsOnlyTheExactLowercaseFinalExtension(t *testing.T) {
+// TestStemDropsOnlyAMarkdownExtension pins the one test every reader splits
+// note from resource on, and the name a note has without it: .md or .markdown
+// at the end, in any letter case. A longer final extension names a resource,
+// which keeps its whole name.
+func TestStemDropsOnlyAMarkdownExtension(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		path string
+		stem string
 		want bool
 	}{
-		{"note.md", true},
-		{"Concepts/golang/slices.md", true},
-		{"note.ja.md", true},
-		{"Note.MD", false},
-		{"note.Md", false},
-		{"note.mD", false},
-		{"note", false},
-		{"notemd", false},
-		{"note.mdx", false},
-		{"note.md.bak", false},
-		{"diagram.canvas", false},
-		{"", false},
+		{"Concepts/golang/slices.md", "Concepts/golang/slices", true},
+		{"note.ja.md", "note.ja", true},
+		{"Note.MD", "Note", true},
+		{"note.markdown", "note", true},
+		{"note.Markdown", "note", true},
+		{"note.md.markdown", "note.md", true},
+		{"note", "note", false},
+		{"notemd", "notemd", false},
+		{"note.mdx", "note.mdx", false},
+		{"note.md.bak", "note.md.bak", false},
+		{"diagram.canvas", "diagram.canvas", false},
+		{"", "", false},
 	}
 	for _, tt := range tests {
 		if got := vault.IsMarkdown(tt.path); got != tt.want {
 			t.Errorf("IsMarkdown(%q) = %v, want %v", tt.path, got, tt.want)
+		}
+		if got := vault.Stem(tt.path); got != tt.stem {
+			t.Errorf("Stem(%q) = %q, want %q", tt.path, got, tt.stem)
 		}
 	}
 }

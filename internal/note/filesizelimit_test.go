@@ -25,13 +25,12 @@ func TestOversizeMarkdownExplainsItsLimit(t *testing.T) {
 	for i := range 26 {
 		write(t, filepath.Join(root, fmt.Sprintf("Notes/A%02d.md", i)), data)
 	}
-	paths := []string{"Notes/Z huge.md", "Notes/Z 字 # % &.md"}
+	paths := []string{"Notes/Z huge.MD", "Notes/Z 字 # % &.md"}
 	for _, rel := range paths {
 		write(t, filepath.Join(root, filepath.FromSlash(rel)), data)
 	}
 	write(t, filepath.Join(root, "blob"), []byte{0, 1, 2})
 	write(t, filepath.Join(root, "big.txt"), data)
-	write(t, filepath.Join(root, "big.MD"), data)
 	write(t, filepath.Join(root, "Notes", "at-limit.md"), bytes.Repeat([]byte("x"), 1<<20))
 	srv := newServer(t, root)
 	for _, tt := range []struct{ lang, want, generic string }{
@@ -79,7 +78,7 @@ func TestOversizeMarkdownExplainsItsLimit(t *testing.T) {
 					}
 				})
 			}
-			for _, rel := range []string{"blob", "big.txt", "big.MD"} {
+			for _, rel := range []string{"blob", "big.txt"} {
 				body := sizeLimitPage(t, client, srv.URL+"/notes/"+rel, tt.lang)
 				if !strings.Contains(body, tt.generic) || strings.Contains(body, tt.want) {
 					t.Errorf("generic file %q explanation changed", rel)

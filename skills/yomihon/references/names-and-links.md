@@ -45,6 +45,11 @@ link `Maps/Japanese here.md` by its heading, `[[日文閱讀]]`, and you get
 `link.title_not_alias`, a finding that names the note you meant and offers the
 two repairs.
 
+A note is a file ending in `.md` or `.markdown`, in any letter case, and its
+name without the extension is a key either way. `Plan.md` beside
+`Plan.markdown` therefore share the key `plan`: `[[Plan]]` is ambiguous, and
+`[[Plan.markdown]]` is not.
+
 ## Parent folders can distinguish a filename
 
 The four location keys and aliases are checked first, as one union: an exact
@@ -181,11 +186,10 @@ to `/raw/`. Embedded bodies use their own source directory. No Markdown link
 adds a wikilink graph edge.
 
 The page and `check` diagnose valid relative Markdown-note paths only. A missing
-target draws `link.broken.path`; a valid `.md` path climbing out of the vault
-retains its informational finding. Malformed escapes, non-note resources,
-site-absolute paths and uppercase `.MD` targets remain outside that diagnostic
-domain. Findings retain the authored target spelling, line and fingerprint.
-Private source findings are filtered before full or scoped CLI output; target
+target draws `link.broken.path`; a valid note path climbing out of the vault
+retains its informational finding. Malformed escapes, non-note resources and
+site-absolute paths remain outside that diagnostic domain. Findings retain the
+authored target spelling, line and fingerprint. Private source findings are filtered before full or scoped CLI output; target
 authorization and scan exclusions precede membership. An unrelated private
 same-named file does not influence a local reference. Remote destinations are
 never fetched. Backticked `Notes/Some note.md` tokens retain their separate

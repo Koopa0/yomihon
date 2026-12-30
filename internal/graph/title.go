@@ -81,10 +81,10 @@ func TitleOf(n *vault.Note) string {
 	return FileStem(n.RelPath)
 }
 
-// FileStem is a note's file name without its directory and its .md extension,
-// the title a note with neither heading nor declared title is read by.
+// FileStem is a note's file name without its directory and its Markdown
+// extension, the title a note with neither heading nor declared title is read by.
 func FileStem(relPath string) string {
-	return strings.TrimSuffix(filename(relPath), ".md")
+	return vault.Stem(filename(relPath))
 }
 
 // withoutHiddenText is body with its %% and HTML comments and its $$ math

@@ -67,7 +67,6 @@ func isConceptPath(relPath string) bool {
 	if !ok || !vault.IsMarkdown(sub) {
 		return false
 	}
-	sub = strings.TrimSuffix(sub, ".md")
 	return strings.Contains(sub, "/")
 }
 

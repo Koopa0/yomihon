@@ -349,7 +349,7 @@ to a note you are writing, and what happens when one is missing.
 | Slash target with no exact claimant | complete path suffix at a `/` boundary, such as `[[Atlas/README]]` for `Notes/Projects/Atlas/README.md`; one candidate links, several stay ambiguous |
 | Never resolves against | a note's title: its first `#` heading, else its frontmatter's `title`. A link written against a title finds nothing; `check` names it `link.title_not_alias` and tells you which note you meant |
 | Two files, one name | every `[[link]]` to it is ambiguous and yomihon refuses to guess: nothing links, a span lists the candidates. Original key collisions produce `collision.name`, but only for a name some `[[link]]` or `![[embed]]` is written against (files that share a name and are linked by path or not at all draw nothing); suffix lookup adds no collision keys. Two notes declaring one alias is `collision.alias` |
-| Normalisation | trimmed, NFC, compared without regard to case, so `[[L01]]` and `[[l01]]` are one key and two files differing only in case collide |
+| Normalisation | trimmed, NFC, compared without regard to case, so `[[L01]]` and `[[l01]]` are one key and two files differing only in case collide. A note ends in `.md` or `.markdown`, in any case, and both drop from the name: `Plan.md` and `Plan.markdown` collide too |
 
 Give a note a name unique in the vault; add an alias when a second spelling
 should work, or when the note an old name belonged to has been deleted and this

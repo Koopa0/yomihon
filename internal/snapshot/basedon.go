@@ -256,7 +256,7 @@ func declaredSourceKey(ref nav.NoteRef) string {
 // NameWithin reports whether every note or file the wikilink target name
 // could reach in this generation is a path allowed accepts: the one it
 // resolves to, every candidate when it is ambiguous, and the name itself,
-// read as a path with and without the note extension, when it resolves to
+// read as a path with and without a note extension, when it resolves to
 // nothing. A name a reader cannot tell apart from forbidden ground is not
 // within, so a caller can withhold words that would describe that ground.
 func (g *Generation) NameWithin(target string, allowed func(string) bool) bool {
@@ -272,7 +272,7 @@ func (g *Generation) NameWithin(target string, allowed func(string) bool) bool {
 		return !slices.ContainsFunc(resolved.Candidates, func(candidate string) bool { return !allowed(candidate) })
 	default:
 		name := vault.NormalizeNFC(target)
-		return allowed(name) && allowed(name+".md")
+		return allowed(name) && allowed(name+".md") && allowed(name+".markdown")
 	}
 }
 

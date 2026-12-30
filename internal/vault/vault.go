@@ -208,10 +208,21 @@ func (n *Note) Slug() string {
 	return s
 }
 
-// IsMarkdown reports whether relPath ends in the exact extension ".md". The
-// match is case-sensitive, so "Note.MD" names a resource rather than a note.
+// IsMarkdown reports whether relPath names a Markdown file: one ending in .md
+// or .markdown, in any letter case.
 func IsMarkdown(relPath string) bool {
-	return strings.HasSuffix(relPath, ".md")
+	return Stem(relPath) != relPath
+}
+
+// Stem is relPath without the extension that makes it Markdown, and any other
+// path whole, since a file of another kind is named with its extension.
+func Stem(relPath string) string {
+	for _, extension := range [...]string{".md", ".markdown"} {
+		if at := len(relPath) - len(extension); at >= 0 && strings.EqualFold(relPath[at:], extension) {
+			return relPath[:at]
+		}
+	}
+	return relPath
 }
 
 // FrontmatterSplit is the byte-level split of one note. Content is the YAML

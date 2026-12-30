@@ -897,12 +897,12 @@ func splitDir(p string) (dir, base string) {
 	return "", p
 }
 
-// displayName is a file's browse-tree label: markdown notes drop the .md
-// suffix (as Obsidian's file explorer shows them), while other resources
+// displayName is a file's browse-tree label: markdown notes drop their
+// extension (as Obsidian's file explorer shows them), while other resources
 // (.base, .canvas, .html, ...) keep their extension so their kind stays
 // visible.
 func displayName(base string) string {
-	return strings.TrimSuffix(base, ".md")
+	return vault.Stem(base)
 }
 
 // noteTitles is the title each readable note goes by, keyed by path. A file
