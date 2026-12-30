@@ -31,6 +31,12 @@ try {
     for (const selector of selectors) assert.equal(await drawn(selector), false, `${path} prints ${selector}`);
   }
 
+  // Paper does not scroll, so a table fits an A4 sheet.
+  await page.setViewportSize({ width: 673, height: 900 });
+  await on('print', '/notes/Notes/tables-plates.md');
+  const cut = await page.locator('.y-tablewrap').evaluateAll((all) => all.filter((wrap) => wrap.scrollWidth > wrap.clientWidth).map((wrap) => wrap.textContent.trim().slice(0, 30)));
+  assert.deepEqual(cut, []);
+
   // Read in the dark, printed on white.
   await page.context().addCookies([{ name: 'yomihon_theme', value: 'dark', url: BASE }]);
   await on('print', '/notes/Notes/reading-fidelity.md');
