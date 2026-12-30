@@ -384,11 +384,13 @@ func openUnreadable(snap *snapshot.Generation, allowed func(string) bool) error 
 const (
 	openUnplacedFrontmatter = "frontmatter that could not be read, so not listed if a thought still open: "
 	openUnplacedOversize    = "larger than 1 MiB and not read, so not listed if a thought still open: "
+	openUnplacedName        = "a name that cannot be read, so no thought still open is listed from it: "
 )
 
 // openUnplaced is a line for each reason a note outside withheld ground may be
 // a thought the list leaves out: its type and draft flag are what would say,
-// and they could not be read, or the note is over the size that is read.
+// and they could not be read, the note is over the size that is read, or its
+// name, or a folder's on the way to it, is not one the scan can read.
 // Rules that give no type the thought role leave no thought to miss.
 func openUnplaced(snap *snapshot.Generation, allowed func(string) bool) []string {
 	if snap.NavigationRoles().AnswerType() == "" {
@@ -398,11 +400,19 @@ func openUnplaced(snap *snapshot.Generation, allowed func(string) bool) []string
 	asked := func(rel string) bool {
 		return vault.IsMarkdown(rel) && allowed(rel) && !policy.IsNonInstance(rel)
 	}
-	var unread, oversize []string
+	var unread, oversize, unnamed []string
 	for _, skipped := range snap.Skipped() {
-		// A link the scan passed over is no note of this folder's.
-		if _, isFile := snap.Entry(skipped.Path); isFile && asked(skipped.Path) {
-			oversize = append(oversize, escapeTerminal(skipped.Path))
+		switch skipped.Kind {
+		case vault.SkipNotUTF8, vault.SkipSameName:
+			if allowed(skipped.Path) && !policy.IsNonInstance(skipped.Path) {
+				unnamed = append(unnamed, escapeTerminal(skipped.Path))
+			}
+		case 0:
+			if asked(skipped.Path) {
+				oversize = append(oversize, escapeTerminal(skipped.Path))
+			}
+		default:
+			// A link the scan passed over is no note of this folder's.
 		}
 	}
 	for _, file := range snap.Files() {
@@ -416,6 +426,9 @@ func openUnplaced(snap *snapshot.Generation, allowed func(string) bool) []string
 	}
 	if len(oversize) > 0 {
 		lines = append(lines, openUnplacedOversize+strings.Join(oversize, ", "))
+	}
+	if len(unnamed) > 0 {
+		lines = append(lines, openUnplacedName+strings.Join(unnamed, ", "))
 	}
 	return lines
 }

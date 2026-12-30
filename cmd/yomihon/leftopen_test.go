@@ -520,12 +520,6 @@ func TestLeftOpenRefusesAFolderInsideOrAboveAVault(t *testing.T) {
 			})
 			return filepath.Join(above, "notes")
 		}},
-		{"a folder where two names are one", `("Notes/\u304b\u3099.md")`, func(t *testing.T) string {
-			t.Helper()
-			wrap := t.TempDir()
-			putTwoNamesThatAreOne(t, wrap, "Notes", hidden)
-			return wrap
-		}},
 		// The colliding pair is in ground the nested vault withholds, so what is
 		// said is the vault, never the pair.
 		{"above a vault that withholds two names that are one", "", func(t *testing.T) string {
@@ -1148,6 +1142,24 @@ func TestLeftOpenNamesANoteTooLargeToRead(t *testing.T) {
 	want.stderr += "yomihon: " + openUnplacedOversize + "Inside/Large.md\n"
 	if diff := cmp.Diff(want, leftOpen(t, root, configDir, "--format", "json"), cmp.AllowUnexported(leftOpenResult{})); diff != "" {
 		t.Errorf("caught: an oversize note is left out without a word (-want +got):\n%s", diff)
+	}
+}
+
+// Of two names that are one in Unicode only the first is read, so the other is
+// named beside the list, and in withheld ground is not.
+func TestLeftOpenNamesANoteWhoseNameCannotBeUsed(t *testing.T) {
+	t.Parallel()
+	root, configDir := leftOpenPrivateVault(t)
+	before := leftOpen(t, root, configDir, "--format", "json")
+	putTwoNamesThatAreOne(t, root, "Private", "words\n")
+	if got := leftOpen(t, root, configDir, "--format", "json"); !cmp.Equal(before, got, cmp.AllowUnexported(leftOpenResult{})) {
+		t.Errorf("caught: a withheld name changed the answer:\n%s", cmp.Diff(before, got, cmp.AllowUnexported(leftOpenResult{})))
+	}
+	putTwoNamesThatAreOne(t, root, "Inside", "words\n")
+	want := before
+	want.stderr += "yomihon: " + openUnplacedName + "Inside/\u304c.md\n"
+	if diff := cmp.Diff(want, leftOpen(t, root, configDir, "--format", "json"), cmp.AllowUnexported(leftOpenResult{})); diff != "" {
+		t.Errorf("caught: a note is left out without a word (-want +got):\n%s", diff)
 	}
 }
 
