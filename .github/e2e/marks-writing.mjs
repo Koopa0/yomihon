@@ -175,16 +175,20 @@ await probe.run(async ({ open }) => {
   // Reading on is choosing the next words with the pointer while the last field is
   // still open. It closes behind the reader: what they choose stays chosen and
   // where it was, the mark it was open for is as they left it, and the next mark
-  // is made of the words they chose. In the text the field takes room, so there it
-  // is read some way down, where closing it can be made up for by scrolling.
+  // is made of the words they chose. In the text the field takes room: some way
+  // down, closing it is made up for by scrolling, and at the top of the page the
+  // room is kept until it has been scrolled past.
   if (runs('a-field-is-left-by-choosing-the-next-words')) {
-    for (const width of [1440, 1000]) {
+    for (const [width, start, next, top] of [
+      [1440, 'Theta passage opens the', 'opens the third section', false],
+      [1000, 'Theta passage opens the', 'opens the third section', false],
+      [1000, 'Alpha passage opens', 'Delta passage stands in', true],
+    ]) {
       for (const written of ['', 'my own thought']) {
-        const { page, close } = await open({ width, height: 700 });
+        const { page, close } = await open({ width, height: top ? 900 : 700 });
         await clear(page);
-        const first = await highlight(page, 'Theta passage opens the');
+        const first = await highlight(page, start);
         await page.keyboard.type(written);
-        const next = 'opens the third section';
         const place = () => page.evaluate((words) => {
           const walker = document.createTreeWalker(document.querySelector('.y-article > .y-prose'), NodeFilter.SHOW_TEXT);
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -198,7 +202,7 @@ await probe.run(async ({ open }) => {
           }
           return null;
         }, next);
-        await page.evaluate((by) => scrollBy({ top: by, behavior: 'instant' }), (await place()).y - 350);
+        if (!top) await page.evaluate((by) => scrollBy({ top: by, behavior: 'instant' }), (await place()).y - 350);
         const from = await place();
         await page.mouse.move(from.left + 1, from.y);
         await page.mouse.down();
@@ -208,7 +212,7 @@ await probe.run(async ({ open }) => {
         await field(page).waitFor({ state: 'detached', timeout: 3000 });
         await page.waitForTimeout(100);
         const chosen = await page.evaluate(() => String(getSelection()));
-        const how = `at ${width}px, with ${JSON.stringify(written)} written`;
+        const how = `at ${width}px${top ? ' at the top of the page' : ''}, with ${JSON.stringify(written)} written`;
         if (chosen !== next) fire('a-field-is-left-by-choosing-the-next-words', `${how}, dragging across ${JSON.stringify(next)} chose ${JSON.stringify(chosen)}`);
         if (Math.abs((await place()).y - from.y) > 1) fire('a-field-is-left-by-choosing-the-next-words', `${how}, the words that were chosen moved ${(await place()).y - from.y}px as the field closed`);
         if (!(await page.locator('[data-marks-toolbar]').isVisible())) fire('a-field-is-left-by-choosing-the-next-words', `${how}, the toolbar went with the field`);
@@ -218,6 +222,11 @@ await probe.run(async ({ open }) => {
         const left = marks.find((mark) => mark.id === first);
         if (!marks.some((mark) => mark.kind === 'question' && mark.text === next)) fire('a-field-is-left-by-choosing-the-next-words', `${how}, q marked ${JSON.stringify(marks.filter((mark) => mark.kind === 'question').map((mark) => mark.text))}, want the words that were chosen`);
         if (left?.kind !== (written ? 'thought' : 'highlight') || (left.note?.words ?? '') !== written) fire('a-field-is-left-by-choosing-the-next-words', `${how}, the mark the field was open for is now ${JSON.stringify(left)}`);
+        if (top) {
+          await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+          const kept = await page.waitForFunction(() => !document.querySelector('.y-mroom'), null, { timeout: 2000 }).then(() => false, () => true);
+          if (kept) fire('a-field-is-left-by-choosing-the-next-words', `${how}, the room the field left is still kept once the reader has gone past it`);
+        }
         await clear(page);
         await close();
       }
@@ -267,19 +276,27 @@ await probe.run(async ({ open }) => {
     }
   }
 
-  // A highlight opens a field that nothing has to be written in. Cancelling it
-  // leaves the highlight, says so, and offers the way back from it.
+  // A highlight opens a field that nothing has to be written in, in view also
+  // where the words are the last on the screen. Cancelling it leaves the highlight,
+  // says so, and offers the way back from it, which a double press takes once.
   if (runs('a-highlight-is-taken-back-from-its-field')) {
     const { page, close } = await open();
     await clear(page);
+    await page.evaluate(() => {
+      const last = [...document.querySelectorAll('.y-prose p')].find((element) => element.textContent.includes('Omicron passage'));
+      scrollBy({ top: last.getBoundingClientRect().top - innerHeight + 40, behavior: 'instant' });
+    });
     const id = await highlight(page, 'Omicron passage is the last');
+    const below = await page.evaluate(() => Math.round(document.querySelector('.y-mfield').getBoundingClientRect().bottom - innerHeight));
+    if (below > 0) fire('a-highlight-is-taken-back-from-its-field', `the field for the last words on the screen stands ${below}px below it`);
     await page.click('.y-mfield__cancel');
     await field(page).waitFor({ state: 'detached', timeout: 3000 });
     const said = await line(page);
     if (!said.includes('已劃線') || !said.includes('復原')) fire('a-highlight-is-taken-back-from-its-field', `after 取消 in the field of a new highlight the line says ${JSON.stringify(said)}, want 已劃線 and 復原`);
-    await page.locator('[data-mstatus-act]').click({ timeout: 2000 }).catch(() => {});
+    await page.locator('[data-mstatus-act]').dblclick({ timeout: 2000 }).catch(() => {});
     await page.waitForTimeout(400);
     if ((await drawn(page)).some((mark) => mark.id === id)) fire('a-highlight-is-taken-back-from-its-field', '復原 leaves the highlight');
+    if (!(await line(page)).endsWith('重做')) fire('a-highlight-is-taken-back-from-its-field', `復原 pressed twice at once says ${JSON.stringify(await line(page))}, want what was taken back, and 重做`);
     await close();
   }
 

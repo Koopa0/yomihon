@@ -405,10 +405,10 @@ export function initMarks() {
     const fresh = read.filter((one) => one && bases.get(one.mark.id) === one.base && one.mark.id !== field?.id);
     if (fresh.length === 0) return;
     // The browser put a reader who came back where they were in the page that had
-    // these marks, which this was not until now. Otherwise what is being read
-    // stays put.
+    // these marks, which this was not until now. Otherwise what is being written,
+    // chosen or read stays put.
     const left = arriving ? placeLeft() : null;
-    const reading = [...prose.querySelectorAll('p, li, pre, td, h1, h2, h3, h4, h5, h6')].find((element) => element.getBoundingClientRect().bottom > innerHeight / 4);
+    const reading = field?.parts.element ?? (captured && elementAt(getSelection().focusNode)) ?? [...prose.querySelectorAll('p, li, pre, td, h1, h2, h3, h4, h5, h6')].find((element) => element.getBoundingClientRect().bottom > innerHeight / 4);
     layout.hold(left === null ? reading : null, () => {
       for (const { mark } of fresh) {
         const pieces = [...page.querySelectorAll(`mark[data-mark="${mark.id}"]`)];
@@ -420,6 +420,7 @@ export function initMarks() {
     });
     if (left !== null) scrollTo({ top: Number(left), behavior: 'instant' });
   }
+  const elementAt = (node) => (node?.nodeType === Node.TEXT_NODE ? node.parentElement : node);
   // placeLeft is how far down the page was when the reader last left it, null
   // where the browser keeps nothing.
   const leftAt = `yomihon.left ${location.pathname}`;
@@ -951,12 +952,15 @@ export function initMarks() {
     // browser has nothing to scroll to that is not where it will be.
     layout.hold(null, () => {
       slot.parent.insertBefore(parts.element, slot.before);
+      // It stands in the room that was kept for the one before it here.
+      if (parts.element.nextElementSibling?.matches('.y-mroom')) parts.element.nextElementSibling.remove();
       layout.relayout();
     });
     // The line is about what was done before this, and its way back would run
     // while the field is written in.
     status.clear();
-    parts.text.focus();
+    parts.text.focus({ preventScroll: true });
+    parts.element.scrollIntoView({ block: 'nearest', behavior: 'instant' });
   }
 
   function wireField(session) {
@@ -1195,16 +1199,14 @@ export function initMarks() {
       session.parts.element.remove();
       if (field === session) field = null;
       layout.relayout();
-    });
+    }, session.parts.element);
   }
 
   // standing is what has to stay where it is in the window when a field in the
   // text closes: the passage the reader has chosen since, or what they pressed.
   function standing(session) {
     if (!session.left) return null;
-    return [getSelection().focusNode, press.on]
-      .map((node) => (node?.nodeType === Node.TEXT_NODE ? node.parentElement : node))
-      .find((element) => element && within(prose, element)) ?? null;
+    return [getSelection().focusNode, press.on].map(elementAt).find((element) => element && within(prose, element)) ?? null;
   }
 
   // finish closes the field, unless what was written has not been kept. A field

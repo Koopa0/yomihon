@@ -213,18 +213,43 @@ export function initMarksLayout(prose) {
   }
 
   // hold makes a change of the page and leaves an element where it stands in the
-  // window, by scrolling as far as the change moved it.
-  function hold(element, change) {
+  // window, by scrolling as far as the change moved it. Near the top of a page
+  // there is not that far to scroll, and what is missing is kept empty after
+  // where the change takes gone out, and after the notes there.
+  function hold(element, change, gone = null) {
     const before = element?.getBoundingClientRect().top;
+    const place = { parent: gone?.parentNode, next: gone?.nextSibling };
+    while (place.next?.matches?.('.y-mnote')) place.next = place.next.nextSibling;
     change();
     if (queued) {
       cancelAnimationFrame(queued);
       layout();
     }
     if (!element?.isConnected) return;
-    const by = element.getBoundingClientRect().top - before;
-    if (Math.abs(by) >= 1) scrollBy({ top: by, behavior: 'instant' });
+    const moved = () => element.getBoundingClientRect().top - before;
+    if (Math.abs(moved()) >= 1) scrollBy({ top: moved(), behavior: 'instant' });
+    if (!gone || moved() > -1) return;
+    const room = document.createElement('div');
+    room.className = 'y-mroom';
+    room.dataset.markSkip = '';
+    place.parent.insertBefore(room, place.next);
+    // The room parts margins that had met, so it is measured once it is there.
+    let height = 0;
+    for (let pass = 0; pass < 2; pass++) {
+      height -= moved();
+      room.style.height = `${height}px`;
+    }
   }
+
+  // Room that was kept is given back once the reader has scrolled past it.
+  addEventListener('scrollend', () => {
+    for (const room of prose.querySelectorAll('.y-mroom')) {
+      if (room.getBoundingClientRect().bottom > 0) continue;
+      const end = prose.getBoundingClientRect().bottom;
+      room.remove();
+      scrollBy({ top: prose.getBoundingClientRect().bottom - end, behavior: 'instant' });
+    }
+  });
 
   // unplace lets the note or field of a mark stand at its words again.
   const unplace = (id) => pushed.delete(id);

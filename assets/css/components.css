@@ -7696,6 +7696,10 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
     display: none;
   }
 
+  .y-prose .y-mroom {
+    display: none;
+  }
+
   /* Paper is white and as wide as it is: a picture's mat loses its tone and
      its scroll, and the picture shrinks to the sheet. */
   .y-prose .mat {
@@ -11268,6 +11272,7 @@ mark[data-mark] {
 }
 
 :root[data-marks='hide'] .y-mnote,
+:root[data-marks='hide'] .y-mroom,
 :root[data-marks='hide'] .y-mlayer {
   display: none;
 }
@@ -11452,8 +11457,9 @@ mark[data-mark] {
   z-index: 3;
 }
 
-/* About a heading, a note and the field stand under it and its controls. */
-.y-sect > :is(.y-mnote, .y-mfield):not([data-lifted]) {
+/* About a heading, a note and the field stand under it and its controls, and so
+   does the room the field leaves. */
+.y-sect > :is(.y-mnote, .y-mfield, .y-mroom):not([data-lifted]) {
   flex-basis: 100%;
   order: 1;
 }
@@ -11632,6 +11638,7 @@ mark[data-mark] {
   font-size: var(--fs-14);
   margin: var(--sp-2) 0 var(--sp-3);
   padding: var(--sp-3);
+  scroll-margin-block: var(--header-clearance) var(--sp-3);
 }
 
 .y-mfield .y-mfield__label {
@@ -11725,6 +11732,12 @@ mark[data-mark] {
 
 .y-mfield__retry + .y-mfield__retry {
   margin-inline-start: var(--sp-2);
+}
+
+/* What a field that was left has kept empty of itself, so that what the reader
+   went on to does not move. */
+.y-prose .y-mroom {
+  margin: 0;
 }
 
 /* The toolbar over a selection. It stands under the last line of what is
