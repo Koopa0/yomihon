@@ -162,7 +162,11 @@ func chmod(t *testing.T, path string, mode os.FileMode) {
 	if err := os.Chmod(path, mode); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(path, 0o700) }) //nolint:errcheck,gosec // so that the directory can be removed
+	t.Cleanup(func() { // so that the directory can be removed
+		if err := os.Chmod(path, 0o700); err != nil { // #nosec G302 -- a directory needs its execute bit
+			t.Error(err)
+		}
+	})
 }
 
 // Two computers changed one mark, each without having read the other: both show

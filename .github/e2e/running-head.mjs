@@ -43,7 +43,7 @@ try {
   await named(sections[2].words);
   await head.click();
   await list.waitFor();
-  assert.equal(await head.getAttribute('aria-expanded'), 'true');
+  await page.waitForFunction(() => document.querySelector('[data-running-head]').getAttribute('aria-expanded') === 'true');
   const rows = await list.locator('a').evaluateAll((all) => all.map((row) => ({ id: decodeURIComponent(row.hash.slice(1)), words: row.textContent.trim(), now: row.getAttribute('aria-current') })));
   assert.deepEqual(rows, sections.map((section, index) => ({ ...section, now: index === 2 ? 'location' : null })));
   await list.locator('a').nth(3).click();

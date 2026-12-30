@@ -268,8 +268,12 @@ func unreadableDir(t *testing.T, path string, mode os.FileMode) {
 	if err := os.Chmod(path, mode); err != nil { // #nosec G302 -- the test's own temporary directory
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(path, 0o700) }) //nolint:errcheck,gosec // so that the directory can be removed
-	if opened, err := os.Open(path); err == nil {   // #nosec G304 -- the test's own temporary directory
+	t.Cleanup(func() { // so that the directory can be removed
+		if err := os.Chmod(path, 0o700); err != nil { // #nosec G302 -- a directory needs its execute bit
+			t.Error(err)
+		}
+	})
+	if opened, err := os.Open(path); err == nil { // #nosec G304 -- the test's own temporary directory
 		_ = opened.Close() //nolint:errcheck // only whether it opened matters
 		t.Skip("this user opens a directory it may not read")
 	}
