@@ -21,7 +21,7 @@ A vault's own words belong to that vault, not to this page: the note types and d
 | A note `based_on` points at | source | 出自 | | based on, 來源 | `BasedOn` |
 | Anything the reader leaves | mark | 標記 | The page that lists them is "My marks", 我的標記, at `/marks`; the command is `yomihon marks`. | left open, 還沒想通的 | `mark`, `internal/mark` |
 | A chosen stretch of text, marked | highlight | 劃線 | | | |
-| A spot the reader does not understand | question | 疑問 | The control is "Mark as question", 標為疑問. It is about chosen words, or about a whole place: a section (整節), a drill card, or the note (整篇). The questions a reader marks are kept with the other marks, in the reader's file for this computer under `reader-notes/.yomihon/marks/`, so git carries them. | uncertainty, Not sure yet, 還不確定 | `mark.Question`, `/mark` |
+| A spot the reader does not understand | question | 疑問 | The control is "Mark as question", 標為疑問. It is about chosen words, or about a whole place: a section (整節), a drill card, or the note (整篇). The questions a reader marks are kept with the other marks, in the reader's file for this computer under `reader-notes/.yomihon/marks/`, so git carries them. | uncertainty, Not sure yet, 還不確定 | `machinemarks.Question`, `/mark` |
 | A question the reader no longer has | resolved | 已解決 | The control is 標為已解決. | | |
 | The reader's own writing | thought | 想法 | The control is "Write a thought", 寫想法, and it writes where it is pressed. A note of the reader's own that cites a source is a thought too. | 留下自己的想法 | `thought` |
 | Where the reader stopped | bookmark | 書籤 | The control is "Add bookmark", 加書籤, and once there is one, "Move bookmark", 移動書籤; the desk has "Remove bookmark", 移除書籤. There is one for the vault, kept on this device. The Home block that returns to it is "Continue reading", 繼續閱讀. | continuation, kept place, 待續位置 | `mark.Bookmark`, `/bookmark` |
@@ -34,7 +34,7 @@ A vault's own words belong to that vault, not to this page: the note types and d
 | A note new notes start from | template | 範本 | A note in a folder the rules hold apart as templates. Its fields are the ones a note made from it starts with, so a template that writes `draft: true` is not a draft. | | `KindTemplate`, `wording.Template` |
 | Looking for findings | check | 檢查 | The act, and the command `yomihon check`. | adjudication | `internal/judge`, `adjudicate` |
 | The home page | reading desk | 閱讀桌 | The page at `/`, where the reader returns. | | `Desk`, `HomeView` |
-| The column beside the page | sidebar | 側欄 | The navigation column. | rail | `ReadingRail`, `Rail*` |
+| The column beside the page | sidebar | 側欄 | The navigation column. | rail | `Sidebar`, `Rail*` |
 | A list of rows on the desk | shelf | 書架 | One organisation's listing of documents. | | `Shelf` |
 | A heading's part of a note | section | 小節 | The part of a note under one heading, as `#Heading` addresses it. | | |
 | A paragraph | paragraph | 段 | One paragraph; the unit read-aloud moves by. | | |
@@ -42,7 +42,7 @@ A vault's own words belong to that vault, not to this page: the note types and d
 | A picture shown inline | picture | 圖片 | | image | `IsPicture` |
 | Placing a file inside a note | embed | 嵌入 | | 內嵌 | |
 | An interactive HTML file a note embeds | figure | 圖解 | One self-contained `.html` file in the vault, embedded with `![[name.html]]` and shown in a frame of its own. Without approval it runs no script. | | `figure`, `internal/figure`; the frame's document is served at `/embed/…` |
-| Letting one figure run its scripts | approve | 核可 | The owner's word, given at a terminal, that a figure's exact bytes may run their inline scripts. Taking it back is to revoke it (撤銷核可); a change to the file lapses it (核可已失效). | | `approve-figure`, `revoke-figure`, `mark.FigureApproval` |
+| Letting one figure run its scripts | approve | 核可 | The owner's word, given at a terminal, that a figure's exact bytes may run their inline scripts. Taking it back is to revoke it (撤銷核可); a change to the file lapses it (核可已失效). | | `approve-figure`, `revoke-figure`, `internal/mark/approval` |
 | Any file in the vault | file | 檔案 (counted 個) | A file of any kind: a note, a picture, a PDF. | | |
 | A Markdown file the rules leave out | document | 文件 (counted 份) | A Markdown file the rules leave out of the index. It still opens and renders; it is not searched or checked. | | `FileDocument`, `SkipsNote` |
 | A directory | folder | 資料夾 | A directory inside the vault. | | |

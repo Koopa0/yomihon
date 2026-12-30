@@ -77,12 +77,12 @@ body:
       placeholder: yomihon v0.4.0 darwin/arm64
 
   - type: textarea
-    id: contract
+    id: rules-file
     attributes:
-      label: Contract snippet
+      label: Rules file snippet
       description: >-
         The part of your `System/schemas/vault-schema.toml` the bug touches, if
-        it touches one. Trim it to that part — a contract names your folders.
+        it touches one. Trim it to that part — a rules file names your folders.
       render: toml
 
   - type: textarea

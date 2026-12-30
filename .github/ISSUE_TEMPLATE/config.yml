@@ -10,5 +10,5 @@ contact_links:
     url: https://github.com/koopa0/yomihon/blob/main/skills/yomihon/SKILL.md
     about: >-
       A note that reads correctly in Obsidian but is missing from a course, a
-      count, previous and next, or search is usually a contract question. This
+      count, previous and next, or search is usually a question of its frontmatter. This
       says which frontmatter opens which capability.
