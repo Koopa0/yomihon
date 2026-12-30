@@ -26,9 +26,10 @@ export function whenShownAgain(run) {
 
 // initShown asks for the desk and for a course again whole: most of what is on
 // them is drawn from what was read and kept, and nothing is the reader's to lose.
+// One that was fetched ahead was written a moment ago, and is not loaded twice.
 export function initShown() {
   if (!document.querySelector('.y-homegrid, .y-syl')) return;
-  if (stored) location.reload();
+  if (back) location.reload();
   onRestore(() => location.reload());
 }
 
