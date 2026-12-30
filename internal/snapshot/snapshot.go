@@ -632,7 +632,7 @@ func newStore(source Source, log *slog.Logger, contract *schema.Contract, govern
 			note:     vault.Parse,
 			document: lexical.DocumentFromNote,
 			planned:  judge.NewPlanned,
-			links:    judge.Citations,
+			links:    judge.Cited,
 		},
 		capabilities:     contract.Capabilities(governance),
 		contract:         contract,
@@ -981,7 +981,7 @@ func (s *Store) buildGeneration(
 	}
 
 	planned := b.plannedSet()
-	links := b.linkTargets()
+	links := b.citations(&scan)
 	titles := titlesIn(b.readings)
 	backlinks := newBacklinks(b.ordered, links, graphIndex, titles)
 	sources := newBasedOnBy(b.ordered, graphIndex, titles)
@@ -994,7 +994,7 @@ func (s *Store) buildGeneration(
 	if hasConceptType {
 		coverage.conceptType = schema.NormalizeWord(conceptType)
 	}
-	health := newHealth(b.ordered, b.citations(), graphIndex, planned, backlinks, capabilities.Artifacts, titledBy, capabilities.Navigation, &coverage)
+	health := newHealth(b.ordered, links, graphIndex, planned, backlinks, capabilities.Artifacts, titledBy, capabilities.Navigation, &coverage)
 	health.NavigationFaults = navigation.CoreFaults()
 	health.FrontmatterUnreadable, health.SchemaFaults = schemaFaultRows(b.ordered, b.findings, b.readings)
 	gen := &Generation{
@@ -1179,7 +1179,7 @@ type noteParsers struct {
 	note     func(relPath string, data []byte) *vault.Note
 	document func(*vault.Note) lexical.Document
 	planned  func(body string, contract *schema.Contract) judge.Planned
-	links    func(body string, contract *schema.Contract) []judge.Citation
+	links    func(body string, contract *schema.Contract) (names []judge.Citation, paths []string)
 }
 
 // noteProducts is what the folder-wide projections read out of one note's body,
@@ -1193,6 +1193,8 @@ type noteProducts struct {
 	planned judge.Planned
 	// links are the wikilinks the body cites, in document order.
 	links []judge.Citation
+	// paths are the ones its Markdown links to notes write, in the same order.
+	paths []string
 }
 
 // noteRead is one note read whole, held apart from the generation until every
@@ -1237,8 +1239,8 @@ func (p noteParsers) derive(
 	read.products = noteProducts{
 		document: p.document(read.parsed),
 		planned:  p.planned(read.parsed.Body, contract),
-		links:    p.links(read.parsed.Body, contract),
 	}
+	read.products.links, read.products.paths = p.links(read.parsed.Body, contract)
 	return read, nil
 }
 
@@ -1299,29 +1301,17 @@ func (b *build) plannedSet() judge.Planned {
 	return judge.MergePlanned(sets...)
 }
 
-// linkTargets are the names every held note cites, by path, as read when
-// the note was.
-func (b *build) linkTargets() map[string][]string {
-	links := make(map[string][]string, len(b.ordered))
+// citations is what every held note cites, by path, its Markdown links placed
+// against the files scan found.
+func (b *build) citations(scan *vault.Scan) map[string]cited {
+	links := make(map[string]cited, len(b.ordered))
 	for _, n := range b.ordered {
-		cited := b.products[n.RelPath].links
-		targets := make([]string, len(cited))
-		for i, c := range cited {
-			targets[i] = c.Target
-		}
-		links[n.RelPath] = targets
+		products := b.products[n.RelPath]
+		c := cited{names: products.links}
+		c.placePaths(n.RelPath, products.paths, scan)
+		links[n.RelPath] = c
 	}
 	return links
-}
-
-// citations is what every held note cites, by path, as it was read when the
-// note was.
-func (b *build) citations() map[string][]judge.Citation {
-	cited := make(map[string][]judge.Citation, len(b.ordered))
-	for _, n := range b.ordered {
-		cited[n.RelPath] = b.products[n.RelPath].links
-	}
-	return cited
 }
 
 // recordVerdict keeps the schema's verdict for one note when there is one. A

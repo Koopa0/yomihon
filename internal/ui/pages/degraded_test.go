@@ -90,12 +90,10 @@ func TestHealthSaysHowOldTheWholePictureIs(t *testing.T) {
 }
 
 // TestHealthAllClearClaimsOnlyTheLinksItRead holds the scope of the sentence
-// this page shows when it has nothing to report. Its link answers come from
-// one extractor that reads [[…]] and nothing else, so an ordinary Markdown
-// link to a file that is not there is invisible here — it is live navigation
-// to a 404 on the reading page and a warning from the command line, and this
-// page said every link had a target. A reader who trusts the all-clear cannot
-// be told a wider thing than was checked.
+// this page shows when it has nothing to report. Its link answers cover the
+// links between notes, so a Markdown link to any other file that is not there
+// is invisible here. A reader who trusts the all-clear cannot be told a wider
+// thing than was checked.
 func TestHealthAllClearClaimsOnlyTheLinksItRead(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer
@@ -103,10 +101,10 @@ func TestHealthAllClearClaimsOnlyTheLinksItRead(t *testing.T) {
 		t.Fatalf("render: %v", err)
 	}
 	html := buf.String()
-	if !strings.Contains(html, "每個 [[…]] 連結都有目標") {
+	if !strings.Contains(html, "筆記之間的連結都有目標") {
 		t.Errorf("the all-clear does not name which links it read:\n%s", html)
 	}
-	if !strings.Contains(html, "每篇筆記都有正文連過來") {
+	if !strings.Contains(html, "每篇筆記都有別的筆記連過來") {
 		t.Errorf("the all-clear does not name the body-citation scope:\n%s", html)
 	}
 	if strings.Contains(html, "每個連結都有目標") {

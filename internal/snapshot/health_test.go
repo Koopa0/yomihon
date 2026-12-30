@@ -40,28 +40,16 @@ func healthOf(notes []*vault.Note, resources []string) Health {
 	links := linksOf(notes)
 	readings := readingsOf(notes)
 	back := newBacklinks(notes, links, idx, titlesIn(readings))
-	return newHealth(notes, citationsOf(notes), idx, plannedOf(notes), back, schema.ArtifactPolicy{}, titlesByName(readings), schema.NavigationRoles{}, &mapCoverage{})
+	return newHealth(notes, links, idx, plannedOf(notes), back, schema.ArtifactPolicy{}, titlesByName(readings), schema.NavigationRoles{}, &mapCoverage{})
 }
 
-// citationsOf is what each note cites, by path, read through the same
+// linksOf is what each note's wikilinks cite, by path, read through the same
 // extractor a build reads a note's body with when it reads the note.
-func citationsOf(notes []*vault.Note) map[string][]judge.Citation {
-	cited := make(map[string][]judge.Citation, len(notes))
+func linksOf(notes []*vault.Note) map[string]cited {
+	links := make(map[string]cited, len(notes))
 	for _, n := range notes {
-		cited[n.RelPath] = judge.Citations(n.Body, nil)
-	}
-	return cited
-}
-
-// linksOf is the names each note cites, by path.
-func linksOf(notes []*vault.Note) map[string][]string {
-	links := make(map[string][]string, len(notes))
-	for path, cited := range citationsOf(notes) {
-		targets := make([]string, len(cited))
-		for i, c := range cited {
-			targets[i] = c.Target
-		}
-		links[path] = targets
+		names, _ := judge.Cited(n.Body, nil)
+		links[n.RelPath] = cited{names: names}
 	}
 	return links
 }

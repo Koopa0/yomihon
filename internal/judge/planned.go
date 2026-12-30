@@ -80,16 +80,24 @@ type Citation struct {
 	Owed bool
 }
 
-// Citations returns the wikilinks body cites, in document order, with each one
-// read against the gap headings the contract declares. A nil contract reads
-// against the default marks. It leaves out what LinkTargets leaves out.
-func Citations(body string, contract *schema.Contract) []Citation {
-	links := extractWikilinksWith(body, 1, plannedMarksFrom(contract).heading)
-	cited := make([]Citation, len(links))
+// Cited returns what body cites, in document order: its wikilinks, each read
+// against the gap headings the contract declares, and the paths its Markdown
+// links to notes write, without their fragments. A nil contract reads against
+// the default marks. It leaves out what LinkTargets leaves out.
+func Cited(body string, contract *schema.Contract) (names []Citation, paths []string) {
+	facts := inspectBody(body, plannedMarksFrom(contract).heading)
+	links := extractWikilinksFrom(body, 1, &facts)
+	names = make([]Citation, len(links))
 	for i, link := range links {
-		cited[i] = Citation{Target: link.target, Owed: link.underGapHeading}
+		names[i] = Citation{Target: link.target, Owed: link.underGapHeading}
 	}
-	return cited
+	refs, _, _ := extractReferencesFrom(body, 1, facts.comments)
+	for _, ref := range refs {
+		if !ref.code && ref.target != "" {
+			paths = append(paths, ref.target)
+		}
+	}
+	return names, paths
 }
 
 // LinkStanding is how the link rules read one wikilink.
@@ -132,7 +140,7 @@ func Standing(c Citation, idx *graph.Index, planned Planned, titled bool) LinkSt
 // the bytes it occupies, leaving out the ones a reader never wrote: a link
 // inside a code fence or span is quoted syntax, one inside an Obsidian comment
 // is content the author took back, and a bare anchor names no note. It is
-// what an egress gate reads links with; Citations is the same reading for the
+// what an egress gate reads links with; Cited is the same reading for the
 // pages.
 func LinkTargets(body string) []egress.Link {
 	links := extractWikilinks(body, 1)

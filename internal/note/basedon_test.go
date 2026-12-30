@@ -189,7 +189,7 @@ func TestCitationScopeLabelsDifferOnNoteAndHealth(t *testing.T) {
 	const (
 		declared = `ui-side__label">出自`
 		cited    = `ui-side__label">正文連到這篇`
-		islands  = "沒有正文 [[…]] 連結連過來的筆記"
+		islands  = "沒有其他筆記連過來的筆記"
 	)
 	if declared == cited {
 		t.Fatal("the declared-source label and the text-citation label are the same words")

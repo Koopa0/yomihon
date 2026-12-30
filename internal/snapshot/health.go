@@ -15,9 +15,8 @@ import (
 
 // Health is what the whole folder looks like at once rather than one note at a
 // time, gathered from facts the single pages already compute. It reports and
-// never repairs. Every link answer comes from the one extractor, which reads
-// [[…]] citations and nothing else, so an ordinary markdown link to a missing
-// file is outside this picture and the page says which links it read.
+// never repairs. Every link answer comes from the check's own extractor, which
+// reads [[…]] citations and Markdown links to notes.
 type Health struct {
 	// NavigationFaults are readable notes whose navigation trees could not be built.
 	NavigationFaults []nav.CoreFault
@@ -29,7 +28,8 @@ type Health struct {
 
 	// Unwritten are citations to names no file carries and nothing tracks as
 	// owed. A name the vault has planned, or a link under a gap heading, is
-	// owed rather than wrong, and is not here.
+	// owed rather than wrong, and is not here. A path a Markdown link writes is
+	// here whenever no file is at it, since nothing plans a path.
 	Unwritten []HealthLink
 	// TitleOnly are citations naming a note's title, one row for each note
 	// carrying it. The note exists; the link fails because a title is never a
@@ -179,8 +179,9 @@ func (h *Health) Empty() bool {
 // where the check leaves out what the rules file withholds; a template's
 // citations are its slots; and a course's rows and an embed naming a file are
 // listed here as unwritten where the check reports them under the course and
-// image rules.
-func newHealth(notes []*vault.Note, cited map[string][]judge.Citation, idx *graph.Index, planned judge.Planned, back *Backlinks, policy schema.ArtifactPolicy, titles map[string][]nav.NoteRef, roles schema.NavigationRoles, coverage *mapCoverage) Health {
+// image rules. A Markdown link's dead path is one the check lists too; a path
+// it reads inside code is not a link on any page, and is not here.
+func newHealth(notes []*vault.Note, links map[string]cited, idx *graph.Index, planned judge.Planned, back *Backlinks, policy schema.ArtifactPolicy, titles map[string][]nav.NoteRef, roles schema.NavigationRoles, coverage *mapCoverage) Health {
 	var h Health
 	h.EmptyBranches = emptyBranchRows(coverage.maps)
 	var uncited []nav.NoteRef
@@ -194,7 +195,7 @@ func newHealth(notes []*vault.Note, cited map[string][]judge.Citation, idx *grap
 	// different case and keeps its answers.
 	if !policy.Trustworthy() {
 		h.InstanceScopeUnknown = policy.Diagnostic()
-		h.Collisions = collisions(idx, cited)
+		h.Collisions = collisions(idx, links)
 		sortHealth(&h)
 		return h
 	}
@@ -207,7 +208,7 @@ func newHealth(notes []*vault.Note, cited map[string][]judge.Citation, idx *grap
 			continue
 		}
 		from := nav.NoteRef{Name: graph.TitleOf(n), RelPath: n.RelPath}
-		h.addCitations(from, cited[n.RelPath], func(c judge.Citation) ([]nav.NoteRef, judge.LinkStanding) {
+		h.addCitations(from, links[n.RelPath], func(c judge.Citation) ([]nav.NoteRef, judge.LinkStanding) {
 			holders := titles[graph.NormalizeKey(c.Target)]
 			return holders, judge.Standing(c, idx, planned, len(holders) > 0)
 		})
@@ -226,9 +227,9 @@ func newHealth(notes []*vault.Note, cited map[string][]judge.Citation, idx *grap
 		titleReferenced[link.Note.RelPath] = true
 	}
 	islands := slices.DeleteFunc(uncited, func(n nav.NoteRef) bool { return titleReferenced[n.RelPath] })
-	h.Collisions = collisions(idx, cited)
+	h.Collisions = collisions(idx, links)
 	h.Islands = groupByFolder(islands)
-	h.UnmappedConcepts = unmappedConcepts(notes, cited, idx, policy, roles, coverage)
+	h.UnmappedConcepts = unmappedConcepts(notes, links, idx, policy, roles, coverage)
 	sortHealth(&h)
 	return h
 }
@@ -236,9 +237,9 @@ func newHealth(notes []*vault.Note, cited map[string][]judge.Citation, idx *grap
 // addCitations files one note's citations that land nowhere: once per name,
 // under the reason weigh gives, and a title once for every note it belongs to,
 // since picking one of several would be a guess.
-func (h *Health) addCitations(from nav.NoteRef, cited []judge.Citation, weigh func(judge.Citation) ([]nav.NoteRef, judge.LinkStanding)) {
+func (h *Health) addCitations(from nav.NoteRef, links cited, weigh func(judge.Citation) ([]nav.NoteRef, judge.LinkStanding)) {
 	seen := make(map[string]bool)
-	for _, c := range cited {
+	for _, c := range links.names {
 		if seen[c.Target] {
 			continue
 		}
@@ -254,6 +255,12 @@ func (h *Health) addCitations(from nav.NoteRef, cited []judge.Citation, weigh fu
 			}
 		}
 		seen[c.Target] = true
+	}
+	for _, path := range links.dead {
+		if !seen[path] {
+			seen[path] = true
+			h.Unwritten = append(h.Unwritten, HealthLink{From: from, Target: path})
+		}
 	}
 }
 
@@ -288,7 +295,7 @@ func emptyBranchRows(maps []nav.Map) []HealthEmptyBranch {
 // reached only by other notes is still waiting to be placed on one. Notes
 // outside the knowledge layer and declared non-instances are no concepts of
 // this vault, and no index either.
-func unmappedConcepts(notes []*vault.Note, cited map[string][]judge.Citation, idx *graph.Index, policy schema.ArtifactPolicy, roles schema.NavigationRoles, coverage *mapCoverage) []nav.NoteRef {
+func unmappedConcepts(notes []*vault.Note, links map[string]cited, idx *graph.Index, policy schema.ArtifactPolicy, roles schema.NavigationRoles, coverage *mapCoverage) []nav.NoteRef {
 	if coverage.conceptType == "" {
 		return nil
 	}
@@ -301,7 +308,7 @@ func unmappedConcepts(notes []*vault.Note, cited map[string][]judge.Citation, id
 			continue
 		}
 		names := slices.Concat(n.ListOrText(schema.FieldBasedOn), n.ListOrText("related"))
-		for _, c := range cited[n.RelPath] {
+		for _, c := range links[n.RelPath].names {
 			names = append(names, c.Target)
 		}
 		for _, path := range judge.Reaches(idx, names) {
@@ -325,10 +332,10 @@ func unmappedConcepts(notes []*vault.Note, cited map[string][]judge.Citation, id
 // page and the gate count the same names: two files sharing a name nobody
 // writes a link against break nothing, and a course vault repeats main.go in
 // every lab. Which of them count is the resolver's own answer.
-func collisions(idx *graph.Index, cited map[string][]judge.Citation) []HealthCollision {
+func collisions(idx *graph.Index, links map[string]cited) []HealthCollision {
 	targets := func(yield func(string) bool) {
-		for _, citations := range cited {
-			for _, c := range citations {
+		for _, citations := range links {
+			for _, c := range citations.names {
 				if !yield(c.Target) {
 					return
 				}

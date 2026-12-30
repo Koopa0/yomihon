@@ -69,7 +69,7 @@ var NoteParseStale = both(
 )
 
 // The contents in the sidebar and the blocks that end the text. CitedBy names
-// body wikilinks only; BasedOn is the author's based_on declaration, a
+// links in a body only; BasedOn is the author's based_on declaration, a
 // different claim, so the two labels stay visibly different rather than one
 // number that mixes them.
 var (

@@ -20,7 +20,7 @@ func TestDeclaredSourceAndTextCitationLabelsDiffer(t *testing.T) {
 	const (
 		declared = `ui-side__label">出自`
 		cited    = `ui-side__label">正文連到這篇`
-		islands  = "沒有正文 [[…]] 連結連過來的筆記"
+		islands  = "沒有其他筆記連過來的筆記"
 	)
 	if declared == cited || declared == islands {
 		t.Fatalf("declared-source %q must differ from cited-in-the-text labels %q and %q", declared, cited, islands)
@@ -71,12 +71,6 @@ func TestDeclaredSourceAndTextCitationLabelsDiffer(t *testing.T) {
 	healthHTML := healthBuf.String()
 	if !strings.Contains(healthHTML, islands) {
 		t.Errorf("the health list does not show the text-citation island label %q", islands)
-	}
-	if strings.Contains(healthHTML, "沒有人連過來的筆記") {
-		t.Error("the health list still uses the old unscoped island heading")
-	}
-	if !strings.Contains(healthHTML, "一般 Markdown 連結和來源聲明都不計入") {
-		t.Error("the health list does not exclude ordinary Markdown links and declared sources from its scope")
 	}
 }
 

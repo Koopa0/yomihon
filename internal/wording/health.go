@@ -10,8 +10,8 @@ var HealthTitle = both("整體狀況", "Health")
 // otherwise indistinguishable from a page that checked nothing. It also names
 // what this page does not cover, and where that is checked instead.
 var HealthAllClear = both(
-	"這一頁檢查的項目目前都沒有問題：每個 [[…]] 連結都有目標，每篇筆記都有正文連過來，沒有名字被兩個檔案同時使用。frontmatter 少了必填欄位不歸這一頁管——那些請跑 ",
-	"Everything this page checks is clear: every [[…]] link has a target, every note is cited in the text, and no name is claimed by two files. Frontmatter missing a required field is not this page's business — for those, run ",
+	"這一頁檢查的項目目前都沒有問題：筆記之間的連結都有目標，每篇筆記都有別的筆記連過來，沒有名字被兩個檔案同時使用。frontmatter 少了必填欄位不歸這一頁管——那些請跑 ",
+	"Everything this page checks is clear: every link between notes has a target, another note links to every note, and no name is claimed by two files. Frontmatter missing a required field is not this page's business — for those, run ",
 )
 
 // HealthAllClearAfterCommand closes that sentence after the command it names.
@@ -64,18 +64,18 @@ var (
 	)
 	UnwrittenTitle = both("連到不存在的目標", "Links to something that is not there")
 	UnwrittenLede  = both(
-		"這些連結的目標不存在，而且沒有任何缺口帳列出它們。目標是作者寫下的名字：可能是一篇還沒寫的筆記，也可能是一個不在書庫裡的檔案——兩者要修的東西不一樣。",
-		"These links point at something that does not exist, and no gap ledger lists it. The target is the name the author wrote: it may be a note nobody has written, or a file that is not in the vault at all — and those are different repairs.",
+		"這些連結的目標不存在，而且沒有任何缺口帳列出它們。目標是作者寫下的名字或路徑：可能是一篇還沒寫的筆記，也可能是一個不在書庫裡的檔案——兩者要修的東西不一樣。",
+		"These links point at something that does not exist, and no gap ledger lists it. The target is the name or the path the author wrote: it may be a note nobody has written, or a file that is not in the vault at all — and those are different repairs.",
 	)
 	TitleOnlyTitle = both("連結寫的是筆記的標題", "Links written to a note's title")
 	TitleOnlyLede  = both(
 		"這些筆記都存在。連結指不到它們，是因為寫的是標題，而標題不是這個書庫解析連結用的名字——檔名和 aliases 才是。要修的是那篇筆記的 aliases，不是再寫一篇。",
 		"These notes exist. The links miss them because they name a title, and a title is not what this vault resolves a link by — a filename and its aliases are. The repair is that note's aliases, not another note.",
 	)
-	IslandsTitle = both("沒有正文 [[…]] 連結連過來的筆記", "Notes with no incoming body [[…]] links")
+	IslandsTitle = both("沒有其他筆記連過來的筆記", "Notes no other note links to")
 	IslandsLede  = both(
-		"沒有其他筆記在正文用 [[…]] 連結連到它們。一般 Markdown 連結和來源聲明都不計入；即使這裡列出筆記，它仍可能有能正常開啟的 Markdown 連結連過來，不表示那些連結需要修正。很多寫作方式本來就不互相引用——日記、逐字稿、模板、產生出來的報告——所以這裡按資料夾分開，先看形狀，再決定哪一堆值得你看。",
-		"No other note links to these with [[…]] in its body. Ordinary Markdown links and declared sources do not count here; a listed note may still have working incoming Markdown links that need no repair. Plenty of writing is not meant to be cited — journals, transcripts, templates, generated reports — so they are grouped by folder: see the shape first, then decide which group is worth your time.",
+		"沒有其他筆記在正文裡連到它們；frontmatter 的來源聲明不算。很多寫作方式本來就不互相引用——日記、逐字稿、模板、產生出來的報告——所以這裡按資料夾分開，先看形狀，再決定哪一堆值得你看。",
+		"No other note links to these in its text; a source named in frontmatter does not count. Plenty of writing is not meant to be cited — journals, transcripts, templates, generated reports — so they are grouped by folder: see the shape first, then decide which group is worth your time.",
 	)
 	CollisionsTitle = both("兩個檔案共用的名字", "Names two files answer to")
 	CollisionsLede  = both(
