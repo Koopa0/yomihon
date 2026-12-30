@@ -93,7 +93,7 @@ var (
 // Whether the reader's own marks are drawn in the text, which is one choice of
 // two, shown or hidden.
 var (
-	PrefMarks     = both("文中留下的", "Marks in the text")
+	PrefMarks     = both("文中的標記", "Marks in the text")
 	PrefMarksShow = both("顯示", "Show")
 	PrefMarksHide = both("隱藏", "Hide")
 )
@@ -228,7 +228,7 @@ var (
 		"Settings are cookies on this address; where you stopped in each note and recent searches stay in this browser; sidebar section disclosure and filter text die with the tab; none of it leaves this machine.",
 	)
 	PrefStorageCookies = both(
-		"cookie 記著：介面語言、主題、紙色、字級、字體、顯示讀音、單鍵快捷鍵、側欄、小節旁的按鈕、自動記閱讀位置、文中留下的",
+		"cookie 記著：介面語言、主題、紙色、字級、字體、顯示讀音、單鍵快捷鍵、側欄、小節旁的按鈕、自動記閱讀位置、文中的標記",
 		"Cookies: language, theme, paper, text size, typeface, readings, single-key shortcuts, sidebar, buttons beside sections, reading position, marks in the text",
 	)
 	PrefStorageLocal = both(

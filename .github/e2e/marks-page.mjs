@@ -241,7 +241,7 @@ await probe.run(async ({ open }) => {
     // } while they are hidden says so, with the word that shows them.
     await page.keyboard.press('}');
     const line = await page.locator('[data-marks-status]').innerText();
-    if (!line.includes('文中留下的隱藏著') || !line.includes('顯示')) fire('m-hides-and-shows', `} with the marks hidden says ${JSON.stringify(line)}, want that they are hidden and the word that shows them`);
+    if (!line.includes('文中的標記目前隱藏') || !line.includes('顯示')) fire('m-hides-and-shows', `} with the marks hidden says ${JSON.stringify(line)}, want that they are hidden and the word that shows them`);
     await page.click('[data-mstatus-act]');
     if ((await state()).stamp !== 'show') fire('m-hides-and-shows', 'the word on the line does not show the marks');
     await page.keyboard.press('m');

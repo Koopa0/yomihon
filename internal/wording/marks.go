@@ -84,7 +84,7 @@ var (
 		"這一句在這一篇裡不只一處，分不出是哪一處，沒有留下。",
 		"This sentence occurs more than once in this note and which one is meant cannot be told, so nothing was kept.",
 	)
-	MarksHiddenShow = both("文中留下的隱藏著", "Marks in the text are hidden")
+	MarksHiddenShow = both("文中的標記目前隱藏", "Marks in the text are hidden")
 	MarksShow       = both("顯示", "Show")
 )
 
@@ -152,6 +152,6 @@ var (
 	KeysDelete    = both("焦點在一則上：刪除（可以復原）", "On a mark: delete (can be undone)")
 	KeysUndo      = both("復原上一步（欄位裡是文字的復原）", "Undo the last step (in a field, undo typing)")
 	KeysResolve   = both("焦點在疑問上：標為已解決，或再標為疑問。有讀音的頁：切換讀音", "On a question: mark as resolved, or as a question again. On a page with readings: show or hide them")
-	KeysNeighbour = both("上一則／下一則留下的", "Previous / next mark")
-	KeysShowMarks = both("顯示或隱藏文中留下的", "Show or hide marks in the text")
+	KeysNeighbour = both("上一則／下一則標記", "Previous / next mark")
+	KeysShowMarks = both("顯示或隱藏文中的標記", "Show or hide marks in the text")
 )
