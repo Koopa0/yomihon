@@ -44,7 +44,6 @@ var (
 	// MarksAskedWithWords answers the button that marks a place as a question,
 	// pressed where the question there has words of the reader's in it.
 	MarksAskedWithWords = both("這則疑問裡有寫下的字，沒有移除", "This question has words written in it, so it was not removed")
-	MarksAlreadyLit     = both("這一段已經劃過了", "This passage is already highlighted")
 	MarksSelectFirst    = both("先選一段原文", "Select a passage first")
 	MarksNowThought     = both("已改成想法", "Made a thought")
 	MarksNowHighlight   = both("已改成劃線", "Made a highlight")
@@ -67,6 +66,9 @@ var (
 	// argument is a reason below.
 	MarksNotKeptFmt = both("剛寫的字沒有留下來：%s", "The words you just wrote were not kept: %s")
 	MarksRetry      = both("再試一次", "Try again")
+	// MarksMarkNotKeptFmt answers a passage or a place that could not be marked,
+	// where no words were written.
+	MarksMarkNotKeptFmt = both("沒有留下：%s", "Not kept: %s")
 	// MarksKept is said when a field with new words in it closes.
 	MarksKept = both("留下來了", "Kept")
 	// MarksNotDeletedFmt and MarksNotUndoneFmt answer a delete and an undo that
@@ -97,11 +99,13 @@ var (
 	MarksWhatDelete      = both("刪除", "delete")
 )
 
-// The reasons a mark was not kept, which are all the reader is told.
+// The reasons something was not kept or changed, which are all the reader is
+// told. Each stands after the colon of a line above.
 var (
-	MarksReasonTooLong  = both("這一則太長，沒有留下。", "This mark is too long and was not kept.")
-	MarksReasonLimit    = both("標記已達上限（5,000 處）", "Marks have reached the limit (5,000)")
-	MarksReasonNotWrite = both("書庫現在不能寫入", "The vault cannot be written to right now")
+	MarksReasonTooLong  = both("這一則太長", "it is too long")
+	MarksReasonLimit    = both("標記已達上限（5,000 則）", "marks have reached the limit (5,000)")
+	MarksReasonNotWrite = both("書庫現在不能寫入", "the vault cannot be written to right now")
+	MarksReasonNoAnswer = both("yomihon 沒有回應", "yomihon did not answer")
 )
 
 // The actions on one mark.

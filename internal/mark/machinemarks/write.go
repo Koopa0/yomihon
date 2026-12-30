@@ -64,6 +64,9 @@ var (
 	// ErrLimit means a bound of the files was reached: a line, the lines of this
 	// machine's file, or the marks that are not deleted.
 	ErrLimit = errors.New("a limit of the machine files was reached")
+	// ErrTooMany is the one of those limits a reader can make room under: as
+	// many marks are kept as can be.
+	ErrTooMany = fmt.Errorf("%w: too many marks", ErrLimit)
 	// ErrNotInVault means the change is recorded in the ledger, whole, and was
 	// not written to the vault. The marks it shows are the ledger's until
 	// Restore, or the next write, puts them there.
@@ -540,7 +543,7 @@ func (m *Marks) commit(v *view, p *proposal, record func(*ledger.Event) error, r
 		return fmt.Errorf("%w: this machine's file would hold %d lines", ErrLimit, n)
 	}
 	if p.grows && v.live() >= m.maxLive {
-		return fmt.Errorf("%w: %d marks are kept", ErrLimit, v.live())
+		return fmt.Errorf("%w: %d are kept", ErrTooMany, v.live())
 	}
 	if err := m.recordFirst(v, line, setAside(v, p, line), record); err != nil {
 		return err

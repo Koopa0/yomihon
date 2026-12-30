@@ -554,6 +554,30 @@ func TestEveryRefusalHasItsReason(t *testing.T) {
 		}
 	}
 	wantStatus(t, r.do(http.MethodPatch, "/mark/"+strings.Repeat("c", 32), `{"seen":{},"body":"x"}`), http.StatusNotFound)
+
+	// A passage that is there more than once, which only the page can say more of.
+	twice := r.do(http.MethodPost, "/mark", `{"kind":"highlight","path":"`+aNote+`","quote":"topic particle"}`)
+	wantStatus(t, twice, http.StatusUnprocessableEntity)
+	if got := decoded[conflict](t, twice); got.Reason != "place" {
+		t.Fatalf("a passage at two places said %+v, want place", got)
+	}
+}
+
+// A page that is refused because as many marks are kept as can be says that and
+// not that the vault cannot be written to: the reader can make room.
+func TestAMarkPastTheLimitIsRefusedWithItsReason(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	kept := make([]string, machinemarks.MaxLive)
+	for i := range kept {
+		kept[i] = `{"id":"` + markID(i+1) + `","kind":"thought","path":"` + aNote + `","body":"one of many","at":"2026-09-22T10:00:00Z"}`
+	}
+	r.writeEarlier(`{"version":1,"vault":"/somewhere","marks":[` + strings.Join(kept, ",") + `]}`)
+	response := r.do(http.MethodPost, "/mark", `{"kind":"question","path":"`+aNote+`"}`)
+	wantStatus(t, response, http.StatusUnprocessableEntity)
+	if got := decoded[conflict](t, response); got.Reason != "limit" {
+		t.Fatalf("one mark too many said %+v, want limit", got)
+	}
 }
 
 // "Use my words": a page that was told it is stale writes on top of what it was

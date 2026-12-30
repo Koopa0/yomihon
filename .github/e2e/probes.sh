@@ -120,6 +120,7 @@ probes=(
   "section-marks.mjs|/notes/Notes/Reading%20flow.md"
   "marks-make.mjs|/notes/Notes/marks-on-page.md"
   "marks-undo.mjs|/notes/Notes/marks-on-page.md"
+  "marks-writing.mjs|/notes/Notes/marks-on-page.md"
   "marks-margin.mjs|/notes/Notes/marks-on-page.md"
   "marks-page.mjs|/notes/Notes/marks-on-page.md"
   "marks-list.mjs|/marks"

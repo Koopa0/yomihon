@@ -19,6 +19,16 @@ export async function send(method, url, body, { keepalive = false } = {}) {
   return { status: response.status, json };
 }
 
+// refused is what the page keeps of an answer that did not do what was asked.
+export const refused = (answer) => ({ ok: false, status: answer.status, reason: answer.json?.reason });
+
+// reasonOf says why, in the page's own words: nothing answered, there is no room
+// for another mark, or the folder the marks are kept in did not take it.
+export function reasonOf(strings, { status, reason }) {
+  if (status === 0) return strings.reasonNoAnswer;
+  return reason === 'limit' ? strings.reasonLimit : strings.reasonNotWrite;
+}
+
 // copyFrom puts the text the server writes out for a mark, a list or a passage on
 // the clipboard, and says whether it got there. A browser lets a page write only
 // in answer to a press, so the clipboard is handed the promise at once and the

@@ -14,7 +14,7 @@
 
 import { capture, slotFor, spanOf, unwrap, wrap } from './marks-text.js';
 import { initIllumination, initMarksLayout } from './marks-layer.js';
-import { copyFrom, send } from './marks-send.js';
+import { copyFrom, reasonOf, refused, send } from './marks-send.js';
 import { createStatus } from './marks-status.js';
 
 // The most steps a tab can take back, and how long a reader may stop typing
@@ -52,6 +52,7 @@ export function initMarks() {
   }
   function setShown(shown) {
     root.dataset.marks = shown ? 'show' : 'hide';
+    if (shown && status?.says(strings.hiddenShow)) status.clear();
     syncFocusable();
     document.cookie = `yomihon_marks=${shown ? 'show' : 'hide'};path=/;max-age=31536000;samesite=lax`;
     layout.relayout();
@@ -128,6 +129,17 @@ export function initMarks() {
     return answer.json;
   }
 
+  // wanted is a mark as a control that was pressed needs it. One that cannot be
+  // asked for is said, since the press then does nothing.
+  async function wanted(id, failure = strings.notChanged) {
+    try {
+      return await ensure(id);
+    } catch {
+      status.say(fmt(failure, reason({ status: 0 })), { failed: true });
+      return null;
+    }
+  }
+
   function remember(mark) {
     mark.body ??= '';
     mark.quote ??= '';
@@ -180,7 +192,7 @@ export function initMarks() {
             return { ok: false, gone: true };
           }
         }
-        return { ok: false, status: answer.status };
+        return refused(answer);
       }
       return { ok: false, status: 409 };
     };
@@ -244,6 +256,11 @@ export function initMarks() {
     let note = null;
     if (mark.note) {
       note = fragmentOf(mark.note);
+      // While its words are being written the field stands in the note's place.
+      if (field?.id === mark.id) {
+        field.note = note;
+        note.hidden = true;
+      }
       if (had) {
         layout.swap(had, note);
       } else {
@@ -369,7 +386,7 @@ export function initMarks() {
     status.say(entry.said, { action: { label: strings.undo, run: () => inTurn(() => takeBack(entry)) } });
   }
 
-  const reasonOf = (_result, size = 0) => (size > TOO_LONG ? strings.reasonTooLong : strings.reasonNotWrite);
+  const reason = (result, size = 0) => (size > TOO_LONG ? strings.reasonTooLong : reasonOf(strings, result));
 
   // One step is taken back or done again at a time, each on what the one before
   // it left.
@@ -412,7 +429,7 @@ export function initMarks() {
       status.say(fmt(strings.undone, entry.what), { action: { label: strings.redo, run: () => inTurn(() => doAgain(entry)) } });
       return;
     }
-    status.say(cannot ? strings.cannotUndo : fmt(strings.notUndone, reasonOf(result)), { failed: !cannot });
+    status.say(cannot ? strings.cannotUndo : fmt(strings.notUndone, reason(result)), { failed: !cannot });
   }
 
   async function doAgain(entry) {
@@ -423,7 +440,7 @@ export function initMarks() {
       return;
     }
     const cannot = result.gone || result.stale;
-    status.say(cannot ? strings.cannotRedo : fmt(strings.notChanged, reasonOf(result)), { failed: !cannot });
+    status.say(cannot ? strings.cannotRedo : fmt(strings.notChanged, reason(result)), { failed: !cannot });
   }
 
   async function undoLast() {
@@ -460,7 +477,7 @@ export function initMarks() {
         return { ok: false, status: 0 };
       }
     }
-    if (answer.status !== 200 && answer.status !== 201) return { ok: false, status: answer.status };
+    if (answer.status !== 200 && answer.status !== 201) return refused(answer);
     if (hidden()) setShown(true);
     // A passage marked the same way already is answered with the mark it has.
     if (captured.quote) spans.set(answer.json.id, { start: captured.start, end: captured.end });
@@ -485,8 +502,7 @@ export function initMarks() {
     const existing = sameWords(captured);
     if (existing) {
       clearSelection();
-      focusMark(existing);
-      status.say(strings.alreadyLit);
+      openField(existing);
       return;
     }
     clearSelection();
@@ -505,7 +521,7 @@ export function initMarks() {
     if (existing) {
       clearSelection();
       focusMark(existing);
-      status.say(strings.alreadyAsked);
+      await turn(existing, 'question');
       return;
     }
     clearSelection();
@@ -517,12 +533,8 @@ export function initMarks() {
     did({ id: result.mark.id, what: strings.whatQuestion, said: strings.askedUndo, before: NOTHING });
   }
 
-  function failedToKeep(result, captured) {
-    if (result.status === 422 && captured.quote) {
-      status.say(strings.ambiguous, { failed: true });
-      return;
-    }
-    status.say(fmt(strings.notKept, reasonOf(result)), { failed: true });
+  function failedToKeep(result) {
+    status.say(result.reason === 'place' ? strings.ambiguous : fmt(strings.markNotKept, reason(result)), { failed: true });
   }
 
   // --- a question about a whole place --------------------------------------
@@ -537,10 +549,12 @@ export function initMarks() {
   }
 
   async function askAbout(anchor) {
+    if (field) await finish(field);
+    if (field) return;
     const there = askedAt(anchor);
     if (!there) {
       const result = await keep({ anchor, quote: '', before: '', after: '' }, 'question');
-      if (!result.ok) failedToKeep(result, {});
+      if (!result.ok) failedToKeep(result);
       else did({ id: result.mark.id, what: strings.whatQuestion, said: strings.askedUndo, before: NOTHING });
       return;
     }
@@ -548,11 +562,8 @@ export function initMarks() {
     // on another page, and a press that marks a place takes none away.
     const id = there.dataset.mnote;
     known.delete(id);
-    const mark = await ensure(id).catch(() => null);
-    if (!mark) {
-      status.say(fmt(strings.notDeleted, reasonOf({})), { failed: true });
-      return;
-    }
+    const mark = await wanted(id, strings.notDeleted);
+    if (!mark) return;
     draw(mark);
     if (stateOf(mark) !== 'question' || mark.deleted) return;
     if (mark.body !== '') {
@@ -608,7 +619,7 @@ export function initMarks() {
   };
 
   async function turn(id, kind) {
-    const mark = await ensure(id);
+    const mark = await wanted(id);
     if (!mark) return;
     if (mark.kind === kind) {
       if (kind === 'question') status.say(strings.alreadyAsked);
@@ -619,7 +630,7 @@ export function initMarks() {
     if (kind === 'question') patch.resolved = false;
     const result = await change('PATCH', id, patch);
     if (!result.ok) {
-      if (!result.gone) status.say(fmt(strings.notChanged, reasonOf(result)), { failed: true });
+      if (!result.gone) status.say(fmt(strings.notChanged, reason(result)), { failed: true });
       return;
     }
     const [what, said] = TURNED[kind];
@@ -628,11 +639,11 @@ export function initMarks() {
   }
 
   async function resolve(id, resolved) {
-    const mark = await ensure(id);
+    const mark = await wanted(id);
     if (!mark || mark.kind !== 'question') return;
     const result = await change('PATCH', id, { resolved });
     if (!result.ok) {
-      if (!result.gone) status.say(fmt(strings.notChanged, reasonOf(result)), { failed: true });
+      if (!result.gone) status.say(fmt(strings.notChanged, reason(result)), { failed: true });
       return;
     }
     if (resolved) did({ id, what: strings.whatResolve, said: strings.nowResolved, before: result.was });
@@ -689,7 +700,7 @@ export function initMarks() {
     const place = placeOf(id);
     const result = await change('DELETE', id, {}, options);
     if (!result.ok) {
-      if (!result.gone) status.say(fmt(strings.notDeleted, reasonOf(result)), { failed: true });
+      if (!result.gone) status.say(fmt(strings.notDeleted, reason(result)), { failed: true });
       return;
     }
     focusFrom(place);
@@ -753,7 +764,7 @@ export function initMarks() {
       await finish(field);
       if (field) return;
     }
-    const mark = id ? await ensure(id) : null;
+    const mark = id ? await wanted(id) : null;
     if (id && !mark) return;
     const section = id ? !mark.quote : true;
     const parts = buildField(section);
@@ -912,7 +923,7 @@ export function initMarks() {
     try {
       const request = { id: session.draftId, kind: 'thought', path, anchor: session.anchor, body };
       const answer = await send('POST', endpoint, request, { keepalive: true });
-      return answer.status === 200 || answer.status === 201 ? { ok: true } : { ok: false, status: answer.status };
+      return answer.status === 200 || answer.status === 201 ? { ok: true } : refused(answer);
     } catch {
       return { ok: false, status: 0 };
     }
@@ -928,8 +939,6 @@ export function initMarks() {
       showFieldFailure(session, result, new Blob([session.parts.text.value]).size);
       return result;
     }
-    session.note = noteOf(session.id);
-    if (session.note) session.note.hidden = true;
     return flush(session, { ...options, restored: true });
   }
 
@@ -947,14 +956,11 @@ export function initMarks() {
         return { ok: false, status: 0 };
       }
     }
-    if (answer.status !== 200 && answer.status !== 201) return { ok: false, status: answer.status };
+    if (answer.status !== 200 && answer.status !== 201) return refused(answer);
     if (hidden()) setShown(true);
     session.id = id;
     session.parts.element.dataset.mfield = id;
     draw(answer.json);
-    // The note drawn for it is the field's own, hidden while the field is open.
-    session.note = noteOf(id);
-    if (session.note) session.note.hidden = true;
     return { ok: true, mark: answer.json };
   }
 
@@ -963,7 +969,7 @@ export function initMarks() {
     said.textContent = '';
     said.hidden = false;
     said.setAttribute('role', 'alert');
-    said.append(`${fmt(strings.notKept, reasonOf(result, size))} `);
+    said.append(`${fmt(strings.notKept, reason(result, size))} `);
     const retry = document.createElement('button');
     retry.type = 'button';
     retry.className = 'y-mfield__retry';
@@ -977,7 +983,8 @@ export function initMarks() {
     if (session.note) session.note.hidden = false;
     session.parts.element.remove();
     if (field === session) field = null;
-    layout.relayout();
+    // The note takes the field's place, in the margin if there is room now.
+    layout.relayout({ retry: true });
   }
 
   // finish closes the field, unless what was written has not been kept. A field
@@ -1025,10 +1032,10 @@ export function initMarks() {
     if (session.note?.isConnected) session.note.hidden = false;
     session.parts.element.remove();
     if (field === session) field = null;
-    layout.relayout();
+    layout.relayout({ retry: true });
     const written = before.kind === 'question' ? before : { kind: 'thought', resolved: false };
     if (!result.ok) {
-      status.say(result.gone || result.stale ? strings.cannotUndo : fmt(strings.notUndone, reasonOf(result)), { failed: !(result.gone || result.stale) });
+      status.say(result.gone || result.stale ? strings.cannotUndo : fmt(strings.notUndone, reason(result)), { failed: !(result.gone || result.stale) });
     } else if (id && typed.trim() !== '' && typed !== (before.body ?? '')) {
       did({ id, what: strings.whatCancel, said: strings.cancelled, before: { ...written, body: typed } });
     } else {
@@ -1155,6 +1162,29 @@ export function initMarks() {
     const to = event.relatedTarget;
     if (to instanceof Element && (actions.contains(to) || to.dataset?.mark === actions.dataset.for)) return;
     actions.hidden = true;
+  });
+
+  // A browser starts no selection on the first half of the first letter of
+  // something that can be focused, so while the pointer is down a mark is plain
+  // text. A press that did not drag puts the keyboard on it.
+  let pressed = null;
+  prose.addEventListener('pointerdown', (event) => {
+    const piece = event.button === 0 && event.target.closest?.('mark.y-mark[tabindex]');
+    if (!piece) return;
+    pressed = { x: event.clientX, y: event.clientY };
+    const was = piece.getAttribute('tabindex');
+    piece.removeAttribute('tabindex');
+    const up = new AbortController();
+    const release = () => {
+      up.abort();
+      piece.setAttribute('tabindex', was);
+    };
+    addEventListener('pointerup', release, { signal: up.signal });
+    addEventListener('pointercancel', release, { signal: up.signal });
+  });
+  prose.addEventListener('click', (event) => {
+    const piece = event.target.closest?.('mark.y-mark[tabindex="0"]');
+    if (piece && pressed && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 4) piece.focus({ preventScroll: true });
   });
 
   // --- the section's own thought ------------------------------------------

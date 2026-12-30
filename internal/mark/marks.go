@@ -16,11 +16,14 @@ import (
 
 // The reasons a 409 gives, which the page tells apart: a page that is old, a
 // send that came after a newer send of the same edit, and a mark that is not
-// there.
+// there; and the two a 422 gives: a passage that cannot be told from another,
+// and no room for one more mark.
 const (
 	reasonStale      = "stale"
 	reasonSuperseded = "superseded"
 	reasonGone       = "gone"
+	reasonPlace      = "place"
+	reasonLimit      = "limit"
 )
 
 // placedMark is a mark as a route answers with it: the mark as it is kept, where
@@ -86,8 +89,8 @@ type baseRequest struct {
 	Edit *machinemarks.Edit `json:"edit"`
 }
 
-// conflictBody is what a 409 says.
-type conflictBody struct {
+// refusalBody is a refusal a page tells apart from the others.
+type refusalBody struct {
 	Reason string            `json:"reason"`
 	Seen   machinemarks.Seen `json:"seen,omitempty"`
 }
@@ -146,6 +149,11 @@ func (h *Handler) addMark(w http.ResponseWriter, r *http.Request) {
 		// has written the mark: that mark is the answer.
 		if request.ID != "" && errors.Is(err, machinemarks.ErrNoBase) && h.answerExisting(w, r, id) {
 			return
+		}
+		// Its shape was judged above, so what is refused of a passage here is where
+		// it stands.
+		if candidate.Quote != "" && errors.Is(err, machinemarks.ErrInvalidMark) {
+			err = fmt.Errorf("%w: %w", errNotOnePlace, err)
 		}
 		h.refuse(w, r, err, "keep a mark")
 		return
@@ -512,8 +520,12 @@ func (h *Handler) sendNow(w http.ResponseWriter, r *http.Request, status int, fa
 	h.send(w, r, status, &shown, seen, lang)
 }
 
-// statusOf is the one place a refusal of the marks becomes a status and, for a
-// 409, the reason a page tells apart.
+// errNotOnePlace means a passage is not in its note, or is there more than once
+// with nothing to say which was meant.
+var errNotOnePlace = errors.New("the passage does not stand at one place")
+
+// statusOf is the one place a refusal of the marks becomes a status and the
+// reason, where there is one a page tells apart.
 func statusOf(err error) (status int, reason string, seen machinemarks.Seen) {
 	switch {
 	case errors.Is(err, machinemarks.ErrNoBase):
@@ -527,6 +539,10 @@ func statusOf(err error) (status int, reason string, seen machinemarks.Seen) {
 		return http.StatusConflict, reasonSuperseded, nil
 	case errors.Is(err, machinemarks.ErrGone):
 		return http.StatusConflict, reasonGone, nil
+	case errors.Is(err, machinemarks.ErrTooMany):
+		return http.StatusUnprocessableEntity, reasonLimit, nil
+	case errors.Is(err, errNotOnePlace):
+		return http.StatusUnprocessableEntity, reasonPlace, nil
 	case errors.Is(err, machinemarks.ErrInvalidMark), errors.Is(err, machinemarks.ErrLimit):
 		return http.StatusUnprocessableEntity, "", nil
 	default:
@@ -539,18 +555,20 @@ func statusOf(err error) (status int, reason string, seen machinemarks.Seen) {
 func (h *Handler) refuse(w http.ResponseWriter, r *http.Request, err error, doing string) {
 	lang := origin.Language(r)
 	status, reason, seen := statusOf(err)
+	if status == http.StatusUnprocessableEntity {
+		h.log.Warn("a mark was refused", "doing", doing, "error", err)
+	}
 	switch {
 	case reason != "":
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(status)
-		body := conflictBody{Reason: reason, Seen: seen}
+		body := refusalBody{Reason: reason, Seen: seen}
 		if encodeErr := json.NewEncoder(w).Encode(&body); encodeErr != nil {
-			h.log.Log(r.Context(), origin.WriteFailureLevel(r, encodeErr), "send a conflict", "error", encodeErr)
+			h.log.Log(r.Context(), origin.WriteFailureLevel(r, encodeErr), "send a refusal", "error", encodeErr)
 		}
 	case status == http.StatusBadRequest:
 		http.Error(w, wording.RequestUnreadable.In(lang), status)
 	case status == http.StatusUnprocessableEntity:
-		h.log.Warn("a mark was refused", "doing", doing, "error", err)
 		http.Error(w, wording.MarkNotKept.In(lang), status)
 	case errors.Is(err, ErrUnreadable), errors.Is(err, machinemarks.ErrOwnFileUnreadable), errors.Is(err, machinemarks.ErrLegacy):
 		h.log.Error("read the marks", "doing", doing, "directory", h.store.Dir(), "error", err)

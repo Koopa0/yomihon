@@ -47,8 +47,8 @@ const script = (needle, replacement, site, file = 'marks.js') => ({ site, script
 const MODES = {
   // A highlight the page believes it did not make.
   'highlight-not-kept': script(
-    '    if (answer.status !== 200 && answer.status !== 201) return { ok: false, status: answer.status };\n    if (hidden()) setShown(true);\n    spans.set(id',
-    '    return { ok: false, status: 500 };\n    if (hidden()) setShown(true);\n    spans.set(id',
+    '    if (answer.status !== 200 && answer.status !== 201) return refused(answer);\n    if (hidden()) setShown(true);\n    // A passage',
+    '    return { ok: false, status: 500 };\n    if (hidden()) setShown(true);\n    // A passage',
     'a-highlight-is-kept',
   ),
   // A thought that keeps only the first letter of what was written.
@@ -65,8 +65,8 @@ const MODES = {
   'highlight-bar-never-shown': script('    actions.hidden = false;', '    actions.hidden = true;', 'a-highlight-is-acted-on-by-its-bar'),
   // A mark whose answer was lost is told as not kept although it is.
   'lost-answer-is-a-failure': script(
-    "        answer = await send('GET', `\x24{endpoint}/\x24{id}`);\n        if (answer.status !== 200) answer = await send('POST', endpoint, request);\n      } catch {\n        return { ok: false, status: 0 };\n      }\n    }\n    if (answer.status !== 200 && answer.status !== 201) return { ok: false, status: answer.status };\n    if (hidden()) setShown(true);\n    spans.set(id",
-    "        return { ok: false, status: 0 };\n      } catch {\n        return { ok: false, status: 0 };\n      }\n    }\n    if (answer.status !== 200 && answer.status !== 201) return { ok: false, status: answer.status };\n    if (hidden()) setShown(true);\n    spans.set(id",
+    "        answer = await send('GET', `\x24{endpoint}/\x24{id}`);\n        if (answer.status !== 200) answer = await send('POST', endpoint, request);\n      } catch {\n        return { ok: false, status: 0 };\n      }\n    }\n    if (answer.status !== 200 && answer.status !== 201) return refused(answer);\n    if (hidden()) setShown(true);\n    // A passage",
+    "        return { ok: false, status: 0 };\n      } catch {\n        return { ok: false, status: 0 };\n      }\n    }\n    if (answer.status !== 200 && answer.status !== 201) return refused(answer);\n    if (hidden()) setShown(true);\n    // A passage",
     'a-lost-answer-keeps-one',
   ),
   // A write that was told it had not read the newest is not sent again.

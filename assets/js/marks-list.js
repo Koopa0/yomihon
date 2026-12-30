@@ -4,7 +4,7 @@
 // The page is the server's. After a change it is asked for again and the list in
 // it takes the place of the one here, so a row is never drawn two ways.
 
-import { copyFrom, send } from './marks-send.js';
+import { copyFrom, reasonOf, refused, send } from './marks-send.js';
 import { createStatus } from './marks-status.js';
 
 const fmt = (text, value) => text.replace('%s', () => value);
@@ -19,7 +19,7 @@ export function initMarksList() {
   // One change at a time: each is made on what the one before it left.
   let last = Promise.resolve();
   const inTurn = (run) => {
-    last = last.then(run, run).catch(() => status.say(fmt(strings.notChanged, strings.reasonNotWrite), { failed: true }));
+    last = last.then(run, run).catch(() => status.say(fmt(strings.notChanged, strings.reasonNoAnswer), { failed: true }));
     return last;
   };
 
@@ -42,14 +42,15 @@ export function initMarksList() {
     const read = await send('GET', `${endpoint}/${id}`);
     let seen = read.json?.seen;
     if (!seen) return { gone: true };
+    let answer;
     for (let attempt = 0; attempt < 2; attempt++) {
-      const answer = await send(method, `${endpoint}/${id}`, { seen, ...patch });
+      answer = await send(method, `${endpoint}/${id}`, { seen, ...patch });
       if (answer.status === 200) return { ok: true };
       if (answer.json?.reason === 'gone') return { gone: true };
       if (answer.json?.reason !== 'stale') break;
       seen = answer.json.seen;
     }
-    return {};
+    return refused(answer);
   }
 
   // undo takes back one change, or says that another page has already been there.
@@ -57,7 +58,7 @@ export function initMarksList() {
     undoable.splice(undoable.indexOf(entry), 1);
     const result = await change(entry.method, entry.id, entry.patch);
     if (!result.ok && !result.gone) {
-      status.say(fmt(strings.notUndone, strings.reasonNotWrite), { failed: true });
+      status.say(fmt(strings.notUndone, reasonOf(strings, result)), { failed: true });
       return;
     }
     await refresh();
@@ -67,7 +68,7 @@ export function initMarksList() {
 
   const acts = {
     resolve: { method: 'PATCH', patch: { resolved: true }, said: 'nowResolved', what: 'whatResolve', failed: 'notChanged', back: { method: 'PATCH', patch: { resolved: false } } },
-    reopen: { method: 'PATCH', patch: { resolved: false }, said: 'askedUndo', what: 'whatQuestion', failed: 'notChanged', back: { method: 'PATCH', patch: { resolved: true } } },
+    reopen: { method: 'PATCH', patch: { resolved: false }, said: 'askedUndo', what: 'whatReopen', failed: 'notChanged', back: { method: 'PATCH', patch: { resolved: true } } },
     delete: { method: 'DELETE', said: 'deleted', what: 'whatDelete', failed: 'notDeleted', back: { method: 'PUT' } },
   };
 
@@ -75,7 +76,7 @@ export function initMarksList() {
     const at = rows().findIndex((row) => row.dataset.markRow === id);
     const result = await change(act.method, id, act.patch);
     if (!result.ok && !result.gone) {
-      status.say(fmt(strings[act.failed], strings.reasonNotWrite), { failed: true });
+      status.say(fmt(strings[act.failed], reasonOf(strings, result)), { failed: true });
       return;
     }
     await refresh();

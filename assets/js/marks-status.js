@@ -44,5 +44,5 @@ export function createStatus(element) {
     if (go) go();
   });
   close.addEventListener('click', clear);
-  return { say, clear, shown: () => !('idle' in element.dataset), element };
+  return { say, clear, says: (text) => said.textContent === text, shown: () => !('idle' in element.dataset), element };
 }

@@ -265,8 +265,8 @@ func TestTheCountsAreBoundsOfAWriteAndNotOfARead(t *testing.T) {
 			a.m.maxLines = 3
 		}
 		fourth := thought(4, "one too many")
-		if _, err := a.m.Put(t.Context(), &fourth, nil, nil); !errors.Is(err, ErrLimit) {
-			t.Fatalf("%s: the fourth mark = %v, want ErrLimit", name, err)
+		if _, err := a.m.Put(t.Context(), &fourth, nil, nil); !errors.Is(err, ErrLimit) || errors.Is(err, ErrTooMany) != (name == "marks") {
+			t.Fatalf("%s: the fourth mark = %v, want ErrLimit, and ErrTooMany for the marks", name, err)
 		}
 		if got := len(a.view().Entries(open)); got != 3 {
 			t.Fatalf("%s: reads %d marks, want 3", name, got)
