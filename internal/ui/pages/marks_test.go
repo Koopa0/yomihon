@@ -105,10 +105,9 @@ func TestAMarkInTheTextCarriesTheReadersWordsAsText(t *testing.T) {
 	if span.Start != 3 || span.End != 9 {
 		t.Errorf("the mark covers %d to %d", span.Start, span.End)
 	}
-	contains(t, span.First, `id="mark-0a"`, `data-state="resolved"`, `tabindex="0"`, `aria-describedby="mn-0a"`, "Why?")
+	contains(t, span.First, `id="mark-0a"`, `data-state="resolved"`, `tabindex="0"`, "Why?")
 	lacks(t, span.Rest, "id=", "tabindex")
 	plain := MarkNote{ID: "0b", Kind: "highlight", Quote: "q", Lang: wording.En}
-	lacks(t, plain.Span(0, 1).First, "aria-describedby")
 	if note, err := plain.NoteHTML(t.Context()); err != nil || note != "" {
 		t.Errorf("a plain highlight has the note %q, %v", note, err)
 	}

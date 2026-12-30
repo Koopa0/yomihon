@@ -61,7 +61,7 @@ func (m *MarkNote) Name() string {
 	}
 }
 
-// MarkNoteID is the id of the note of a mark, which the mark's text points at.
+// MarkNoteID is the id of the note of a mark.
 func MarkNoteID(id string) string { return "mn-" + id }
 
 // MarkPassageID is the id of the passage a mark stands on, where a list of the
@@ -98,11 +98,8 @@ func (m *MarkNote) markState() string {
 // belongs to it.
 func (m *MarkNote) Span(start, end int) render.Span {
 	attrs := `class="y-mark" data-mark="` + html.EscapeString(m.ID) + `" data-kind="` + html.EscapeString(m.Kind) + `" data-state="` + html.EscapeString(m.markState()) + `"`
-	first := `<mark id="` + html.EscapeString(MarkPassageID(m.ID)) + `" ` + attrs + ` tabindex="0" aria-label="` + html.EscapeString(m.Name()) + `"`
-	if m.HasNote() {
-		first += ` aria-describedby="` + html.EscapeString(MarkNoteID(m.ID)) + `"`
-	}
-	return render.Span{Start: start, End: end, First: first + `>`, Rest: `<mark ` + attrs + `>`}
+	first := `<mark id="` + html.EscapeString(MarkPassageID(m.ID)) + `" ` + attrs + ` tabindex="0" aria-label="` + html.EscapeString(m.Name()) + `">`
+	return render.Span{Start: start, End: end, First: first, Rest: `<mark ` + attrs + `>`}
 }
 
 // NoteHTML is the mark's note as markup, or empty where it has none.

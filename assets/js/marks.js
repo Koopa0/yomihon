@@ -310,8 +310,6 @@ export function initMarks() {
     if (first) {
       first.setAttribute('tabindex', '0');
       first.setAttribute('aria-label', note?.getAttribute('aria-label') ?? fmt(strings.nameHighlight, opening(mark.quote)));
-      if (note) first.setAttribute('aria-describedby', note.id);
-      else first.removeAttribute('aria-describedby');
       for (const rest of pieces.slice(1)) {
         rest.removeAttribute('tabindex');
         rest.removeAttribute('aria-label');

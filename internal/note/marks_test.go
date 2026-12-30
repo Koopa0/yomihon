@@ -211,7 +211,7 @@ func TestTheNoteDrawsTheReadersMarksWhereTheyStand(t *testing.T) {
 	title, first, second := sectionsOf(t, page(t, h, "/notes/Marked.md"))
 	holds(t, "the first section", first,
 		`<mark id="mark-`+highlight.ID+`" class="y-mark" data-mark="`+highlight.ID+`" data-kind="highlight" data-state="highlight" tabindex="0" aria-label="劃線：The topic particle">The topic particle</mark>`,
-		`data-mark="`+thought.ID+`" data-kind="thought"`, `aria-describedby="mn-`+thought.ID+`"`, thought.Note, passage.Note+"</li>",
+		`data-mark="`+thought.ID+`" data-kind="thought"`, thought.Note, passage.Note+"</li>",
 		"why &lt;b&gt;this&lt;/b&gt;?", `data-section-anchor="first" aria-pressed="false"`)
 	lacks(t, "the first section", first, "<b>this</b>", `data-mnote="`+highlight.ID+`"`, "data-changed")
 	holds(t, "the second section", second, about.Note, `data-text="about all of it"`, `aria-label="疑問：整節"`, `data-section-anchor="second" aria-pressed="true"`)

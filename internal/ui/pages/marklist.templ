@@ -46,7 +46,7 @@ templ Marks(v MarksView, c layouts.Chrome) {
 									}
 								</h2>
 							}
-							<div class="y-list y-list--open">
+							<div class="y-list y-list--open" role="list">
 								for _, item := range group.Items {
 									@markRow(item, v.List.Changeable, c.Lang, false)
 								}
@@ -73,7 +73,7 @@ templ MarksBlock(l MarkList, lang wording.Lang) {
 			}
 		</header>
 		if !l.empty() {
-			<div class="y-modeblock__rows">
+			<div class="y-modeblock__rows" role="list">
 				for _, group := range l.Groups {
 					for _, item := range group.Items {
 						@markRow(item, false, lang, true)
@@ -97,7 +97,7 @@ templ MarksBlock(l MarkList, lang wording.Lang) {
 // A row whose note is gone is written as text and not as a link, and keeps its
 // actions: the reader still has the words, and the mark is theirs to delete.
 templ markRow(m MarkItem, changeable bool, lang wording.Lang, onDesk bool) {
-	<div class="y-openitem" { m.rowAttrs(onDesk)... }>
+	<div class="y-openitem" role="listitem" { m.rowAttrs(onDesk)... }>
 		<p class="y-openitem__meta">
 			<span class={ "y-openitem__tag", "y-openitem__tag--" + string(m.Kind) }>{ m.Kind.noun().In(lang) }</span>
 			if m.Draft {

@@ -3,6 +3,10 @@ package wording
 // QuestionControl names the reader's reversible location mark.
 var QuestionControl = both("標為疑問", "Mark as question")
 
+// QuestionControlFmt names that control for one section, and begins with the
+// words it shows.
+var QuestionControlFmt = both("標為疑問：%s", "Mark as question: %s")
+
 // QuestionCleared confirms that the location mark was removed.
 var QuestionCleared = both("已移除這則疑問。", "The question was removed.")
 

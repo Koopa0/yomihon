@@ -23,8 +23,9 @@ import (
 // it. What the reader types or does here is another matter: a sentence the
 // control earns is a real text node, and arrives only after they acted.
 //
-// "Mark as question" is one fixed name for one toggle: the pressed state says
-// whether the section is marked, and the name never changes with it. A page
+// "Mark as question" and the section are one fixed name for one toggle: the
+// pressed state says whether the section is marked, and the name never changes
+// with it. A page
 // with no script cannot keep a mark, so a section that is not marked draws no
 // button there (the stylesheet hides it until the document says it can run).
 // Where the page draws the reader's marks the question itself stands beside the
@@ -32,7 +33,7 @@ import (
 templ sectionMargin(id string, m *SectionMargin, p *SectionPlan) {
 	<div class="y-margin" lang={ p.Lang.Tag() } data-section-margin>
 		if p.Marks {
-			<button type="button" class="y-margin__act" data-section-mark data-section-anchor={ trimID(id, p.IDPrefix) } aria-pressed={ strconv.FormatBool(m.Marked) } aria-label={ wording.QuestionControl.In(p.Lang) } data-text={ wording.QuestionControl.In(p.Lang) } disabled></button>
+			<button type="button" class="y-margin__act" data-section-mark data-section-anchor={ trimID(id, p.IDPrefix) } aria-pressed={ strconv.FormatBool(m.Marked) } aria-label={ fmt.Sprintf(wording.QuestionControlFmt.In(p.Lang), m.Text) } data-text={ wording.QuestionControl.In(p.Lang) } disabled></button>
 			if !p.Own {
 				<time class="y-margin__date" data-section-date hidden?={ !m.Marked } datetime={ dateOf(m.MarkedOn) }></time>
 			}
