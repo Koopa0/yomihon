@@ -40,7 +40,6 @@ func (h *Handler) sectionsIn(ctx context.Context, snap *snapshot.Generation, n *
 	keeps := h.markRoutes() != ""
 	plan := &pages.SectionPlan{
 		Lang:     lang,
-		RelPath:  n.RelPath,
 		IDPrefix: idPrefix,
 		Marks:    keeps,
 		Own:      keeps && idPrefix == "",

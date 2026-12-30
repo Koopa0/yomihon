@@ -105,7 +105,7 @@ func TestAnUnusableDirectoryClosesItsOwnCapability(t *testing.T) {
 		if journal.Available() || journal.Contains("Notes/a.md") || !strings.Contains(journal.Claim().Diagnostic(), "journal") {
 			t.Errorf("%q: the journal stayed open, or said %q", dir, journal.Claim().Diagnostic())
 		}
-		if !contract.NavigationRoles().Available() {
+		if !contract.NavigationRoles().Claim().Trustworthy() {
 			t.Errorf("%q: the navigation roles closed too", dir)
 		}
 	}

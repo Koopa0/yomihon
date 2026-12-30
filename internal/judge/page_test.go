@@ -30,7 +30,7 @@ func TestTheCheckAndThePageReadOneSetOfLinks(t *testing.T) {
 		t.Errorf("check (-want +got):\n%s", diff)
 	}
 	var drawn []string
-	for _, d := range page().HTML("Notes/a.md", "A", body, wording.En).Diagnostics {
+	for _, d := range page().HTMLIn("", "Notes/a.md", "A", body, wording.En).Diagnostics {
 		if d.Kind == render.DiagWikilinkBroken {
 			drawn = append(drawn, d.Target)
 		}
@@ -63,7 +63,7 @@ func TestBlockAddresses(t *testing.T) {
 		target := fragmentNotes{"Notes/Target.md": {body: body}}
 		gap := render.New(graph.BuildFromNotes(nil, nil), target, target, target).LinkGap("Notes/Target.md", graph.Wikilink{Block: "probe"})
 		_, excerpt := render.Excerpt(body, "^probe")
-		drawn := page().HTML("Notes/Target.md", "Target", body, wording.En).HTML
+		drawn := page().HTMLIn("", "Notes/Target.md", "Target", body, wording.En).HTML
 		got := []bool{gap == nil, excerpt, strings.Contains(drawn, `<span id="^probe">`)}
 		if !slices.Equal(got, []bool{addressed, addressed, addressed}) {
 			t.Errorf("%q is addressed by link, excerpt, page = %v, want %v\n%s", body, got, addressed, drawn)

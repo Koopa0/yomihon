@@ -163,7 +163,7 @@ func healthIslands(groups []snapshot.HealthIslandGroup, lang wording.Lang, artic
 		if name == "" {
 			name = wording.VaultRoot.In(lang)
 		}
-		out = append(out, pages.HealthIslandGroup{Dir: g.Dir, Name: name, Notes: noteRefs(g.Notes, articleLang)})
+		out = append(out, pages.HealthIslandGroup{Name: name, Notes: noteRefs(g.Notes, articleLang)})
 	}
 	return out
 }

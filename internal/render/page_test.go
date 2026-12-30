@@ -79,7 +79,7 @@ func pipeline() *render.Pipeline {
 }
 
 func page(body string) render.Result {
-	return pipeline().HTML("Notes/Page.md", "Page", body, wording.En)
+	return pipeline().HTMLIn("", "Notes/Page.md", "Page", body, wording.En)
 }
 
 // written is everything one render answers: the HTML, then a line for each

@@ -21,10 +21,8 @@ type SectionPlan struct {
 	// Lang is the language the interface speaks. The article around the margin
 	// speaks the note's own, so everything drawn in it says which it is.
 	Lang wording.Lang
-	// RelPath is the note whose text this is, and IDPrefix the id space its
-	// headings occupy on the page: empty beside one note, a column's name where
-	// two share a document.
-	RelPath  string
+	// IDPrefix is the id space the note's headings occupy on the page: empty
+	// beside one note, a column's name where two share a document.
 	IDPrefix string
 	// Marks is whether a section can be marked as a question from this page.
 	Marks bool

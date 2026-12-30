@@ -17,7 +17,7 @@ const sectionBody = `<p>lede</p><h3 id="first" data-level="2">First &amp; <em>on
 
 func sectionPlan() *SectionPlan {
 	return &SectionPlan{
-		Lang: wording.En, RelPath: "Notes/Probe.md", Marks: true,
+		Lang: wording.En, Marks: true,
 		Sections: map[string]SectionMargin{"first": {Text: "First"}, "second": {Text: "Second"}},
 	}
 }

@@ -38,11 +38,6 @@ type Placement struct {
 	// only what stood on either side of them was, so the span between is what
 	// the author has put there since.
 	Exact bool
-	// SectionThere is whether the anchor the mark was made under is still among
-	// the note's. A Changed mark whose section is there is drawn at that
-	// section's heading, and one whose section is gone is gathered at the end
-	// of the note.
-	SectionThere bool
 }
 
 // contextSteps are how much of the context on each side is asked for, nearest
@@ -64,31 +59,25 @@ var contextSteps = [...]int{512, 96, 32}
 // is near enough to be an edit of them: a wrong place is worse than none, so an
 // unclear answer is Changed. Runs of white space are one space throughout,
 // because a selection and the page it came from break lines differently.
-//
-// A nil mark is Changed.
 func Locate(text string, sections []string, m *machinemarks.Mark) Placement {
-	if m == nil {
-		return Placement{Status: Changed}
-	}
-	there := m.Anchor == "" || slices.Contains(sections, m.Anchor)
 	quote := squeezed(m.Quote)
 	if quote == "" {
-		if there {
-			return Placement{Status: SectionOnly, SectionThere: true}
+		if m.Anchor == "" || slices.Contains(sections, m.Anchor) {
+			return Placement{Status: SectionOnly}
 		}
 		return Placement{Status: Changed}
 	}
 	v := newView(text)
 	if start, end, found, alone := v.exact(quote, squeezed(m.Before), squeezed(m.After)); found {
 		if !alone {
-			return Placement{Status: Changed, SectionThere: there}
+			return Placement{Status: Changed}
 		}
-		return v.placed(start, end, true, there)
+		return v.placed(start, end, true)
 	}
 	if start, end, ok := v.between(quote, squeezed(m.Before), squeezed(m.After)); ok {
-		return v.placed(start, end, false, there)
+		return v.placed(start, end, false)
 	}
-	return Placement{Status: Changed, SectionThere: there}
+	return Placement{Status: Changed}
 }
 
 // view is a note's text with every run of white space made one space, and where
@@ -132,8 +121,8 @@ func squeezed(s string) string {
 	return strings.TrimSpace(newView(s).text)
 }
 
-func (v *view) placed(start, end int, exact, there bool) Placement {
-	return Placement{Status: Found, Start: v.from[start], End: v.from[end], Exact: exact, SectionThere: there}
+func (v *view) placed(start, end int, exact bool) Placement {
+	return Placement{Status: Found, Start: v.from[start], End: v.from[end], Exact: exact}
 }
 
 // exact is the place in the view where quote occurs with the most of before

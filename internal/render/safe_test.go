@@ -103,7 +103,7 @@ func FuzzHTML(f *testing.F) {
 		if len(body) > 32<<10 {
 			return
 		}
-		out := r.HTML("Notes/Page.md", "Page", body, wording.En).HTML
+		out := r.HTMLIn("", "Notes/Page.md", "Page", body, wording.En).HTML
 		spoken := render.InjectTTS(out, wording.En)
 		if found := unsafe(spoken); found != "" {
 			t.Fatalf("a note put this on the page: %s", found)
@@ -124,7 +124,7 @@ func BenchmarkHTML(b *testing.B) {
 	b.ReportAllocs()
 	body := strings.Repeat("## Part\n\n[[Other#Dose|name]] lorem ipsum ~~dolor~~ sit amet. ^at\n\n", 2000)
 	for b.Loop() {
-		r.HTML("Notes/Page.md", "Page", body, wording.En)
+		r.HTMLIn("", "Notes/Page.md", "Page", body, wording.En)
 	}
 }
 

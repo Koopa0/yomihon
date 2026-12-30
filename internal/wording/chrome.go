@@ -23,13 +23,6 @@ var SearchNotesPrompt = both("搜尋…", "Search…")
 // what keeps it apart from the read-aloud controls.
 var FuriganaLabel = both("顯示讀音", "Readings")
 
-// The two words this interface uses for a switch's state, wherever one is shown
-// beside the control rather than only announced.
-var (
-	On  = both("開", "On")
-	Off = both("關", "Off")
-)
-
 // KeyboardHelp names the panel of shortcuts the ? key opens.
 var KeyboardHelp = both("鍵盤快捷鍵", "Keyboard shortcuts")
 

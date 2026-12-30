@@ -31,7 +31,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/koopa0/yomihon/internal/mark/confdir"
 	"github.com/koopa0/yomihon/internal/vault"
 )
 
@@ -50,11 +49,6 @@ var ErrChanged = errors.New("what was kept has changed")
 // file is left as it is so the reader can recover it, and what depends on it
 // is refused rather than answered from nothing.
 var ErrUnreadable = errors.New("the marks cannot be read")
-
-// ErrNotNamed means a Store was asked for without both of the things that name
-// it: where this platform keeps a program's own files, and which vault the
-// marks belong to.
-var ErrNotNamed = confdir.ErrNotNamed
 
 // The bounds a bookmark is held to beside a mark's: a note path, and how far
 // below its anchor a place is.

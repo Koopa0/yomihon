@@ -69,7 +69,7 @@ func fullHealth() HealthView {
 		NavigationFaults:      []nav.CoreFault{{Note: ref, Reason: "navigation build failed"}},
 		Unwritten:             []snapshot.HealthLink{{From: ref, Target: "Ghost"}, {From: ref, Target: "Phantom"}},
 		TitleOnly:             []snapshot.HealthTitleLink{{From: ref, Target: "Second", Note: other}, {From: ref, Target: "Third", Note: other}},
-		Islands:               []HealthIslandGroup{{Dir: "Concepts/go", Name: "Concepts/go", Notes: []nav.NoteRef{other}}},
+		Islands:               []HealthIslandGroup{{Name: "Concepts/go", Notes: []nav.NoteRef{other}}},
 		IslandCount:           1,
 		Collisions:            []HealthCollision{{Name: "Repeat", Candidates: []nav.NoteRef{{Name: "A/Repeat.md", RelPath: "A/Repeat.md"}, {Name: "B/Repeat.md", RelPath: "B/Repeat.md"}}}},
 		Blocked:               []HealthBlockedSource{{Path: "Sources/Raw.md", Reason: "permission denied"}},

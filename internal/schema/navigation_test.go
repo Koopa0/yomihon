@@ -24,7 +24,7 @@ func TestNavigationRoles(t *testing.T) {
 
 	plain := decode(t, "[types.lesson]\n[types.thought]\nfields = [\"based_on\"]\n")
 	roles = plain.NavigationRoles()
-	if !roles.Available() || roles.IsLessonType("lesson") || roles.AnswerType() != "" {
+	if !roles.Claim().Trustworthy() || roles.IsLessonType("lesson") || roles.AnswerType() != "" {
 		t.Error("a type's name gave it a role its contract does not state")
 	}
 	if name, declared := plain.LessonType(); name != "lesson" || declared {

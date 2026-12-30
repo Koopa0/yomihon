@@ -169,7 +169,7 @@ func TestALongHealthListIsPaged(t *testing.T) {
 
 	address := func(n PageNumber) string { return n.String() }
 	got := NewPager(4, 10, 95, address)
-	want := Pager{First: 30, Last: 40, Total: 95, Number: 4, Count: 10, Previous: "3", Next: "5", Whole: "all", Numbers: []PagerPage{{2, "2", false}, {3, "3", false}, {4, "4", true}, {5, "5", false}, {6, "6", false}}}
+	want := Pager{First: 30, Last: 40, Total: 95, Number: 4, Previous: "3", Next: "5", Whole: "all", Numbers: []PagerPage{{2, "2", false}, {3, "3", false}, {4, "4", true}, {5, "5", false}, {6, "6", false}}}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("NewPager(4) (-want +got):\n%s", diff)
 	}

@@ -30,14 +30,9 @@ type Reading struct {
 	FrontmatterDiagnostic string
 	Language              string
 	LanguageDiagnostic    string
-	// HasFrontmatter is whether the source bytes opened a frontmatter block,
-	// including an empty fence pair whose YAML decoded to no fields.
-	HasFrontmatter bool
 	// FrontmatterUnclosed is true where the source bytes opened a fence and a
-	// field-shaped line and nothing ever closed it. Such a note has no block as
-	// far as HasFrontmatter and every other reader here are concerned, so this
-	// is the one fact that tells it from a note that never wrote one, and it is
-	// what keeps a page from calling it frontmatter-free.
+	// field-shaped line and nothing ever closed it. This is the one fact that
+	// tells such a note from one that never wrote a block.
 	FrontmatterUnclosed bool
 	// TOMLFrontmatter is true where the source bytes opened with a block of
 	// TOML fields, which is left out of Body and read by nothing.
@@ -80,7 +75,6 @@ func newReading(parsed *vault.Note, data []byte, languages schema.ArticleLanguag
 		FrontmatterDiagnostic: parsed.FrontmatterDiagnostic,
 		Language:              language,
 		LanguageDiagnostic:    diagnostic,
-		HasFrontmatter:        parsed.HasFrontmatter,
 		TOMLFrontmatter:       parsed.TOMLFrontmatter,
 		Created:               parsed.Created(),
 		VerifiedOn:            parsed.VerifiedOn(),

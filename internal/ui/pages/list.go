@@ -174,7 +174,6 @@ type List struct {
 type ListCleared struct {
 	Text string
 	Href string
-	Link string
 }
 
 // nameCollator orders names the way the folder index promises: digits by

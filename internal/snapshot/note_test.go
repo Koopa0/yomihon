@@ -23,11 +23,11 @@ func TestReading(t *testing.T) {
 	}{
 		{
 			"---\ntype: concept\ndraft: true\nslug: s\nlang: ja\ntitle: Written\ncreated: 2026-07-12\nupdated: 2026-08-01\n---\n# Heading\n",
-			Reading{Title: "Heading", Titled: true, Type: "concept", Draft: true, Slug: "s", Language: "ja", Created: created, HasFrontmatter: true, Body: "# Heading\n", BodyLine: 10},
+			Reading{Title: "Heading", Titled: true, Type: "concept", Draft: true, Slug: "s", Language: "ja", Created: created, Body: "# Heading\n", BodyLine: 10},
 		},
-		{"---\ntitle: Written\n---\n## Lesser\n", Reading{Title: "Written", Titled: true, HasFrontmatter: true, Body: "## Lesser\n", BodyLine: 4}},
+		{"---\ntitle: Written\n---\n## Lesser\n", Reading{Title: "Written", Titled: true, Body: "## Lesser\n", BodyLine: 4}},
 		{"text\n", Reading{Title: "file name", Body: "text\n", BodyLine: 1}},
-		{"---\n---\ntext\n", Reading{Title: "file name", HasFrontmatter: true, Body: "text\n", BodyLine: 3}},
+		{"---\n---\ntext\n", Reading{Title: "file name", Body: "text\n", BodyLine: 3}},
 		{"---\ntype: note\n--\n\ntext\n", Reading{Title: "file name", FrontmatterUnclosed: true, Body: "---\ntype: note\n--\n\ntext\n", BodyLine: 1}},
 		{"---\n\ntext\n", Reading{Title: "file name", Body: "---\n\ntext\n", BodyLine: 1}},
 	} {
@@ -38,7 +38,7 @@ func TestReading(t *testing.T) {
 		}
 	}
 	broken := []byte("---\ntype: [broken\nlang: 7\n---\n")
-	if got := newReading(vault.Parse("n.md", broken), broken, testContract(t, t.TempDir()).ArticleLanguage()); !got.HasFrontmatter || got.FrontmatterDiagnostic == "" {
+	if got := newReading(vault.Parse("n.md", broken), broken, testContract(t, t.TempDir()).ArticleLanguage()); got.FrontmatterDiagnostic == "" {
 		t.Errorf("a block that does not parse = %+v, want it there with the reason", got)
 	}
 }

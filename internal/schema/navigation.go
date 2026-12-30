@@ -29,11 +29,6 @@ func (r NavigationRoles) Claim() Claim {
 	return r.claim
 }
 
-// Available reports whether the contract declared a valid navigation role set.
-func (r NavigationRoles) Available() bool {
-	return r.claim.held()
-}
-
 // Trustworthy reports whether the role sets may be projected over: true when
 // they were read cleanly or never declared, false when a declaration was made
 // and could not be honoured.

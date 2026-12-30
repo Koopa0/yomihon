@@ -34,7 +34,7 @@ type Store struct {
 // command promises. It is a confdir.ConfigDir and not a string, so the vault
 // root cannot be passed in its place. vaultRoot is the resolved absolute root
 // being served, which names which vault these marks belong to. The zero
-// ConfigDir and an empty root are refused with ErrNotNamed.
+// ConfigDir and an empty root are refused with confdir.ErrNotNamed.
 func Open(configDir confdir.ConfigDir, vaultRoot string) (*Store, error) {
 	dir, err := confdir.VaultDir(configDir, vaultRoot)
 	if err != nil {

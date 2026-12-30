@@ -77,8 +77,6 @@ type Pager struct {
 	// Number is the page on screen, counted from one, and zero where the
 	// listing is undivided.
 	Number int
-	// Count is how many pages the listing comes to.
-	Count int
 	// Previous and Next are the addresses either side of this page, empty at
 	// each end: a control that leads nowhere is worse than no control.
 	Previous, Next string
@@ -121,7 +119,6 @@ func NewPager(asked PageNumber, size, total int, address func(PageNumber) string
 		Last:    min(number*size, total),
 		Total:   total,
 		Number:  number,
-		Count:   count,
 		Numbers: make([]PagerPage, 0, 2*pagerReach+1),
 		Whole:   address(AllPages),
 	}

@@ -15,7 +15,7 @@ import (
 
 func TestThePageSpeaksTheInterfaceLanguage(t *testing.T) {
 	t.Parallel()
-	got := pipeline().HTML("Notes/Page.md", "Page", "> [!warning]\n> x\n\n[[Ghost]] ![[Other#Nowhere]] ![[plan.pdf]] [a](https://e.test)\n\n- [ ]\n", wording.ZhHant).HTML
+	got := pipeline().HTMLIn("", "Notes/Page.md", "Page", "> [!warning]\n> x\n\n[[Ghost]] ![[Other#Nowhere]] ![[plan.pdf]] [a](https://e.test)\n\n- [ ]\n", wording.ZhHant).HTML
 	for _, want := range []string{
 		`<span class="callout-type" lang="zh-Hant">注意</span>`, "還沒有「Ghost」這篇筆記", "找不到「#Nowhere」", "嵌入檔案", "（另開分頁）", "沒有文字的待辦項目",
 	} {
@@ -193,7 +193,7 @@ func TestLocations(t *testing.T) {
 	t.Parallel()
 	r := pipeline()
 	const at = "Notes/Other.md"
-	result := r.HTML(at, "Other", "# Other\n\n"+shelf[at], wording.En)
+	result := r.HTMLIn("", at, "Other", "# Other\n\n"+shelf[at], wording.En)
 	for _, tt := range []struct {
 		link            graph.Wikilink
 		display         string
@@ -251,7 +251,7 @@ func TestTranscludedIdentity(t *testing.T) {
 		for p := range bodies {
 			notes = append(notes, graph.NoteInput{RelPath: p})
 		}
-		return render.New(graph.BuildFromNotes(notes, files), bodies, library{}, library{}).HTML("Notes/Page.md", "", host, wording.En).TranscludedIdentity
+		return render.New(graph.BuildFromNotes(notes, files), bodies, library{}, library{}).HTMLIn("", "Notes/Page.md", "", host, wording.En).TranscludedIdentity
 	}
 	base := captured{"X.md": "# S\n\nIn.\n\n# T\n\nOut. ![[Y]]\n", "Y.md": "Deep."}
 	for _, tt := range []struct {

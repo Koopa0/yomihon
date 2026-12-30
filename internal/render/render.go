@@ -313,24 +313,17 @@ func pageMarkdown(extra ...goldmark.Option) goldmark.Markdown {
 	}, extra...)...)
 }
 
-// HTML renders one note's body: the markdown pipeline, plus the passes that
-// only make sense once at the top level — removing a leading H1 that duplicates
-// the page's title, assigning heading slugs one tag down so they sit under the
-// chrome title while data-level keeps the authored outline for look and contents,
-// collecting the table of contents over the assembled HTML so ids stay unique,
-// taking a declared role off a list row the way a heading already loses one,
-// and resolving assets. relPath is required because markdown writes an image
-// path relative to its own note.
-func (r *Pipeline) HTML(relPath, title, body string, lang wording.Lang) Result {
-	return r.HTMLIn(hostRegion, relPath, title, body, lang)
-}
-
-// HTMLIn is HTML for a body placed on a page already carrying another separately
-// rendered one, so the caller names the region this one occupies. What that buys
-// is bounded: footnote ids are named under region and nested regions carry it,
-// while heading ids are not qualified. region must be distinct per body and
-// derived from the page rather than a running process, so two readers of one
-// lesson receive the same bytes.
+// HTMLIn renders one note's body: the markdown pipeline, plus the passes that
+// only make sense once at the top level. Those remove a leading H1 that repeats
+// the page's title, give headings their ids one tag down, collect the table of
+// contents over the assembled HTML so ids stay unique, take a declared role off
+// a list row, and resolve assets. relPath is required because markdown writes an
+// image path relative to its own note.
+//
+// region names the part of the page this body occupies where another separately
+// rendered one shares it, and is empty where none does. It qualifies footnote
+// ids and not heading ids, and is derived from the page rather than a running
+// process, so two readers of one lesson receive the same bytes.
 func (r *Pipeline) HTMLIn(region, relPath, title, body string, lang wording.Lang) Result {
 	return r.htmlIn(region, relPath, title, body, &composition{base: region, lang: lang})
 }
