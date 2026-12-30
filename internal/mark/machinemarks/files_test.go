@@ -288,8 +288,8 @@ func TestTheCountsAreBoundsOfAWriteAndNotOfARead(t *testing.T) {
 	}
 }
 
-// Validate is the one rule of a mark's shape, which a page's request, a line of
-// any machine and a mark of the earlier file are held to.
+// Validate is the one rule of a mark's shape, which a page's request and a line
+// of any machine are held to.
 func TestValidate(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {

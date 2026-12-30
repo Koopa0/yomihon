@@ -134,19 +134,20 @@ installed.
   across. The command reads the directory the earlier path names, whose
   `progress.json`, where there is one, has to record that path, and writes two
   places: `progress.json` and the ledger in this vault's own directory, and
-  this computer's file of marks in the vault. It brings the bookmark, a finished note or a mark only when it is on a note this
-  folder holds and the rules let be read, because one on a note this folder has
-  not got, or on ground it withholds, would reach the list as a path this
-  folder's rules never judged. When a folder is still at the earlier path, what
-  that folder's rules withhold is left behind too, and rules there that cannot
-  be read refuse the command. The ledger is carried whole, `ledger.jsonl` and
-  the lines set aside beside it, only into the vault it was kept for: one that
-  has no ledger of its own, holds the file of marks that ledger wrote, and
-  would get no mark back from it on a note that is refused. Otherwise the
-  ledger is read for its marks, each is asked about like the rest, and what may
-  come is written as new lines of this computer's, leaving out a mark the vault
-  already has in any form. The earlier directory is only read, never changed.
-  Figure approvals are not carried: a permission about a folder's figures is given again in the new
+  this computer's file of marks in the vault. It brings the bookmark, a
+  finished note or a mark only when it is on a note this folder holds and the
+  rules let be read, because one on a note this folder has not got, or on
+  ground it withholds, would reach the list as a path this folder's rules never
+  judged. When a folder is still at the earlier path, what that folder's rules
+  withhold is left behind too, and rules there that cannot be read refuse the
+  command. The ledger is carried whole, `ledger.jsonl` and the lines set aside
+  beside it, only into the vault it was kept for: one that has no ledger of its
+  own, holds the file of marks that ledger wrote, and would get no mark back
+  from it on a note that is refused. Otherwise the ledger is read for its
+  marks, each is asked about like the rest, and what may come is written as new
+  lines of this computer's, leaving out a mark the vault already has in any
+  form. The earlier directory is only read, never changed. Figure approvals are
+  not carried: a permission about a folder's figures is given again in the new
   place. The command says only that it adopted, and no count, since a count
   would say how many marks were refused. Run again, it brings back a bookmark
   or a finished note that was cleared here since; a mark deleted here stays
@@ -213,20 +214,19 @@ installed.
   withheld ground or spell a withheld directory and a slash, as above. Every
   value of a mark is asked: if one is withheld, the mark is left out whole, so
   the public side of a conflict does not reveal that a withheld one was there.
-  A mark of the earlier file that the vault already holds back is not written
-  from it either. Nothing says how much was left out, and the rules file is
-  looked at again after the output is assembled, as for the list. The list
-  refuses when a note it could not read may be a thought still open; the export
-  does not read notes for that, so a note that cannot be read does not make its
-  marks disappear, and they are written as they were kept. A file of marks that
-  could not be read leaves the rest written and one line on stderr, without a
-  count, saying the export may be incomplete. With no rules file, the line that
-  nothing is withheld goes to stderr and the Markdown stays clean. The reader's
-  words are Markdown of their own and are written as they are: the export keeps
-  its own structure only for what it writes itself, so words that look like a
-  heading are theirs. What the export writes is handled by the program that
-  called it, usually an agent, and can leave this machine through that agent's
-  model provider; that is the caller's egress, not a request yomihon makes.
+  Nothing says how much was left out, and the rules file is looked at again
+  after the output is assembled, as for the list. The list refuses when a note
+  it could not read may be a thought still open; the export does not read notes
+  for that, so a note that cannot be read does not make its marks disappear,
+  and they are written as they were kept. A file of marks that could not be
+  read leaves the rest written and one line on stderr, without a count, saying
+  the export may be incomplete. With no rules file, the line that nothing is
+  withheld goes to stderr and the Markdown stays clean. The reader's words are
+  Markdown of their own and are written as they are: the export keeps its own
+  structure only for what it writes itself, so words that look like a heading
+  are theirs. What the export writes is handled by the program that called it,
+  usually an agent, and can leave this machine through that agent's model
+  provider; that is the caller's egress, not a request yomihon makes.
 - **A copy with its source leaves the page through the clipboard.** `GET
   /mark/{id}/copy`, `GET /marks/copy` and `POST /cite` write out a passage, the
   note it is in and the reader's words, in the shapes of the export, and keep

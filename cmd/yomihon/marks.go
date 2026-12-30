@@ -30,10 +30,9 @@ import (
 
 // The marks command hands a program what the reader has still to come back to:
 // the questions they marked, and the thoughts that still declare draft: true.
-// My marks shows these among the reader's other marks. The
-// command's name, and the names and values of its output fields, are gathered
-// here so that renaming any of them is one edit: the command line's own words
-// are decided when the command that needs them is.
+// My marks shows these among the reader's other marks. The command's name, and
+// the names and values of its output fields, are gathered here so that renaming
+// any of them is one edit.
 //
 // It is the one command that is about the reader rather than the vault. It
 // reads the reader's marks, which the vault's machine files hold, and writes

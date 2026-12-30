@@ -22,9 +22,8 @@ var (
 var BookmarkRemoveControl = both("移除書籤", "Remove bookmark")
 
 // BookmarkRefused is what the bookmark route answers a submission whose shape it
-// will not store.
-// The reader is not told which field, because they wrote none of them: the
-// page did, and a reader cannot act on the difference.
+// will not store. The reader is not told which field, because they wrote none of
+// them: the page did, and a reader cannot act on the difference.
 var BookmarkRefused = both("這個書籤無法保留。", "That bookmark could not be kept.")
 
 // BookmarkNotStored is what it answers when the shape was fine and the file could

@@ -222,17 +222,18 @@ func TestAFolderThatOverlapsTheConfigurationDirectoryIsNotGivenToTheRunningYomih
 	}
 }
 
-// A vault a yomihon listed before this refusal existed is not served, says why
-// once, does not take the starting port with it, and stays in the list so that
-// `yomihon vaults remove` takes it out.
+// A listed vault that has come to overlap the configuration directory, as when
+// one of them is moved, is not served, says why once, does not take the starting
+// port with it, and stays in the list so that `yomihon vaults remove` takes it
+// out.
 func TestAListedVaultThatOverlapsTheConfigurationDirectoryIsNotServedAndStaysListed(t *testing.T) {
 	t.Parallel()
 	configDir := t.TempDir()
 	inside := filepath.Join(configDir, "notes")
 	writeRecoverySiteFixture(t, inside)
 	start := someFreePort(t)
-	// Listed the way a yomihon before this refusal listed it: by a list that
-	// does not know this configuration directory, copied over this one's.
+	// Add refuses such a folder, so the entry is made in a list under another
+	// configuration directory and copied over this one's.
 	elsewhere := t.TempDir()
 	old, _, err := listOf(t, elsewhere).Add(inside, start, time.Now())
 	if err != nil {

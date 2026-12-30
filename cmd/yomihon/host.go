@@ -116,8 +116,9 @@ func newHost(log *slog.Logger, configDir confdir.ConfigDir, store *vaults.Store)
 // process's. mount itself never starts that read: the reader is owed the
 // address before it, and on a small vault the read can end first.
 func (h *host) mount(ctx context.Context, entry *vaults.Entry, listener net.Listener, eager bool) error {
-	// Checked before the port is bound: a vault listed before yomihon refused
-	// such a folder is not served, and stays listed for `yomihon vaults remove`.
+	// Checked before the port is bound: a listed folder can come to overlap the
+	// configuration directory after it was added, when either is moved or linked.
+	// It is not served, and stays listed for `yomihon vaults remove`.
 	if overlap := h.overlaps(entry); overlap != nil {
 		if listener != nil {
 			return errors.Join(overlap, listener.Close())

@@ -22,9 +22,9 @@
 // it is about, which the caller gives it beside the content. The content
 // itself it keeps as bytes and never reads.
 //
-// The ledger only grows, by the lines of each Record, until it is compacted: once it
-// is past 8 MiB and twice what a compaction would leave of it, the next Record
-// rewrites it whole, through confdir's Replace, keeping every line but the
+// The ledger only grows, by the lines of each Record, until it is compacted:
+// once it is past 8 MiB and twice what a compaction would leave of it, the next
+// Record rewrites it whole, through confdir's Replace, keeping every line but the
 // mark lines a newer line of the same mark by the same machine supersedes, and
 // the changed lines it moves to ledger.damaged.jsonl. A compaction that cannot
 // run is said in the log and is not the failure of the Record that triggered
@@ -608,10 +608,10 @@ func (l *Ledger) compact() error {
 // later line of the same mark by the same machine supersedes. Lines of a kind
 // the ledger does not read, lines of the files a write replaced, and the newest
 // line of every mark by every machine are kept, and so the line with the highest
-// seq is. A process whose every line is
-// dropped is kept as one process line, under the seq of the first of them. A
-// line cut short is kept where it was: it is almost always a crash's, but a
-// hand's cannot be told from one, and nothing that cannot be read is dropped.
+// seq is. A process whose every line is dropped is kept as one process line,
+// under the seq of the first of them. A line cut short is kept where it was: it
+// is almost always a crash's, but a hand's cannot be told from one, and nothing
+// that cannot be read is dropped.
 // The changed lines are not here; compact moves them out.
 func compacted(st *state) []byte {
 	events, cuts := st.events, st.cuts
