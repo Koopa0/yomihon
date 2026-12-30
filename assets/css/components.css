@@ -4379,8 +4379,8 @@ button.y-freshness__action {
    and a control that looks live while refusing every press is worse than one
    that says so. */
 .y-ttsbar button:disabled {
-  color: var(--fg-muted);
   cursor: default;
+  opacity: 0.6;
 }
 
 .y-ttsbar__status {
