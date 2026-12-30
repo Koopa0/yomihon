@@ -140,8 +140,9 @@ var commandHelp = map[string]string{
 		"Marks are taken only where this folder holds the file they were written in,\n" +
 		"which one that moved does. Where nothing was marked, the bookmark and the\n" +
 		"finished notes are taken on your word, unless another folder is still at that\n" +
-		"path. What was kept for the earlier path stays. Without --adopt this command\n" +
-		"writes nothing.\n" +
+		"path. What was kept for the earlier path stays, so running it again brings\n" +
+		"back a bookmark or a finished note you have cleared since. Without --adopt\n" +
+		"this command writes nothing.\n" +
 		"\n" +
 		"Nothing in a directory the rules file withholds is listed, nor an item whose\n" +
 		"title or heading links there or spells the directory's name and a slash.\n" +
