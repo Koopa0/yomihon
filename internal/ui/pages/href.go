@@ -67,6 +67,10 @@ func ResumeHref(relPath, anchor string, offset int) string {
 // stamped into every address that carries one.
 const resumeOffsetParam = "at"
 
+// Href is where following this result leads: the note, at the words that
+// answered the query. Every surface that lists results sends a reader here.
+func (r *SearchResult) Href() string { return notesHref(r.RelPath) + hitFragment(r) }
+
 // hitFragment encodes the destination selected by the search layer. A crossing
 // match names one term in each end block; a normal hit names the first marked
 // excerpt span, whose source context and word edges are known by the index.

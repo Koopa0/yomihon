@@ -166,7 +166,7 @@ func (h *Handler) results(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if panel {
-		view := panelView(&snap, h.query(snap.Index, q, lang, panelAnswer), q)
+		view := panelView(&snap, h.query(snap.Index, q, lang, panelAnswer), q, lang)
 		if err := pages.SearchPanel(view, lang).Render(r.Context(), w); err != nil {
 			h.logQueryWriteFailure(r, "write search panel", q, err)
 		}

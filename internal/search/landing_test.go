@@ -601,3 +601,24 @@ func TestSearchSelectsBoundarySafeExcerptDestinations(t *testing.T) {
 		})
 	}
 }
+
+// The dropdown and the results page answer one query, so a row of either leads
+// to the same place in the note.
+func TestThePanelLeadsWhereTheResultsPageLeads(t *testing.T) {
+	t.Parallel()
+
+	srv := landingServer(t)
+	for _, query := range []string{"beta", `"alpha beta gamm"`} {
+		q := url.Values{"q": {query}}
+		_, page := getBody(t, srv.Client(), srv.URL+"/search/results?"+q.Encode())
+		q.Set(shapeParam, shapePanel)
+		_, panel := getBody(t, srv.Client(), srv.URL+"/search/results?"+q.Encode())
+		want := resultHref(t, page)
+		if !strings.Contains(want, "#:~:text=") {
+			t.Fatalf("%s: the results page names no place to land: %q", query, want)
+		}
+		if !strings.Contains(panel, `href="`+want+`"`) {
+			t.Errorf("%s: the panel does not lead to %q; panel = %s", query, want, panel)
+		}
+	}
+}

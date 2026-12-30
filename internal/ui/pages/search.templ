@@ -356,7 +356,7 @@ templ SearchResults(v SearchView, lang wording.Lang) {
 				<ol class="y-found" role="list">
 					for _, r := range v.Results {
 						<li>
-							<a class="y-found__item" href={ templ.URL(notesHref(r.RelPath) + hitFragment(&r)) }>
+							<a class="y-found__item" href={ templ.URL(r.Href()) }>
 								<span class="y-found__title" { authoredLanguageAttrs(r.Language)... }>
 									if len(r.TitleRuns) > 0 {
 										@hitRuns(r.TitleRuns)
