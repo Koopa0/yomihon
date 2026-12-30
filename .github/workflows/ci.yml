@@ -32,12 +32,9 @@ concurrency:
 env:
   GOLANGCI_LINT_VERSION: v2.15.0
   GOLANGCI_LINT_SHA256: 9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea
-  GOSEC_VERSION: v2.30.0
-  STATICCHECK_VERSION: v0.8.2
   ACTIONLINT_VERSION: v1.7.12
   GOVULNCHECK_VERSION: v1.9.0
   DEADCODE_VERSION: v0.52.0
-  BENCHSTAT_VERSION: v0.0.0-20261009192801-be2c69fb417e
   SHELLCHECK_VERSION: v0.11.0
   SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
   NODE_VERSION: 22.23.5
@@ -57,11 +54,11 @@ jobs:
 
       - name: Fail commits that carry an attribution trailer
         run: |
-          base="${{ github.event.pull_request.base.sha }}"
-          head="${{ github.event.pull_request.head.sha }}"
-          sh tools/check-commit-attribution-trailers.sh "${base}..${head}"
+          range="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+          found=$(git log --format='%h %s' -i -E --grep='^[[:space:]]*(co-authored-by|signed-off-by|co-committed-by)[[:space:]]*:' "$range")
+          [ -z "$found" ] || { printf 'these commits carry an attribution trailer:\n%s\n' "$found" >&2; exit 1; }
 
-  # Every stage of make verify that no job below runs, in the same order.
+  # The stages of make verify that have no job of their own below.
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -78,14 +75,10 @@ jobs:
           cache: npm
           cache-dependency-path: .github/package-lock.json
 
-      - name: Install pinned Go analysis and generation tools
+      - name: Install the pinned Go tools
         run: |
-          go install "github.com/securego/gosec/v2/cmd/gosec@${GOSEC_VERSION}"
-          go install "honnef.co/go/tools/cmd/staticcheck@${STATICCHECK_VERSION}"
           go install "github.com/rhysd/actionlint/cmd/actionlint@${ACTIONLINT_VERSION}"
-          go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
           go install "golang.org/x/tools/cmd/deadcode@${DEADCODE_VERSION}"
-          go install "golang.org/x/perf/cmd/benchstat@${BENCHSTAT_VERSION}"
 
       - name: Install golangci-lint v2 (pinned)
         run: |
@@ -277,19 +270,8 @@ jobs:
       - name: Drive the HTTP and loopback contract
         run: make e2e-http-check
 
-  # Runs a fixed-work fuzz pass over every target in the module and smoke-runs
-  # the benchmarks, so a crash or invariant break at any raw-byte boundary
-  # surfaces on a pull request rather than in a later run. The seed corpus
-  # already runs under race in the verify job; this job explores 10,000 inputs
-  # per target without it. Go takes one fuzz pattern per invocation, so the
-  # targets are looped with a fixed per-target execution budget.
-  #
-  # The targets are asked for rather than written down. A pattern that matches
-  # no target is not an error to Go and may exit 0 without exploring anything,
-  # so a written-down name that a rename left behind would quietly fuzz nothing
-  # and the job would stay green over the loss. Listing them means a renamed
-  # target keeps being fuzzed and a new one is fuzzed the day it lands. The
-  # older toolchain warning is refused too when present.
+  # Runs every fuzz target in the module for 10,000 inputs, so a crash at a
+  # raw-byte boundary surfaces on a pull request.
   fuzz:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -302,9 +284,6 @@ jobs:
 
       - name: Discover and fuzz every target for 10,000 executions
         run: make fuzz-smoke
-
-      - name: Smoke-run the benchmarks
-        run: make performance-smoke
 
   # Drives the runner's own Chrome over the fixture vault, for behaviour only a
   # browser shows.

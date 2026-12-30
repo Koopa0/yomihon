@@ -962,7 +962,8 @@ type target struct{ goos, goarch string }
 
 func (t target) String() string { return t.goos + "/" + t.goarch }
 
-// releaseTargets are the systems make portable-build-check builds.
+// releaseTargets are the systems yomihon has to build for. Reading the module for
+// one fails where the code does not compile there.
 var releaseTargets = []target{
 	{"darwin", "amd64"}, {"darwin", "arm64"}, {"linux", "amd64"}, {"linux", "arm64"}, {"windows", "amd64"}, {"windows", "arm64"},
 }

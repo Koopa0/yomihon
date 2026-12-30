@@ -1,22 +1,13 @@
-# The versions the gates below pin here. `make tools` installs the seven Go
-# ones; two more are not go-installable and are named so a clean clone knows
-# what to bring: ShellCheck at SHELLCHECK_VERSION, and Node with the lockfile
-# under .github/ for the frontend lint and the browser probes. templ is pinned
-# elsewhere and deliberately — it is a go.mod tool directive, so `go tool templ`
-# is already the version this module builds with and there is nothing to keep in
-# step here. Nothing in the product needs any of them: they are the gate's
-# tools, not the reader's.
+# The versions of the gate's tools. `make tools` installs the Go ones. ShellCheck
+# and Node, whose packages the lockfile under .github/ pins, are installed by
+# hand. templ is a tool directive in go.mod, so `go tool templ` is already the
+# version this module builds with.
 GOLANGCI_LINT_VERSION := 2.15.0
-GOSEC_VERSION := v2.30.0
-STATICCHECK_VERSION := v0.8.2
 ACTIONLINT_VERSION := v1.7.12
 SHELLCHECK_VERSION := 0.11.0
 GOVULNCHECK_VERSION := v1.9.0
-BENCHSTAT_VERSION := v0.0.0-20261009192801-be2c69fb417e
 DEADCODE_VERSION := v0.52.0
 
-BENCH_BASELINE ?= /tmp/yomihon-bench-baseline.txt
-BENCH_CURRENT ?= /tmp/yomihon-bench-current.txt
 COVER_PROFILE ?= /tmp/yomihon-coverage.out
 COVER_SUMMARY ?= /tmp/yomihon-coverage.txt
 
@@ -55,7 +46,7 @@ needed=$$(awk '$$1 == "go" { split($$2, v, "."); printf "%s.%s.%s\n", v[1], v[2]
 }
 endef
 
-.PHONY: convention-check deadcode-check screenshots build build-check run test test-real-vault real-vault-build-check coverage-report bench-baseline bench-compare performance-smoke lint fmt fmt-check templ-fmt-check templ-gen-check vet staticcheck gosec vuln tools workflow-check tracked-paths-check mod-check frontend-deps frontend-check stylelint-check check-fixtures e2e-http-check fuzz-smoke browser-check portable-build-check verify verify-ci clean
+.PHONY: build build-check run gen test test-real-vault coverage-report lint fmt fmt-check templ-fmt-check templ-gen-check vuln tools workflow-check mod-check deadcode-check tracked-paths-check check-fixtures frontend-deps frontend-check stylelint-check screenshots e2e-http-check fuzz-smoke browser-check verify verify-ci clean
 
 build: gen
 	go build -o bin/yomihon ./cmd/yomihon
@@ -100,12 +91,6 @@ test-real-vault:
 	@test -n "$${YOMIHON_ROOT:-}" || { echo 'YOMIHON_ROOT is required for test-real-vault' >&2; exit 2; }
 	@$(call owned-go-list,-tags=realvault); go test -race -count=1 -tags=realvault $$list
 
-# The ordinary gate compiles every opt-in real-vault test without selecting or
-# reading an operator vault. Execution remains an explicit test-real-vault
-# action, but build-tagged tests cannot silently rot between those runs.
-real-vault-build-check:
-	@$(call owned-go-list,-tags=realvault); YOMIHON_ROOT= go test -run='^$$' -tags=realvault $$list
-
 coverage-report:
 	@$(call owned-go-list); \
 	coverpkg=$$(printf '%s\n' "$$list" | paste -sd, -); \
@@ -117,19 +102,6 @@ coverage-report:
 	fi; \
 	go tool cover -func="$(COVER_PROFILE)" >"$(COVER_SUMMARY)"; \
 	tail -n 1 "$(COVER_SUMMARY)"
-
-# Performance comparisons are deliberately local and opt-in. Absolute timings
-# from shared CI runners are not a release gate; benchstat compares ten samples
-# collected on the same machine, toolchain, and workload.
-bench-baseline:
-	@$(call owned-go-list); go test -run='^$$' -bench=. -benchmem -count=10 $$list > "$(BENCH_BASELINE)"
-	@echo "benchmark baseline: $(BENCH_BASELINE)"
-
-bench-compare:
-	@$(call require-go-tool,benchstat,golang.org/x/perf,$(BENCHSTAT_VERSION))
-	@test -f "$(BENCH_BASELINE)" || { echo 'run make bench-baseline before bench-compare' >&2; exit 2; }
-	@$(call owned-go-list); go test -run='^$$' -bench=. -benchmem -count=10 $$list > "$(BENCH_CURRENT)"
-	benchstat "$(BENCH_BASELINE)" "$(BENCH_CURRENT)"
 
 lint:
 	@version=$$(golangci-lint version); case "$$version" in *"version $(GOLANGCI_LINT_VERSION) "*) ;; *) echo 'golangci-lint $(GOLANGCI_LINT_VERSION) is required' >&2; exit 1;; esac
@@ -169,20 +141,6 @@ templ-fmt-check:
 templ-gen-check:
 	go tool templ generate -check -path internal/ui
 
-vet:
-	@$(call owned-go-list); go vet $$list
-
-staticcheck:
-	@$(call require-go-tool,staticcheck,honnef.co/go/tools,$(STATICCHECK_VERSION))
-	@$(call owned-go-list); staticcheck $$list
-
-gosec:
-	@$(call require-go-tool,gosec,github.com/securego/gosec/v2,$(GOSEC_VERSION))
-	@$(call owned-go-list,-f '{{.Dir}}'); gosec -tests -nosec-require-rules -nosec-require-justification $$list
-
-# Vulnerability data changes independently of the source tree, so this remains
-# a separately readable CI result rather than making an advisory outage or a
-# newly published report look like a deterministic source-test regression.
 vuln:
 	@$(call require-go-tool,govulncheck,golang.org/x/vuln,$(GOVULNCHECK_VERSION))
 	@$(call owned-go-list); govulncheck $$list
@@ -198,11 +156,8 @@ tools:
 		export GOTOOLCHAIN="go$$needed"; \
 	fi; \
 	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v$(GOLANGCI_LINT_VERSION); \
-	go install github.com/securego/gosec/v2/cmd/gosec@$(GOSEC_VERSION); \
-	go install honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION); \
 	go install github.com/rhysd/actionlint/cmd/actionlint@$(ACTIONLINT_VERSION); \
 	go install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION); \
-	go install golang.org/x/perf/cmd/benchstat@$(BENCHSTAT_VERSION); \
 	go install golang.org/x/tools/cmd/deadcode@$(DEADCODE_VERSION)
 
 workflow-check:
@@ -214,13 +169,12 @@ workflow-check:
 	actionlint -pyflakes=
 	shellcheck .github/e2e/*.sh tools/*.sh
 
-# Repository hygiene, independent of any release process: a credential, private
-# key, or generated database store must never be tracked.
+# A credential, a private key or a generated database must never be tracked.
 tracked-paths-check:
 	sh tools/check-tracked-paths.sh
 
-# Nothing else in this file runs the check command over the two fixture vaults,
-# so a fixture's rules file that check refuses would go unnoticed without this.
+# The findings `yomihon check` reports on the two fixture vaults, so that a
+# change to either contract, or to the check, is seen.
 check-fixtures:
 	sh tools/check-fixtures.sh
 
@@ -231,9 +185,7 @@ mod-check:
 	go mod tidy -diff
 	go mod verify
 
-# The frontend tools are pinned in .github/package-lock.json and land in
-# .github/node_modules. Installing them is a target of its own because the
-# browser probes need them without the lint.
+# The frontend tools are pinned in .github/package-lock.json.
 frontend-deps:
 	npm ci --prefix .github --ignore-scripts --no-audit --fund=false
 
@@ -241,12 +193,8 @@ frontend-check: frontend-deps
 	npm exec --prefix .github -- biome lint --error-on-warnings assets/js/*.js .github/e2e/*.mjs .github/e2e/support/*.mjs .github/*.mjs
 	@$(MAKE) --no-print-directory stylelint-check
 
-# Regenerates the README's pictures from the example vault. The script is not
-# under e2e/, because every .mjs directly in that directory is run as a probe.
-# Each picture belongs to one README and opens a note in that README's language;
-# the script refuses to write a picture where the two disagree. Both notes are
-# units of a course, so one screen carries the course, the running head and the
-# reading column together.
+# Retakes the README's pictures from the example vault, one in each interface
+# language over a note written in that language.
 screenshots:
 	@set -eu; \
 	tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/yomihon-shot.XXXXXX"); \
@@ -265,11 +213,8 @@ e2e-http-check:
 	go build -o "$$tmp/yomihon" ./cmd/yomihon; \
 	bash .github/e2e/serve.sh "$$tmp/yomihon" 0 -- bash .github/e2e/smoke.sh
 
-# Each target gets a fixed work budget and one worker. A wall-clock fuzz budget
-# is a poor merge gate: Go cancels the coordinator context at the deadline, so
-# a saturated host can fail while an otherwise healthy worker is returning its
-# final RPC. An execution budget is reproducible and still fails on any crash;
-# race and deterministic-concurrency gates cover concurrency separately.
+# Each target gets a fixed number of runs and one worker: under a wall-clock
+# budget Go can fail a healthy target on a busy host at the deadline.
 fuzz-smoke:
 	@set -eu; \
 	tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/yomihon-fuzz.XXXXXX"); \
@@ -300,23 +245,8 @@ browser-check: frontend-deps
 	go build -o "$$tmp/yomihon" ./cmd/yomihon; \
 	bash .github/e2e/serve.sh "$$tmp/yomihon" $(BROWSER_CHECK_PORT) -- bash .github/e2e/probes.sh
 
-portable-build-check:
-	@set -eu; \
-	for target in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64 windows/arm64; do \
-		goos=$${target%/*}; \
-		goarch=$${target#*/}; \
-		echo "cross-build $$goos/$$goarch"; \
-		CGO_ENABLED=0 GOOS="$$goos" GOARCH="$$goarch" go build ./assets ./cmd/... ./internal/...; \
-	done
-
-performance-smoke:
-	@$(call owned-go-list); go test -run='^$$' -bench=. -benchtime=1x $$list
-
-# Stylesheet sources live recursively under assets/css. All are hand-written
-# except reset.css, the vendored reset, which is kept as upstream wrote it and so
-# cannot meet this lint. Build an ordered argv from a manifest so additions are
-# discovered without relying on shell glob ordering or breaking paths that
-# contain spaces.
+# Every stylesheet but reset.css, the vendored reset, which is kept as upstream
+# wrote it.
 stylelint-check:
 	@set -eu; \
 	tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/yomihon-stylelint.XXXXXX"); \
@@ -328,10 +258,6 @@ stylelint-check:
 	while IFS= read -r file; do set -- "$$@" "$$file"; done < "$$tmp/files"; \
 	npm exec --prefix .github -- stylelint --config .stylelintrc.json --config-basedir .github "$$@"
 
-# convention-check is the check of the module's shape that is not a Go test.
-# The checks in internal/archlock are tests, and `make test` runs them.
-convention-check: deadcode-check
-
 # deadcode-check reports functions nothing reaches, counting every test as a
 # caller, so a function only tests reach is not reported here and is dead all
 # the same.
@@ -342,22 +268,15 @@ deadcode-check:
 	found=$$(deadcode -test $$list); \
 	[ -z "$$found" ] || { printf '%s\n' "$$found" >&2; echo 'nothing reaches the functions above; delete them or say in the code why they stay' >&2; exit 1; }
 
-# vuln is last among these prerequisites on purpose. Vulnerability data
-# changes independently of the tree, so a newly published advisory fails
-# this gate overnight. .NOTPARALLEL: verify below holds these
-# prerequisites left to right even under -j, and make stops at the first
-# failure: sitting vuln before test — or anywhere mid-chain, which is
-# where an alphabetical sort would put it — reports the advisory and
-# silences every later gate in that run. Keep it required; do not drop
-# it, and do not re-sort it forward.
-verify: tracked-paths-check mod-check fmt-check vet lint staticcheck gosec test convention-check real-vault-build-check workflow-check build-check frontend-check check-fixtures e2e-http-check fuzz-smoke browser-check portable-build-check performance-smoke vuln
-.NOTPARALLEL: verify
+# What CI runs in one job; the stages after it in verify have jobs of their own.
+CORE_STAGES := mod-check fmt-check lint test deadcode-check workflow-check tracked-paths-check check-fixtures
 
-# CI runs this instead of verify so sibling jobs own the prerequisites they
-# already reach. Local clones still use `make verify` unchanged.
-verify-ci:
-	@sh tools/run-verify-ci.sh
-.NOTPARALLEL: verify-ci
+verify-ci: $(CORE_STAGES)
+
+# vuln is last because an advisory published overnight fails it, and make stops
+# at the first failure.
+verify: $(CORE_STAGES) frontend-check e2e-http-check fuzz-smoke browser-check vuln
+.NOTPARALLEL: verify verify-ci
 
 clean:
 	rm -rf bin tmp

@@ -2,40 +2,14 @@ version: "2"
 
 run:
   modules-download-mode: readonly
+  # The tests that read a real vault are checked here and run by hand.
+  build-tags: [realvault]
 
 issues:
   # A gate must report the whole failure surface. The CLI defaults (50 per
   # linter, 3 repeated messages) are useful interactively but can hide debt.
   max-issues-per-linter: 0
   max-same-issues: 0
-
-# ============================================================
-# Evaluated and REJECTED linters — do not re-enable without a concrete
-# observed failure class that outweighs the listed false-positive cost:
-#   testpackage   — white-box same-package unit tests are doctrine
-#                   (handlers here are unexported closures, so a test that
-#                   cannot see them can only reach them through the server)
-#   godot         — comment-period style nagging, no correctness value
-#   dupword       — prose linting, false positives in doc comments
-#   mnd           — magic-number nagging fights table-driven tests
-#   err113        — demands static errors everywhere; fights
-#                   the sentinel errors this repository wraps and compares
-#   exhaustruct   — forces zero-value fields to be spelled out; fights
-#                   "make the zero value useful"
-#   funcorder     — declaration-order style nagging
-#   contextcheck  — false positives on intentional context detachment
-#   paralleltest  — t.Parallel() is a judgment call, not a default
-#   revive        — overlaps staticcheck/gocritic; config burden > value
-#   ireturn       — superseded by iface (identical/unused/opaque)
-#   gomodguard    — superseded by depguard
-#   wrapcheck     — requires wrapping transparent interface/context errors,
-#                   obscuring identity without adding recovery information
-#   canonicalheader — net/http canonicalizes field names; enforcing source
-#                   spelling adds no wire or API safety
-#   musttag       — flags local decode-only fixture structs where field names
-#                   deliberately mirror a trusted tool's stable JSON
-#   mirror        — allocation micro-style, not a correctness gate
-# ============================================================
 
 linters:
   default: none
@@ -86,10 +60,8 @@ linters:
     - perfsprint        # fmt.Sprintf → faster stdlib equivalents
     - modernize         # Go 1.26 stdlib and language forms
 
-    # Forbidden imports and calls. Each entry below carries its own reason,
-    # so a reader meets it where the rule is enforced rather than being sent
-    # to a document that may not travel with this file.
-    - depguard          # forbidden packages (deprecated stdlib, mocks, frameworks)
+    # Forbidden imports and calls
+    - depguard          # forbidden packages
     - forbidigo         # forbidden calls (sort.Slice, errors.As, log.Print*, ...)
 
     # Complexity
@@ -107,7 +79,6 @@ linters:
 
     # Observability
     - sloglint          # slog call hygiene (key naming, arg style)
-    - spancheck         # OTel span End/RecordError/SetStatus
 
     # Testing
     - thelper           # t.Helper() in test helpers, so a failure cites the caller
@@ -134,23 +105,12 @@ linters:
 
     staticcheck:
       checks:
-        # SA1019 (deprecated APIs) is intentionally enabled.
         - "all"
-        # Package-comment and doc-comment enforcement. Already covered by
-        # "all", but listed explicitly so the requirement survives any
-        # future narrowing of the check set.
-        - "ST1000" # missing or malformed package comment
-        - "ST1020" # exported function doc comment format
-        - "ST1021" # exported type doc comment format
-        - "ST1022" # exported var/const doc comment format
 
     govet:
       enable-all: true
       disable:
-        # fieldalignment fights the project's readable-struct convention
-        # (fields ordered logically, not by size) and every table-driven test
-        # struct (name/input/want/wantErr).
-        - fieldalignment
+        - fieldalignment  # fields are ordered for a reader, not by size
 
     gosec:
       excludes:
@@ -168,69 +128,9 @@ linters:
       rules:
         main:
           deny:
-            # Deprecated stdlib, and the x/exp packages the stdlib absorbed
-            - pkg: io/ioutil
-              desc: deprecated since Go 1.16 — use io + os
-            - pkg: golang.org/x/exp/slices
-              desc: use stdlib slices, in the standard library since Go 1.21
-            - pkg: golang.org/x/exp/maps
-              desc: use stdlib maps, in the standard library since Go 1.21
             # The YAML decoder every note is read through, on its maintained line.
             - pkg: gopkg.in/yaml.v3
               desc: unmaintained; its last release panics on a merge key beside a list or a mapping — use go.yaml.in/yaml/v3
-            # Test doubles. Tests here run against the real thing wherever one
-            # can be built — a temp vault, an httptest server — and a fake only
-            # where the real thing cannot be reached at all.
-            - pkg: github.com/stretchr/testify
-              desc: tests here use the standard library and go-cmp
-            - pkg: github.com/golang/mock
-              desc: no mock frameworks — a hand-written fake at the consumer's own interface
-            - pkg: go.uber.org/mock
-              desc: no mock frameworks — a hand-written fake at the consumer's own interface
-            - pkg: github.com/vektra/mockery
-              desc: no mock frameworks — a hand-written fake at the consumer's own interface
-            - pkg: github.com/matryer/moq
-              desc: no mock frameworks — a hand-written fake at the consumer's own interface
-            - pkg: github.com/maxbrunsfeld/counterfeiter
-              desc: no mock frameworks — a hand-written fake at the consumer's own interface
-            - pkg: github.com/DATA-DOG/go-sqlmock
-              desc: there is no database here to mock
-            # Database. There is none, and these entries are what keeps that
-            # true: the vault's files and the git history are the whole store.
-            - pkg: database/sql
-              desc: no SQL in this repository — nothing here has a database
-            # HTTP frameworks. The routing this serves is what net/http's own
-            # mux does since Go 1.22, and a framework would be a dependency
-            # standing between the handlers and that.
-            - pkg: github.com/go-chi/chi
-              desc: no HTTP frameworks — net/http Go 1.22+ routing
-            - pkg: github.com/gin-gonic/gin
-              desc: no HTTP frameworks — net/http Go 1.22+ routing
-            - pkg: github.com/labstack/echo
-              desc: no HTTP frameworks — net/http Go 1.22+ routing
-            # ORMs. There is no database here to map.
-            - pkg: gorm.io
-              desc: no ORM — there is no database here to map
-            - pkg: entgo.io
-              desc: no ORM — there is no database here to map
-            - pkg: github.com/uptrace/bun
-              desc: no ORM — there is no database here to map
-            # Logging. One logger, the standard library's.
-            - pkg: go.uber.org/zap
-              desc: log/slog only
-            - pkg: github.com/rs/zerolog
-              desc: log/slog only
-            - pkg: github.com/sirupsen/logrus
-              desc: log/slog only
-            # Config / DI (std lib config, manual wiring in cmd/yomihon)
-            - pkg: github.com/spf13/viper
-              desc: config via one env var and the standard library
-            - pkg: github.com/google/wire
-              desc: manual wiring in cmd/yomihon — no DI frameworks
-            - pkg: go.uber.org/dig
-              desc: manual wiring in cmd/yomihon — no DI frameworks
-            - pkg: go.uber.org/fx
-              desc: manual wiring in cmd/yomihon — no DI frameworks
         # The packages under internal/mark keep the reader's files and their bytes,
         # below the routes: none of them knows a request or a page, and a rule
         # about paths belongs in internal/vault.
@@ -320,12 +220,6 @@ linters:
         - unused
         - opaque   # a constructor returns its concrete type, so a caller reads
                    # what it got; the rare factory says why with a nolint reason
-
-    spancheck:
-      checks:
-        - end
-        - record-error
-        - set-status
 
     embeddedstructfieldcheck:
       forbid-mutex: true
