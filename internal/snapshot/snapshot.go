@@ -1185,6 +1185,10 @@ func (b *build) skipUnread(entry vault.Entry, note bool, log *slog.Logger) {
 			// A figure over the bound is never read: its size alone refuses it.
 			b.figures[entry.Path()] = figure.Inspection{Refusal: figure.TooLarge}
 		}
+		const message = "slot sidecar skipped: larger than the source size bound"
+		if drill.IsSlotSidecar(entry.Path()) && b.warnings.record(entry, warningSize, message) {
+			log.Warn(message, "path", entry.Path(), "bytes", entry.Size())
+		}
 		return
 	}
 	relPath, size := entry.Path(), entry.Size()
@@ -1491,7 +1495,7 @@ func wantedBytes(entry vault.Entry, note bool) bytesWanted {
 	}
 	sidecar := drill.IsSlotSidecar(entry.Path())
 	return bytesWanted{
-		read:                sidecar || (figure.Is(entry.Path()) && withinSourceCap(entry)),
+		read:                (sidecar || figure.Is(entry.Path())) && withinSourceCap(entry),
 		holdsBackGeneration: sidecar,
 	}
 }

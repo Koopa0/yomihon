@@ -1469,6 +1469,32 @@ func TestReconciliationDefersToFailureBackoff(t *testing.T) {
 	}
 }
 
+// A practice sidecar past the source bound is no lesson's vocabulary but a file
+// put there by accident, and holding its bytes for the life of a generation can
+// take the process down. It is left unread and said once in the log.
+func TestAnOverCapSidecarIsNotRead(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	const small, huge = "System/slots/L01.yaml", "System/slots/L02.yaml"
+	writeNote(t, root, small, "slug: l01\n")
+	writeNote(t, root, huge, "slug: l02\n"+strings.Repeat("# padding\n", render.MaxSourceBytes/10+1))
+	contract := testContract(t, root)
+	source := newRecordingSource(t, root)
+	log, logged := newRecordingLogger()
+	store := buildStore(t, source, log, contract)
+
+	if source.reads[small] != 1 || source.reads[huge] != 0 {
+		t.Errorf("the sidecar under the bound was read %d times and the one over it %d, want 1 and 0", source.reads[small], source.reads[huge])
+	}
+	if store.retry {
+		t.Error("the oversized sidecar held the generation back")
+	}
+	if lines := linesWith(logged(), "slot sidecar skipped: larger than the source size bound"); len(lines) != 1 || lines[0].Attrs["path"] != huge {
+		t.Errorf("the log says %v, want one line naming %s", lines, huge)
+	}
+}
+
 // TestAnOverCapNoteIsASkipNotARead pins that a note past the source bound is
 // a published skip, under the ceiling every other file has: the generation
 // never reads it, holds nothing of it, and does not hold the folder back for
