@@ -124,7 +124,7 @@ func quoteFields(q string) []queryField {
 			i += size
 			continue
 		}
-		if quotePairs[r] != 0 && b.Len() == 0 {
+		if quotePairs[r] != 0 && b.Len() == 0 && wordRun(q, i+size) > 0 {
 			// A phrase still being typed, or one never closed: its words are
 			// what is asked for.
 			quotedFrom = 0

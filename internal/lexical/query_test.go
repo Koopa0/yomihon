@@ -26,6 +26,7 @@ func TestParse(t *testing.T) {
 		"「深度 工作」 『深度 工作』":      {tokens: []string{"深度 工作", "深度 工作"}},
 		`"semantic retrieval`:  {tokens: []string{"semantic", "retrieval"}},
 		"“semantic retrieval”": {tokens: []string{"semantic retrieval"}},
+		`"`:                    {tokens: []string{`"`}},
 		`"" " "`:               {},
 		`don"t 読本」`:            {tokens: []string{`don"t`, "読本」"}},
 		`cause="lease epoch"`:  {tokens: []string{`cause="lease`, `epoch"`}},
