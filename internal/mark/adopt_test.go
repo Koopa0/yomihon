@@ -34,7 +34,12 @@ type aMovedVault struct {
 
 func movedVault(t *testing.T) aMovedVault {
 	t.Helper()
-	root := t.TempDir()
+	// The marks are kept under the path a vault resolves to, which a temporary
+	// folder reached through a link or a short name is not.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	v := aMovedVault{
 		config:  filepath.Join(root, "config"),
 		oldRoot: filepath.Join(root, "before", "notes"),
