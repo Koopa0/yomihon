@@ -196,16 +196,22 @@ func (h *Handler) markList(snap *snapshot.Generation, authority schema.Authority
 			list.Groups = append(list.Groups, drawer.group(listed[i].source))
 		}
 		if listed[i].mark != nil {
-			// The heading over the group has said which note this is.
-			item.Title = ""
-			if item.Quote == "" && item.Place.Text == "" {
-				item.Place = pages.RowPlace{Text: wording.WholeSource.In(lang), Language: lang.Tag()}
-			}
+			nameUnderItsNote(&item, lang)
 		}
 		group := &list.Groups[len(list.Groups)-1]
 		group.Items = append(group.Items, item)
 	}
 	return list
+}
+
+// nameUnderItsNote names a mark's row below the heading that has said which note
+// it is in. A mark on the whole note has nothing else to be named by, so it says
+// that.
+func nameUnderItsNote(item *pages.MarkItem, lang wording.Lang) {
+	item.Title = ""
+	if item.Quote == "" && item.Place.Text == "" {
+		item.Place = pages.RowPlace{Text: wording.WholeSource.In(lang), Language: lang.Tag()}
+	}
 }
 
 // newestMarks is the desk's corner of the same list. Only the rows drawn are read

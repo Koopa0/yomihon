@@ -19,7 +19,7 @@ func TestAMarkOnAWholeNoteIsNamedUnderItsNote(t *testing.T) {
 		{Kind: machinemarks.Thought, Path: "Notes/Source.md", Body: "about all of it", At: time.Date(2026, 3, 2, 0, 0, 0, 0, time.UTC)},
 	})
 	rec := httptest.NewRecorder()
-	s.mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/marks?order=source", http.NoBody))
+	s.mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/marks?order=source", http.NoBody))
 	if body := rec.Body.String(); !strings.Contains(body, ">"+wording.WholeSource.In(wording.ZhHant)+"</span>") {
 		t.Errorf("the row of a mark on the whole note has no name: %s", body)
 	}
