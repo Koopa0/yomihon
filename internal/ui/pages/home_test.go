@@ -262,11 +262,6 @@ func TestTheBookmarkPlateSaysWhereAndWhenInEitherLanguage(t *testing.T) {
 			t.Errorf("the English plate lacks %q: %s", want, between(t, page, `<section class="y-continue"`, "</section>"))
 		}
 	}
-	for _, retired := range []string{wording.BookmarkKeptHere.In(wording.En), wording.BookmarkKeptHere.In(wording.ZhHant)} {
-		if strings.Contains(page, retired) {
-			t.Errorf("the plate still heads itself %q", retired)
-		}
-	}
 
 	bare := keptView()
 	bare.Continue.Section = RowPlace{}

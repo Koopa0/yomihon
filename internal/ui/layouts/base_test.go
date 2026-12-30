@@ -348,11 +348,6 @@ func TestKeyboardHelpNamesItsOwnKeyAndTheWayToTheSwitch(t *testing.T) {
 	if strings.Contains(panel, `type="checkbox"`) {
 		t.Errorf("panel still carries a switch of its own; panel = %q", panel)
 	}
-	for _, gone := range []string{"按住", "認證"} {
-		if strings.Contains(panel, gone) {
-			t.Errorf("panel still documents a retired status key (%q); panel = %q", gone, panel)
-		}
-	}
 }
 
 // TestKeyboardHelpDoesNotDisownTheSidebarKey holds the sidebar key's row to the

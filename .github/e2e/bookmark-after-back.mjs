@@ -80,16 +80,16 @@ const MUTATIONS = {
   // document drew it.
   'leave-the-ribbon-out': {
     target: SITES[1],
-    needle: "  showPlace(here ? held.anchor : '');\n",
-    replacement: '',
+    needle: '  drawHeld(held);\n',
+    replacement: '  const drawn = showPlace;\n  showPlace = () => {};\n  drawHeld(held);\n  showPlace = drawn;\n',
     label: 'the drawing of the ribbon from the answer',
   },
   // A place the server holds in this note is drawn; one it holds elsewhere is
   // left standing.
   'never-take-the-place-down': {
     target: SITES[2],
-    needle: '  const here = held !== null && held.path === face.dataset.markPath;\n',
-    replacement: '  const here = held !== null && held.path === face.dataset.markPath;\n  if (!here) return;\n',
+    needle: '  drawHeld(held);\n',
+    replacement: '  if (held?.path !== face.dataset.markPath) return;\n  drawHeld(held);\n',
     label: 'the taking down of a place that is not in this note',
   },
   // Any place the server holds is taken to be this note's.
@@ -109,7 +109,7 @@ const MUTATIONS = {
   // An answer that began before a press is drawn after it.
   'draw-an-answer-older-than-a-press': {
     target: SITES[4],
-    needle: '  if (presses !== asked) return;\n',
+    needle: ' || presses !== asked',
     replacement: '',
     label: 'the guard on an answer that began before a press',
   },

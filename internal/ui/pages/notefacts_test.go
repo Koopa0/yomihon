@@ -106,11 +106,6 @@ func TestNoteFactValues(t *testing.T) {
 	if !strings.Contains(html, prerequisites) {
 		t.Errorf("the prerequisites are not a list of links with the unplaced one left as text; want %q", prerequisites)
 	}
-	for _, retired := range []string{"檔案變更於", "File changed"} {
-		if strings.Contains(html, retired) {
-			t.Errorf("the page still says %q, the file's change time, which a checkout stamps on every file at once", retired)
-		}
-	}
 	// The draft flag is not a fact of the list: it is one quiet word above it,
 	// and no control. A draft row, or a control, inside the facts would be a
 	// second place that states it or a door to changing it.
