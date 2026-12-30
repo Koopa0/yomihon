@@ -117,6 +117,21 @@ func TestASectionStandsInARowWithItsMarginAndNothingElseMoves(t *testing.T) {
 	}
 }
 
+// TestWhatIsWrittenAboutASectionStandsInTheHeadingsBox holds where a mark about a
+// section as a whole is drawn: under the heading, inside the box the heading and
+// its margin share, so that the text below keeps its distance from that box
+// whether there is such a mark or not.
+func TestWhatIsWrittenAboutASectionStandsInTheHeadingsBox(t *testing.T) {
+	t.Parallel()
+
+	plan := probePlan(wording.ZhHant)
+	plan.Sections["first"] = SectionMargin{Text: "First", Notes: []string{`<aside id="a"></aside>`, `<aside id="b"></aside>`}}
+	got := inject(t, `<h3 id="first" data-level="2">First</h3><p>one</p>`, plan)
+	if want := `</div><aside id="a"></aside><aside id="b"></aside></div><p>one</p>`; !strings.HasSuffix(got, want) {
+		t.Errorf("a section with two marks about it ends\n%s\nwant it to end\n%s", got, want)
+	}
+}
+
 // TestOnlyTheHeadingsThePlanNamesGetAMargin holds that a heading the outline
 // left out — one inside a closed fold, or in an embedded excerpt — stays as the
 // renderer wrote it, and that a tag that is not the renderer's own heading is

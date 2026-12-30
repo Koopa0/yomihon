@@ -208,10 +208,10 @@ func (w *weave) end(ctx context.Context, token html.Token, raw []byte) bool {
 	w.out.Write(raw)
 	margin := w.plan.Sections[w.openID]
 	w.draw(ctx, sectionMargin(w.openID, &margin, w.plan))
-	w.out.WriteString(`</div>`)
 	for _, note := range margin.Notes {
 		w.out.WriteString(note)
 	}
+	w.out.WriteString(`</div>`)
 	w.open = ""
 	return true
 }
