@@ -15,8 +15,15 @@ export function createStatus(element) {
   const act = element.querySelector('[data-mstatus-act]');
   const close = element.querySelector('[data-mstatus-close]');
   let run = null;
+  // Where the keyboard was before it came to the line, which it goes back to
+  // when the line goes with the keyboard in it.
+  let from = null;
+  element.addEventListener('focusin', (event) => {
+    if (!element.contains(event.relatedTarget)) from = event.relatedTarget;
+  });
 
   function clear() {
+    const held = element.contains(document.activeElement);
     said.textContent = '';
     alert.textContent = '';
     act.hidden = true;
@@ -24,11 +31,13 @@ export function createStatus(element) {
     run = null;
     close.hidden = true;
     element.dataset.idle = '';
+    if (held) (from?.isConnected ? from : document.getElementById('_y-main')).focus({ preventScroll: true });
   }
 
   // say puts words in the line. action is a button beside them, which does what
   // its label says; failed puts the words where they are spoken at once.
   function say(text, { action = null, failed = false } = {}) {
+    const held = document.activeElement === act;
     said.textContent = '';
     alert.textContent = '';
     (failed ? alert : said).textContent = text;
@@ -37,6 +46,7 @@ export function createStatus(element) {
     act.textContent = action?.label ?? '';
     close.hidden = false;
     delete element.dataset.idle;
+    if (held && !action) close.focus();
   }
 
   // The second press of a double one would fall on what the first has put there:
