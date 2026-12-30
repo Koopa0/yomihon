@@ -57,7 +57,7 @@ func TestTheCorpusSaysHowThePageShowsItsWords(t *testing.T) {
 		},
 		Deleted: [][2]int{{4, 7}},
 		Cuts:    []render.Cut{{At: 3, Joins: true}, {At: 10, Joins: true}, {At: 10}, {At: 22, Joins: true}},
-		Names:   []string{"{sequence=none}", "Path/To#Sec b", "pic.png 300"},
+		Names:   []string{"Path/To#Sec b", "pic.png 300"},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("ReadCorpus (-want +got):\n%s", diff)

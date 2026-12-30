@@ -2,7 +2,6 @@ package render
 
 import (
 	"bytes"
-	"regexp"
 	"strings"
 	"unicode"
 
@@ -26,8 +25,7 @@ type Corpus struct {
 	Deleted [][2]int
 	Cuts    []Cut
 	// Names are words the source holds and the page does not show: what a link
-	// or an embed points at, and the roles a course declares. A note is found by
-	// them, and no excerpt shows them.
+	// or an embed points at. A note is found by them, and no excerpt shows them.
 	Names []string
 }
 
@@ -65,7 +63,7 @@ var corpusPipeline = Pipeline{md: goldmark.New(goldmark.WithExtensions(
 // rendering of it. The body must arrive with its frontmatter removed.
 func ReadCorpus(body string) Corpus {
 	stripped, _ := stripBody(body)
-	names := roleMark.FindAllString(stripped.text, -1)
+	var names []string
 	page := &composition{names: &names}
 	rendered := corpusPipeline.renderBody(&bodyInput{text: stripped.text, address: stripped.address}, embedsDenied, page, hostRegion).HTML
 	if strings.Contains(rendered, "{sequence") {
@@ -75,9 +73,6 @@ func ReadCorpus(body string) Corpus {
 	reader.read(rendered)
 	return Corpus{Text: string(reader.text), Blocks: reader.blocks, Deleted: reader.deleted, Cuts: reader.cuts, Names: names}
 }
-
-// roleMark is a course role as an author writes one.
-var roleMark = regexp.MustCompile(`\{sequence=[^{}\n]*\}`)
 
 // stripHeadingRoles takes a declared role off each heading, as a page does when
 // it names them.
