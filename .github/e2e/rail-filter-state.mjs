@@ -238,7 +238,7 @@ try {
       const state = await snapshot(page);
       const visible = state.rows.filter((row) => !row.hidden).map((row) => row.text);
       const expected = {
-        ' c02 ': ['C02 \u8349\u7a3f'], C02: ['C02 \u8349\u7a3f'], c0: ['C01 \u8349\u7a3f', 'C02 \u8349\u7a3f', 'C03 \u8349\u7a3f', '! C04 Unwritten \u672a\u89e3\u6790'],
+        ' c02 ': ['C02 \u8349\u7a3f'], C02: ['C02 \u8349\u7a3f'], c0: ['C01 \u8349\u7a3f', 'C02 \u8349\u7a3f', 'C03 \u8349\u7a3f', '! C04 Unwritten \u627e\u4e0d\u5230'],
         '\u661f\u7a7a': ['\u661f\u7a7a \u00c4ther'], '\u00e4THER': ['\u661f\u7a7a \u00c4ther'], 'missing-token': [],
       }[query];
       check(expected ? JSON.stringify(visible) === JSON.stringify(expected) && state.empty === (expected.length > 0) : JSON.stringify(state.rows) === JSON.stringify(original.rows) && state.groups.every((group) => !group.hidden), 'filter-behavior', `${JSON.stringify(query)} rendered unexpected original rows: ${JSON.stringify(visible)}`);
