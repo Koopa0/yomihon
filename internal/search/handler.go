@@ -96,6 +96,7 @@ type answer struct {
 // cannot drift apart.
 func answerView(snap *RequestSnapshot, a *answer, st pages.SearchState, lang wording.Lang) pages.SearchView {
 	q := st.Query
+	st = holding(a.found.Results, st, snap.Roles)
 	nar := narrow(a.found.Results, st, snap.Roles, lang)
 	laid := orderedBy(nar.results, st.Sort, snap.Shell.Nav)
 	shown := min(max(st.Shown, pages.SearchStep), len(laid))

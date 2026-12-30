@@ -62,11 +62,11 @@ func kindOf(r *lexical.Result, roles schema.NavigationRoles) string {
 	case roles.IsMapType(r.NoteType):
 		return kindIndex
 	}
-	switch strings.ToLower(r.NoteType) {
-	case "drill":
-		return kindDrill
-	case "thought":
+	if noteType := schema.NormalizeWord(r.NoteType); noteType != "" && noteType == roles.AnswerType() {
 		return kindThought
+	}
+	if strings.EqualFold(r.NoteType, "drill") {
+		return kindDrill
 	}
 	return kindNote
 }
@@ -107,6 +107,26 @@ func placeDepth(place string) int {
 	return strings.Count(place, "/") + 1
 }
 
+// inPlace reports that a result sits in a place; no place is every place.
+func inPlace(r *lexical.Result, place string) bool {
+	return place == "" || placeOf(r.RelPath, placeDepth(place)) == place
+}
+
+// isKind reports that a result is of a kind; no kind is every kind.
+func isKind(r *lexical.Result, kind string, roles schema.NavigationRoles) bool {
+	return kind == "" || kindOf(r, roles) == kind
+}
+
+// holding is the state with its narrowing dropped where no hit answers it, as
+// an old address or one typed by hand can carry: read as asked it would say
+// that nothing matches words that do.
+func holding(all []lexical.Result, st pages.SearchState, roles schema.NavigationRoles) pages.SearchState {
+	if !slices.ContainsFunc(all, func(r lexical.Result) bool { return inPlace(&r, st.In) && isKind(&r, st.Kind, roles) }) {
+		st.Kind, st.In = "", ""
+	}
+	return st
+}
+
 // lastLevels is the last n folder names of a result's directory, the way a
 // reader says where a note lives. Empty for a note at the vault's top.
 func lastLevels(relPath string, n int) string {
@@ -139,19 +159,18 @@ type narrowed struct {
 // row would hold: a kind row over the hits in the chosen place, a place row
 // over the hits of the chosen kind, so no row promises a number the click
 // does not deliver. Rows appear only when the whole answer is longer than a
-// reader reads through.
+// reader reads through, or when it is already narrowed: a filter in force is
+// always on screen, pressed. The state is one that leaves something; see
+// holding.
 func narrow(all []lexical.Result, st pages.SearchState, roles schema.NavigationRoles, lang wording.Lang) narrowed {
 	out := narrowed{}
-	inPlace := func(r *lexical.Result) bool {
-		return st.In == "" || placeOf(r.RelPath, placeDepth(st.In)) == st.In
-	}
-	ofKind := func(r *lexical.Result) bool { return st.Kind == "" || kindOf(r, roles) == st.Kind }
+	ofKind := func(r *lexical.Result) bool { return isKind(r, st.Kind, roles) }
 	for i := range all {
-		if inPlace(&all[i]) && ofKind(&all[i]) {
+		if inPlace(&all[i], st.In) && ofKind(&all[i]) {
 			out.results = append(out.results, all[i])
 		}
 	}
-	if len(all) <= filterFloor {
+	if len(all) <= filterFloor && st.Kind == "" && st.In == "" {
 		return out
 	}
 
@@ -159,7 +178,7 @@ func narrow(all []lexical.Result, st pages.SearchState, roles schema.NavigationR
 	inPlaceCount := 0
 	var ofKindResults []lexical.Result
 	for i := range all {
-		if inPlace(&all[i]) {
+		if inPlace(&all[i], st.In) {
 			byKind[kindOf(&all[i], roles)]++
 			inPlaceCount++
 		}
@@ -173,7 +192,7 @@ func narrow(all []lexical.Result, st pages.SearchState, roles schema.NavigationR
 }
 
 func kindChoices(counts map[string]int, total int, st pages.SearchState, lang wording.Lang) []pages.SearchChoice {
-	if len(counts) < 2 {
+	if len(counts) < 2 && st.Kind == "" {
 		return nil
 	}
 	kinds := make([]string, 0, len(counts))
@@ -215,7 +234,15 @@ func placeChoices(hits []lexical.Result, st pages.SearchState, lang wording.Lang
 		}
 		counts[place]++
 	}
-	if len(counts) < 2 {
+	// The place in force can sit at another level than the ones on offer.
+	if _, offered := counts[st.In]; st.In != "" && !offered {
+		for i := range hits {
+			if inPlace(&hits[i], st.In) {
+				counts[st.In]++
+			}
+		}
+	}
+	if len(counts) < 2 && st.In == "" {
 		return nil
 	}
 	places := make([]string, 0, len(counts))
