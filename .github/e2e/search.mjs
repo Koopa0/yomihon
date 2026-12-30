@@ -36,6 +36,14 @@ try {
   await results.reload();
   assert.deepEqual(await hrefs(found), forBeta);
 
+  // An order chosen by the keyboard leaves the keyboard on it.
+  await results.locator('[data-search-choice]:not([aria-current])').first().focus();
+  await results.keyboard.press('Enter');
+  await results.waitForURL('**&sort=recent');
+  assert.equal(await results.evaluate(() => document.activeElement.matches('[data-search-choice][aria-current]')), true);
+  await results.goto(`${BASE}/search?q=beta`);
+  await arrived(results);
+
   // A slow answer to an older query does not replace a newer one's.
   await results.route('**/search/results?*', async (route) => {
     if (new URL(route.request().url()).searchParams.get('q') === 'alpha') await new Promise((resolve) => { setTimeout(resolve, 900); });

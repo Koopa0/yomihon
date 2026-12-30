@@ -147,11 +147,16 @@ export function initSearch() {
         if (panel) {
           panel.replaceChildren(imported);
         } else {
-          const held = document.activeElement?.dataset.searchSelect;
+          const chosen = target.contains(document.activeElement) ? document.activeElement : null;
+          const held = chosen?.dataset.searchSelect;
+          const shown = target.querySelectorAll('.y-found__item').length;
           target.replaceChildren(...imported.childNodes);
           target.dataset.resultCount = String(count);
-          // The choice just made is replaced with the answer; the keyboard stays on it.
+          // The choice just made is replaced with the answer; the keyboard stays on
+          // it, or goes to the first of the notes it brought.
           if (held) target.querySelector(`[data-search-select="${held}"]`)?.focus();
+          else if (chosen?.matches('.y-more__button')) target.querySelectorAll('.y-found__item')[shown]?.focus({ preventScroll: true });
+          else if (chosen?.matches('[data-search-choice]')) target.querySelector('[data-search-choice][aria-current]')?.focus({ preventScroll: true });
         }
         afterRender();
         if (status) status.textContent = query ? resultCount(status, query, count) : '';
