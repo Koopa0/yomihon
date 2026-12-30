@@ -15,7 +15,7 @@
 | --- | --- | --- |
 | 課程與支線：`internal/sequence`、`internal/nav`、`internal/course` | Go 五課主線；G04 下掛 G06 選讀；日文兩課 | G04 下一課為 G05；G06 不插入主線 |
 | 概念與索引：`internal/drill/concept.go`、`internal/render/concept.go`、`internal/nav/map.go` | goroutine 生命週期、channel 交接、取消收尾；日文地點助詞 | 單元裡的連結開啟概念頁；五個概念都列在索引裡 |
-| 別名與搜尋：`internal/graph`、`internal/lexical`、`internal/search` | Go 單元的標題、別名與由資料夾推導的領域；阻塞及修復兩份程式 | `取消 domain:go` 找回單元與概念；`取消 draft:true` 找到阻塞版本 |
+| 別名與搜尋：`internal/graph`、`internal/lexical`、`internal/search` | Go 單元的標題與別名；阻塞及修復兩份程式 | `取消 folder:Lessons/go` 找到三個單元；`取消 draft:true` 找到阻塞版本 |
 | 來源與比較：`internal/snapshot/basedon.go`、`internal/note/compare.go` | [提早返回的管線](vault/Notes/go/提早返回的管線.md)宣告修復版本為來源 | 從草稿開啟並排比較，核對 send 的退出方式 |
 | 小節、區塊與節錄：`internal/render` | G04 引用取消筆記的具體段落 | heading/block 連結與 embed 有效；不把正文引用當成精確 declared-source 支援 |
 | 圖解、程式碼、註腳：`internal/render`、`internal/asset` | 本機 [Go 管線圖](vault/System/assets/go-pipeline.svg)、完整程式、官方文件來源 | 本機圖不依賴網路；完整程式可執行 |

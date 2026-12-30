@@ -68,11 +68,11 @@ slug_pattern = "^[a-z0-9]+(-[a-z0-9]+)*$"
 role = "course"
 
 [types.moc]
-# A map of content: notes grouped for browsing, in no required order.
+# An index: notes grouped for browsing, in no required order.
 role = "map"
 
-# A distilled idea. The name is what opens the concept sheets and the coverage
-# report; rules.concept_requires_provenance says what it must cite.
+# A distilled idea. The name is what the coverage report counts;
+# rules.concept_requires_provenance says what it must cite.
 [types.concept]
 
 # A capture not yet filed, so it is not asked what it is about.
@@ -80,8 +80,8 @@ role = "map"
 
 [types.thought]
 # A reader's own source-linked thought. It is its own type so that an authored
-# draft never sits on the shelf of what was left open beside what a reader
-# wrote, and the thought role requires based_on.
+# draft never sits on the My marks page beside what a reader wrote, and the
+# thought role requires based_on.
 role = "thought"
 fields = ["based_on"]
 
