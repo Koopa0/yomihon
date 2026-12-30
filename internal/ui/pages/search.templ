@@ -245,17 +245,19 @@ templ SearchResults(v SearchView, lang wording.Lang) {
 			} else if len(v.Results) > 0 {
 				<div class="y-countline y-countline--search">
 					<p class="y-results__count">{ searchCount(&v, lang) }</p>
-					<span class="y-seg" role="group" aria-label={ wording.SearchSortLabel.In(lang) }>
-						for _, c := range v.Sort {
-							<a
-								href={ templ.URL(c.Href) }
-								data-search-choice
-								if c.Active {
-									aria-current="true"
-								}
-							>{ c.Label }</a>
-						}
-					</span>
+					if v.Total > 1 {
+						<span class="y-seg" role="group" aria-label={ wording.SearchSortLabel.In(lang) }>
+							for _, c := range v.Sort {
+								<a
+									href={ templ.URL(c.Href) }
+									data-search-choice
+									if c.Active {
+										aria-current="true"
+									}
+								>{ c.Label }</a>
+							}
+						</span>
+					}
 					if len(v.Kinds) > 0 || len(v.Locations) > 0 {
 						<span class="y-searchselects">
 							@searchSelect("kind", wording.SearchKindLabel.In(lang), v.Kinds)
