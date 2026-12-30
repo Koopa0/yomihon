@@ -69,9 +69,13 @@ try {
   check(new URL(racing.url()).searchParams.get('q') === 'beta', `the address names ${new URL(racing.url()).searchParams.get('q')} after the newer query was drawn`);
 
   const keys = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+  const headerField = '.y-searchfield [data-live-search-input]';
+  // A reader who goes to the search page to ask something is where they can.
+  await keys.goto(`${BASE}/search`, { waitUntil: 'load' });
+  await keys.waitForSelector('html[data-js]');
+  check(await keys.evaluate((selector) => document.activeElement?.matches(selector) === true, headerField), 'the search page with nothing asked left the reader outside its field');
   await keys.goto(`${BASE}/`, { waitUntil: 'load' });
   await keys.waitForSelector('html[data-js]');
-  const headerField = '.y-searchfield [data-live-search-input]';
   const panel = keys.locator('.y-searchfield [data-live-search-panel]');
   const inField = () => keys.evaluate((selector) => document.activeElement?.matches(selector) === true, headerField);
   const anyDialogOpen = () => keys.evaluate(() => document.querySelector('dialog[open]') !== null);

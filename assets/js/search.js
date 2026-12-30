@@ -368,6 +368,11 @@ export function initSearch() {
   const visibleField = () => fields.find((field) => field.input.offsetParent !== null);
   const openField = () => fields.find((field) => !field.panel.hidden);
 
+  // The search page with nothing asked is for asking, and above a phone's width
+  // its field is the header's.
+  const pageInput = document.querySelector('[data-live-search-sync-url] [data-live-search-input]');
+  if (pageInput?.value === '' && document.activeElement === document.body) visibleField()?.input.focus();
+
   // Where the reader was when the keyboard sent them to the field, so the
   // way out of it can put them back there rather than on the page's body.
   let cameFrom = null;

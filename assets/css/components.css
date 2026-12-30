@@ -10884,6 +10884,10 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
   padding: 0;
 }
 
+.y-recent .y-lgroup__action {
+  margin-inline: auto calc(-1 * var(--sp-3));
+}
+
 /* The few rows under a field. The panel's own box — where it hangs, how wide
    it is, its ground and its shadow — belongs to the header; what is inside it
    is drawn here, and is the same on the phone's surface. */
@@ -10978,6 +10982,24 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
 
 .y-sp .y-recent {
   padding-inline: var(--sp-4);
+}
+
+/* What the reader searched for is drawn as the answers that replace it are, so
+   the list does not change its measure under them at the first letter. */
+.y-sp .y-recent .y-lrow {
+  padding-block: 9px;
+}
+
+.y-sp .y-recent .y-lrow::after {
+  content: none;
+}
+
+/* Where the header holds the field, its panel offers the recent searches, and
+   the page's own copy would say them twice. */
+@media (width > 720px) {
+  .y-searchpage .y-recent {
+    display: none;
+  }
 }
 
 .y-searchsurface .y-sp .y-recent,
