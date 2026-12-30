@@ -78,10 +78,6 @@ func (r *marksRequest) exportMarks(ctx context.Context) (payload egress.Payload,
 			payload, notices, err = egress.Payload{}, nil, errMarksScan
 		}
 	}()
-	adopted, err := r.adoptEarlier(ctx, source, snap, opened.allowed)
-	if err != nil {
-		return egress.Payload{}, nil, err
-	}
 	if r.configDir.IsZero() {
 		reason := cmp.Or(r.noConfigDir, "the environment names none")
 		return egress.Payload{}, nil, fmt.Errorf(`no configuration directory, so the marks for this folder cannot be found: %s; nothing was listed`, reason)
@@ -112,9 +108,6 @@ func (r *marksRequest) exportMarks(ctx context.Context) (payload egress.Payload,
 	}
 	if gate.WithoutRules() {
 		notices = append(notices, egress.NoRulesFile)
-	}
-	if adopted {
-		notices = append(notices, adoptedNotice)
 	}
 	if incomplete {
 		notices = append(notices, exportIncomplete)
