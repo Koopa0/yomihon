@@ -145,7 +145,6 @@ templ Health(v HealthView, c layouts.Chrome) {
 						}
 						@healthCoverage(v, c)
 					} else {
-						<p class="y-healthlede">{ wording.HealthReportsOnly.In(c.Lang) }</p>
 						@templ.Join(healthNotices(v.Notices), healthUnknown(wording.HealthInstanceScopeUnknown.In(c.Lang), v.InstanceScopeUnknown))
 						@healthUnknown(wording.HealthSchemaScopeUnknown.In(c.Lang), v.SchemaScopeUnknown)
 						@healthFindings(v, c)

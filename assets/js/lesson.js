@@ -154,7 +154,6 @@ export function initLesson(enhanceCodeCopy) {
   const nextLabel = column?.dataset.readaloudNext ?? '';
   const progressTemplate = column?.dataset.readaloudProgress ?? '';
   const cellTemplate = column?.dataset.readaloudCell ?? '';
-  const limitsLabel = column?.dataset.readaloudLimits ?? '';
 
   // Reading a note through: every marked paragraph in document order, the
   // cursor on the one the voice last took, and whether the walk is still live.
@@ -433,15 +432,6 @@ export function initLesson(enhanceCodeCopy) {
     });
     toolbar.append(speed);
     if (speechStatus) toolbar.append(speechStatus);
-    // What the voice cannot be asked for, said where a reader would look for
-    // the controls that are missing. Only a page that offers it carries the
-    // words, so a note's reading column gains no line of chrome.
-    if (limitsLabel) {
-      const limits = document.createElement('p');
-      limits.className = 'y-ttsbar__limits';
-      limits.textContent = limitsLabel;
-      toolbar.append(limits);
-    }
     // A page whose whole subject is listening says where the bar goes; a note
     // has no such place, and the bar opens the first paragraph that speaks.
     const anchor = document.querySelector('[data-readaloud-bar]');

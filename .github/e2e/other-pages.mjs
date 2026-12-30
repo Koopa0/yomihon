@@ -336,7 +336,7 @@ try {
 
   // Every line of the pages' own text is a whole pixel, at every text size.
   if (runs('lines')) {
-    const text = '.y-home__head .y-title, .y-home__head > p, .y-indexcount, .y-back, .y-row__title, .y-row__opening, .y-openitem__name, .y-openitem__meta, .y-month__caption, .y-month__weekday, .y-month__day, .y-month__entry, .y-healthlede, .y-healthshape, .y-healthrange, .y-healthgroup__title, .y-healthlink, .y-findings__head, .y-severity, .y-findings__detail, .y-compare__alone, .y-frontis .y-title, .y-frontis .y-crumbs, .y-frontis .y-metarow';
+    const text = '.y-home__head .y-title, .y-home__head > p, .y-indexcount, .y-back, .y-row__title, .y-row__opening, .y-openitem__name, .y-openitem__meta, .y-month__caption, .y-month__weekday, .y-month__day, .y-month__entry, .y-healthshape, .y-healthrange, .y-healthgroup__title, .y-healthlink, .y-findings__head, .y-severity, .y-findings__detail, .y-compare__alone, .y-frontis .y-title, .y-frontis .y-crumbs, .y-frontis .y-metarow';
     for (const size of ['', 'l', 'xl']) {
       for (const path of [REPORTS, MARKS, JOURNAL, HEALTH, COMPARE, FILE]) {
         await at({ path, size }, async (page) => {

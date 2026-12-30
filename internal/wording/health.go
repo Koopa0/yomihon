@@ -17,12 +17,6 @@ var HealthAllClear = both(
 // HealthAllClearAfterCommand closes that sentence after the command it names.
 var HealthAllClearAfterCommand = both("。", ".")
 
-// HealthReportsOnly is the promise the whole page rests on.
-var HealthReportsOnly = both(
-	"這一頁只回報，不會修改你的檔案。",
-	"This page reports and never changes your files.",
-)
-
 // The lede over unreadable files, which changes with whether a complete read
 // has ever happened. The reader needs to know how old the rest of the page is.
 var (

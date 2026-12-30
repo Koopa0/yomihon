@@ -13,12 +13,9 @@ var (
 	PreferencesLink  = both("設定", "Settings")
 )
 
-// PreferencesLede is the whole promise of the page in one line: nothing chosen
-// here is written into a note, and nothing here travels.
-var PreferencesLede = both(
-	"這些選擇只存在這台瀏覽器裡，不進筆記、也不出這台機器。",
-	"These choices live in this browser alone — never in a note, never off this machine.",
-)
+// PreferencesLede says how far a choice made here reaches: another browser has
+// its own.
+var PreferencesLede = both("設定存在這個瀏覽器裡。", "Settings are kept in this browser.")
 
 // The interface language, and the boundary a reader would otherwise have to
 // discover: the words yomihon writes change, the words an author wrote do not.

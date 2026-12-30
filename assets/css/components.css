@@ -4415,13 +4415,6 @@ button.y-colophon__door {
   color: var(--fg-subtle);
   margin-left: auto;
 }
-/* What speech synthesis cannot be asked for, on its own line under the
-   controls it explains the absence of. */
-.y-ttsbar__limits {
-  color: var(--fg-subtle);
-  flex-basis: 100%;
-  margin: 2px 0 0;
-}
 
 /* ============================================================
    Slot machine — interactive sentence-pattern practice.
@@ -7944,13 +7937,6 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
    whether to open; everything the machinery contributes beside it — the weight,
    the count, a path, an error — stays in the monospace face at label size, so
    one glance down the column reads as one thing. */
-.y-healthlede {
-  color: var(--fg-subtle);
-  font-family: var(--font-serif);
-  font-size: var(--fs-ed-17);
-  line-height: round(1.76em, 1px);
-  margin: var(--sp-3) 0 0;
-}
 
 /* A fact that stands over every finding — the findings are as of an older
    reading, or a kind of them could not be worked out — is a short passage on

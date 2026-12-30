@@ -1,9 +1,8 @@
 // Behavior lock for a course listened to end to end. The page gathers the
 // paragraphs its lessons are marked to be read aloud in, each under the lesson
 // that carries it, in the order the course is read; the bar that walks them
-// opens the page rather than sitting inside its first lesson, and says there
-// what the voice cannot be asked for. It is one page of reading, so it fits a
-// phone.
+// opens the page rather than sitting inside its first lesson. It is one page of
+// reading, so it fits a phone.
 //
 // Env: YOMIHON_BASE, PAGE_PATH (the listening fixture course), and MUTATE.
 // MUTATE=list prints every watched regression.
@@ -26,12 +25,10 @@ const COURSE = [
   { lesson: 'L01 わたしは学生です', spoken: ['今日は晴れ。'] },
   { lesson: 'L02 三つの段落', spoken: ['一つ目の段落です。', '二つ目の段落です。', '三つ目の段落です。'] },
 ];
-const LIMITS = '語音合成不會回報可靠的長度，所以這裡沒有進度條、沒有已播時間，也不能拖曳。段落就是移動的單位：朗讀全文、停止、上一段、下一段、速度。';
 
 const SITES = [
   'the-course-speaks-in-order',
   'the-bar-opens-the-course',
-  'the-bar-says-what-cannot-be-asked-for',
   'the-page-fits-a-phone',
 ];
 
@@ -109,16 +106,6 @@ const MUTATIONS = {
       "    const anchor = document.querySelector('[data-readaloud-bar]');\n    if (anchor) anchor.append(toolbar);\n    else readingButtons[0].closest('.y-reading')?.before(toolbar);",
       "    readingButtons[0].closest('.y-reading')?.before(toolbar);",
       'where the bar lands',
-    ),
-  },
-  // The sentence about what speech synthesis cannot report is dropped, and the
-  // page offers a paragraph-at-a-time bar with no word about why.
-  'say-nothing-about-the-limits': {
-    target: 'the-bar-says-what-cannot-be-asked-for',
-    apply: rewriteScript(
-      "      limits.textContent = limitsLabel;\n",
-      "      limits.textContent = '';\n",
-      'the sentence about what cannot be asked for',
     ),
   },
   // Something in the reading column is wider than the phone it is read on.
@@ -215,15 +202,11 @@ try {
     return {
       atAnchor: toolbar?.parentElement?.matches(selectors.anchor) ?? false,
       insideALesson: Boolean(toolbar?.closest(selectors.lesson)),
-      limits: toolbar?.querySelector('.y-ttsbar__limits')?.textContent ?? null,
       parent: toolbar?.parentElement?.className ?? null,
     };
   }, { bar: BAR, anchor: ANCHOR, lesson: LESSON });
   if (bar.insideALesson || !bar.atAnchor) {
     fail('the-bar-opens-the-course', `the bar sits in ${JSON.stringify(bar.parent)}, want the page's own anchor above the first lesson: controls for a whole course under one lesson's heading read as that lesson's own`);
-  }
-  if (bar.limits !== LIMITS) {
-    fail('the-bar-says-what-cannot-be-asked-for', `the bar says ${JSON.stringify(bar.limits)} about what the voice cannot be asked for, want the sentence naming the absent seek bar and elapsed time`);
   }
 
   const wide = await page.evaluate(() => {
