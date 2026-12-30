@@ -11,7 +11,7 @@ const MUTATE = process.env.MUTATE || '';
 const READING_CHOICES = ['serif', 'sans', 'kai'];
 const EXCLUDED = 'code, pre, kbd, samp, button, input, select, textarea, code *, pre *, kbd *, samp *, button *, select *, textarea *';
 const FAMILY_SELECTOR = `.y-prose :where(p, rt, [data-level], [lang]):lang(ja):not(:where(${EXCLUDED}))`;
-const RESET_SELECTOR = `.y-prose [lang]:not(:lang(ja)):not(:where(${EXCLUDED}))`;
+const RESET_SELECTOR = `:where(.y-prose [lang]:not(:lang(ja), ${EXCLUDED}))`;
 const SANS_PROSE_SELECTOR = '.y-prose :where(.footnotes, th, td, figcaption, .embed__source, .embed__note, .callout-title):lang(ja)';
 const SERIF_PROSE_SELECTOR = '.y-prose :where(.callout-body):lang(ja)';
 const PROSE_FACES = [
@@ -30,6 +30,7 @@ const MODES = {
   'use-serif-for-kai': { selector: ":root[data-font='kai']", property: '--font-read-ja', value: 'var(--font-serif-ja)', font: 'kai', target: 'japanese-paragraph-and-reading' },
   'drop-nonjapanese-reset': { selector: RESET_SELECTOR, property: 'font-family', value: 'inherit', font: 'serif', target: 'nested-language-returns-to-ordinary-face' },
   'drop-code-and-control-exclusions': { selector: FAMILY_SELECTOR, property: 'font-family', font: 'serif', target: 'code-and-controls-keep-their-faces', removeExclusions: true },
+  'let-the-reset-outweigh-a-declared-face': { selector: RESET_SELECTOR, property: 'font-family', giveWeight: true, font: 'kai', target: 'interface-among-the-prose-keeps-its-face' },
   'add-unchecked-typeface': { catalog: true, target: 'whole-font-choice-catalog' },
   'drop-japanese-sans-prose': { selector: SANS_PROSE_SELECTOR, property: 'font-family', removeRule: true, font: 'serif', target: 'japanese-authored-prose-roles' },
   'drop-japanese-serif-prose': { selector: SERIF_PROSE_SELECTOR, property: 'font-family', removeRule: true, font: 'serif', target: 'japanese-authored-prose-roles' },
@@ -65,6 +66,7 @@ const mutate = async (page, mode) => {
           }
           let changed;
           if (mode.removeRule) changed = '';
+          else if (mode.giveWeight) changed = block.replace(RESET_SELECTOR, RESET_SELECTOR.slice(':where('.length, -1));
           else if (mode.proseCatalog) changed = `${block}\n.y-prose .unchecked-prose-family { font-family: var(--font-sans); }\n`;
           else changed = mode.removeExclusions ? block.replace(exclusion, '') : block.replace(declaration, `$1${mode.property}: ${mode.value};`);
           if (changed !== block) proof.changes += 1;
@@ -217,6 +219,15 @@ try {
       };
       const mismatches = proseFacts.sites.filter((site) => !site.japanese || JSON.stringify(family(site.family)) !== JSON.stringify(expectedRoles[site.role]));
       if (mismatches.length) throw new LockFired('japanese-authored-prose-roles', JSON.stringify(mismatches));
+      // A section's buttons stand among the prose and name the interface's
+      // language, which is not a passage to be set in the reading face.
+      const buttons = await page.evaluate(() => ({
+        drawn: [...document.querySelectorAll('.y-prose .y-margin__act')].map((node) => getComputedStyle(node).fontFamily),
+        sans: getComputedStyle(document.documentElement).getPropertyValue('--font-sans').trim(),
+      }));
+      if (!buttons.drawn.length) throw new Error('the lesson draws no section buttons');
+      const strays = buttons.drawn.filter((face) => JSON.stringify(family(face)) !== JSON.stringify(family(buttons.sans)));
+      if (strays.length) throw new LockFired('interface-among-the-prose-keeps-its-face', `${choice || 'default'}: section buttons are set in ${strays[0]}`);
       // The original lesson supplies the paragraph and ruby; only its language
       // boundary is moved to exercise whole-note and mixed-note inheritance.
       for (const boundary of ['article', 'div', 'paragraph', 'subtag']) {

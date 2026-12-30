@@ -3504,6 +3504,10 @@ button.y-freshness__action {
   opacity: 0.6;
 }
 
+.y-margin [lang] {
+  font-family: inherit;
+}
+
 .y-margin .y-margin__date,
 .y-margin .y-margin__tag {
   color: var(--fg-muted);
@@ -4414,6 +4418,7 @@ button.y-colophon__door {
 
 .y-ttsbar__status {
   color: var(--fg-subtle);
+  font-family: inherit;
   margin-left: auto;
 }
 
@@ -6969,8 +6974,10 @@ samp,
 }
 
 /* An explicitly different language inside Japanese prose returns to the
-   reader's ordinary stack instead of inheriting Japanese glyph shapes. */
-.y-prose [lang]:not(:lang(ja)):not(:where(code, pre, kbd, samp, button, input, select, textarea, code *, pre *, kbd *, samp *, button *, select *, textarea *)) {
+   reader's ordinary stack instead of inheriting Japanese glyph shapes. It
+   weighs nothing, so whatever declares a face of its own keeps it: a part of
+   the interface set among the prose names its language too. */
+:where(.y-prose [lang]:not(:lang(ja), code, pre, kbd, samp, button, input, select, textarea, code *, pre *, kbd *, samp *, button *, select *, textarea *)) {
   font-family: var(--font-read);
 }
 

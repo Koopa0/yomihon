@@ -568,8 +568,9 @@
 /* The reading face at the owner's chosen one. All three are written out, the
    one that matches the base included, so the faces a reader is offered and the
    faces this sheet knows can be compared as two lists rather than trusted to
-   have stayed in step. Only this one value moves: the stacks the chrome, the
-   headings and the code are set from are untouched. */
+   have stayed in step. Only this one value moves, which the text and the headings
+   in it are set from: the stacks of the title, the chrome and the code are
+   untouched. */
 :root[data-font='serif'] {
   --font-read: var(--font-serif);
   --font-read-ja: var(--font-serif-ja);
