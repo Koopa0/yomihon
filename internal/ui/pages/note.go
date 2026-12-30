@@ -44,6 +44,8 @@ func renderDiagLabel(kind render.DiagnosticKind, lang wording.Lang) string {
 		return wording.DiagEmbedFragmentRepeated.In(lang)
 	case render.DiagEmbedNotExpanded:
 		return wording.DiagEmbedNotExpanded.In(lang)
+	case render.DiagFrontmatterTOML:
+		return "frontmatter"
 	case render.DiagRenderFailed:
 		return wording.DiagRenderFailed.In(lang)
 	case render.DiagLinkFragmentMissing:

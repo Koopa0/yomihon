@@ -2,6 +2,7 @@ package vault
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 	"unicode/utf8"
 
@@ -24,6 +25,7 @@ func FuzzParse(f *testing.F) {
 	f.Add([]byte("---\nbase: &base {title: Note}\nnote: {<<: *base}\n---\nbody\n"))
 	f.Add([]byte("---\nm:\n  c: plain\n  <<:\n    c: &c {self: *c}\n    t:\n      ? [1]\n      : 2\n---\nbody\n"))
 	f.Add([]byte("---\ntitle: Note\n"))
+	f.Add([]byte("+++\ntitle = \"Note\"\n+++\nbody\n"))
 	f.Add([]byte("---\ntitle: Note\nstatus: draft\n--\n\nbody\n"))
 
 	f.Fuzz(func(t *testing.T, input []byte) {
@@ -49,7 +51,7 @@ func FuzzParse(f *testing.F) {
 		if diff := cmp.Diff(first, second); diff != "" {
 			t.Errorf("Parse(%q) is not deterministic (-first +second):\n%s", data, diff)
 		}
-		if first.RelPath != rel || first.Body != string(block.Body) {
+		if first.RelPath != rel || !strings.HasSuffix(string(block.Body), first.Body) || (!first.TOMLFrontmatter && first.Body != string(block.Body)) {
 			t.Errorf("Parse(%q) = path %q body %q, want path %q body %q", data, first.RelPath, first.Body, rel, block.Body)
 		}
 		if first.HasFrontmatter != found {

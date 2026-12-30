@@ -29,6 +29,9 @@ type note struct {
 	// concerned, and this is the one fact that tells it from a note that never
 	// wrote one.
 	unclosedFrontmatter bool
+	// tomlFrontmatter is set beside noFrontmatter for a note whose fields are
+	// TOML, which nothing reads.
+	tomlFrontmatter bool
 
 	// body is the captured, frontmatter-free source a heading path asks the
 	// renderer to read. Frontmatter-only lint does not retain or inspect it.
@@ -142,6 +145,7 @@ func readNote(rel string, data []byte, marks *plannedMarks) note {
 	if !parsed.HasFrontmatter {
 		n.noFrontmatter = true
 		n.unclosedFrontmatter = vault.OpensUnclosedFrontmatter(data)
+		n.tomlFrontmatter = parsed.TOMLFrontmatter
 		return n
 	}
 	// A block that is not YAML has no tree. A repeated key, in a nested mapping

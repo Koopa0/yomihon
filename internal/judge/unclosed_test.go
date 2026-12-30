@@ -33,7 +33,8 @@ func TestAnUnclosedFenceKeepsTheIdentityEveryReasonOfItsRuleShares(t *testing.T)
 	for reason, body := range map[string]string{
 		"opens on line 1 and never closes": "---\ntype: lesson\n--\n\nbody\n",
 		"is missing":                       "body\n",
-		"is not valid YAML":                "---\ntype: [\n---\n",
+		"is TOML between +++ lines, and only YAML between --- lines is read": "+++\ntype = \"lesson\"\n+++\nbody\n",
+		"is not valid YAML": "---\ntype: [\n---\n",
 	} {
 		findings := lintFrontmatter(path, []byte(body), contract)
 		if len(findings) != 1 || !strings.HasSuffix(findings[0].Message, reason) {

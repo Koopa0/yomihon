@@ -47,6 +47,7 @@ var (
 		"The target note has no such section; the address is kept as written, and following it lands at the top of the note.",
 	)
 	DiagCommentNote         = both("這個註解記號沒有找到配對，它後面的內容全被藏了起來。", "This comment marker has no partner, and everything after it is hidden.")
+	DiagFrontmatterTOMLNote = both("這篇的欄位寫在 +++ 之間，是 TOML，沒有讀進來。要讓欄位生效，請改用 --- 之間的 YAML。", "This note's fields are TOML, between +++ lines, and none of them were read. Write them as YAML between --- lines to have them count.")
 	DiagRenderNote          = both("Markdown 轉譯失敗；已顯示原始內容。", "Markdown rendering failed; the source is shown as written.")
 	DiagHighlightFailedNote = both(
 		"這個程式碼區塊著色時沒有完成；已改以未著色、跳脫後的原文顯示。",

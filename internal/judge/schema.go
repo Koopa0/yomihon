@@ -128,10 +128,13 @@ func (r *lintRun) note(n *note) []Finding {
 		return []Finding{f}
 	}
 	if n.noFrontmatter {
-		if r.contract.RequiresFrontmatter() {
-			return []Finding{schemaFinding(n, RuleSchemaFrontmatter, "", "", "is missing")}
+		if !r.contract.RequiresFrontmatter() {
+			return nil
 		}
-		return nil
+		if n.tomlFrontmatter {
+			return []Finding{schemaFinding(n, RuleSchemaFrontmatter, "", "", "is TOML between +++ lines, and only YAML between --- lines is read")}
+		}
+		return []Finding{schemaFinding(n, RuleSchemaFrontmatter, "", "", "is missing")}
 	}
 
 	var out []Finding

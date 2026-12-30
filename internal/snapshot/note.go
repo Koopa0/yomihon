@@ -39,6 +39,9 @@ type Reading struct {
 	// is the one fact that tells it from a note that never wrote one, and it is
 	// what keeps a page from calling it frontmatter-free.
 	FrontmatterUnclosed bool
+	// TOMLFrontmatter is true where the source bytes opened with a block of
+	// TOML fields, which is left out of Body and read by nothing.
+	TOMLFrontmatter bool
 	// Created is the note's own declared creation date, zero when the
 	// frontmatter carries none.
 	Created time.Time
@@ -81,6 +84,7 @@ func newReading(parsed *vault.Note, data []byte, languages schema.ArticleLanguag
 		Language:              language,
 		LanguageDiagnostic:    diagnostic,
 		HasFrontmatter:        parsed.HasFrontmatter,
+		TOMLFrontmatter:       parsed.TOMLFrontmatter,
 		Created:               parsed.Created(),
 		VerifiedOn:            parsed.VerifiedOn(),
 		ContentIdentity:       vault.ContentIdentity(data),

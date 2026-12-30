@@ -445,6 +445,9 @@ func (h *Handler) reading(
 	}
 	declaredSources, sourceDiagnostics := snap.DeclaredSources(rel, lang)
 	result.Diagnostics = append(result.Diagnostics, sourceDiagnostics...)
+	if n.TOMLFrontmatter {
+		result.Diagnostics = append(result.Diagnostics, render.Diagnostic{Kind: render.DiagFrontmatterTOML})
+	}
 
 	// Governed lesson bodies get the read-aloud affordance: wrap each ruby-bearing
 	// sentence with a speak button whose text has the furigana stripped
@@ -624,9 +627,9 @@ func schemaNotices(findings []judge.Finding, reading *snapshot.Reading, lang wor
 	notices := make([]pages.SchemaNotice, 0, len(findings))
 	for i := range findings {
 		f := &findings[i]
-		// An unclosed fence already has its own notice, so the same finding is
-		// not repeated in the schema notice list.
-		if reading.FrontmatterUnclosed && f.RuleID == "schema.frontmatter" {
+		// An unclosed fence and a TOML block each have a line of their own, so
+		// the same finding is not repeated in the schema notice list.
+		if (reading.FrontmatterUnclosed || reading.TOMLFrontmatter) && f.RuleID == "schema.frontmatter" {
 			continue
 		}
 		target := deref(f.Target)

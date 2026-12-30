@@ -27,6 +27,9 @@ type Note struct {
 	// fields and Frontmatter stays nil.
 	HasFrontmatter bool
 	Frontmatter    map[string]any
+	// TOMLFrontmatter is whether the bytes opened with a block of TOML fields.
+	// None of them is read, and Body begins after the block.
+	TOMLFrontmatter bool
 	// Domain is the first folder below a root the contract derives domains
 	// from, empty for a note outside every root. A note never writes it, so
 	// Parse leaves it empty and whoever reads a vault against its contract
@@ -69,6 +72,9 @@ func ParseWithTree(rel string, data []byte) (*Note, *yaml.Node) {
 	n.Body = string(block.Body)
 	n.BodyLine = block.BodyStartLine
 	if !found {
+		if rest, line, toml := skipTOMLFrontmatter(block.Body); toml {
+			n.Body, n.BodyLine, n.TOMLFrontmatter = string(rest), line, true
+		}
 		return n, nil
 	}
 	n.HasFrontmatter = true

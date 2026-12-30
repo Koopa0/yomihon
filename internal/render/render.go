@@ -141,6 +141,9 @@ const (
 	// same thing about a name with nothing behind it whether the author reached
 	// for it with a link or with a picture.
 	DiagImageMissing DiagnosticKind = "image-missing"
+	// DiagFrontmatterTOML means the note opens with a block of TOML fields. The
+	// block is no part of the body a render is given, so nothing here raises it.
+	DiagFrontmatterTOML DiagnosticKind = "frontmatter-toml"
 	// DiagRenderFailed means the markdown renderer returned an error. It is
 	// normally unreachable, and kept so an extension that breaks that assumption
 	// produces a visible diagnostic rather than a blank page.
