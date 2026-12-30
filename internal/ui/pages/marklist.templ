@@ -15,9 +15,9 @@ import (
 templ Marks(v MarksView, c layouts.Chrome) {
 	@layouts.Base(c) {
 		<div class="y-nav-scrim" data-nav-close></div>
-		<div class="y-shell2">
+		<div class="y-shell">
 			@sidebar(v.Sidebar, c)
-			<main id="_y-main" tabindex="-1" class="y-main y-deskmain" data-index="marks">
+			<main id="_y-main" tabindex="-1" class="y-main" data-index="marks">
 				<div class="y-home">
 					@indexHead("", wording.MarksTitle.In(c.Lang), v.List.Lede, c.Lang)
 					<div data-marks-region { markListAttrs(&v, c.Lang)... }>

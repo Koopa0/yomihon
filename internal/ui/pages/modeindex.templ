@@ -11,9 +11,9 @@ import (
 templ ListIndex(v ListIndexView, c layouts.Chrome) {
 	@layouts.Base(c) {
 		<div class="y-nav-scrim" data-nav-close></div>
-		<div class="y-shell2">
+		<div class="y-shell">
 			@sidebar(v.Sidebar, c)
-			<main id="_y-main" tabindex="-1" class="y-main y-deskmain" data-index={ v.Mode }>
+			<main id="_y-main" tabindex="-1" class="y-main" data-index={ v.Mode }>
 				<div class="y-home">
 					@indexHead(v.Count, v.Shelf.Title, v.Shelf.Lede, c.Lang)
 					if v.Fault.Stated() {
@@ -34,9 +34,9 @@ templ ListIndex(v ListIndexView, c layouts.Chrome) {
 templ FolderIndex(v FolderIndexView, c layouts.Chrome) {
 	@layouts.Base(c) {
 		<div class="y-nav-scrim" data-nav-close></div>
-		<div class="y-shell2">
+		<div class="y-shell">
 			@sidebar(v.Sidebar, c)
-			<main id="_y-main" tabindex="-1" class="y-main y-deskmain" data-index={ folderMode }>
+			<main id="_y-main" tabindex="-1" class="y-main" data-index={ folderMode }>
 				<div class="y-home">
 					<header class="y-home__head">
 						<h1 class="y-title">{ v.Title }</h1>

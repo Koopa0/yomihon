@@ -51,7 +51,7 @@ func continueRow(row ContinueRow, lang wording.Lang) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			if row.Href != "" {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "<svg class=\"y-continue__ribbon\" width=\"14\" height=\"34\" viewBox=\"0 0 14 34\" aria-hidden=\"true\" focusable=\"false\"><path class=\"y-continue__ribbonface\" d=\"M0 0H14V34L7 27.5L0 34Z\"></path> <path class=\"y-continue__ribbonedge\" d=\"M2 0V30M12 0V30\"></path></svg>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "<svg class=\"y-continue__ribbon\" width=\"14\" height=\"34\" viewBox=\"0 0 14 34\" aria-hidden=\"true\" focusable=\"false\"><path class=\"y-ribbon__face\" d=\"M0 0H14V34L7 27.5L0 34Z\"></path> <path class=\"y-ribbon__edge\" d=\"M2 0V30M12 0V30\"></path></svg>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

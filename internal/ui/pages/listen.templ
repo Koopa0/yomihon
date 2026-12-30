@@ -13,7 +13,7 @@ import (
 templ Listen(v ListenView, c layouts.Chrome) {
 	@layouts.Base(c) {
 		<div class="y-nav-scrim" data-nav-close></div>
-		<div class="y-shell2">
+		<div class="y-shell">
 			@sidebar(v.Sidebar, c)
 			<main id="_y-main" tabindex="-1" class="y-main" { readAloudAttrs(v.marked(), c.Lang)... }>
 				<div class="y-listen">

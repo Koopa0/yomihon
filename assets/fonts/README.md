@@ -20,7 +20,7 @@ Upstream projects:
   published by `@fontsource-variable/newsreader` 5.3.0 on npm.
 
 `SHA256SUMS` is the machine-checked inventory for these six redistributed
-files; `go test ./assets` (`TestThirdPartyAssetProvenance`) verifies the
+files; `go test ./assets` verifies the
 embedded bytes against it.
 
 The four Newsreader files are the `latin` and `latin-ext` `wght` files of that
@@ -30,8 +30,7 @@ package, byte for byte, and reproduce from
 U+0303, U+0309 and U+0323 on the `latin-ext` faces: the files carry those
 marks, and fontsource sends them to its `vietnamese` subset, which is not
 vendored. The `latin-ext` files hold none of A-Z, a-z or 0-9, so they cannot
-draw an English run; `.github/e2e/reading-face.mjs` reads which face draws the
-reading body.
+draw an English run on their own.
 
 The exact download URLs used for the two Geist binaries were not retained.
 Their embedded name, version, copyright, and licence metadata were verified

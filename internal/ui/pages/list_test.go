@@ -325,7 +325,7 @@ func month(t *testing.T, value string) Month {
 func TestTheJournalIsReadByMonth(t *testing.T) {
 	t.Parallel()
 	entries := []nav.JournalEntry{
-		{RelPath: "Diary/2026-07-31 walk.md", Title: "2026-07-31 walk", Date: "2026-07-31"}, {RelPath: "Diary/2026-07-01.md", Title: "2026-07-01", Date: "2026-07-01"},
+		{RelPath: "Diary/2026-07-31 walk.md", Title: "2026-07-31 — walk", Date: "2026-07-31"}, {RelPath: "Diary/2026-07-01.md", Title: "2026-07-01", Date: "2026-07-01"},
 		{RelPath: "Diary/2026-03-02.md", Title: "2026-03-02", Date: "2026-03-02"}, {RelPath: "Diary/2025-01-02.md", Title: "2025-01-02", Date: "2025-01-02"},
 		{RelPath: "Diary/loose.md", Title: "loose"},
 	}
@@ -336,8 +336,8 @@ func TestTheJournalIsReadByMonth(t *testing.T) {
 	page := draw(t, JournalIndex(july, layouts.Chrome{Lang: wording.En}))
 	// July 2026 begins on a Wednesday: two empty cells, then the first.
 	inOrder(t, page, `rel="prev" href="/journal?month=2026-03"`, `<tbody><tr><td class="y-month__cell y-month__cell--outside"></td><td class="y-month__cell y-month__cell--outside"></td><td class="y-month__cell y-month__cell--written" data-journal-day="2026-07-01">`,
-		`href="/notes/Diary/2026-07-01.md" data-journal-entry><span class="y-offscreen">2026-07-01</span>`, `data-journal-day="2026-07-31"`, `data-journal-entry lang="ja">walk</a>`,
-		`href="/notes/Diary/2026-07-31%20walk.md" data-index-row>`, "data-journal-undated", "/notes/Diary/loose.md")
+		`href="/notes/Diary/2026-07-01.md" aria-label="2026-07-01" data-journal-entry>1</a>`, `data-journal-day="2026-07-31"`, `data-journal-entry lang="ja">walk</a>`,
+		`href="/notes/Diary/2026-07-31%20walk.md" data-index-row>`, `lang="ja">walk</span>`, "data-journal-undated", "/notes/Diary/loose.md")
 	lacks(t, page, `rel="next"`, "data-index-empty")
 	for _, week := range july.Grid.Weeks {
 		if len(week) != 7 {
@@ -346,6 +346,15 @@ func TestTheJournalIsReadByMonth(t *testing.T) {
 	}
 	may := draw(t, JournalIndex(journal("2026-05"), layouts.Chrome{Lang: wording.En}))
 	contains(t, may, `rel="prev" href="/journal?month=2026-03"`, `rel="next" href="/journal?month=2026-07"`, "data-index-empty")
+
+	for current, want := range map[string]string{"2026-03": "2026-03", "2026-05": "2026-07"} {
+		if got := JournalOpensAt(entries, month(t, current)); got.String() != want {
+			t.Errorf("in %s the journal opens on %s, want %s", current, got, want)
+		}
+	}
+	if got := JournalOpensAt(entries[4:], month(t, "2026-05")); got.String() != "2026-05" {
+		t.Errorf("a journal with no dated entry opens on %s", got)
+	}
 
 	for value, days := range map[string]int{"2026-02": 28, "2028-02": 29, "2026-12": 31} {
 		if got := month(t, value).days(); got != days {

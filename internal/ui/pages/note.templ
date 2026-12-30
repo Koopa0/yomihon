@@ -782,9 +782,7 @@ templ inlineAids(v NoteView, lang wording.Lang) {
 			<details class="y-toc-inline">
 				<summary class="y-toc-inline__summary">
 					@chevron()
-					<span class="y-toc-inline__parts">
-						<span class="y-toc-inline__part">{ wording.OnThisPage.In(lang) }</span>
-					</span>
+					<span>{ wording.OnThisPage.In(lang) }</span>
 				</summary>
 				<div class="y-toc-inline__body">
 					// The summary opens on the contents' own name, so the list

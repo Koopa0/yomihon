@@ -85,7 +85,6 @@ var stylesheetParts = []string{
 	"css/fonts.css",
 	"css/tokens.css",
 	"css/components.css",
-	"css/art.css",
 }
 
 // registry is yomihon's entire static-asset name space, built once at
@@ -140,7 +139,6 @@ func buildRegistry() map[string]entry {
 	embedTree(reg, "js/mermaid")
 	embedFiles(reg, "fonts", ".woff2", woff2ContentType)
 	embedFiles(reg, "icons", ".png", pngContentType)
-	embedFiles(reg, "art", ".png", pngContentType)
 	embedStylesheet(reg, "app.css", stylesheetParts)
 	return reg
 }
@@ -194,20 +192,11 @@ func rewriteStaticURLs(reg map[string]entry, source []byte) []byte {
 	})
 }
 
-// HasPicture reports whether the closed set holds the picture called name in
-// dir, "icons" or "art" — the file without its .png. A page asks for a picture
-// by name and art.css draws it, so a name that is not here would leave a blank
-// where the page meant a picture.
-func HasPicture(dir, name string) bool {
-	e, ok := registry[dir+"/"+name+".png"]
-	return ok && e.contentType == pngContentType
-}
-
 // embedFiles registers every file under dir with the extension ext, keyed by
 // its full embedded path — so assets/fonts/Geist-Variable.woff2 becomes the
 // URL-facing name "fonts/Geist-Variable.woff2", exactly the path fonts.css's
-// @font-face src references at /static/fonts/…, and assets/icons/mark.png
-// becomes "icons/mark.png", the path the generated art.css references.
+// @font-face src references at /static/fonts/…, and assets/icons/ruby.png
+// becomes "icons/ruby.png", the path components.css references.
 // Only that extension is registered; any LICENSE, README or checksum list
 // dropped beside the files is deliberately not servable, the same closed-set
 // discipline as embedTree.

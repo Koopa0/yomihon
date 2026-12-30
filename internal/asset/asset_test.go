@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,7 +14,6 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/koopa0/yomihon/assets"
 	"github.com/koopa0/yomihon/internal/asset"
 	"github.com/koopa0/yomihon/internal/wording"
 )
@@ -49,7 +47,6 @@ func TestEveryClientFileIsServedAsItIsCommitted(t *testing.T) {
 		{"js/mermaid/chunks/mermaid.esm.min", ".mjs", "chunks/mermaid.esm.min/", "text/javascript; charset=utf-8"},
 		{"fonts", ".woff2", "fonts/", "font/woff2"},
 		{"icons", ".png", "icons/", "image/png"},
-		{"art", ".png", "art/", "image/png"},
 		{"brand", ".svg", "", "image/svg+xml"},
 	} {
 		files, err := os.ReadDir("../../assets/" + tt.dir)
@@ -178,26 +175,6 @@ func TestStylesheetsAskOnlyForServedFilesAtTheirCurrentVersion(t *testing.T) {
 			if !strings.HasPrefix(name, "/static/") || served.Code != http.StatusOK || version != token(served.Body.Bytes()) {
 				t.Errorf("%s asks for %s, want a served file at the version of its bytes", sheet, match[1])
 			}
-		}
-	}
-}
-
-// An icon is drawn by the rule that names it, and one without a rule is a blank
-// square on a button.
-func TestEveryIconIsDrawnUnderItsOwnName(t *testing.T) {
-	t.Parallel()
-	drawn := map[string]string{}
-	rule := regexp.MustCompile(`\[data-icon='([^']+)'\]\s*\{[^}]*/static/(icons/[^?]+)`)
-	for _, m := range rule.FindAllStringSubmatch(get(t, "/static/app.css").Body.String(), -1) {
-		drawn[m[2]] = m[1]
-	}
-	icons, err := fs.Glob(assets.Files, "icons/*.png")
-	if err != nil || len(icons) == 0 {
-		t.Fatalf("there are no icons (%v)", err)
-	}
-	for _, icon := range icons {
-		if want := strings.TrimSuffix(path.Base(icon), ".png"); drawn[icon] != want {
-			t.Errorf("%s is drawn for the name %q", icon, drawn[icon])
 		}
 	}
 }

@@ -19,7 +19,7 @@ templ Syllabus(v PathView, c layouts.Chrome) {
 	{{ c.Diagrams = render.CarriesDiagrams(v.OpeningHTML) }}
 	@layouts.Base(c) {
 		<div class="y-nav-scrim" data-nav-close></div>
-		<div class="y-shell2">
+		<div class="y-shell">
 			@sidebar(v.Sidebar, c)
 			<main id="_y-main" tabindex="-1" class="y-main" { finishedAttrs(v.FinishedAddress)... }>
 				<div class="y-syl">

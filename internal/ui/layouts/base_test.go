@@ -2,10 +2,11 @@ package layouts_test
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -14,6 +15,8 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"golang.org/x/net/html"
 
+	"github.com/koopa0/yomihon/assets"
+	"github.com/koopa0/yomihon/internal/schema"
 	"github.com/koopa0/yomihon/internal/ui/layouts"
 	"github.com/koopa0/yomihon/internal/wording"
 )
@@ -376,14 +379,35 @@ func TestTheKeyListPromisesOnlyKeysThatAnswer(t *testing.T) {
 	}
 }
 
-func TestAnIconThatDoesNotExistIsAnErrorNotABlank(t *testing.T) {
+// A name with no picture, or no rule to draw it, is a blank square on a button.
+func TestEveryIconATemplateNamesIsDrawn(t *testing.T) {
 	t.Parallel()
-	if got := render(t, layouts.Icon("bookmark")); got != `<span class="y-icon" data-icon="bookmark" aria-hidden="true"></span>` {
-		t.Errorf("Icon(bookmark) = %s", got)
+	css, err := assets.Files.ReadFile("css/components.css")
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, name := range []string{"", "bookmark.png", "../art/still-desk-first"} {
-		if err := layouts.Icon(name).Render(t.Context(), io.Discard); err == nil {
-			t.Errorf("Icon(%q) draws something", name)
+	names := map[string]bool{schema.DraftField: true}
+	for _, pattern := range []string{"*.templ", "../pages/*.templ", "../pages/*.go"} {
+		files, err := filepath.Glob(pattern)
+		if err != nil || len(files) == 0 {
+			t.Fatalf("no file is named %s (%v)", pattern, err)
+		}
+		for _, file := range files {
+			source, err := os.ReadFile(file) // #nosec G304 -- a template of this package, by the pattern above
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range regexp.MustCompile(`\bIcon(?:\(|: )"([^"]+)"`).FindAllSubmatch(source, -1) {
+				names[string(m[1])] = true
+			}
+		}
+	}
+	for name := range names {
+		if !strings.Contains(string(css), ".y-icon[data-icon='"+name+"'] {\n  mask-image: url('/static/icons/"+name+".png');") {
+			t.Errorf("components.css has no rule drawing %s", name)
+		}
+		if _, err := assets.Files.Open("icons/" + name + ".png"); err != nil {
+			t.Error(err)
 		}
 	}
 }

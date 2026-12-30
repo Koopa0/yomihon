@@ -107,7 +107,7 @@ it back, is done in an editor. Nothing else records how far along a note is.
 | `checked` | the directories that hold knowledge rather than machinery, the **knowledge layer**, a phrase the diagnostics and the `--all` flag both use. The frontmatter rules judge only files inside it, and `check` drops findings that touch nothing inside it unless you pass `--all`. An omitted or empty list is not the empty set: it means every file is inside. Each entry is one top-level directory name |
 | `ignored` | directories the scan does not enter at all, as vault-relative patterns in `path.Match` syntax: `["courses/*/lab"]` excludes every course's `lab` directory, and a `*` never crosses a `/`. An ignored directory is treated like a dot-directory such as `.git`; see below |
 | `templates` | directories of shapes to copy rather than notes. A note there is rendered like any other and is never a lesson, a course, a map or a reader's thought |
-| `journal` | one directory whose files fill the sidebar's journal rail. It reads no frontmatter, so an untyped file below it is eligible |
+| `journal` | one directory whose files are the journal, which has a page that lists them by date. It reads no frontmatter, so an untyped file below it is eligible |
 | `domain_from` | the roots a note's domain is read below. The roots may not overlap |
 | `skipped_files` | file names that are never read as notes, such as `README.md` |
 | `frontmatter_optional` | whether a note with no frontmatter block is legal |

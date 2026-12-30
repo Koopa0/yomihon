@@ -65,9 +65,9 @@ type HomeView struct {
 templ Home(v HomeView, c layouts.Chrome) {
 	@layouts.Base(c) {
 		<div class="y-nav-scrim" data-nav-close></div>
-		<div class="y-shell2">
+		<div class="y-shell">
 			@sidebar(v.Sidebar, c)
-			<main id="_y-main" tabindex="-1" class="y-main y-deskmain">
+			<main id="_y-main" tabindex="-1" class="y-main">
 				<div class="y-home">
 					// The desk's name is a label, never the loudest thing on it: what
 					// stands first is the place the reader kept, or the courses. With

@@ -20,7 +20,7 @@ type VaultUnreadableView struct {
 // is a plain link to the vault's own address, which asks again.
 templ VaultUnreadable(v VaultUnreadableView, c layouts.Chrome) {
 	@layouts.Base(c) {
-		<div class="y-shell2">
+		<div class="y-shell">
 			<main id="_y-main" tabindex="-1" class="y-main">
 				<article class="y-recovery" lang={ c.Lang.Tag() } aria-labelledby="unreadable-title">
 					@nothingToShow(nothingNotice{Kind: "unreadable", Mark: wording.NotReadableKicker.In(c.Lang), Title: v.VaultName, TitleID: "unreadable-title", Page: true, Fault: true, Unreadable: true}) {

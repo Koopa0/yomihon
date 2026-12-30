@@ -19,8 +19,8 @@ import (
 // is the whole of what a note can put in front of a browser.
 var drawn = map[string]string{
 	"a": "href class title target rel referrerpolicy role aria-label data-preview-section", "blockquote": "", "br": "", "button": "class type data-tts lang aria-label",
-	"code": "", "del": "", "details": "class open data-callout", "div": "class data-callout data-wide data-text data-mermaid-key data-mermaid-code lang role",
-	"em": "", "figcaption": "aria-hidden", "figure": "class data-wide", "h2": "id data-level", "h3": "id data-level", "h4": "id data-level", "h5": "id data-level", "h6": "id data-level",
+	"code": "", "del": "", "details": "class open data-callout", "div": "class data-callout data-text data-mermaid-key data-mermaid-code lang role",
+	"em": "", "figcaption": "aria-hidden", "figure": "class", "h2": "id data-level", "h3": "id data-level", "h4": "id data-level", "h5": "id data-level", "h6": "id data-level",
 	"hr": "", "iframe": "class src title sandbox referrerpolicy allow width height data-figure-scripts", "img": "src alt title width height", "input": "checked disabled type data-task",
 	"kbd": "", "label": "class", "li": "id", "mark": "class", "ol": "start", "p": "class lang", "path": "d", "pre": "class", "rp": "lang", "rt": "lang", "ruby": "lang", "span": "id class title lang data-text",
 	"strong": "", "sub": "", "summary": "class", "sup": "id", "svg": "viewbox fill stroke stroke-width stroke-linecap stroke-linejoin aria-hidden",

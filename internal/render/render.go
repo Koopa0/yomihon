@@ -364,7 +364,7 @@ func (r *Pipeline) htmlIn(region, relPath, title, body string, page *composition
 	// A container row's {sequence=…} is the same grammar a heading already
 	// loses; the source is left as the author wrote it.
 	htmlOut = stripListRowRoles(htmlOut)
-	res.HTML = widenTables(plateLonePictures(resolveAssetHrefs(htmlOut, relPath, r.files, lang, &res.Diagnostics)))
+	res.HTML = plateLonePictures(resolveAssetHrefs(htmlOut, relPath, r.files, lang, &res.Diagnostics))
 	res.TOC = toc
 	res.TitleAnchor = titleAnchor
 	res.TranscludedIdentity = transcludedIdentity(page.transcluded)
@@ -582,7 +582,7 @@ func (r *Pipeline) renderBody(input *bodyInput, allowEmbed embedPolicy, page *co
 			Kind:    DiagRenderFailed,
 			Message: fmt.Sprintf("markdown render failed: %v", err),
 		})
-		return Result{HTML: codeFigure("", body, "<pre>"+html.EscapeString(body)+"</pre>"), Diagnostics: col.diags}
+		return Result{HTML: codeFigure("", "<pre>"+html.EscapeString(body)+"</pre>"), Diagnostics: col.diags}
 	}
 
 	named := nameTaskLabels(wordsInAttributes(buf.String(), marks.inline), marks.inline, page.lang)

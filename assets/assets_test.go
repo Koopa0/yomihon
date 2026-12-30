@@ -11,12 +11,12 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-// What was fetched or generated is not edited by hand, and each directory of it
-// lists the checksums that say so.
+// What was fetched is not edited by hand, and each directory of it lists the
+// checksums that say so.
 func TestCommittedFilesMatchTheirChecksumLists(t *testing.T) {
 	t.Parallel()
 	beside := map[string]bool{"SHA256SUMS": true, "README.md": true, "LICENSE.txt": true}
-	for _, dir := range []string{"icons", "art", "fonts", "js/mermaid"} {
+	for _, dir := range []string{"fonts", "js/mermaid"} {
 		listed, err := Files.ReadFile(dir + "/SHA256SUMS")
 		if err != nil {
 			t.Fatal(err)

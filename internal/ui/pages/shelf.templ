@@ -52,29 +52,23 @@ templ ShelfBlock(s Shelf, id string, limit int, lang wording.Lang, lead bool) {
 	</section>
 }
 
-// shelfRowLink shows a narrow shelf row as a link or inert fault text.
-// A row read by date leads with its day here too, and a row read by its title
-// follows the title with it. A row that has a line of its own to lend — the
-// line a report opens with — carries it under the name, held to two lines, so
-// a report on the desk says what it answers as it does on its shelf.
+// shelfRowLink shows a row of the desk as a link or inert fault text: the name,
+// its day at the far end, and the line it opens with, held to two lines.
 templ shelfRowLink(row Row) {
 	if row.Href == "" {
-		<span class={ "ui-navitem", templ.KV("ui-navitem--by-title", row.ByTitle) } data-desk-item>
+		<span class="ui-navitem" data-desk-item>
 			@shelfNarrowBody(row)
 		</span>
 	} else {
-		<a class={ "ui-navitem", templ.KV("ui-navitem--by-title", row.ByTitle) } href={ templ.URL(row.Href) } data-desk-item>
+		<a class="ui-navitem" href={ templ.URL(row.Href) } data-desk-item>
 			@shelfNarrowBody(row)
 		</a>
 	}
 }
 
 templ shelfNarrowBody(row Row) {
-	if row.When != "" && !row.ByTitle {
-		<span class="ui-navitem__when">{ row.When }</span>
-	}
 	<span { authoredLanguageAttrs(row.Language)... }>{ row.Text }</span>
-	if row.When != "" && row.ByTitle {
+	if row.When != "" {
 		<span class="ui-navitem__when">{ row.When }</span>
 	}
 	if row.Mark != "" {
@@ -130,7 +124,9 @@ templ shelfRowBody(row Row) {
 	if row.When != "" && !row.ByTitle {
 		<span class="y-row__when">{ row.When }</span>
 	}
-	<span class="y-row__title" { authoredLanguageAttrs(row.Language)... }>{ row.Text }</span>
+	if row.Text != "" {
+		<span class="y-row__title" { authoredLanguageAttrs(row.Language)... }>{ row.Text }</span>
+	}
 	if row.Opening != "" {
 		<span class="y-row__opening" { authoredLanguageAttrs(row.Language)... }>{ row.Opening }</span>
 	}

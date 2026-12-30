@@ -4,7 +4,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestAFolderPageShowsWhatTheFolderHolds(t *testing.T) {
@@ -60,8 +59,7 @@ func TestTheIndexPageNamesAMapInItsOwnLanguage(t *testing.T) {
 
 func TestTheJournalOpensOnTheMonthTheAddressNames(t *testing.T) {
 	h := open(t, writeNotes(t, map[string]string{"Diary/2026-07-31.md": "words\n"}), rules(t))
-	today := time.Now().Format("2006-01")
-	for query, want := range map[string]string{"?month=2026-07": "2026-07", "": today, "?month=banana": today} {
+	for query, want := range map[string]string{"?month=2026-05": "2026-05", "": "2026-07", "?month=banana": "2026-07"} {
 		got := map[string]bool{}
 		for _, m := range regexp.MustCompile(`data-journal-day="(\d{4}-\d{2})-`).FindAllStringSubmatch(page(t, h, "/journal"+query), -1) {
 			got[m[1]] = true
@@ -70,5 +68,5 @@ func TestTheJournalOpensOnTheMonthTheAddressNames(t *testing.T) {
 			t.Errorf("GET /journal%s draws days of %v, want only %s", query, got, want)
 		}
 	}
-	holds(t, "July", page(t, h, "/journal?month=2026-07"), `href="/notes/Diary/2026-07-31.md"`)
+	holds(t, "July", page(t, h, "/journal"), `href="/notes/Diary/2026-07-31.md"`)
 }

@@ -35,9 +35,9 @@ Words ![[drawing.svg|900]] beside it.
 --->
 <figure class="mat"><img src="/raw/Files/drawing.svg" alt="A &lt; B &amp; &quot;C&quot;"><figcaption aria-hidden="true">A &lt; B &amp; &quot;C&quot;</figcaption></figure>
 <figure class="mat"><img src="/raw/Files/drawing.svg" alt="drawing.svg"></figure>
-<figure class="mat" data-wide="latin-xl latin-l latin-m xl l m"><img src="/raw/Files/drawing.svg" alt="drawing.svg" width="900"></figure>
-<figure class="mat" data-wide="latin-m"><img src="/raw/Files/drawing.svg" alt="drawing.svg" width="500"></figure>
-<figure class="mat mat--page" data-wide="latin-xl latin-l latin-m xl l m"><img src="/raw/Notes/photo.png" alt="photo.png" width="900"></figure>
+<figure class="mat"><img src="/raw/Files/drawing.svg" alt="drawing.svg" width="900"></figure>
+<figure class="mat"><img src="/raw/Files/drawing.svg" alt="drawing.svg" width="500"></figure>
+<figure class="mat mat--page"><img src="/raw/Notes/photo.png" alt="photo.png" width="900"></figure>
 <p><img src="/raw/Files/drawing.svg" alt=""> <img src="/raw/Files/drawing.svg" alt=""></p>
 <p>Words <img src="/raw/Files/drawing.svg" alt="drawing.svg" width="900"> beside it.</p>
 <p><a href="https://e.test/" target="_blank" rel="external noopener noreferrer" referrerpolicy="no-referrer"><img src="/raw/Files/drawing.svg" alt="linked"><span class="y-offscreen"> (opens in a new tab)</span></a></p>
@@ -45,7 +45,7 @@ Words ![[drawing.svg|900]] beside it.
 <figure class="mat"><img src="/raw/Files/drawing.svg#view" alt="drawing.svg"></figure>
 fault: image-missing "Notes/gone.svg": the vault holds no file at "Notes/gone.svg", so this picture cannot be shown
 
-=== tables scroll in a frame that knows how wide they are
+=== tables scroll in a frame of their own
 | a | b |
 |:--|--:|
 | 1 | [[Other\|2]] |
@@ -72,7 +72,7 @@ fault: image-missing "Notes/gone.svg": the vault holds no file at "Notes/gone.sv
 </tr>
 </tbody>
 </table></div>
-<div class="y-tablewrap" data-wide="latin-xl latin-l latin-m xl"><table>
+<div class="y-tablewrap"><table>
 <thead>
 <tr>
 <th>a</th>
@@ -100,32 +100,3 @@ fault: image-missing "Notes/gone.svg": the vault holds no file at "Notes/gone.sv
 </tr>
 </tbody>
 </table></div>
-
-=== what a table's width leaves out is what a reader does not see
-| <ruby>字<rt>0123456789012345678901234567890123456789012345678901234567890123456789</rt><rp>0123456789012345678901234567890123456789012345678901234567890123456789</rp></ruby>[[Ghost|x]]![[photo.png]]`c` |
-|---|
-| x |
-
-| ![](photo.png)`c`標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標 |
-|---|
---->
-<div class="y-tablewrap"><table>
-<thead>
-<tr>
-<th><ruby>字<rt>0123456789012345678901234567890123456789012345678901234567890123456789</rt><rp>0123456789012345678901234567890123456789012345678901234567890123456789</rp></ruby><span class="wikilink-broken" title="There is no note called &#34;Ghost&#34; yet">x<span class="y-offscreen"> (There is no note called &#34;Ghost&#34; yet)</span></span><img src="/raw/Notes/photo.png" alt="photo.png"><code>c</code></th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>x</td>
-</tr>
-</tbody>
-</table></div>
-<div class="y-tablewrap" data-wide="latin-xl latin-l latin-m"><table>
-<thead>
-<tr>
-<th><img src="/raw/Notes/photo.png" alt=""><code>c</code>標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標標</th>
-</tr>
-</thead>
-</table></div>
-fault: wikilink-broken "Ghost": wikilink "Ghost" does not resolve to any note or file

@@ -11,7 +11,7 @@ import (
 templ CoursesClosed(fault Fault, c layouts.Chrome) {
 	@layouts.Base(c) {
 		<div class="y-nav-scrim" data-nav-close></div>
-		<div class="y-shell2">
+		<div class="y-shell">
 			<main id="_y-main" tabindex="-1" class="y-main">
 				<article class="y-recovery" lang={ c.Lang.Tag() } aria-labelledby="courses-closed-title">
 					@nothingToShow(nothingNotice{Kind: "courses-closed", Title: wording.CoursesClosedTitle.In(c.Lang), TitleID: "courses-closed-title", Page: true, Fault: true}) {
