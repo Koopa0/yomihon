@@ -142,7 +142,7 @@ type freshnessAsk struct {
 // compareNote settles the five answers for one note, against everything the
 // page carries in its ask.
 func (h *Handler) compareNote(ctx context.Context, rel string, ask *freshnessAsk) freshness {
-	entry, err := h.sources.Source.Lookup(rel)
+	entry, err := h.onDisk(rel)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return freshGone
@@ -203,6 +203,24 @@ func (h *Handler) compareNote(ctx context.Context, rel string, ask *freshnessAsk
 		return freshStale
 	}
 	return freshUnchanged
+}
+
+// onDisk is the file the page at rel shows, as it stands now. The generation
+// holds the spelling the file has on disk, which a filesystem that tells
+// compositions apart needs; the composed name is asked for only when that one is
+// gone, or the generation has not met the file yet. A path the scan does not
+// look in is no page's, and is not looked at.
+func (h *Handler) onDisk(rel string) (vault.Entry, error) {
+	snap := h.sources.Snapshot().Capture()
+	if entry, ok := snap.Entry(rel); ok {
+		if now, err := h.sources.Source.Refresh(entry); !errors.Is(err, fs.ErrNotExist) {
+			return now, err
+		}
+	}
+	if snap.OutsideScan(rel) {
+		return vault.Entry{}, fs.ErrNotExist
+	}
+	return h.sources.Source.Lookup(rel)
 }
 
 // transcludedNow is the transcluded identity a reload would stamp right now:

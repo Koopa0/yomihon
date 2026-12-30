@@ -136,6 +136,41 @@ func TestFreshnessSaysGoneWhenTheFileLeaves(t *testing.T) {
 	}
 }
 
+// A page is addressed by the composed name, and a folder brought over from a Mac
+// holds files under decomposed ones. The note is looked for under the spelling
+// the generation met.
+func TestFreshnessFindsANoteStoredUnderADecomposedName(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	const body = "# Watched\n\nThe words a reader is reading.\n"
+	const stored, addressed = "Notes/\u304b\u3099.md", "Notes/\u304c.md"
+	writeVaultNote(t, root, stored, body)
+	srv := newServer(t, root)
+	full := srv.URL + "/freshness/" + (&url.URL{Path: addressed}).EscapedPath() + "?identity=" + identityOf(body)
+
+	if _, got := askFreshnessURL(t, srv.Client(), full); got != "unchanged" {
+		t.Errorf("freshness of an untouched note = %q, want unchanged", got)
+	}
+	writeVaultNote(t, root, stored, body+"More.\n")
+	if _, got := askFreshnessURL(t, srv.Client(), full); got != "preparing" {
+		t.Errorf("freshness of an edited note = %q, want preparing", got)
+	}
+}
+
+// A path the scan does not look in is no page's, so it is answered as a note
+// that is not there and its bytes are left alone.
+func TestFreshnessSaysGoneForAnIgnoredNote(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	const body = "# Hidden\n"
+	writeVaultNote(t, root, ".gitignore", "Archive/\n")
+	writeVaultNote(t, root, "Archive/hidden.md", body)
+	srv := newServer(t, root)
+	if _, got := askFreshnessURL(t, srv.Client(), srv.URL+"/freshness/Archive/hidden.md?identity="+identityOf(body)); got != "gone" {
+		t.Errorf("freshness of an ignored note = %q, want gone", got)
+	}
+}
+
 // TestFreshnessNeverCallsAnUnreadableFileGone holds the line that what could
 // not be confirmed does not become a confirmed fact. A
 // passing read failure must not reach a reader as a deletion.
