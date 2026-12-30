@@ -49,10 +49,10 @@ Mine. ^own
 ### Leaf
 --->
 <p><a href="#here" class="wikilink">#Here</a> <a href="#here" class="wikilink">x</a> <a href="#here">h</a> <a href="#nowhere" class="wikilink wikilink-degraded" title="No section called &#34;nowhere&#34; was found; the link lands at the top of the note">n<span class="y-offscreen"> (No section called &#34;nowhere&#34; was found; the link lands at the top of the note)</span></a> <a href="#top">t</a> <a href="#">e</a> #^own <a href="#%5Eown">b</a> <a href="#leaf" class="wikilink">#Part#Leaf</a></p>
-<h3 id="here" data-level="2">Here</h3>
+<h2 id="here" data-level="2">Here</h2>
 <p>Mine. <span id="^own"></span></p>
-<h3 id="part" data-level="2">Part</h3>
-<h4 id="leaf" data-level="3">Leaf</h4>
+<h2 id="part" data-level="2">Part</h2>
+<h3 id="leaf" data-level="3">Leaf</h3>
 contents: h2 "Here" #here
 contents: h2 "Part" #part
 contents: h3 "Leaf" #leaf

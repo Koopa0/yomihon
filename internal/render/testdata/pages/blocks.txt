@@ -29,7 +29,7 @@ lines
 <blockquote>
 <p>quoted <span id="^d"></span></p>
 </blockquote>
-<h3 id="head" data-level="2">Head <span id="^e"></span></h3>
+<h2 id="head" data-level="2">Head <span id="^e"></span></h2>
 <p><a href="/notes/Notes/Other.md" class="wikilink">Other</a> <span id="^f"></span></p>
 <p>Glued^g and <code>code ^h</code> and ^ and <sup id="fnref:1"><a href="#fn:1" class="footnote-ref" role="doc-noteref">1</a></sup> ^i!</p>
 <p>Same. <span></span></p>

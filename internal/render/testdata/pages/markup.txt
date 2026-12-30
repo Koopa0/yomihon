@@ -64,7 +64,7 @@ a block</u>
 <u>a ![x</u>](photo.png)
 --->
 <p>&lt;u&gt;before </p><div class="embed"><p class="embed__source">From <a href="/notes/Notes/Child.md">Child</a></p><p class="embed__note">This excerpt contains an embed of its own; embeds expand one level, so it is shown as a link.</p><p>A child paragraph<sup id="y1-fnref:1"><a href="#y1-fn:1" class="footnote-ref" role="doc-noteref">1</a></sup>. <span></span></p>
-<h3 id="brought" data-level="2">Brought</h3>
+<h2 id="brought" data-level="2">Brought</h2>
 <p><img src="/raw/Notes/photo.png" alt=""> and <a href="/notes/Notes/Other.md" class="wikilink">Other</a>.</p>
 <div class="footnotes" role="doc-endnotes">
 <hr>
@@ -139,7 +139,7 @@ fault: comment-unclosed "<!--": an unclosed <!-- comment opened at line 3 of the
 ## See [Go](https://go.dev)
 --->
 <p><a href="https://e.test/a?x=1&amp;y=2" title="The &quot;docs" target="_blank" rel="external noopener noreferrer" referrerpolicy="no-referrer">docs<span class="y-offscreen"> (opens in a new tab)</span></a> <a href="http://e.test/" target="_blank" rel="external noopener noreferrer" referrerpolicy="no-referrer">http://e.test/<span class="y-offscreen"> (opens in a new tab)</span></a> <a href="http://www.e.test" target="_blank" rel="external noopener noreferrer" referrerpolicy="no-referrer">www.e.test<span class="y-offscreen"> (opens in a new tab)</span></a> <a href="HTTPS://E.test" target="_blank" rel="external noopener noreferrer" referrerpolicy="no-referrer">up<span class="y-offscreen"> (opens in a new tab)</span></a> <a href="mailto:a@e.test">a@e.test</a> <a href="//e.test/x">h</a></p>
-<h3 id="see-go" data-level="2">See <a href="https://go.dev" target="_blank" rel="external noopener noreferrer" referrerpolicy="no-referrer">Go<span class="y-offscreen"> (opens in a new tab)</span></a></h3>
+<h2 id="see-go" data-level="2">See <a href="https://go.dev" target="_blank" rel="external noopener noreferrer" referrerpolicy="no-referrer">Go<span class="y-offscreen"> (opens in a new tab)</span></a></h2>
 contents: h2 "See Go" #see-go
 
 === highlights
@@ -213,7 +213,7 @@ Latin</p>
 中文</p>
 <p><code>碼</code>
 中文</p>
-<h3 id="標題" data-level="2">標題</h3>
+<h2 id="標題" data-level="2">標題</h2>
 <p>文</p>
 contents: h2 "標題" #標題
 fault: wikilink-broken "Ghost": wikilink "Ghost" does not resolve to any note or file

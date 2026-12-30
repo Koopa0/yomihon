@@ -1609,7 +1609,7 @@ html[data-js][data-arrival='kept'] .y-main {
 }
 
 /* A heading is drawn at the level the author wrote, which the renderer
-   stamps; the tag is one step down, because the page's title is the only h1.
+   stamps; the tag is another one, because the page's title is the only h1.
    Each level states its own line, since the shared rule below comes later and
    would win. */
 .y-prose [data-level='1'] {

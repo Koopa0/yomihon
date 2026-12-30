@@ -767,8 +767,10 @@ func loadConcepts(
 		// the page rather than from anything the process is counting.
 		region := "c" + strconv.Itoa(ordinal+1) + "-"
 		// The sheet is the concept note's words inside the lesson's page, so a
-		// figure in it is its stand-in.
-		renderBody := func(rel, body string) string { return snap.RenderExcerptIn(region, rel, body, lang).HTML }
+		// figure in it is its stand-in, and its headings go under the sheet's own.
+		renderBody := func(rel, body string) string {
+			return render.NestHeadings(snap.RenderExcerptIn(region, rel, body, lang).HTML)
+		}
 		if d, ok := snap.Concepts().Document(renderBody, rel); ok {
 			docs = append(docs, d)
 		}

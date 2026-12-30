@@ -117,13 +117,11 @@ func NestHeadings(htmlOut string) string {
 var renderedHeadingTag = regexp.MustCompile(`</?h[1-6][ >]`)
 
 // shellHeadingLevel is the HTML heading level a body heading occupies inside
-// the note shell. The page title is already <h1 class="y-title">, so every
-// authored heading steps down one; h6 stays h6 because HTML has no h7.
-func shellHeadingLevel(level int) int {
-	if level >= 6 {
-		return 6
-	}
-	return level + 1
+// the note shell. The page title is already <h1 class="y-title">, so the
+// highest level the body uses, top, sits right under it at 2 and the others keep
+// their distance from it; h6 is the deepest there is.
+func shellHeadingLevel(level, top int) int {
+	return min(level-top+2, 6)
 }
 
 // assignHeadingIDs walks the final rendered HTML, gives each h1-h6 the id its
@@ -133,7 +131,7 @@ func shellHeadingLevel(level int) int {
 // included, while the contents list takes fewer; reserved is an id already
 // spoken for elsewhere on the page. It reads the HTML this package just wrote
 // rather than a parsed tree, because no single tree ever holds the page's
-// headings together. The tags step down one so they sit under the chrome title;
+// headings together. The tags are placed so they sit under the chrome title;
 // data-level and the contents list keep the authored level, so size, indent and
 // scroll-margin stay where the author wrote them.
 func assignHeadingIDs(htmlOut, reserved string) (string, []TOCEntry) {
@@ -153,7 +151,12 @@ func stampHeadings(htmlOut, reserved string, all *[]TOCEntry) (string, []TOCEntr
 	closed := closedFoldSpans(htmlOut)
 	var out strings.Builder
 	rest := 0
-	for _, m := range headingTag.FindAllStringSubmatchIndex(htmlOut, -1) {
+	headings := headingTag.FindAllStringSubmatchIndex(htmlOut, -1)
+	top := 6
+	for _, m := range headings {
+		top = min(top, int(htmlOut[m[2]]-'0'))
+	}
+	for _, m := range headings {
 		out.WriteString(htmlOut[rest:m[0]])
 		rest = m[1]
 		level := int(htmlOut[m[2]] - '0') // headingTag guarantees a single 1-6 digit
@@ -196,7 +199,7 @@ func stampHeadings(htmlOut, reserved string, all *[]TOCEntry) (string, []TOCEntr
 		}
 		seen[id] = true
 
-		rendered := shellHeadingLevel(level)
+		rendered := shellHeadingLevel(level, top)
 		if all != nil {
 			*all = append(*all, TOCEntry{Level: level, Text: text, ID: id})
 		}

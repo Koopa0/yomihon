@@ -7,17 +7,17 @@
 
 ![[日本]]
 --->
-<div class="embed"><p class="embed__source">From <a href="/notes/Notes/Other.md">Other</a></p><p class="embed__note">This note has 2 sections called &#34;Dose&#34;; the first one follows.</p><h3 id="dose" data-level="2">Dose</h3>
+<div class="embed"><p class="embed__source">From <a href="/notes/Notes/Other.md">Other</a></p><p class="embed__note">This note has 2 sections called &#34;Dose&#34;; the first one follows.</p><h2 id="dose" data-level="2">Dose</h2>
 <p>First dose.</p>
-<h4 id="under" data-level="3">Under</h4>
+<h3 id="under" data-level="3">Under</h3>
 <p>Deeper. <span></span></p>
 </div>
 <div class="embed"><p class="embed__source">From <a href="/notes/Notes/Other.md">Other</a></p><p>Deeper. <span></span></p>
 </div>
-<div class="embed"><p class="embed__source">From <a href="/notes/Notes/Other.md">Other</a></p><h4 id="under-2" data-level="3">Under</h4>
+<div class="embed"><p class="embed__source">From <a href="/notes/Notes/Other.md">Other</a></p><h3 id="under-2" data-level="3">Under</h3>
 <p>Deeper. <span></span></p>
 </div>
-<div class="embed"><p class="embed__source">From <a href="/notes/Notes/%E6%97%A5%E6%9C%AC.md">日本</a></p><h3 id="助詞-は" data-level="2">助詞 は</h3>
+<div class="embed"><p class="embed__source">From <a href="/notes/Notes/%E6%97%A5%E6%9C%AC.md">日本</a></p><h2 id="助詞-は" data-level="2">助詞 は</h2>
 <p>本文。</p>
 </div>
 fault: embed-fragment-repeated "Other" section Dose: 2 headings in "Notes/Other.md" matched "Dose"; the first is shown
@@ -27,7 +27,7 @@ fault: embed-fragment-repeated "Other" section Dose: 2 headings in "Notes/Other.
 
 ![[Other#Nowhere]] ![[Other#^gone]] ![[Other#A#B]]
 --->
-<div class="embed"><p class="embed__source">From <a href="/notes/Notes/Child.md">Child</a></p><p class="embed__note">This excerpt contains an embed of its own; embeds expand one level, so it is shown as a link.</p><h3 id="brought" data-level="2">Brought</h3>
+<div class="embed"><p class="embed__source">From <a href="/notes/Notes/Child.md">Child</a></p><p class="embed__note">This excerpt contains an embed of its own; embeds expand one level, so it is shown as a link.</p><h2 id="brought" data-level="2">Brought</h2>
 <p><img src="/raw/Notes/photo.png" alt=""> and <a href="/notes/Notes/Other.md" class="wikilink">Other</a>.</p>
 </div>
 <div class="embed embed--withheld"><p class="embed__source">From <a href="/notes/Notes/Other.md">Other</a></p><p class="embed__note">Unable to find &#34;#Nowhere&#34; in Other.</p></div><div class="embed embed--withheld"><p class="embed__source">From <a href="/notes/Notes/Other.md">Other</a></p><p class="embed__note">Unable to find &#34;#^gone&#34; in Other.</p></div><div class="embed embed--withheld"><p class="embed__source">From <a href="/notes/Notes/Other.md">Other</a></p><p class="embed__note">Unable to find &#34;#A#B&#34; in Other.</p></div>
@@ -95,14 +95,14 @@ fault: figure-nested-frame "frame.html": figure contains <iframe>
 --->
 <div class="embed embed--withheld"><p class="embed__source">From <a href="/notes/Notes/Other.md">Other</a></p><p class="embed__note">Unable to find &#34;#dose-2&#34; in Other.</p></div><div class="embed"><p class="embed__source">From <a href="/notes/Notes/Page.md">Page</a></p><p>Mine. <span></span></p>
 </div><p> #Here </p><div class="embed embed--withheld"><p class="embed__source">From <a href="/notes/Notes/Wide.md">Wide</a></p><p class="embed__note">Unable to find &#34;#whats-new&#34; in Wide.</p></div><div class="embed"><p class="embed__source">From <a href="/notes/Notes/Other.md">Other</a></p><p class="embed__note">This excerpt contains an embed of its own; embeds expand one level, so it is shown as a link.</p><p>Opening words. <span></span></p>
-<h3 id="dose" data-level="2">Dose</h3>
+<h2 id="dose" data-level="2">Dose</h2>
 <p>First dose.</p>
-<h4 id="under" data-level="3">Under</h4>
+<h3 id="under" data-level="3">Under</h3>
 <p>Deeper. <span></span></p>
-<h3 id="dose-2" data-level="2">Dose</h3>
+<h2 id="dose-2" data-level="2">Dose</h2>
 <p>Second dose.</p>
 <blockquote>
-<h3 id="quoted" data-level="2">Quoted</h3>
+<h2 id="quoted" data-level="2">Quoted</h2>
 </blockquote>
 <p><a href="/notes/Notes/Child.md" class="wikilink">Child</a></p>
 </div>
@@ -120,7 +120,7 @@ after
 | ![[photo.png\|40]] ![[Child#^child]] |
 --->
 <p>Before
-</p><div class="embed"><p class="embed__source">From <a href="/notes/Notes/Child.md">Child</a></p><p class="embed__note">This excerpt contains an embed of its own; embeds expand one level, so it is shown as a link.</p><h3 id="brought" data-level="2">Brought</h3>
+</p><div class="embed"><p class="embed__source">From <a href="/notes/Notes/Child.md">Child</a></p><p class="embed__note">This excerpt contains an embed of its own; embeds expand one level, so it is shown as a link.</p><h2 id="brought" data-level="2">Brought</h2>
 <p><img src="/raw/Notes/photo.png" alt=""> and <a href="/notes/Notes/Other.md" class="wikilink">Other</a>.</p>
 </div><p>
 after</p>

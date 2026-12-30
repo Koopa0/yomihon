@@ -30,7 +30,7 @@ two <!-- shown`
 </span></span></code></pre></div><p>After.</p>
 <blockquote>
 <p>quoted</p>
-<h3 id="kept" data-level="2">Kept</h3>
+<h2 id="kept" data-level="2">Kept</h2>
 </blockquote>
 <p><code>%% shown %%</code> <code>one two &lt;!-- shown</code></p>
 contents: h2 "Kept" #kept

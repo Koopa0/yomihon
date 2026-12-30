@@ -97,7 +97,7 @@ func TestWhatThePageCarriesIsAskedOfItsMarkup(t *testing.T) {
 func TestAPageMovedIntoAnother(t *testing.T) {
 	t.Parallel()
 	const body = "## Here ^b\n\nCited[^1] [[#Here]] [up](#) [out](Other.md#Dose) `id=\"x\" href=\"#x\"`\n\n###### Six\n\n[^1]: note\n"
-	const html = `<h3 id="here" data-level="2">Here <span id="^b"></span></h3>
+	const html = `<h2 id="here" data-level="2">Here <span id="^b"></span></h2>
 <p>Cited<sup id="fnref:1"><a href="#fn:1" class="footnote-ref" role="doc-noteref">1</a></sup> <a href="#here" class="wikilink">#Here</a> <a href="#">up</a> <a href="/notes/Notes/Other.md#dose">out</a> <code>id=&quot;x&quot; href=&quot;#x&quot;</code></p>
 <h6 id="six" data-level="6">Six</h6>
 <div class="footnotes" role="doc-endnotes">
@@ -124,7 +124,7 @@ func TestAPageMovedIntoAnother(t *testing.T) {
 	if diff := cmp.Diff(dropped, render.StripAnchors(got.HTML)); diff != "" {
 		t.Errorf("StripAnchors (-want +got):\n%s", diff)
 	}
-	if diff := cmp.Diff(strings.NewReplacer("<h3 ", "<h4 ", "</h3>", "</h4>").Replace(html), render.NestHeadings(got.HTML)); diff != "" {
+	if diff := cmp.Diff(strings.NewReplacer("<h2 ", "<h3 ", "</h2>", "</h3>").Replace(html), render.NestHeadings(got.HTML)); diff != "" {
 		t.Errorf("NestHeadings (-want +got):\n%s", diff)
 	}
 	want := render.Result{
