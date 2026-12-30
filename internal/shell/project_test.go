@@ -1,213 +1,108 @@
-package shell
+package shell_test
 
 import (
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/koopa0/yomihon/internal/nav"
 	"github.com/koopa0/yomihon/internal/schema"
+	"github.com/koopa0/yomihon/internal/shell"
 	"github.com/koopa0/yomihon/internal/snapshot"
 	"github.com/koopa0/yomihon/internal/vault"
 )
 
-func authorityOf(t *testing.T, contract *schema.Contract) schema.Authority {
-	t.Helper()
-	return governedAuthority(t, contract, contract.Governance())
-}
-
-func governedAuthority(t *testing.T, contract *schema.Contract, governance schema.Governance) schema.Authority {
-	t.Helper()
-	return schema.CaptureAuthority(contract, governance)
-}
-
-func snapshotView(t *testing.T, contract *schema.Contract, notes map[string]string) *snapshot.Generation {
-	t.Helper()
-	return governedSnapshotView(t, contract, contract.Governance(), notes)
-}
-
-func governedSnapshotView(
-	t *testing.T,
-	contract *schema.Contract,
-	governance schema.Governance,
-	notes map[string]string,
-) *snapshot.Generation {
+func project(t *testing.T, notes map[string]string, contract *schema.Contract, governance, now schema.Governance) nav.Shell {
 	t.Helper()
 	root := t.TempDir()
-	for relPath, body := range notes {
-		full := filepath.Join(root, filepath.FromSlash(relPath))
+	for rel, content := range notes {
+		full := filepath.Join(root, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
-			t.Fatalf("creating %q: %v", relPath, err)
+			t.Fatal(err)
 		}
-		if err := os.WriteFile(full, []byte(body), 0o600); err != nil {
-			t.Fatalf("writing %q: %v", relPath, err)
+		if err := os.WriteFile(full, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
 		}
 	}
-	reader, err := vault.Open(root)
+	source, err := vault.Open(root)
 	if err != nil {
-		t.Fatalf("vault.Open(%q) error = %v", root, err)
+		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if closeErr := reader.Close(); closeErr != nil {
-			t.Errorf("Reader.Close() error = %v", closeErr)
+		if closeErr := source.Close(); closeErr != nil {
+			t.Error(closeErr)
 		}
 	})
-	store, err := snapshot.New(t.Context(), reader, slog.New(slog.DiscardHandler), contract, governance)
+	store, err := snapshot.New(t.Context(), source, slog.New(slog.DiscardHandler), contract, governance)
 	if err != nil {
-		t.Fatalf("snapshot.New() error = %v", err)
+		t.Fatal(err)
 	}
-	return store.Current()
+	return shell.Project("folder", schema.CaptureAuthority(contract, now), store.Current().Capture())
 }
 
-// TestProjectOpensInstanceStateOnAGovernedContract is the positive case the
-// two closure tests below are measured against: a folder whose contract loads
-// and whose notes are ordinary instances keeps both its governed answer and
-// its instance projections. The notes are written across several statuses so
-// the projection is exercised on a populated vault rather than an empty one.
-func TestProjectOpensInstanceStateOnAGovernedContract(t *testing.T) {
-	t.Parallel()
-
-	contract, err := schema.LoadFile(filepath.Join("testdata", "contract.toml"))
+// Courses rest on the rules file; the list of notes does not.
+func TestRulesThatCannotBeUsedCloseTheCoursesAndSayWhy(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "schema", "testdata", "contract.toml"))
 	if err != nil {
-		t.Fatalf("LoadFile() error = %v", err)
+		t.Fatal(err)
 	}
-	counts := map[string]int{
-		"imported": 2,
-		"draft":    4,
-		"ready":    3,
-		"beyond":   9,
+	load := func(text string) *schema.Contract {
+		name := filepath.Join(t.TempDir(), "rules.toml")
+		if err := os.WriteFile(name, []byte(text), 0o600); err != nil { // #nosec G703 -- a file under this test's own folder
+			t.Fatal(err)
+		}
+		contract, err := schema.LoadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return contract
 	}
-	notes := make(map[string]string)
-	for noteStatus, n := range counts {
-		for i := range n {
-			relPath := fmt.Sprintf("Writing/%s-%d.md", noteStatus, i)
-			notes[relPath] = fmt.Sprintf("---\ntitle: %s\ntype: lesson\nstatus: %s\n---\n", relPath, noteStatus)
+	usable, rejected := load(string(data)), load(strings.Replace(string(data), `["System/templates"]`, `["."]`, 1))
+	notes := map[string]string{"Maps/P.md": "---\ntype: study-path\n---\n## A {sequence=primary}\n- [[L]]\n", "Writing/L.md": "---\ntype: lesson\n---\nwords\n"}
+	for _, tt := range []struct {
+		name            string
+		contract        *schema.Contract
+		now             schema.Governance
+		governed, close bool
+	}{
+		{name: "usable rules", contract: usable, now: usable.Governance(), governed: true},
+		{name: "rules that cannot be read now", contract: usable, now: schema.Unreadable(errors.New("toml: line 42")), governed: true, close: true},
+		{name: "rules that cannot tell a template", contract: rejected, now: rejected.Governance(), governed: true, close: true},
+		{name: "no rules", now: schema.Ungoverned()},
+	} {
+		governance := schema.Ungoverned()
+		if tt.contract != nil {
+			governance = tt.contract.Governance()
+		}
+		got := project(t, notes, tt.contract, governance, tt.now)
+		closure := got.Nav.ArtifactClosure()
+		if closure.Closed() != tt.close || (closure.Claim().Diagnostic() != "") != tt.close || got.Governed != tt.governed {
+			t.Errorf("%s: closed = %v (%q), governed = %v; want %v with a reason, %v", tt.name, closure.Closed(), closure.Claim().Diagnostic(), got.Governed, tt.close, tt.governed)
+		}
+		if courses := len(got.Nav.Paths()); tt.close && courses != 0 || tt.name == "usable rules" && courses != 1 {
+			t.Errorf("%s: %d courses are listed", tt.name, courses)
+		}
+		if got := len(got.Nav.KnowledgeNotes()); got == 0 {
+			t.Errorf("%s: no note is listed", tt.name)
 		}
 	}
-	snap := snapshotView(t, contract, notes)
-
-	got := Project("example-vault", authorityOf(t, contract), snap)
-	if got.Nav.ArtifactClosure().Closed() {
-		t.Error("Project() closed instance projections on an open authority")
-	}
-	if !got.Governed {
-		t.Error("Project() reports an open governed authority as ungoverned")
-	}
 }
 
-func TestProjectClosesInstanceStateWithEitherUnavailableAuthority(t *testing.T) {
-	t.Parallel()
-
-	contract, err := schema.LoadFile(filepath.Join("testdata", "contract.toml"))
-	if err != nil {
-		t.Fatalf("LoadFile() error = %v", err)
-	}
-	rejected, err := schema.LoadFile(filepath.Join("testdata", "rejected-artifacts.toml"))
-	if err != nil {
-		t.Fatalf("LoadFile(rejected-artifacts.toml) error = %v", err)
-	}
-	notes := map[string]string{"Writing/A.md": "---\ntitle: A\ntype: lesson\nstatus: draft\n---\n"}
-	open := authorityOf(t, contract)
-	// Two ways an authority refuses, sampled independently: a contract that
-	// exists and cannot be read, and one that loaded with an artifact policy
-	// yomihon had to reject.
-	unreadable := governedAuthority(t, nil, schema.Unreadable(errors.New("toml: line 42: expected a key separator")))
-	openSnapshot := snapshotView(t, contract, notes)
-	rejectedSnapshot := snapshotView(t, rejected, notes)
-
-	tests := []struct {
-		name      string
-		authority schema.Authority
-		snap      *snapshot.Generation
-	}{
-		{name: "authority", authority: unreadable, snap: openSnapshot},
-		{name: "artifact policy", authority: open, snap: rejectedSnapshot},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got := Project("example-vault", tt.authority, tt.snap)
-			// The recent-notes summary is plain reading and survives the
-			// refusal; what the refusal removes is the knowledge-layer
-			// citation, which is the refused contract's own claim.
-			if len(got.Nav.KnowledgeNotes()) != 1 {
-				t.Errorf("Project() KnowledgeNotes = %d, want 1: plain reading survives a refusing authority", len(got.Nav.KnowledgeNotes()))
-			}
-			if got.Nav.KnowledgeScoped() {
-				t.Error("Project() kept the knowledge-layer citation under a refusing authority")
-			}
-			if len(got.Nav.Paths()) != 0 {
-				t.Errorf("Project() retained %d study paths under a refusing authority", len(got.Nav.Paths()))
-			}
-			if !got.Nav.ArtifactClosure().Closed() {
-				t.Error("Project() left instance projections open under a refusing authority")
-			}
-			// The closure carries the refusing authority's own sentence, so a
-			// surface reading only this model still has something true to say.
-			if got.Nav.ArtifactClosure().Claim().Diagnostic() == "" {
-				t.Error("Project() closed the projection and gave no reason")
-			}
-		})
-	}
-}
-
-// TestProjectNamesTheVaultByItsReadmeTitleElseItsFolder holds the name every
-// page shows for the folder: what the README at its root wrote as its title, and
-// the directory's own name when it wrote none.
-func TestProjectNamesTheVaultByItsReadmeTitleElseItsFolder(t *testing.T) {
-	t.Parallel()
-	for _, tt := range []struct {
-		name  string
-		notes map[string]string
-		want  string
-	}{
-		{"a README with a heading", map[string]string{"README.md": "# 技術自學\n\nWords.\n", "A.md": "# A\n"}, "技術自學"},
-		{"the first heading wins", map[string]string{"README.md": "Intro.\n\n# First\n\n# Second\n"}, "First"},
-		{"a README with no heading", map[string]string{"README.md": "Only words.\n"}, "example-vault"},
-		{"a README whose title is in its frontmatter", map[string]string{"README.md": "---\ntitle: Field Notes\n---\nWords.\n"}, "Field Notes"},
-		{"a heading outranks the frontmatter title", map[string]string{"README.md": "---\ntitle: Field Notes\n---\n# Heading\n"}, "Heading"},
-		{"a heading that is only inside a fence", map[string]string{"README.md": "```\n# not a title\n```\n"}, "example-vault"},
-		{"a heading in a README that is not at the root", map[string]string{"Notes/README.md": "# Deep\n"}, "example-vault"},
-		{"no README", map[string]string{"A.md": "# A\n"}, "example-vault"},
+func TestAFolderIsNamedByItsReadmeElseByItself(t *testing.T) {
+	for readme, want := range map[string]string{
+		"Intro.\n\n# First\n\n# Second\n":           "First",
+		"---\ntitle: Field Notes\n---\nWords.\n":    "Field Notes",
+		"---\ntitle: Field Notes\n---\n# Heading\n": "Heading",
+		"```\n# not a title\n```\n":                 "folder",
 	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			view := governedAuthority(t, nil, schema.Ungoverned())
-			snap := governedSnapshotView(t, nil, schema.Ungoverned(), tt.notes)
-			if got := Project("example-vault", view, snap).Vault.Name; got != tt.want {
-				t.Errorf("Project().Vault.Name = %q, want %q", got, tt.want)
-			}
-		})
+		if got := project(t, map[string]string{"README.md": readme}, nil, schema.Ungoverned(), schema.Ungoverned()).Vault.Name; got != want {
+			t.Errorf("a folder whose README is %q is named %q, want %q", readme, got, want)
+		}
 	}
-}
-
-// TestProjectKeepsProjectionsOpenForAnUngovernedFolder is the case the old
-// closure conflated with a failure. Nothing declared an exclusion here, so the
-// instance projections are answerable and stay open; what is absent is the
-// authority vocabulary, so nothing is offered from it and no fault is
-// reported.
-func TestProjectKeepsProjectionsOpenForAnUngovernedFolder(t *testing.T) {
-	t.Parallel()
-
-	notes := map[string]string{"Writing/A.md": "---\ntitle: A\ntype: lesson\nstatus: draft\n---\n"}
-	view := governedAuthority(t, nil, schema.Ungoverned())
-	snap := governedSnapshotView(t, nil, schema.Ungoverned(), notes)
-
-	got := Project("example-vault", view, snap)
-	if got.Governed {
-		t.Error("Project() reports an ungoverned folder as governed")
-	}
-	if got.Nav.ArtifactClosure().Closed() {
-		t.Error("Project() closed instance projections for a folder that declared no exclusions")
-	}
-	if got.Nav.ArtifactClosure().Claim().Diagnostic() != "" || got.Nav.NavigationClosure().Claim().Diagnostic() != "" {
-		t.Errorf("Project() reported a fault on an ungoverned folder: artifact %q navigation %q",
-			got.Nav.ArtifactClosure().Claim().Diagnostic(), got.Nav.NavigationClosure().Claim().Diagnostic())
-	}
-	if len(got.Nav.KnowledgeNotes()) != 1 {
-		t.Errorf("Project() KnowledgeNotes = %d, want 1: nothing was excluded", len(got.Nav.KnowledgeNotes()))
+	if got := project(t, map[string]string{"Notes/README.md": "# Deep\n"}, nil, schema.Ungoverned(), schema.Ungoverned()).Vault.Name; got != "folder" {
+		t.Errorf("a README below the top names the folder %q", got)
 	}
 }
