@@ -373,6 +373,7 @@ export function initLesson(enhanceCodeCopy) {
     const toolbar = document.createElement('div');
     toolbar.className = 'y-ttsbar';
     toolbar.setAttribute('role', 'group');
+    toolbar.lang = document.documentElement.lang;
     toolbar.setAttribute('aria-label', controlsLabel);
     // A note's page head carries the entry; a page with no head for one, such as
     // the one that lists a whole course to be heard, gets its own in the bar.

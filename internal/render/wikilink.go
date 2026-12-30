@@ -1377,7 +1377,7 @@ func mediaStub(relPath string, lang wording.Lang) string {
 // as a link there, because the page around it otherwise never says whose words
 // these are. The name is the file's own, the one a citation resolves by.
 func embedSourceLine(relPath string, lang wording.Lang) string {
-	return `<p class="embed__source">` + html.EscapeString(wording.EmbedSourceFrom.In(lang)) +
+	return `<p class="embed__source"><span lang="` + lang.Tag() + `">` + html.EscapeString(wording.EmbedSourceFrom.In(lang)) + `</span>` +
 		`<a href="` + attributeEscaper.Replace(notesHref(relPath)) + `">` + html.EscapeString(noteName(relPath)) + `</a></p>`
 }
 
@@ -1386,7 +1386,7 @@ func embedSourceLine(relPath string, lang wording.Lang) string {
 // on a narrow viewport, and a block that shows nothing says nothing about
 // whether anything was asked for unless it says this.
 func withheldNotice(relPath, fragment string, lang wording.Lang) string {
-	return `<p class="embed__note">` + html.EscapeString(ExcerptWithheld(relPath, fragment, lang)) + `</p>`
+	return `<p class="embed__note" lang="` + lang.Tag() + `">` + html.EscapeString(ExcerptWithheld(relPath, fragment, lang)) + `</p>`
 }
 
 // repeatedNotice states, above the excerpt, that the fragment named a section the
@@ -1397,7 +1397,7 @@ func repeatedNotice(heading string, matches int, lang wording.Lang) string {
 	if matches < 2 {
 		return ""
 	}
-	return `<p class="embed__note">` +
+	return `<p class="embed__note" lang="` + lang.Tag() + `">` +
 		html.EscapeString(fmt.Sprintf(wording.EmbedRepeatedHeadingFmt.In(lang), matches, heading)) +
 		`</p>`
 }
@@ -1409,7 +1409,7 @@ func notExpandedNotice(heldBack bool, lang wording.Lang) string {
 	if !heldBack {
 		return ""
 	}
-	return `<p class="embed__note">` + html.EscapeString(wording.EmbedNotExpanded.In(lang)) + `</p>`
+	return `<p class="embed__note" lang="` + lang.Tag() + `">` + html.EscapeString(wording.EmbedNotExpanded.In(lang)) + `</p>`
 }
 
 // headingAnchorMayExist reports whether any line of body could stamp the id a

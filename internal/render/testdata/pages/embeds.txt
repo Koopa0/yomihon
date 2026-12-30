@@ -7,17 +7,17 @@
 
 ![[日本]]
 --->
-<div class="embed"><p class="embed__source">From <a href="/notes/Notes/Other.md">Other</a></p><p class="embed__note">This note has 2 sections called &#34;Dose&#34;; the first one follows.</p><h2 id="dose" data-level="2">Dose</h2>
+<div class="embed"><p class="embed__source"><span lang="en">From </span><a href="/notes/Notes/Other.md">Other</a></p><p class="embed__note" lang="en">This note has 2 sections called &#34;Dose&#34;; the first one follows.</p><h2 id="dose" data-level="2">Dose</h2>
 <p>First dose.</p>
 <h3 id="under" data-level="3">Under</h3>
 <p>Deeper. <span></span></p>
 </div>
-<div class="embed"><p class="embed__source">From <a href="/notes/Notes/Other.md">Other</a></p><p>Deeper. <span></span></p>
+<div class="embed"><p class="embed__source"><span lang="en">From </span><a href="/notes/Notes/Other.md">Other</a></p><p>Deeper. <span></span></p>
 </div>
-<div class="embed"><p class="embed__source">From <a href="/notes/Notes/Other.md">Other</a></p><h3 id="under-2" data-level="3">Under</h3>
+<div class="embed"><p class="embed__source"><span lang="en">From </span><a href="/notes/Notes/Other.md">Other</a></p><h3 id="under-2" data-level="3">Under</h3>
 <p>Deeper. <span></span></p>
 </div>
-<div class="embed"><p class="embed__source">From <a href="/notes/Notes/%E6%97%A5%E6%9C%AC.md">日本</a></p><h2 id="助詞-は" data-level="2">助詞 は</h2>
+<div class="embed"><p class="embed__source"><span lang="en">From </span><a href="/notes/Notes/%E6%97%A5%E6%9C%AC.md">日本</a></p><h2 id="助詞-は" data-level="2">助詞 は</h2>
 <p>本文。</p>
 </div>
 fault: embed-fragment-repeated "Other" section Dose: 2 headings in "Notes/Other.md" matched "Dose"; the first is shown
@@ -27,10 +27,10 @@ fault: embed-fragment-repeated "Other" section Dose: 2 headings in "Notes/Other.
 
 ![[Other#Nowhere]] ![[Other#^gone]] ![[Other#A#B]]
 --->
-<div class="embed"><p class="embed__source">From <a href="/notes/Notes/Child.md">Child</a></p><p class="embed__note">This excerpt contains an embed of its own; embeds expand one level, so it is shown as a link.</p><h2 id="brought" data-level="2">Brought</h2>
+<div class="embed"><p class="embed__source"><span lang="en">From </span><a href="/notes/Notes/Child.md">Child</a></p><p class="embed__note" lang="en">This excerpt contains an embed of its own; embeds expand one level, so it is shown as a link.</p><h2 id="brought" data-level="2">Brought</h2>
 <p><img src="/raw/Notes/photo.png" alt=""> and <a href="/notes/Notes/Other.md" class="wikilink">Other</a>.</p>
 </div>
-<div class="embed embed--withheld"><p class="embed__source">From <a href="/notes/Notes/Other.md">Other</a></p><p class="embed__note">Unable to find &#34;#Nowhere&#34; in Other.</p></div><div class="embed embed--withheld"><p class="embed__source">From <a href="/notes/Notes/Other.md">Other</a></p><p class="embed__note">Unable to find &#34;#^gone&#34; in Other.</p></div><div class="embed embed--withheld"><p class="embed__source">From <a href="/notes/Notes/Other.md">Other</a></p><p class="embed__note">Unable to find &#34;#A#B&#34; in Other.</p></div>
+<div class="embed embed--withheld"><p class="embed__source"><span lang="en">From </span><a href="/notes/Notes/Other.md">Other</a></p><p class="embed__note" lang="en">Unable to find &#34;#Nowhere&#34; in Other.</p></div><div class="embed embed--withheld"><p class="embed__source"><span lang="en">From </span><a href="/notes/Notes/Other.md">Other</a></p><p class="embed__note" lang="en">Unable to find &#34;#^gone&#34; in Other.</p></div><div class="embed embed--withheld"><p class="embed__source"><span lang="en">From </span><a href="/notes/Notes/Other.md">Other</a></p><p class="embed__note" lang="en">Unable to find &#34;#A#B&#34; in Other.</p></div>
 fault: embed-not-expanded "Other": embed of "Other" inside a transcluded body was rendered as a link
 fault: embed-fragment-missing "Other" section Nowhere: no heading in "Notes/Other.md" matched "Nowhere"; the excerpt is withheld
 fault: embed-fragment-missing "Other" block gone: no block in "Notes/Other.md" matched "^gone"; the excerpt is withheld
@@ -39,7 +39,7 @@ fault: embed-fragment-missing "Other" section A#B: no heading in "Notes/Other.md
 === an embed that reaches no note
 ![[Ghost#Part]] ![[Twin]] ![[ghost.pdf]] ![[Open]]
 --->
-<p><span class="wikilink-broken" title="There is no note called &#34;Ghost&#34; yet; what follows &#34;#&#34; was read as the section &#34;Part&#34;">![[Ghost#Part]]<span class="y-offscreen"> (There is no note called &#34;Ghost&#34; yet; what follows &#34;#&#34; was read as the section &#34;Part&#34;)</span></span> <span class="wikilink-ambiguous" title="&#34;Twin&#34; points at more than one file: A/Twin.md, B/Twin.md">![[Twin]]<span class="y-offscreen"> (&#34;Twin&#34; points at more than one file: A/Twin.md, B/Twin.md)</span></span> <span class="wikilink-broken" title="There is no file called &#34;ghost.pdf&#34; yet">![[ghost.pdf]]<span class="y-offscreen"> (There is no file called &#34;ghost.pdf&#34; yet)</span></span> </p><div class="embed"><p class="embed__source">From <a href="/notes/Notes/Open.md">Open</a></p><p>Seen.</p>
+<p><span class="wikilink-broken" title="There is no note called &#34;Ghost&#34; yet; what follows &#34;#&#34; was read as the section &#34;Part&#34;">![[Ghost#Part]]<span class="y-offscreen"> (There is no note called &#34;Ghost&#34; yet; what follows &#34;#&#34; was read as the section &#34;Part&#34;)</span></span> <span class="wikilink-ambiguous" title="&#34;Twin&#34; points at more than one file: A/Twin.md, B/Twin.md">![[Twin]]<span class="y-offscreen"> (&#34;Twin&#34; points at more than one file: A/Twin.md, B/Twin.md)</span></span> <span class="wikilink-broken" title="There is no file called &#34;ghost.pdf&#34; yet">![[ghost.pdf]]<span class="y-offscreen"> (There is no file called &#34;ghost.pdf&#34; yet)</span></span> </p><div class="embed"><p class="embed__source"><span lang="en">From </span><a href="/notes/Notes/Open.md">Open</a></p><p>Seen.</p>
 </div>
 fault: wikilink-broken "Ghost" section Part: embed target "Ghost" does not resolve
 fault: wikilink-ambiguous "Twin": embed target "Twin" is ambiguous: A/Twin.md, B/Twin.md
@@ -93,8 +93,8 @@ fault: figure-nested-frame "frame.html": figure contains <iframe>
 === an excerpt inside its own page, a stamped name and a heading path
 ![[Other#dose-2]] ![[Page]] ![[#Here]] ![[Wide#whats-new]] ![[Other|shown]]
 --->
-<div class="embed embed--withheld"><p class="embed__source">From <a href="/notes/Notes/Other.md">Other</a></p><p class="embed__note">Unable to find &#34;#dose-2&#34; in Other.</p></div><div class="embed"><p class="embed__source">From <a href="/notes/Notes/Page.md">Page</a></p><p>Mine. <span></span></p>
-</div><p> #Here </p><div class="embed embed--withheld"><p class="embed__source">From <a href="/notes/Notes/Wide.md">Wide</a></p><p class="embed__note">Unable to find &#34;#whats-new&#34; in Wide.</p></div><div class="embed"><p class="embed__source">From <a href="/notes/Notes/Other.md">Other</a></p><p class="embed__note">This excerpt contains an embed of its own; embeds expand one level, so it is shown as a link.</p><p>Opening words. <span></span></p>
+<div class="embed embed--withheld"><p class="embed__source"><span lang="en">From </span><a href="/notes/Notes/Other.md">Other</a></p><p class="embed__note" lang="en">Unable to find &#34;#dose-2&#34; in Other.</p></div><div class="embed"><p class="embed__source"><span lang="en">From </span><a href="/notes/Notes/Page.md">Page</a></p><p>Mine. <span></span></p>
+</div><p> #Here </p><div class="embed embed--withheld"><p class="embed__source"><span lang="en">From </span><a href="/notes/Notes/Wide.md">Wide</a></p><p class="embed__note" lang="en">Unable to find &#34;#whats-new&#34; in Wide.</p></div><div class="embed"><p class="embed__source"><span lang="en">From </span><a href="/notes/Notes/Other.md">Other</a></p><p class="embed__note" lang="en">This excerpt contains an embed of its own; embeds expand one level, so it is shown as a link.</p><p>Opening words. <span></span></p>
 <h2 id="dose" data-level="2">Dose</h2>
 <p>First dose.</p>
 <h3 id="under" data-level="3">Under</h3>
@@ -120,7 +120,7 @@ after
 | ![[photo.png\|40]] ![[Child#^child]] |
 --->
 <p>Before
-</p><div class="embed"><p class="embed__source">From <a href="/notes/Notes/Child.md">Child</a></p><p class="embed__note">This excerpt contains an embed of its own; embeds expand one level, so it is shown as a link.</p><h2 id="brought" data-level="2">Brought</h2>
+</p><div class="embed"><p class="embed__source"><span lang="en">From </span><a href="/notes/Notes/Child.md">Child</a></p><p class="embed__note" lang="en">This excerpt contains an embed of its own; embeds expand one level, so it is shown as a link.</p><h2 id="brought" data-level="2">Brought</h2>
 <p><img src="/raw/Notes/photo.png" alt=""> and <a href="/notes/Notes/Other.md" class="wikilink">Other</a>.</p>
 </div><p>
 after</p>
@@ -132,7 +132,7 @@ after</p>
 </thead>
 <tbody>
 <tr>
-<td><img src="/raw/Notes/photo.png" alt="photo.png" width="40"> <div class="embed"><p class="embed__source">From <a href="/notes/Notes/Child.md">Child</a></p><p>A child paragraph[^1]. <span></span></p>
+<td><img src="/raw/Notes/photo.png" alt="photo.png" width="40"> <div class="embed"><p class="embed__source"><span lang="en">From </span><a href="/notes/Notes/Child.md">Child</a></p><p>A child paragraph[^1]. <span></span></p>
 </div></td>
 </tr>
 </tbody>
@@ -147,8 +147,8 @@ fault: embed-not-expanded "Other": embed of "Other" inside a transcluded body wa
 ![[x"><i>.pdf]] ![[x"><i>#"><i>]]
 --->
 <p><a href="/notes/Notes/x%22%3E%3Ci%3E.md" class="wikilink">x&#34;&gt;&lt;i&gt;</a> <a href="/notes/Notes/x%22%3E%3Ci%3E.md#i" class="wikilink wikilink-degraded" title="No section called &#34;\&#34;&gt;&lt;i&gt;&#34; was found; the link lands at the top of the note">x&#34;&gt;&lt;i&gt;#&#34;&gt;&lt;i&gt;<span class="y-offscreen"> (No section called &#34;\&#34;&gt;&lt;i&gt;&#34; was found; the link lands at the top of the note)</span></a> <img src="/raw/Files/x%22%3E%3Ci%3E.png" alt="x&#34;&gt;&lt;i&gt;.png"></p>
-<div class="embed"><p class="embed__source">From <a href="/notes/Notes/x%22%3E%3Ci%3E.md">x&#34;&gt;&lt;i&gt;</a></p><p>Named.</p>
+<div class="embed"><p class="embed__source"><span lang="en">From </span><a href="/notes/Notes/x%22%3E%3Ci%3E.md">x&#34;&gt;&lt;i&gt;</a></p><p>Named.</p>
 </div>
-<div class="embed-media">[Embedded file: <a href="/notes/Files/x%22%3E%3Ci%3E.pdf">x&#34;&gt;&lt;i&gt;.pdf</a> — it cannot be shown in the page yet]</div><div class="embed embed--withheld"><p class="embed__source">From <a href="/notes/Notes/x%22%3E%3Ci%3E.md">x&#34;&gt;&lt;i&gt;</a></p><p class="embed__note">Unable to find &#34;#&#34;&gt;&lt;i&gt;&#34; in x&#34;&gt;&lt;i&gt;.</p></div>
+<div class="embed-media">[Embedded file: <a href="/notes/Files/x%22%3E%3Ci%3E.pdf">x&#34;&gt;&lt;i&gt;.pdf</a> — it cannot be shown in the page yet]</div><div class="embed embed--withheld"><p class="embed__source"><span lang="en">From </span><a href="/notes/Notes/x%22%3E%3Ci%3E.md">x&#34;&gt;&lt;i&gt;</a></p><p class="embed__note" lang="en">Unable to find &#34;#&#34;&gt;&lt;i&gt;&#34; in x&#34;&gt;&lt;i&gt;.</p></div>
 fault: link-section-missing "x\"><i>" section "><i>: no heading in "Notes/x\"><i>.md" matched "\"><i>"; the address is left as written and may land at the top of the note
 fault: embed-fragment-missing "x\"><i>" section "><i>: no heading in "Notes/x\"><i>.md" matched "\"><i>"; the excerpt is withheld

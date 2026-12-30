@@ -91,7 +91,7 @@ Host[^1].
 [^1]: Host's.
 --->
 <p>Host<sup id="fnref:1"><a href="#fn:1" class="footnote-ref" role="doc-noteref">1</a></sup>.</p>
-<div class="embed"><p class="embed__source">From <a href="/notes/Notes/Child.md">Child</a></p><p class="embed__note">This excerpt contains an embed of its own; embeds expand one level, so it is shown as a link.</p><p>A child paragraph<sup id="y1-fnref:1"><a href="#y1-fn:1" class="footnote-ref" role="doc-noteref">1</a></sup>. <span></span></p>
+<div class="embed"><p class="embed__source"><span lang="en">From </span><a href="/notes/Notes/Child.md">Child</a></p><p class="embed__note" lang="en">This excerpt contains an embed of its own; embeds expand one level, so it is shown as a link.</p><p>A child paragraph<sup id="y1-fnref:1"><a href="#y1-fn:1" class="footnote-ref" role="doc-noteref">1</a></sup>. <span></span></p>
 <h2 id="brought" data-level="2">Brought</h2>
 <p><img src="/raw/Notes/photo.png" alt=""> and <a href="/notes/Notes/Other.md" class="wikilink">Other</a>.</p>
 <div class="footnotes" role="doc-endnotes">
@@ -103,7 +103,7 @@ Host[^1].
 </ol>
 </div>
 </div>
-<div class="embed"><p class="embed__source">From <a href="/notes/Notes/Child.md">Child</a></p><p>A child paragraph[^1]. <span></span></p>
+<div class="embed"><p class="embed__source"><span lang="en">From </span><a href="/notes/Notes/Child.md">Child</a></p><p>A child paragraph[^1]. <span></span></p>
 </div>
 <div class="footnotes" role="doc-endnotes">
 <hr>
