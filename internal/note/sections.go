@@ -11,6 +11,7 @@ import (
 
 	"github.com/koopa0/yomihon/internal/graph"
 	"github.com/koopa0/yomihon/internal/mark"
+	"github.com/koopa0/yomihon/internal/mark/machinemarks"
 	"github.com/koopa0/yomihon/internal/render"
 	"github.com/koopa0/yomihon/internal/schema"
 	"github.com/koopa0/yomihon/internal/snapshot"
@@ -31,7 +32,7 @@ const maxOpeningRunes = 120
 // itself.
 //
 // A heading written with no words has no margin: it names nothing to mark or to
-// write about.
+// write about. Nor has one too long for a mark to name.
 //
 // Everything it shows is read from this generation and the reader's own marks,
 // so the page says on arrival what a second reading would find, without a script.
@@ -59,11 +60,12 @@ func (h *Handler) sectionsIn(ctx context.Context, snap *snapshot.Generation, n *
 	}
 	lines := result.HeadingLines(n.Title, n.Body)
 	for _, entry := range result.Outline() {
-		if strings.TrimSpace(entry.Text) == "" {
+		anchor := strings.TrimPrefix(entry.ID, idPrefix)
+		if strings.TrimSpace(entry.Text) == "" || machinemarks.CheckAnchor(anchor) != nil {
 			continue
 		}
-		at, isMarked := marked[strings.TrimPrefix(entry.ID, idPrefix)]
-		margin := pages.SectionMargin{Text: entry.Text, Marked: isMarked, MarkedOn: at, Notes: record.notes[strings.TrimPrefix(entry.ID, idPrefix)]}
+		at, isMarked := marked[anchor]
+		margin := pages.SectionMargin{Text: entry.Text, Marked: isMarked, MarkedOn: at, Notes: record.notes[anchor]}
 		if line, ok := lines[entry.ID]; ok {
 			margin.Line = n.BodyLine + line
 		}

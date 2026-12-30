@@ -247,7 +247,8 @@ func TestAMarkOnADrillCardStandsAfterTheCard(t *testing.T) {
 	}
 }
 
-// The page keeps a bookmark only at a place the bookmark route takes.
+// The page keeps a bookmark, and offers a section's marks, only at a place the
+// routes take.
 func TestEveryPlaceOfferedForABookmarkIsOneTheRouteAccepts(t *testing.T) {
 	const kanji, letters = "漢", "a"
 	atLimit, over := strings.Repeat(kanji, 85)+letters, strings.Repeat(kanji, 86)
@@ -256,6 +257,9 @@ func TestEveryPlaceOfferedForABookmarkIsOneTheRouteAccepts(t *testing.T) {
 		"n.md":     "## Plain\n\nWords. ^safe\n\n## " + atLimit + "\n\n## " + over + "\n\nWords. " + block + "\n\nWords. ^a/b?c\n\nWords. ^q\"x\n",
 		"other.md": "words\n",
 	}), thoughtRules(t)), t.TempDir())
+	if drawn := page(t, h, "/notes/n.md"); !strings.Contains(drawn, `data-section-anchor="`+atLimit+`"`) || strings.Contains(drawn, `data-section-anchor="`+over+`"`) {
+		t.Error("want a section offered for marking exactly where a mark can name it")
+	}
 	offered := map[string]bool{}
 	for _, tag := range regexp.MustCompile(`<[^>]* id="([^"]*)"[^>]*>`).FindAllStringSubmatch(page(t, h, "/notes/n.md"), -1) {
 		offered[tag[1]] = strings.Contains(tag[0], " data-mark-anchor")
