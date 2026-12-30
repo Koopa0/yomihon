@@ -52,7 +52,7 @@ try {
 
   // Escape, or a press on nothing, gives the focus back to the name; a press on
   // a control leaves it there.
-  const focused = () => page.evaluate(() => (document.activeElement.matches('[data-running-head]') ? 'name' : document.activeElement.tagName));
+  const focusOn = (selector) => page.waitForFunction((want) => document.activeElement.matches(want), selector);
   const reopen = async () => {
     await head.focus();
     await page.keyboard.press('Enter');
@@ -63,17 +63,17 @@ try {
   assert.equal(await list.evaluate((it) => it.contains(document.activeElement)), true);
   await page.keyboard.press('Escape');
   await list.waitFor({ state: 'hidden' });
-  assert.equal(await focused(), 'name');
+  await focusOn('[data-running-head]');
   await reopen();
   const field = page.locator('.y-searchfield [data-live-search-input]');
   const gap = await page.locator('.y-searchfield').boundingBox();
   await page.mouse.click(gap.x - 6, gap.y + gap.height / 2);
   await list.waitFor({ state: 'hidden' });
-  assert.equal(await focused(), 'name');
+  await focusOn('[data-running-head]');
   await reopen();
   await field.click();
   await list.waitFor({ state: 'hidden' });
-  assert.equal(await focused(), 'INPUT');
+  await focusOn('.y-searchfield [data-live-search-input]');
   await field.press('Escape');
 
   // It never covers the header's own controls, at any width.

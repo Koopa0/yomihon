@@ -58,7 +58,8 @@ try {
   }
 
   // The words stay put when the author adds something above them; a section that
-  // is gone opens the note at its top; an address naming a section wins.
+  // is gone, or a place kept in another vault at this address, opens the note at
+  // its top; an address naming a section wins.
   {
     const { context, page } = await open();
     await openNote(page, BASE, NOTE);
@@ -81,8 +82,13 @@ try {
     assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.y-main')).visibility), 'visible');
 
     await page.unrouteAll();
+    const keep = (place) => page.evaluate(([key, only]) => localStorage.setItem(key, JSON.stringify([only])), [KEY, place]);
     await page.goto(`${BASE}/`);
-    await page.evaluate(([key, place]) => localStorage.setItem(key, JSON.stringify([place])), [KEY, kept]);
+    await keep({ ...kept, vault: 'another' });
+    await openNote(page, BASE, NOTE);
+    near(await scrollTop(page), 0, 'with a place kept in another vault the note opened');
+    await page.goto(`${BASE}/`);
+    await keep(kept);
     await openNote(page, BASE, NOTE, { hash: '#the-fifth-section' });
     const heading = await page.evaluate(() => document.getElementById('the-fifth-section').getBoundingClientRect().top);
     assert.ok(heading >= 0 && heading < 200, `the section the address names is at ${heading} in the window`);

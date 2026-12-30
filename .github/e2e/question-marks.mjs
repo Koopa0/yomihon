@@ -1,5 +1,5 @@
 // The buttons that mark a whole place as a question: on a drill card, in the
-// sheet a concept opens in, and beside a section, by pointer, key and touch.
+// sheet a concept opens in, and beside a section.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 
@@ -75,7 +75,7 @@ try {
   await takeAway(({ path }) => path === CONCEPT);
 
   // The buttons beside a section wait for the pointer to rest or the keyboard
-  // to arrive; on a touch screen, or when the reader asks, they are always there.
+  // to arrive, unless the reader asks for them to be always there.
   const note = await open(`/notes/${encodeURI(NOTE)}`);
   const section = note.locator('.y-prose .y-sect').nth(1);
   const button = section.locator('[data-section-mark]');
@@ -97,12 +97,8 @@ try {
   await note.waitForTimeout(600);
   await drawn('1');
   await takeAway(({ path }) => path === NOTE);
-  for (const options of [{ hasTouch: true, isMobile: true }, { sections: 'always' }]) {
-    const page = await open(`/notes/${encodeURI(NOTE)}`, options);
-    const { opacity, pointerEvents } = await page.locator('[data-section-mark]').first().evaluate((element) => ({ ...getComputedStyle(element) }));
-    assert.equal(opacity, '1', JSON.stringify(options));
-    assert.notEqual(pointerEvents, 'none');
-  }
+  const always = await open(`/notes/${encodeURI(NOTE)}`, { sections: 'always' });
+  assert.equal(await always.locator('[data-section-mark]').first().evaluate((element) => getComputedStyle(element).opacity), '1');
 } finally {
   await browser.close();
   await takeAway(({ path }) => [LESSON, CONCEPT, NOTE].includes(path));

@@ -9,7 +9,8 @@ import { baseUrl as BASE } from './support/base.mjs';
 
 const PAGES = [
   '/', '/notes/Notes/browser-boundary.md', '/notes/Notes/reading-fidelity.md', '/notes/Notes/prose-type.md', '/notes/Notes/Reading%20flow.md',
-  '/notes/Writing/lessons/japanese/L01.md', '/notes/Examples/code-copy.go', '/search?q=stoppedAt', '/courses', '/courses/Maps/branches.md',
+  '/notes/Writing/lessons/japanese/L01.md', '/notes/Examples/code-copy.go', '/search?q=stoppedAt', `/search?q=${'unbreakable'.repeat(12)}`,
+  '/courses', '/courses/Maps/branches.md', '/listen/Maps/listen.md',
   '/reports', '/marks', '/journal?month=2026-07', '/health', '/preferences',
   '/compare/Notes/cutover.md?with=Notes%2Fcutover-zh-tw.md',
 ];

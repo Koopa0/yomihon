@@ -18,7 +18,7 @@ const voice = (name, lang, localService = true, isDefault = false) => ({ name, l
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const visit = async (path, options = {}) => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-  await installSpeechVoices(page, { record: true, endOnCancel: true, ...options });
+  await installSpeechVoices(page, options);
   await page.goto(BASE + path);
   return page;
 };
@@ -52,8 +52,8 @@ try {
   await waitHanded(page, 4);
   await page.click('.y-ttsbar [data-speech-rate="1.5"]');
   await waitHanded(page, 5);
-  assert.equal(await page.evaluate(() => window.__speechFixture.utterances[4].rate), 1.5);
-  assert.equal((await handed(page))[4].text, PARAGRAPHS[0]);
+  const { rate, text } = (await handed(page))[4];
+  assert.deepEqual([rate, text], [1.5, PARAGRAPHS[0]]);
   await page.evaluate(() => window.__speechFixture.end());
   await waitHanded(page, 6);
   // Back at the first paragraph the button refuses, and the focus it held stays
@@ -69,6 +69,13 @@ try {
   assert.ok(await page.evaluate(() => window.__speechFixture.cancels) > cancels);
   assert.equal((await handed(page)).length, 7);
   await idle(page, '已停止');
+  // A page that is left does not go on speaking.
+  await page.click('[data-readaloud-play]');
+  await waitHanded(page, 8);
+  assert.equal(await page.evaluate(() => {
+    dispatchEvent(new Event('pagehide'));
+    return window.__speechFixture.pending;
+  }), null);
   await page.close();
 
   // Each passage goes out in the language the author named.
