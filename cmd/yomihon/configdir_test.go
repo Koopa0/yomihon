@@ -4,7 +4,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 
@@ -47,16 +46,15 @@ func TestAConfigurationDirectoryThatIsNotAbsoluteKeepsNothingInTheFolderBeingRea
 	if err != nil {
 		t.Fatalf("newReadingSite: %v", err)
 	}
-	form := url.Values{"path": {"Concepts/alpha.md"}, "offset": {"0"}, "identity": {strings.Repeat("a", 64)}}
-	req := siteRequest(t, http.MethodPost, mark.BookmarkPath, strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req := siteRequest(t, http.MethodPut, mark.BookmarkPath, strings.NewReader(bookmarkBody("Concepts/alpha.md")))
+	req.Header.Set("Content-Type", "application/json")
 	recorder := httptest.NewRecorder()
 	site.ServeHTTP(recorder, req)
 	if err := site.close(); err != nil {
 		t.Fatalf("readingSite.close() error = %v", err)
 	}
 	if recorder.Code != http.StatusNotFound && recorder.Code != http.StatusMethodNotAllowed {
-		t.Errorf("POST /bookmark with a relative configuration directory = %d, want the route not mounted", recorder.Code)
+		t.Errorf("PUT /bookmark with a relative configuration directory = %d, want the route not mounted", recorder.Code)
 	}
 
 	after := vaultState(t, root)

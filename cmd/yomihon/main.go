@@ -119,10 +119,7 @@ func dispatch(argv []string) (command string, args []string) {
 	if len(argv) == 0 {
 		return "serve", nil
 	}
-	switch argv[0] {
-	case retiredOpenCommand:
-		return openCommand, argv[1:]
-	case "--" + versionCommand:
+	if argv[0] == "--"+versionCommand {
 		return versionCommand, argv[1:]
 	}
 	if _, known := commandHelp[argv[0]]; known {

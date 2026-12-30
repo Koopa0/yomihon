@@ -1,6 +1,7 @@
 package mark_test
 
 import (
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -284,9 +285,9 @@ func TestAWriteTheVaultCannotTakeAfterTheLedgerLineIsKept(t *testing.T) {
 	}
 }
 
-// Where the reader folder cannot be used the reader still sees the marks they
-// have: the earlier file's, read and never written.
-func TestAReaderFolderThatCannotBeUsedStillShowsTheEarlierMarks(t *testing.T) {
+// Where the reader folder is not a folder, or leads out of the vault, the marks
+// there cannot be read, and that is said: none is not what is kept there.
+func TestAReaderFolderThatCannotBeUsedIsNotReadAsNoMarks(t *testing.T) {
 	t.Parallel()
 	for name, spoil := range map[string]func(*testing.T, string){
 		"a link": func(t *testing.T, root string) {
@@ -305,10 +306,9 @@ func TestAReaderFolderThatCannotBeUsedStillShowsTheEarlierMarks(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := newRig(t)
-			r.writeEarlier(`{"version":1,"vault":"/somewhere","marks":[{"id":"` + strings.Repeat("a", 32) + `","kind":"question","path":"` + aNote + `","anchor":"section-one","at":"2026-09-22T10:00:00Z"}]}`)
 			spoil(t, r.root)
-			if held, err := r.vaultMarks.Questions(); err != nil || len(held) != 1 || held[0].Path != aNote {
-				t.Errorf("Questions() = %v, %v, want the earlier question", held, err)
+			if held, err := r.vaultMarks.Questions(); !errors.Is(err, mark.ErrUnreadable) {
+				t.Errorf("Questions() = %v, %v, want ErrUnreadable", held, err)
 			}
 		})
 	}

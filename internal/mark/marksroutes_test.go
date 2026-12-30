@@ -106,17 +106,6 @@ func (r *rig) do(method, target, body string, lang ...string) *httptest.Response
 	return send(r.t, r.mux, method, target, jsonBody, body, lang...)
 }
 
-// writeEarlier leaves marks.json as the earlier version kept it.
-func (r *rig) writeEarlier(content string) {
-	r.t.Helper()
-	if err := os.MkdirAll(r.store.Dir(), 0o750); err != nil {
-		r.t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(r.store.Dir(), "marks.json"), []byte(content), 0o600); err != nil {
-		r.t.Fatal(err)
-	}
-}
-
 // answer is what the routes answer with for one mark.
 type answer struct {
 	machinemarks.Mark
@@ -322,7 +311,7 @@ func TestPostRefusesWhatItCannotKeepAndWritesNothing(t *testing.T) {
 		})
 	}
 
-	wantStatus(t, send(t, r.mux, http.MethodPost, "/mark", formBody, "kind=question&path="+aNote), http.StatusUnsupportedMediaType)
+	wantStatus(t, send(t, r.mux, http.MethodPost, "/mark", "application/x-www-form-urlencoded", "kind=question&path="+aNote), http.StatusUnsupportedMediaType)
 
 	zh := r.do(http.MethodPost, "/mark", `{"kind":"thought","path":"`+aNote+`","body":""}`, "zh-TW")
 	en := r.do(http.MethodPost, "/mark", `{"kind":"thought","path":"`+aNote+`","body":""}`, "en")
@@ -568,11 +557,7 @@ func TestEveryRefusalHasItsReason(t *testing.T) {
 func TestAMarkPastTheLimitIsRefusedWithItsReason(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
-	kept := make([]string, machinemarks.MaxLive)
-	for i := range kept {
-		kept[i] = `{"id":"` + markID(i+1) + `","kind":"thought","path":"` + aNote + `","body":"one of many","at":"2026-09-22T10:00:00Z"}`
-	}
-	r.writeEarlier(`{"version":1,"vault":"/somewhere","marks":[` + strings.Join(kept, ",") + `]}`)
+	leaveAsAnotherMachine(t, r.root, manyThoughts(aNote, machinemarks.MaxLive)...)
 	response := r.do(http.MethodPost, "/mark", `{"kind":"question","path":"`+aNote+`"}`)
 	wantStatus(t, response, http.StatusUnprocessableEntity)
 	if got := decoded[conflict](t, response); got.Reason != "limit" {
@@ -728,50 +713,4 @@ func TestAForeignEditThatGitBringsInSurvivesTwoSendsAndShowsTheNewest(t *testing
 func oneValued(t *testing.T, r *rig) answer {
 	t.Helper()
 	return r.thought("a thought with one value")
-}
-
-// A change addressed to a mark that only the earlier file holds takes the
-// earlier marks in first, so that it is not told the mark is not there. A page
-// that had read nothing of it is told what is read now, and writes on top of
-// that.
-func TestAChangeToAnEarlierMarkTakesTheEarlierMarksIn(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	id := strings.Repeat("5", 32)
-	earlier := `{"version":1,"vault":"/somewhere","marks":[{"id":"` + id + `","kind":"thought","path":"` + aNote + `","anchor":"section-one","body":"from before","at":"2026-09-22T10:00:00Z"}]}`
-	r.writeEarlier(earlier)
-	first := r.do(http.MethodPatch, "/mark/"+id, `{"seen":{},"body":"now"}`)
-	wantStatus(t, first, http.StatusConflict)
-	told := decoded[conflict](t, first)
-	if told.Reason != "stale" || len(told.Seen) == 0 {
-		t.Fatalf("the first change said %+v, want stale with what the earlier marks became", told)
-	}
-	wantStatus(t, r.do(http.MethodPatch, "/mark/"+id, `{"seen":`+seenJSON(t, told.Seen)+`,"body":"now"}`), http.StatusOK)
-	if got := decoded[answer](t, r.do(http.MethodGet, "/mark/"+id, "")); got.Body != "now" || got.At.Year() != 2026 || got.At.Month() != 9 {
-		t.Fatalf("the earlier mark reads %+v after a change, want its new words and the day it was made", got)
-	}
-	if _, err := os.Stat(filepath.Join(r.store.Dir(), "marks.json")); err != nil {
-		t.Fatalf("the earlier file is gone: %v", err)
-	}
-}
-
-// A page shows a mark that only the earlier file holds, and asks for it before
-// it changes it. The mark is answered with nothing read of it, which a change is
-// then told is stale and sent again on top of, and the asking writes nothing.
-func TestAMarkOnlyTheEarlierFileHoldsIsAnsweredBeforeItIsChanged(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	id := markID(7)
-	r.writeEarlier(`{"version":1,"vault":"/somewhere","marks":[{"id":"` + id + `","kind":"thought","path":"` + aNote + `","anchor":"section-one","body":"from before","at":"2026-09-22T10:00:00Z"}]}`)
-	response := r.do(http.MethodGet, "/mark/"+id, "")
-	wantStatus(t, response, http.StatusOK)
-	got := decoded[answer](t, response)
-	if got.Body != "from before" || got.Seen == nil || len(got.Seen) != 0 {
-		t.Fatalf("the earlier mark is answered as %+v, want its words and an empty seen", got)
-	}
-	if lines := r.lines(); len(lines) != 0 {
-		t.Errorf("asking for the earlier mark wrote %d lines", len(lines))
-	}
-	told := decoded[conflict](t, r.do(http.MethodDelete, "/mark/"+id, `{"seen":`+seenJSON(t, got.Seen)+`}`))
-	wantStatus(t, r.do(http.MethodDelete, "/mark/"+id, `{"seen":`+seenJSON(t, told.Seen)+`}`), http.StatusOK)
 }

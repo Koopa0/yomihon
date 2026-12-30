@@ -98,18 +98,6 @@ func TestTheDeskOffersTheKeptPlaceBack(t *testing.T) {
 	}
 }
 
-// A bookmark kept before bookmarks carried a time says nothing about its age:
-// the zero time is no moment, and a day in the year one would be a claim.
-func TestABookmarkWithNoTimeSaysNoAge(t *testing.T) {
-	t.Parallel()
-
-	kept := keptIn("Notes/alpha.md", "alpha", 0, identityOf(aNote))
-	kept.At = time.Time{}
-	if row := rowOf(deskWithMark(t, kept, true)); strings.Contains(row, "y-continue__age") {
-		t.Errorf("a bookmark with no time says an age; row:\n%s", row)
-	}
-}
-
 // TestAChangedNoteIsSaidAndStillOffered holds the ruled behaviour: an identity
 // that no longer matches still goes to the mark, because it is the reader's
 // own best pointer, and the row says why the place may have moved.

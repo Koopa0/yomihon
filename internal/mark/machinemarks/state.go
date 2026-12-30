@@ -2,7 +2,6 @@ package machinemarks
 
 import (
 	"slices"
-	"strings"
 
 	"github.com/koopa0/yomihon/internal/mark/ledger"
 )
@@ -16,15 +15,6 @@ const (
 	// kindRetire says the machine id ID is no longer this machine's: another
 	// machine was found writing under it. Its processes stay this machine's.
 	kindRetire = "retire"
-	// kindConverted holds the lines the marks of the earlier file were
-	// converted to, whole, as one commit: a conversion is one line of the
-	// ledger however many marks it has, one sync and not one for each.
-	kindConverted = "converted"
-	// kindSkipped says one mark of the earlier file does not fit a line and was
-	// not taken in: its content is the mark's id and why. It is recorded before
-	// the conversion, which is the commit, so one killed between the two says
-	// it again and the mark is counted once.
-	kindSkipped = "convert-skipped"
 	// kindReplaced holds the bytes of this machine's file that a write was about
 	// to replace and that were not what this machine last wrote.
 	kindReplaced = "marks-replaced"
@@ -45,18 +35,13 @@ type machine struct {
 	retired []string
 	// processes are the processes this machine was, by the id they wrote under.
 	processes map[string]map[string]bool
-	// converted says the earlier file's marks were taken in.
-	converted bool
-	// skipped are the ids of the marks of the earlier file that were not taken
-	// in because they do not fit a line.
-	skipped map[string]bool
 	// next is above every seq the ledger has said.
 	next uint64
 }
 
 // stateOf reads what the ledger's lines say of this machine.
 func stateOf(events []ledger.Event) machine {
-	st := machine{processes: map[string]map[string]bool{}, skipped: map[string]bool{}, next: 1}
+	st := machine{processes: map[string]map[string]bool{}, next: 1}
 	note := func(id, process string) {
 		if id == "" || process == "" {
 			return
@@ -76,13 +61,6 @@ func stateOf(events []ledger.Event) machine {
 			if !slices.Contains(st.retired, e.ID) {
 				st.retired = append(st.retired, e.ID)
 			}
-		case kindSkipped:
-			if id, _, found := strings.Cut(string(e.Content), " "); found {
-				st.skipped[id] = true
-			}
-		case kindConverted:
-			st.converted = true
-			note(e.Machine, e.Process)
 		case ledger.KindMark:
 			note(e.Machine, e.Process)
 		case ledger.KindProcess:

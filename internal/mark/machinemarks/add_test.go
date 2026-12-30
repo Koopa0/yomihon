@@ -61,44 +61,6 @@ func TestAddRefusesAnIDThatIsTaken(t *testing.T) {
 	}
 }
 
-// An adoption takes in only the marks no machine has: a taken-in mark that was
-// then deleted stays deleted, a mark in the same place as the reader's own is
-// not taken for a second, and taking the same in again writes nothing.
-func TestAdoptTakesInOnlyWhatIsNew(t *testing.T) {
-	t.Parallel()
-	a := newClone(t, "A")
-	old := []Mark{thought(1, "first"), thought(2, "second")}
-	a.legacy = func() ([]Mark, error) { return old, nil }
-	a.restart()
-	a.say(3, "the first write takes the old ones in")
-	a.delete(1)
-	here := highlight(5, "dead tuples")
-	a.put(here, nil)
-	same := here
-	same.ID = mid(6)
-	earlier := &Earlier{Marks: []Mark{thought(1, "first"), thought(4, "arrived with an adoption"), same}}
-	everywhere := func(string) bool { return true }
-	if err := a.m.Adopt(t.Context(), earlier, everywhere); err != nil {
-		t.Fatal(err)
-	}
-	if a.words(4) != "arrived with an adoption" {
-		t.Fatalf("the adopted mark reads %q", a.words(4))
-	}
-	if got := a.words(1); got != "deleted:first" {
-		t.Fatalf("the deleted mark reads %q after a take-in, want it still deleted", got)
-	}
-	if _, ok := a.view().Entry(mid(6), open); ok {
-		t.Fatal("a mark in the same place as one there was taken in beside it")
-	}
-	before := string(a.ledgerBytes())
-	if err := a.m.Adopt(t.Context(), earlier, everywhere); err != nil {
-		t.Fatal(err)
-	}
-	if string(a.ledgerBytes()) != before {
-		t.Fatal("a take-in with nothing new wrote to the ledger")
-	}
-}
-
 // A page that is told it is stale is told what it may write on top of, and that
 // is what it had read and this machine's own lines it had not: a line of another
 // computer that came in since is not covered by it, so that writing the answer

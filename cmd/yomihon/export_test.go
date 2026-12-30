@@ -588,43 +588,29 @@ func TestExportWithholdsEverySpellingOfWithheldGround(t *testing.T) {
 		putOpenThoughtFile(t, c.root, "Privé/Secret.md", "# Secret\n\nwords\n")
 		return c
 	}
-	routes := []struct {
-		name string
-		put  func(c computer, spelling string)
-	}{
-		{"machine files", func(c computer, spelling string) {
-			c.tryPut(&machinemarks.Mark{ID: markID(10), Kind: machinemarks.Thought, Path: spelling, Quote: "SECRET-QUOTE", Body: "SECRET-MACHINE", At: exportDay(1)})
-		}},
-		{"a hand-edited earlier file", func(c computer, spelling string) {
-			writeEarlierMarks(t, c.config, vaultNameOf(t, c.root),
-				machinemarks.Mark{ID: markID(30), Kind: machinemarks.Question, Path: spelling, Anchor: "x", Body: "SECRET-LEGACY", At: exportDay(1)})
-		}},
+	plant := func(c computer, spelling string) {
+		c.tryPut(&machinemarks.Mark{ID: markID(10), Kind: machinemarks.Thought, Path: spelling, Quote: "SECRET-QUOTE", Body: "SECRET-WORDS", At: exportDay(1)})
 	}
-	for _, route := range routes {
-		t.Run(route.name, func(t *testing.T) {
-			t.Parallel()
-			reached := 0
-			for _, spelling := range spellings {
-				// The control first: with nothing withheld, what the test plants is
-				// printed, so a silence below is the gate's. A spelling the store
-				// itself refuses never reaches the export, and is not counted.
-				open := build("")
-				route.put(open, spelling)
-				if got := open.export(); got.exit != 0 || !strings.Contains(got.stdout, "SECRET-") {
-					continue
-				}
-				reached++
-				c := build(contract)
-				route.put(c, spelling)
-				got := c.export()
-				if found := leaks(got, []string{"SECRET-", "Secret", "Priv", "PRIV", "priv"}); len(found) > 0 {
-					t.Errorf("the export prints %q of the path %q, a spelling of withheld ground:\n%s", found, spelling, got.stdout)
-				}
-			}
-			if reached < 2 {
-				t.Errorf("only %d of %d spellings reached the export: the test cannot tell a leak from silence", reached, len(spellings))
-			}
-		})
+	reached := 0
+	for _, spelling := range spellings {
+		// The control first: with nothing withheld, what the test plants is
+		// printed, so a silence below is the gate's. A spelling the store
+		// itself refuses never reaches the export, and is not counted.
+		open := build("")
+		plant(open, spelling)
+		if got := open.export(); got.exit != 0 || !strings.Contains(got.stdout, "SECRET-") {
+			continue
+		}
+		reached++
+		c := build(contract)
+		plant(c, spelling)
+		got := c.export()
+		if found := leaks(got, []string{"SECRET-", "Secret", "Priv", "PRIV", "priv"}); len(found) > 0 {
+			t.Errorf("the export prints %q of the path %q, a spelling of withheld ground:\n%s", found, spelling, got.stdout)
+		}
+	}
+	if reached < 2 {
+		t.Errorf("only %d of %d spellings reached the export: the test cannot tell a leak from silence", reached, len(spellings))
 	}
 }
 
@@ -731,49 +717,6 @@ func TestExportDoesNotRefuseForANoteItCannotRead(t *testing.T) {
 	got := c.export()
 	if got.exit != 0 || !strings.Contains(got.stdout, "LOCKED-QUOTE") || !strings.Contains(got.stdout, "LOCKED-WORDS") || !strings.Contains(got.stdout, "Inside/Locked.md") {
 		t.Errorf("export exit %d, stderr %q, want the mark of the note it cannot read:\n%s", got.exit, got.stderr, got.stdout)
-	}
-}
-
-// The marks of the earlier file are printed until the first write takes them in.
-func TestExportPrintsTheEarlierFilesMarksBeforeAnyWrite(t *testing.T) {
-	t.Parallel()
-	c := newComputer(t, leftOpenContract)
-	writeEarlierMarks(t, c.config, vaultNameOf(t, c.root),
-		machinemarks.Mark{ID: markID(1), Kind: machinemarks.Question, Path: exPipeline, Anchor: "other", Body: "EARLIER-WORDS", At: exportDay(1)},
-		machinemarks.Mark{ID: markID(2), Kind: machinemarks.Question, Path: "Private/Secret plan.md", Anchor: "hidden-heading", Body: "EARLIER-SECRET", At: exportDay(2)},
-	)
-	got := c.export()
-	if got.exit != 0 || !strings.Contains(got.stdout, "EARLIER-WORDS") {
-		t.Errorf("exit %d, stderr %q:\n%s\nwant the earlier file's question", got.exit, got.stderr, got.stdout)
-	}
-	if found := leaks(got, []string{"EARLIER-SECRET", "Private"}); len(found) > 0 {
-		t.Errorf("the export prints %q from the earlier file, which sits in withheld ground", found)
-	}
-}
-
-// A mark the vault holds, whose value the gate withholds, is not printed from
-// the earlier file either, as the value it was.
-func TestExportDoesNotPrintFromTheEarlierFileAMarkTheVaultWithholds(t *testing.T) {
-	t.Parallel()
-	a, b := newComputer(t, leftOpenContract), newComputer(t, leftOpenContract)
-	b.say(machinemarks.Mark{ID: markID(1), Kind: machinemarks.Thought, Path: "Private/Secret plan.md", Body: "SECRET-HELD", At: exportDay(1)})
-	a.pull(b)
-	writeEarlierMarks(t, a.config, vaultNameOf(t, a.root),
-		machinemarks.Mark{ID: markID(1), Kind: machinemarks.Question, Path: exPipeline, Anchor: "other", Body: "EARLIER-PUBLIC", At: exportDay(1)},
-	)
-	got := a.export()
-	if found := leaks(got, []string{"SECRET-HELD", "EARLIER-PUBLIC", "Private"}); len(found) > 0 {
-		t.Errorf("the export prints %q of a mark whose value the vault holds back:\n%s", found, got.stdout)
-	}
-	// The control: with nothing withheld the vault's value is the one printed.
-	open, other := newComputer(t, ""), newComputer(t, "")
-	other.say(machinemarks.Mark{ID: markID(1), Kind: machinemarks.Thought, Path: "Private/Secret plan.md", Body: "SECRET-HELD", At: exportDay(1)})
-	open.pull(other)
-	writeEarlierMarks(t, open.config, vaultNameOf(t, open.root),
-		machinemarks.Mark{ID: markID(1), Kind: machinemarks.Question, Path: exPipeline, Anchor: "other", Body: "EARLIER-PUBLIC", At: exportDay(1)},
-	)
-	if out := open.export().stdout; !strings.Contains(out, "SECRET-HELD") || strings.Contains(out, "EARLIER-PUBLIC") {
-		t.Errorf("with nothing withheld the vault's value is the mark, and the earlier file's is not printed:\n%s", out)
 	}
 }
 

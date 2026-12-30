@@ -203,21 +203,18 @@ func TestNoRouteWritesIntoTheVaultOutsideTheMarksFolder(t *testing.T) {
 			t.Errorf("GET %s = %d; a route that failed may have stopped before the read this test is about", target, code)
 		}
 	}
-	identity := strings.Repeat("a", 64)
-	for _, write := range []struct {
-		target string
-		form   url.Values
-	}{
-		{mark.BookmarkPath, url.Values{"path": {exLesson}, "offset": {"0"}, "identity": {identity}}},
-		{"/preferences", url.Values{"theme": {"dark"}}},
+	const jsonType = "application/json"
+	for _, write := range []struct{ method, target, contentType, body string }{
+		{http.MethodPut, mark.BookmarkPath, jsonType, bookmarkBody(exLesson)},
+		{http.MethodPut, address(mark.FinishedPath+"/", exLesson), "", ""},
+		{http.MethodPost, "/preferences", formType, url.Values{"theme": {"dark"}}.Encode()},
 	} {
-		if code, _ := serve(http.MethodPost, write.target, formType, write.form.Encode()); code >= http.StatusBadRequest && code != http.StatusSeeOther {
-			t.Errorf("POST %s = %d, want it accepted so the write it makes is one this test observes", write.target, code)
+		if code, _ := serve(write.method, write.target, write.contentType, write.body); code >= http.StatusBadRequest {
+			t.Errorf("%s %s = %d, want it accepted so the write it makes is one this test observes", write.method, write.target, code)
 		}
 	}
 
 	// The marks routes: keep each kind, change one, delete one, put it back.
-	const jsonType = "application/json"
 	code, body := serve(http.MethodPost, "/mark", jsonType, `{"kind":"thought","path":"`+exLesson+`","body":"a thought of mine"}`)
 	if code != http.StatusCreated {
 		t.Fatalf("POST /mark of a thought = %d %s, want 201", code, body)
@@ -299,9 +296,6 @@ func TestNoRouteWritesIntoTheVaultOutsideTheMarksFolder(t *testing.T) {
 		if !strings.Contains(strings.Join(kept2, " "), want) {
 			t.Errorf("the configuration directory holds %v and no %s, so the writes above never happened and this test proves nothing", kept2, want)
 		}
-	}
-	if strings.Contains(strings.Join(kept2, " "), "marks.json") {
-		t.Errorf("the configuration directory holds a marks.json: marks are kept in the vault now")
 	}
 }
 

@@ -58,14 +58,13 @@ func clockOf(t *testing.T) *clock {
 // clone is one machine's working tree of a vault and its own configuration
 // directory: what a computer has when the vault is shared through git.
 type clone struct {
-	t      *testing.T
-	name   string
-	root   string
-	conf   string
-	dir    confdir.Dir
-	clock  *clock
-	m      *Marks
-	legacy func() ([]Mark, error)
+	t     *testing.T
+	name  string
+	root  string
+	conf  string
+	dir   confdir.Dir
+	clock *clock
+	m     *Marks
 }
 
 func newClone(t *testing.T, name string) *clone {
@@ -94,7 +93,7 @@ func (c *clone) restart() {
 		c.t.Fatal(err)
 	}
 	c.t.Cleanup(func() { _ = r.Close() }) //nolint:errcheck // the test is over
-	m, err := Open(r, c.dir, slog.New(slog.DiscardHandler), c.legacy)
+	m, err := Open(r, c.dir, slog.New(slog.DiscardHandler))
 	if err != nil {
 		c.t.Fatal(err)
 	}

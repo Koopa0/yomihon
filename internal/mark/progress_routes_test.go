@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -16,11 +15,6 @@ import (
 	"github.com/koopa0/yomihon/internal/mark"
 )
 
-const (
-	goCourse   = "Courses/go.md"
-	rustCourse = "Courses/rust.md"
-)
-
 func asJSON(t *testing.T, v any) string {
 	t.Helper()
 	data, err := json.Marshal(v)
@@ -30,47 +24,19 @@ func asJSON(t *testing.T, v any) string {
 	return string(data)
 }
 
-// aSchool is notes with courses: each course path and the notes it walks, those
-// of its side branches included.
-type aSchool struct {
-	notes
-
-	courses map[string][]string
+// someNotes are the notes a reader's progress is about here.
+func someNotes() notes {
+	return notes{"Notes/a.md": "a", "Notes/b.md": "b", "Notes/c.md": "c"}
 }
 
-func (s aSchool) Units(course string) (units []string, ok bool) {
-	units, ok = s.courses[course]
-	return units, ok
-}
-
-// theSchool is one vault with two courses, a note in neither, and a note one
-// course has on a side branch.
-func theSchool() aSchool {
-	return aSchool{
-		notes: notes{
-			"Notes/a.md": "a", "Notes/b.md": "b", "Notes/c.md": "c", "Notes/side.md": "s",
-			"Notes/loose.md": "l", "Notes/other.md": "o",
-		},
-		courses: map[string][]string{
-			goCourse:   {"Notes/a.md", "Notes/b.md", "Notes/c.md", "Notes/side.md"},
-			rustCourse: {"Notes/other.md"},
-		},
-	}
-}
-
-func aBookmarkBody(course, path string) map[string]any {
-	return map[string]any{
-		"course": course, "path": path, "anchor": "the-topic-particle", "offset": 420, "identity": anIdentity,
-	}
+func aBookmarkBody(path, anchor string) map[string]any {
+	return map[string]any{"path": path, "anchor": anchor, "offset": 420, "identity": anIdentity}
 }
 
 func putBookmark(t *testing.T, handler http.Handler, body map[string]any) *httptest.ResponseRecorder {
 	t.Helper()
 	return send(t, handler, http.MethodPut, mark.BookmarkPath, jsonBody, asJSON(t, body))
 }
-
-// goBookmark is where the bookmark of the Go course is asked of and cleared.
-var goBookmark = mark.BookmarkPath + "?course=" + url.QueryEscape(goCourse)
 
 // moved is what setting a bookmark answers.
 type moved struct {
@@ -90,42 +56,39 @@ func decodeMoved(t *testing.T, response *httptest.ResponseRecorder) moved {
 	return got
 }
 
-// asRequest is a bookmark of the Go course as a page sends it to put it back.
+// asRequest is a bookmark as a page sends it to put it back.
 func asRequest(b *mark.Bookmark) map[string]any {
 	return map[string]any{
-		"course": goCourse, "path": b.RelPath, "anchor": b.Anchor, "offset": b.Offset, "identity": b.Identity, "at": b.At,
+		"path": b.RelPath, "anchor": b.Anchor, "offset": b.Offset, "identity": b.Identity, "at": b.At,
 	}
 }
 
-func TestBookmarkRouteSetsMovesAndPutsBackTheBookmarkOfACourse(t *testing.T) {
+func TestBookmarkRouteSetsMovesAndPutsBackTheBookmark(t *testing.T) {
 	t.Parallel()
 
-	srv := newServer(t, theSchool())
+	srv := newServer(t, someNotes())
 	store, routes := srv.store, srv.handler
 
-	first := putBookmark(t, routes, aBookmarkBody(goCourse, "Notes/a.md"))
+	first := putBookmark(t, routes, aBookmarkBody("Notes/a.md", "section-one"))
 	if got, want := first.Header().Get("Cache-Control"), "no-store"; got != want {
 		t.Errorf("Cache-Control = %q, want %q", got, want)
 	}
 	if !strings.Contains(first.Body.String(), `"previous":null`) {
-		t.Errorf("setting the first bookmark of a course answered %q, want previous null", first.Body.String())
+		t.Errorf("setting the first bookmark answered %q, want previous null", first.Body.String())
 	}
 	set := decodeMoved(t, first)
-	if want := (mark.Bookmark{RelPath: "Notes/a.md", Anchor: "the-topic-particle", Offset: 420, Identity: anIdentity}); set.Bookmark.RelPath != want.RelPath ||
+	if want := (mark.Bookmark{RelPath: "Notes/a.md", Anchor: "section-one", Offset: 420, Identity: anIdentity}); set.Bookmark.RelPath != want.RelPath ||
 		set.Bookmark.Anchor != want.Anchor || set.Bookmark.Offset != want.Offset || set.Bookmark.Identity != want.Identity {
 		t.Errorf("the bookmark answered = %+v, want the one sent", set.Bookmark)
 	}
 	if set.Previous != nil || time.Since(set.Bookmark.At) > time.Minute || time.Until(set.Bookmark.At) > time.Minute {
 		t.Errorf("previous = %v, at = %v; want none, and the server's clock", set.Previous, set.Bookmark.At)
 	}
-	if kept, found, err := store.Bookmark(goCourse); err != nil || !found || kept != set.Bookmark {
-		t.Errorf("the course's bookmark = %+v, %v, %v; want the answered one", kept, found, err)
-	}
-	if _, found, err := store.Bookmark(mark.NoCourse); err != nil || found {
-		t.Errorf("a course's bookmark became the one for no course: %v, %v", found, err)
+	if kept, found, err := store.Bookmark(); err != nil || !found || kept != set.Bookmark {
+		t.Errorf("the bookmark kept = %+v, %v, %v; want the answered one", kept, found, err)
 	}
 
-	second := decodeMoved(t, putBookmark(t, routes, aBookmarkBody(goCourse, "Notes/b.md")))
+	second := decodeMoved(t, putBookmark(t, routes, aBookmarkBody("Notes/b.md", "section-one")))
 	if second.Previous == nil || *second.Previous != set.Bookmark {
 		t.Fatalf("the move answered previous = %+v, want the first bookmark", second.Previous)
 	}
@@ -135,61 +98,36 @@ func TestBookmarkRouteSetsMovesAndPutsBackTheBookmarkOfACourse(t *testing.T) {
 	}
 }
 
-func TestBookmarkRouteKeepsOneForEachCourseAndOneForNone(t *testing.T) {
+func TestBookmarkRouteSaysWhereItIsKeptAndAnswersWhatItCleared(t *testing.T) {
 	t.Parallel()
 
-	srv := newServer(t, theSchool())
+	srv := newServer(t, someNotes())
 	store, routes := srv.store, srv.handler
-	for _, set := range []struct{ course, path string }{
-		{goCourse, "Notes/a.md"},
-		{rustCourse, "Notes/other.md"},
-		{mark.NoCourse, "Notes/loose.md"},
-		{goCourse, "Notes/side.md"}, // a side branch is a unit the course walks
-	} {
-		if got := putBookmark(t, routes, aBookmarkBody(set.course, set.path)); got.Code != http.StatusOK {
-			t.Fatalf("a bookmark of %q in %q = %d %q", set.path, set.course, got.Code, got.Body.String())
-		}
-	}
-	for course, want := range map[string]string{goCourse: "Notes/side.md", rustCourse: "Notes/other.md", mark.NoCourse: "Notes/loose.md"} {
-		if kept, found, err := store.Bookmark(course); err != nil || !found || kept.RelPath != want {
-			t.Errorf("the bookmark of %q = %q, %v, %v; want %q", course, kept.RelPath, found, err, want)
-		}
-	}
-}
-
-func TestBookmarkRouteSaysWhereACourseIsKeptAndClearsItAnswersWhatItCleared(t *testing.T) {
-	t.Parallel()
-
-	srv := newServer(t, theSchool())
-	store, routes := srv.store, srv.handler
-	if got := send(t, routes, http.MethodGet, goBookmark, jsonBody, ""); got.Code != http.StatusNoContent {
+	if got := send(t, routes, http.MethodGet, mark.BookmarkPath, jsonBody, ""); got.Code != http.StatusNoContent {
 		t.Fatalf("GET before any bookmark = %d, want 204", got.Code)
 	}
-	if got := send(t, routes, http.MethodDelete, goBookmark, jsonBody, ""); got.Code != http.StatusNotFound {
+	if got := send(t, routes, http.MethodDelete, mark.BookmarkPath, jsonBody, ""); got.Code != http.StatusNotFound {
 		t.Fatalf("DELETE where none is kept = %d, want 404", got.Code)
 	}
 	if contents(t, progressPath(store)) != "" {
 		t.Error("asking after a bookmark that is not there made a file")
 	}
 
-	set := decodeMoved(t, putBookmark(t, routes, aBookmarkBody(goCourse, "Notes/a.md"))).Bookmark
-	if got := send(t, routes, http.MethodGet, mark.BookmarkPath, jsonBody, ""); got.Code != http.StatusNoContent {
-		t.Errorf("GET for no course while only a course has one = %d, want 204", got.Code)
-	}
-	said := send(t, routes, http.MethodGet, goBookmark, jsonBody, "")
-	if got, want := saidPlace(t, said.Body.Bytes()), (aSaidPlace{Path: "Notes/a.md", Anchor: "the-topic-particle", Offset: 420}); !cmp.Equal(got, want, ignoreTime) {
+	set := decodeMoved(t, putBookmark(t, routes, aBookmarkBody("Notes/a.md", "section-one"))).Bookmark
+	said := send(t, routes, http.MethodGet, mark.BookmarkPath, jsonBody, "")
+	if got, want := saidPlace(t, said.Body.Bytes()), (aSaidPlace{Path: "Notes/a.md", Anchor: "section-one", Offset: 420}); !cmp.Equal(got, want, ignoreTime) {
 		t.Errorf("GET = %+v, want %+v", got, want)
 	}
 
-	cleared := send(t, routes, http.MethodDelete, goBookmark, jsonBody, "")
+	cleared := send(t, routes, http.MethodDelete, mark.BookmarkPath, jsonBody, "")
 	var removed mark.Bookmark
 	if cleared.Code != http.StatusOK || json.Unmarshal(cleared.Body.Bytes(), &removed) != nil || removed != set {
 		t.Fatalf("DELETE = %d %q, want 200 and the bookmark that was kept", cleared.Code, cleared.Body.String())
 	}
-	if got := send(t, routes, http.MethodDelete, goBookmark, jsonBody, ""); got.Code != http.StatusNotFound {
+	if got := send(t, routes, http.MethodDelete, mark.BookmarkPath, jsonBody, ""); got.Code != http.StatusNotFound {
 		t.Errorf("clearing twice = %d, want 404", got.Code)
 	}
-	if got := send(t, routes, http.MethodGet, goBookmark, jsonBody, ""); got.Code != http.StatusNoContent {
+	if got := send(t, routes, http.MethodGet, mark.BookmarkPath, jsonBody, ""); got.Code != http.StatusNoContent {
 		t.Errorf("GET after clearing = %d, want 204", got.Code)
 	}
 }
@@ -200,7 +138,7 @@ func TestBookmarkRoutesRefuseWhatTheyWillNotKeepAndWriteNothing(t *testing.T) {
 	t.Parallel()
 
 	body := func(change map[string]any) string {
-		fields := aBookmarkBody(goCourse, "Notes/a.md")
+		fields := aBookmarkBody("Notes/a.md", "section-one")
 		for key, value := range change {
 			if value == nil {
 				delete(fields, key)
@@ -214,27 +152,25 @@ func TestBookmarkRoutesRefuseWhatTheyWillNotKeepAndWriteNothing(t *testing.T) {
 		contentType, body string
 		want              int
 	}{
-		"a course that does not walk the note":   {"application/json", body(map[string]any{"path": "Notes/other.md"}), http.StatusUnprocessableEntity},
-		"a note no course walks, in a course":    {"application/json", body(map[string]any{"path": "Notes/loose.md"}), http.StatusUnprocessableEntity},
-		"a course nothing answers to":            {"application/json", body(map[string]any{"course": "Courses/nope.md"}), http.StatusUnprocessableEntity},
-		"a course that climbs out of the vault":  {"application/json", body(map[string]any{"course": "../escape.md"}), http.StatusUnprocessableEntity},
 		"a note the vault does not hold":         {"application/json", body(map[string]any{"path": "Notes/gone.md"}), http.StatusUnprocessableEntity},
 		"a time a day ahead":                     {"application/json", body(map[string]any{"at": time.Now().Add(24 * time.Hour)}), http.StatusUnprocessableEntity},
 		"a time that is no time":                 {"application/json", body(map[string]any{"at": time.Time{}}), http.StatusUnprocessableEntity},
 		"a time that is not a time":              {"application/json", body(map[string]any{"at": "yesterday"}), http.StatusBadRequest},
 		"a field nobody knows":                   {"application/json", body(map[string]any{"colour": "blue"}), http.StatusBadRequest},
 		"two values":                             {"application/json", body(nil) + body(nil), http.StatusBadRequest},
-		"a body that is not JSON":                {"application/json", "course=" + goCourse, http.StatusBadRequest},
+		"a body that is not JSON":                {"application/json", "path=Notes/a.md", http.StatusBadRequest},
 		"a form":                                 {"application/x-www-form-urlencoded", "path=Notes/a.md&offset=1", http.StatusUnsupportedMediaType},
 		"text":                                   {"text/plain", body(nil), http.StatusUnsupportedMediaType},
 		"no content type":                        {"", body(nil), http.StatusUnsupportedMediaType},
+		"a path that climbs out of the vault":    {"application/json", body(map[string]any{"path": "../escape.md"}), http.StatusUnprocessableEntity},
+		"an identity that is not one":            {"application/json", body(map[string]any{"identity": "soon"}), http.StatusUnprocessableEntity},
 		"a body past what a bookmark ever needs": {"application/json", body(map[string]any{"anchor": strings.Repeat("a", 5000)}), http.StatusRequestEntityTooLarge},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			srv := newServer(t, theSchool())
+			srv := newServer(t, someNotes())
 			store, routes := srv.store, srv.handler
-			decodeMoved(t, putBookmark(t, routes, aBookmarkBody(rustCourse, "Notes/other.md")))
+			decodeMoved(t, putBookmark(t, routes, aBookmarkBody("Notes/b.md", "section-one")))
 			before := contents(t, progressPath(store))
 
 			got := send(t, routes, http.MethodPut, mark.BookmarkPath, tt.contentType, tt.body)
@@ -248,28 +184,6 @@ func TestBookmarkRoutesRefuseWhatTheyWillNotKeepAndWriteNothing(t *testing.T) {
 	}
 }
 
-func TestBookmarkRoutesRefuseACourseThatIsMalformedOrNamedTwiceWithoutReadingAnything(t *testing.T) {
-	t.Parallel()
-
-	srv := newServer(t, theSchool())
-	store, routes := srv.store, srv.handler
-	decodeMoved(t, putBookmark(t, routes, aBookmarkBody(goCourse, "Notes/a.md")))
-	before := contents(t, progressPath(store))
-	for _, tt := range []struct{ method, target string }{
-		{http.MethodGet, mark.BookmarkPath + "?course=../escape.md"},
-		{http.MethodGet, mark.BookmarkPath + "?course=" + goCourse + "&course=" + rustCourse},
-		{http.MethodDelete, mark.BookmarkPath + "?course=../escape.md"},
-		{http.MethodDelete, mark.BookmarkPath + "?course=" + goCourse + "&course=" + rustCourse},
-	} {
-		if got := send(t, routes, tt.method, tt.target, jsonBody, ""); got.Code != http.StatusUnprocessableEntity {
-			t.Errorf("%s %s = %d, want 422", tt.method, tt.target, got.Code)
-		}
-	}
-	if after := contents(t, progressPath(store)); after != before {
-		t.Errorf("a refusal changed the file:\nbefore %s\nafter  %s", before, after)
-	}
-}
-
 // finishing says a note is finished, or is not, as a page does.
 func finishing(t *testing.T, handler http.Handler, method, note string) *httptest.ResponseRecorder {
 	t.Helper()
@@ -279,7 +193,7 @@ func finishing(t *testing.T, handler http.Handler, method, note string) *httptes
 func TestFinishedRoutesSayANoteIsFinishedAndKeepTheFirstTime(t *testing.T) {
 	t.Parallel()
 
-	srv := newServer(t, theSchool())
+	srv := newServer(t, someNotes())
 	store, routes := srv.store, srv.handler
 	if response := finishing(t, routes, http.MethodPut, "Notes/a.md"); response.Code != http.StatusNoContent {
 		t.Fatalf("PUT = %d %q, want 204", response.Code, response.Body.String())
@@ -309,7 +223,7 @@ func TestFinishedRoutesSayANoteIsFinishedAndKeepTheFirstTime(t *testing.T) {
 func TestTheFinishedRouteAnswersEveryFinishedNote(t *testing.T) {
 	t.Parallel()
 
-	routes := newServer(t, theSchool()).handler
+	routes := newServer(t, someNotes()).handler
 	for _, step := range []struct {
 		method, note, want string
 	}{
@@ -336,13 +250,13 @@ func TestTheFinishedRouteAnswersEveryFinishedNote(t *testing.T) {
 func TestAFinishedNoteWhoseFileIsGoneCanStillBeReopened(t *testing.T) {
 	t.Parallel()
 
-	school := theSchool()
-	srv := newServer(t, school)
+	held := someNotes()
+	srv := newServer(t, held)
 	store, routes := srv.store, srv.handler
 	if response := finishing(t, routes, http.MethodPut, "Notes/a.md"); response.Code != http.StatusNoContent {
 		t.Fatalf("PUT = %d %q, want 204", response.Code, response.Body.String())
 	}
-	delete(school.notes, "Notes/a.md")
+	delete(held, "Notes/a.md")
 	if response := finishing(t, routes, http.MethodDelete, "Notes/a.md"); response.Code != http.StatusNoContent {
 		t.Fatalf("DELETE = %d %q, want 204", response.Code, response.Body.String())
 	}
@@ -367,7 +281,7 @@ func TestFinishedRoutesRefuseWhatTheyWillNotSayAndWriteNothing(t *testing.T) {
 		for method, want := range map[string]int{http.MethodPut: tt.put, http.MethodDelete: tt.del} {
 			t.Run(name+" "+method, func(t *testing.T) {
 				t.Parallel()
-				srv := newServer(t, theSchool())
+				srv := newServer(t, someNotes())
 				store, routes := srv.store, srv.handler
 				before := contents(t, progressPath(store))
 				if response := finishing(t, routes, method, tt.note); response.Code != want {
@@ -386,17 +300,17 @@ func TestFinishedRoutesRefuseWhatTheyWillNotSayAndWriteNothing(t *testing.T) {
 func TestProgressRoutesLeaveADamagedFileAsItIsAndSayItWasNotSaved(t *testing.T) {
 	t.Parallel()
 
-	srv := newServer(t, theSchool())
+	srv := newServer(t, someNotes())
 	store, routes := srv.store, srv.handler
-	const damaged = `{"version":1,"bookmarks":[`
+	const damaged = `{"version":1,"finished":[`
 	writeFile(t, progressPath(store), damaged)
 
 	for _, tt := range []struct {
 		name   string
 		answer *httptest.ResponseRecorder
 	}{
-		{"setting a bookmark", putBookmark(t, routes, aBookmarkBody(goCourse, "Notes/a.md"))},
-		{"clearing a bookmark", send(t, routes, http.MethodDelete, goBookmark, jsonBody, "")},
+		{"setting a bookmark", putBookmark(t, routes, aBookmarkBody("Notes/a.md", "section-one"))},
+		{"clearing a bookmark", send(t, routes, http.MethodDelete, mark.BookmarkPath, jsonBody, "")},
 		{"finishing a note", finishing(t, routes, http.MethodPut, "Notes/a.md")},
 		{"reopening a note", finishing(t, routes, http.MethodDelete, "Notes/a.md")},
 	} {
@@ -404,7 +318,7 @@ func TestProgressRoutesLeaveADamagedFileAsItIsAndSayItWasNotSaved(t *testing.T) 
 			t.Errorf("%s over a damaged file = %d %q, want 500", tt.name, tt.answer.Code, tt.answer.Body.String())
 		}
 	}
-	if got := send(t, routes, http.MethodGet, goBookmark, jsonBody, ""); got.Code != http.StatusNoContent {
+	if got := send(t, routes, http.MethodGet, mark.BookmarkPath, jsonBody, ""); got.Code != http.StatusNoContent {
 		t.Errorf("GET over a damaged file = %d, want 204 (there is nowhere to continue from)", got.Code)
 	}
 	if got := send(t, routes, http.MethodGet, mark.FinishedPath, "", ""); got.Code != http.StatusNoContent {
@@ -420,14 +334,14 @@ func TestProgressRoutesLeaveADamagedFileAsItIsAndSayItWasNotSaved(t *testing.T) 
 func TestProgressRoutesWriteNothingIntoTheFolderBeingRead(t *testing.T) {
 	t.Parallel()
 
-	srv := newServer(t, theSchool())
+	srv := newServer(t, someNotes())
 	vaultRoot, configDir, store, mux := srv.root, srv.config, srv.store, srv.handler
 	writeFile(t, filepath.Join(vaultRoot, "Notes", "a.md"), "a")
 	before := tree(t, vaultRoot)
 
-	first := decodeMoved(t, putBookmark(t, mux, aBookmarkBody(goCourse, "Notes/a.md"))).Bookmark
-	putBookmark(t, mux, aBookmarkBody(goCourse, "Notes/b.md"))
-	send(t, mux, http.MethodDelete, goBookmark, jsonBody, "")
+	first := decodeMoved(t, putBookmark(t, mux, aBookmarkBody("Notes/a.md", "section-one"))).Bookmark
+	putBookmark(t, mux, aBookmarkBody("Notes/b.md", "section-one"))
+	send(t, mux, http.MethodDelete, mark.BookmarkPath, jsonBody, "")
 	putBookmark(t, mux, asRequest(&first))
 	finishing(t, mux, http.MethodPut, "Notes/a.md")
 	finishing(t, mux, http.MethodDelete, "Notes/a.md")
@@ -441,7 +355,7 @@ func TestProgressRoutesWriteNothingIntoTheFolderBeingRead(t *testing.T) {
 	}
 }
 
-// undoing is a bookmark of the Go course as a page sends it to put it back,
+// undoing is a bookmark as a page sends it to put it back,
 // saying which bookmark it expects to replace: the one set at a time, or none
 // for nil.
 func undoing(b *mark.Bookmark, replaces any) map[string]any {
@@ -458,15 +372,15 @@ func TestAnUndoThatFindsAnotherBookmarkKeptIsRefusedAndLosesNoOtherPagesMove(t *
 
 	t.Run("a move undone after another page moved it again", func(t *testing.T) {
 		t.Parallel()
-		srv := newServer(t, theSchool())
+		srv := newServer(t, someNotes())
 		store, routes := srv.store, srv.handler
-		first := decodeMoved(t, putBookmark(t, routes, aBookmarkBody(goCourse, "Notes/a.md"))).Bookmark
+		first := decodeMoved(t, putBookmark(t, routes, aBookmarkBody("Notes/a.md", "section-one"))).Bookmark
 		// Page A moves a to b; page B, which saw b, moves b to c. A reader's two
 		// acts are more than a millisecond apart, which is how an undo tells them
 		// apart, so the test waits as a reader would.
-		movedByA := decodeMoved(t, putBookmark(t, routes, aBookmarkBody(goCourse, "Notes/b.md")))
+		movedByA := decodeMoved(t, putBookmark(t, routes, aBookmarkBody("Notes/b.md", "section-one")))
 		time.Sleep(2 * time.Millisecond)
-		decodeMoved(t, putBookmark(t, routes, aBookmarkBody(goCourse, "Notes/c.md")))
+		decodeMoved(t, putBookmark(t, routes, aBookmarkBody("Notes/c.md", "section-one")))
 		afterB := contents(t, progressPath(store))
 
 		// Page A undoes: it expects to replace its own b.
@@ -484,17 +398,17 @@ func TestAnUndoThatFindsAnotherBookmarkKeptIsRefusedAndLosesNoOtherPagesMove(t *
 
 	t.Run("a clear undone after another page set one", func(t *testing.T) {
 		t.Parallel()
-		srv := newServer(t, theSchool())
+		srv := newServer(t, someNotes())
 		store, routes := srv.store, srv.handler
-		decodeMoved(t, putBookmark(t, routes, aBookmarkBody(goCourse, "Notes/a.md")))
+		decodeMoved(t, putBookmark(t, routes, aBookmarkBody("Notes/a.md", "section-one")))
 		var cleared mark.Bookmark
-		if got := send(t, routes, http.MethodDelete, goBookmark, jsonBody, ""); got.Code != http.StatusOK || json.Unmarshal(got.Body.Bytes(), &cleared) != nil {
+		if got := send(t, routes, http.MethodDelete, mark.BookmarkPath, jsonBody, ""); got.Code != http.StatusOK || json.Unmarshal(got.Body.Bytes(), &cleared) != nil {
 			t.Fatalf("DELETE = %d %q", got.Code, got.Body.String())
 		}
-		decodeMoved(t, putBookmark(t, routes, aBookmarkBody(goCourse, "Notes/c.md")))
+		decodeMoved(t, putBookmark(t, routes, aBookmarkBody("Notes/c.md", "section-one")))
 		afterB := contents(t, progressPath(store))
 
-		// Page A undoes its clear: it expects the course to have none.
+		// Page A undoes its clear: it expects there to be none.
 		undone := putBookmark(t, routes, undoing(&cleared, nil))
 		if undone.Code != http.StatusConflict {
 			t.Fatalf("an undo of a clear over another page's bookmark = %d %q, want 409", undone.Code, undone.Body.String())
@@ -506,19 +420,19 @@ func TestAnUndoThatFindsAnotherBookmarkKeptIsRefusedAndLosesNoOtherPagesMove(t *
 
 	t.Run("an undo that finds what it expected is taken", func(t *testing.T) {
 		t.Parallel()
-		srv := newServer(t, theSchool())
+		srv := newServer(t, someNotes())
 		store, routes := srv.store, srv.handler
-		set := decodeMoved(t, putBookmark(t, routes, aBookmarkBody(goCourse, "Notes/a.md"))).Bookmark
+		set := decodeMoved(t, putBookmark(t, routes, aBookmarkBody("Notes/a.md", "section-one"))).Bookmark
 		afterSet := contents(t, progressPath(store))
 		time.Sleep(2 * time.Millisecond)
-		moved := decodeMoved(t, putBookmark(t, routes, aBookmarkBody(goCourse, "Notes/b.md")))
+		moved := decodeMoved(t, putBookmark(t, routes, aBookmarkBody("Notes/b.md", "section-one")))
 		back := putBookmark(t, routes, undoing(moved.Previous, moved.Bookmark.At))
 		if back.Code != http.StatusOK || contents(t, progressPath(store)) != afterSet {
 			t.Errorf("an undo of the last move = %d %q, want it taken and the file as it was", back.Code, back.Body.String())
 		}
 
 		var cleared mark.Bookmark
-		if got := send(t, routes, http.MethodDelete, goBookmark, jsonBody, ""); json.Unmarshal(got.Body.Bytes(), &cleared) != nil || cleared != set {
+		if got := send(t, routes, http.MethodDelete, mark.BookmarkPath, jsonBody, ""); json.Unmarshal(got.Body.Bytes(), &cleared) != nil || cleared != set {
 			t.Fatalf("DELETE = %d %q", got.Code, got.Body.String())
 		}
 		again := putBookmark(t, routes, undoing(&cleared, nil))
@@ -545,11 +459,11 @@ func TestTheWireFormOfWhatAnUndoExpects(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			srv := newServer(t, theSchool())
+			srv := newServer(t, someNotes())
 			store, routes := srv.store, srv.handler
-			decodeMoved(t, putBookmark(t, routes, aBookmarkBody(goCourse, "Notes/a.md")))
+			decodeMoved(t, putBookmark(t, routes, aBookmarkBody("Notes/a.md", "section-one")))
 			before := contents(t, progressPath(store))
-			body := `{"course":"` + goCourse + `","path":"Notes/b.md","anchor":"","offset":0,"identity":"` + anIdentity + `"` + tt.fields + `}`
+			body := `{"path":"Notes/b.md","anchor":"","offset":0,"identity":"` + anIdentity + `"` + tt.fields + `}`
 			got := send(t, routes, http.MethodPut, mark.BookmarkPath, jsonBody, body)
 			if got.Code != tt.want {
 				t.Errorf("PUT = %d %q, want %d", got.Code, got.Body.String(), tt.want)
@@ -567,9 +481,9 @@ func TestTheWireFormOfWhatAnUndoExpects(t *testing.T) {
 func TestABookmarkIsStampedInUTCToTheMillisecond(t *testing.T) {
 	t.Parallel()
 
-	srv := newServer(t, theSchool())
+	srv := newServer(t, someNotes())
 	store, routes := srv.store, srv.handler
-	set := decodeMoved(t, putBookmark(t, routes, aBookmarkBody(goCourse, "Notes/a.md")))
+	set := decodeMoved(t, putBookmark(t, routes, aBookmarkBody("Notes/a.md", "section-one")))
 	if at := set.Bookmark.At; at.Location() != time.UTC || !at.Equal(at.Truncate(time.Millisecond)) {
 		t.Errorf("the bookmark was set at %s, want UTC and to the millisecond", at.Format(time.RFC3339Nano))
 	}
@@ -588,11 +502,11 @@ func TestABookmarkIsStampedInUTCToTheMillisecond(t *testing.T) {
 func TestABookmarkPutBackIsKeptInUTCToTheMillisecond(t *testing.T) {
 	t.Parallel()
 
-	srv := newServer(t, theSchool())
+	srv := newServer(t, someNotes())
 	store, routes := srv.store, srv.handler
 	zone := time.FixedZone("UTC+9", 9*60*60)
 	at := time.Now().Add(-time.Hour).In(zone).Truncate(time.Second).Add(123456 * time.Microsecond)
-	body := aBookmarkBody(goCourse, "Notes/a.md")
+	body := aBookmarkBody("Notes/a.md", "section-one")
 	body["at"] = at.Format(time.RFC3339Nano)
 	set := decodeMoved(t, putBookmark(t, routes, body))
 	want := at.UTC().Truncate(time.Millisecond)

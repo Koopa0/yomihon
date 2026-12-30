@@ -27,8 +27,8 @@ const (
 	placedChanged = "changed"
 )
 
-// maxBookmarkBytes bounds the body a bookmark arrives in: a course, a note, an
-// anchor, a number, a digest and a time never come near it.
+// maxBookmarkBytes bounds the body a bookmark arrives in: a note, an anchor, a
+// number, a digest and a time never come near it.
 const maxBookmarkBytes = 4 << 10
 
 // clockSkew is how far ahead of this machine's clock a mark put back may say it
@@ -46,11 +46,10 @@ type Page struct {
 	Identity string
 }
 
-// bookmarkRequest is what a page sends to set the bookmark of a course. At is
+// bookmarkRequest is what a page sends to set the bookmark. At is
 // sent only to put back a bookmark the page was handed; otherwise the time is
 // the server's.
 type bookmarkRequest struct {
-	Course   string     `json:"course"`
 	Path     string     `json:"path"`
 	Anchor   string     `json:"anchor"`
 	Offset   int        `json:"offset"`
@@ -60,8 +59,8 @@ type bookmarkRequest struct {
 }
 
 // replaces is what a page that puts a bookmark back says it expects to
-// replace: the bookmark set at a time, or null where it expects the course to
-// have none, as it has after the page cleared one. A request that leaves it out
+// replace: the bookmark set at a time, or null where it expects there to be none,
+// as there is after the page cleared it. A request that leaves it out
 // expects nothing in particular. It is a type of its own because JSON null and
 // an absent field must be told apart, and a pointer cannot.
 type replaces struct {
@@ -84,18 +83,17 @@ func (r *replaces) UnmarshalJSON(data []byte) error {
 
 // movedBookmark is what setting a bookmark answers: the bookmark now kept and
 // the one it replaced, which is what the page says it moved from and sets back.
-// Previous is null where the course had none.
+// Previous is null where there was none.
 type movedBookmark struct {
 	Bookmark Bookmark  `json:"bookmark"`
 	Previous *Bookmark `json:"previous"`
 }
 
-// putBookmark sets the bookmark of a course, or of reading outside any, and
-// answers it with the one it replaced. A bookmark set over another in the same
-// course is the move, and putting the answered one back is the undo: it is sent
-// with its time, and the file is as it was, unless the page that moved it
-// away is not the last to have changed it: an undo names the bookmark it
-// expects to replace, and is refused with 409 where another is kept.
+// putBookmark sets the bookmark and answers it with the one it replaced. A
+// bookmark set over another is the move, and putting the answered one back is
+// the undo: it is sent with its time, and the file is as it was, unless the page
+// that moved it away is not the last to have changed it: an undo names the
+// bookmark it expects to replace, and is refused with 409 where another is kept.
 func (h *Handler) putBookmark(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	var request bookmarkRequest
@@ -118,7 +116,7 @@ func (h *Handler) putBookmark(w http.ResponseWriter, r *http.Request) {
 	if request.Replaces.said {
 		expect = &Expectation{At: request.Replaces.at}
 	}
-	previous, had, err := h.setBookmark(request.Course, b, expect)
+	previous, had, err := h.setBookmark(b, expect)
 	if err != nil {
 		h.refuseBookmark(w, r, err, "put a bookmark")
 		return
@@ -130,18 +128,12 @@ func (h *Handler) putBookmark(w http.ResponseWriter, r *http.Request) {
 	h.reply(w, r, &moved, "send the bookmark")
 }
 
-// removeBookmark clears the bookmark of a course, or of reading outside any,
-// and answers it as it was, which is what putting it back is sent. It does not
-// ask the vault: a bookmark of a course or a note that is gone is the reader's to
-// clear.
+// removeBookmark clears the bookmark and answers it as it was, which is what
+// putting it back is sent. It does not ask the vault: a bookmark in a note that
+// is gone is the reader's to clear.
 func (h *Handler) removeBookmark(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	course, ok := courseOf(r)
-	if !ok {
-		h.refuseBookmark(w, r, fmt.Errorf("%w: more than one course", ErrInvalid), "clear a bookmark")
-		return
-	}
-	removed, had, err := h.store.ClearBookmark(course)
+	removed, had, err := h.store.ClearBookmark()
 	switch {
 	case err != nil:
 		h.refuseBookmark(w, r, err, "clear a bookmark")

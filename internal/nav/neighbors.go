@@ -44,31 +44,6 @@ func (m *Model) PathNeighbors(relPath string) []Neighbors {
 	return out
 }
 
-// CourseUnits is the notes the course at relPath walks, its side branches
-// included, in the order it walks them. A note appears once, at its first
-// place. ok is false where no course answers to relPath.
-//
-// A unit is a note a reader can open, as a stop of PathNeighbors is: a row that
-// reaches no note, because it is planned and not yet written, or because the
-// artifact policy keeps its note out of the course, is not among them, and a
-// draft is.
-func (m *Model) CourseUnits(relPath string) (units []NoteRef, ok bool) {
-	at := m.indexOfPath(relPath)
-	if at < 0 {
-		return nil, false
-	}
-	seen := map[string]bool{}
-	for _, stops := range m.paths[at].components {
-		for _, stop := range stops {
-			if !seen[stop.RelPath] {
-				seen[stop.RelPath] = true
-				units = append(units, stop)
-			}
-		}
-	}
-	return units, true
-}
-
 // locate is where a note first appears among a path's components, in the order
 // they are walked: which component, and where in it. Both answers about a note
 // in a path — its neighbors and its place — read it from here.

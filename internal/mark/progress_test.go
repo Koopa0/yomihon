@@ -1,7 +1,6 @@
 package mark_test
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"strconv"
@@ -13,43 +12,6 @@ import (
 
 	"github.com/koopa0/yomihon/internal/mark"
 )
-
-// One place for each course and one for none: a file that accumulated them
-// would be a reading history, which is a different thing and was not asked for.
-func TestEachCourseKeepsItsOwnBookmark(t *testing.T) {
-	t.Parallel()
-	store := newStore(t)
-	const go1, go2 = "Courses/go.md", "Courses/japanese.md"
-	inGo, inJapanese := aPlace(), aPlace()
-	inGo.RelPath, inJapanese.RelPath = "Courses/go/G01.md", "Courses/japanese/J01.md"
-	for course, place := range map[string]*mark.Bookmark{go1: inGo, go2: inJapanese, mark.NoCourse: aPlace()} {
-		if err := moveBookmark(store, course, place); err != nil {
-			t.Fatalf("MoveBookmark(%q): %v", course, err)
-		}
-	}
-	moved := *inGo
-	moved.RelPath = "Courses/go/G02.md"
-	if err := moveBookmark(store, go1, &moved); err != nil {
-		t.Fatal(err)
-	}
-	for course, want := range map[string]mark.Bookmark{go1: moved, go2: *inJapanese, mark.NoCourse: *aPlace()} {
-		got, found, err := store.Bookmark(course)
-		if err != nil || !found {
-			t.Fatalf("Bookmark(%q) = %v, %v", course, found, err)
-		}
-		if diff := cmp.Diff(want, got); diff != "" {
-			t.Errorf("Bookmark(%q) (-want +got):\n%s", course, diff)
-		}
-	}
-	if _, found, err := store.Bookmark("Courses/other.md"); err != nil || found {
-		t.Errorf("a course nobody bookmarked reports one: %v, %v", found, err)
-	}
-	// One for each course and none of a history: a move replaces.
-	var doc struct{ Bookmarks []json.RawMessage }
-	if err := json.Unmarshal([]byte(contents(t, progressPath(store))), &doc); err != nil || len(doc.Bookmarks) != 3 {
-		t.Errorf("the file holds %d bookmarks (%v), want three", len(doc.Bookmarks), err)
-	}
-}
 
 // A place the files cannot hold is refused and nothing is written: one case for
 // each rule a bookmark holds beside a mark's (machinemarks.TestValidate holds
@@ -64,22 +26,20 @@ func TestARefusedPlaceIsNotStored(t *testing.T) {
 		{"an anchor that could cut the address", func(c *mark.Bookmark) { c.Anchor = "here#elsewhere" }},
 		{"an offset past any document", func(c *mark.Bookmark) { c.Offset = 1 << 30 }},
 		{"an identity that is not one", func(c *mark.Bookmark) { c.Identity = "not-a-digest" }},
+		{"no time", func(c *mark.Bookmark) { c.At = time.Time{} }},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			store := newStore(t)
 			refused := aPlace()
 			tt.spoil(refused)
-			if err := moveBookmark(store, mark.NoCourse, refused); !errors.Is(err, mark.ErrInvalid) {
+			if err := moveBookmark(store, refused); !errors.Is(err, mark.ErrInvalid) {
 				t.Fatalf("MoveBookmark(%s) = %v, want ErrInvalid", tt.name, err)
 			}
 			if _, statErr := os.Stat(progressPath(store)); !os.IsNotExist(statErr) {
 				t.Errorf("a refused place created %s", progressPath(store))
 			}
 		})
-	}
-	if err := moveBookmark(newStore(t), "../escape.md", aPlace()); !errors.Is(err, mark.ErrInvalid) {
-		t.Errorf("MoveBookmark of a course that climbs out = %v, want ErrInvalid", err)
 	}
 }
 
@@ -89,31 +49,31 @@ func TestARefusedPlaceIsNotStored(t *testing.T) {
 // it meant, and replacing it would be the one way to lose it.
 func TestAProgressFileThatCannotBeReadIsReportedAndNeverReplaced(t *testing.T) {
 	t.Parallel()
-	place := `{"bookmark":{"path":"a.md","offset":0,"identity":"` + anIdentity + `","at":"2026-09-17T10:00:00Z"}}`
 	finished := `{"path":"a.md","at":"2026-09-17T10:00:00Z"}`
 	for _, tt := range []struct{ name, body string }{
 		{"not JSON at all", "this is not a file yomihon wrote\n"},
 		{"an empty file", ""},
-		{"a version from another day", `{"version":99,"vault":"/v","bookmarks":[` + place + `]}`},
-		{"a bookmark with no place in it", `{"version":1,"vault":"/v","bookmarks":[{"course":"Courses/go.md"}]}`},
-		{"no list", `{"version":1,"vault":"/vaults/notes"}`},
-		{"a field it does not know", `{"version":1,"vault":"/v","bookmarks":[],"streak":3}`},
-		{"a note finished twice", `{"version":1,"vault":"/v","bookmarks":[],"finished":[` + finished + `,` + finished + `]}`},
-		{"a finished note with no time", `{"version":1,"vault":"/v","bookmarks":[],"finished":[{"path":"a.md","at":"0001-01-01T00:00:00Z"}]}`},
-		{"a finished path the shape refuses", `{"version":1,"vault":"/v","bookmarks":[],"finished":[{"path":"../outside.md","at":"2026-09-17T10:00:00Z"}]}`},
-		{"a finished note with a field it does not know", `{"version":1,"vault":"/v","bookmarks":[],"finished":[{"path":"a.md","at":"2026-09-17T10:00:00Z","stars":5}]}`},
-		{"a place the shape refuses", `{"version":1,"vault":"/v","bookmarks":[{"bookmark":{"path":"../outside.md","offset":0,"identity":"` + anIdentity + `","at":"2026-09-17T10:00:00Z"}}]}`},
-		{"a path carrying a control character", `{"version":1,"vault":"/v","bookmarks":[{"bookmark":{"path":"Notes/a\u0000b\nc.md","offset":1,"identity":"` + anIdentity + `","at":"2026-09-17T10:00:00Z"}}]}`},
-		{"two bookmarks for one course", `{"version":1,"vault":"/v","bookmarks":[` + place + `,` + place + `]}`},
+		{"a version from another day", `{"version":99,"vault":"/v","finished":[` + finished + `]}`},
+		{"no version", `{"vault":"/v","finished":[` + finished + `]}`},
+		{"no vault", `{"version":1,"finished":[` + finished + `]}`},
+		{"two values", `{"version":1,"vault":"/v"} {}`},
+		{"a bookmark with no place in it", `{"version":1,"vault":"/v","bookmark":{}}`},
+		{"a field it does not know", `{"version":1,"vault":"/v","streak":3}`},
+		{"a note finished twice", `{"version":1,"vault":"/v","finished":[` + finished + `,` + finished + `]}`},
+		{"a finished note with no time", `{"version":1,"vault":"/v","finished":[{"path":"a.md","at":"0001-01-01T00:00:00Z"}]}`},
+		{"a finished path the shape refuses", `{"version":1,"vault":"/v","finished":[{"path":"../outside.md","at":"2026-09-17T10:00:00Z"}]}`},
+		{"a finished note with a field it does not know", `{"version":1,"vault":"/v","finished":[{"path":"a.md","at":"2026-09-17T10:00:00Z","stars":5}]}`},
+		{"a place the shape refuses", `{"version":1,"vault":"/v","bookmark":{"path":"../outside.md","offset":0,"identity":"` + anIdentity + `","at":"2026-09-17T10:00:00Z"}}`},
+		{"a path carrying a control character", `{"version":1,"vault":"/v","bookmark":{"path":"Notes/a\u0000b\nc.md","offset":1,"identity":"` + anIdentity + `","at":"2026-09-17T10:00:00Z"}}`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			store := newStore(t)
 			writeFile(t, progressPath(store), tt.body)
-			if _, _, err := store.Bookmark(mark.NoCourse); !errors.Is(err, mark.ErrUnreadable) {
+			if _, _, err := store.Bookmark(); !errors.Is(err, mark.ErrUnreadable) {
 				t.Errorf("Bookmark over %s = %v, want ErrUnreadable", tt.name, err)
 			}
-			if err := moveBookmark(store, mark.NoCourse, aPlace()); !errors.Is(err, mark.ErrUnreadable) || errors.Is(err, mark.ErrInvalid) {
+			if err := moveBookmark(store, aPlace()); !errors.Is(err, mark.ErrUnreadable) || errors.Is(err, mark.ErrInvalid) {
 				t.Errorf("MoveBookmark over %s = %v, want ErrUnreadable and not ErrInvalid", tt.name, err)
 			}
 			if data, err := os.ReadFile(progressPath(store)); err != nil || string(data) != tt.body {
@@ -211,10 +171,10 @@ func TestAnInvalidNoteCannotBeFinished(t *testing.T) {
 
 // What is finished and where the reader left off are separate things in one
 // file, and neither replaces the other.
-func TestFinishedAndBookmarksShareAFileAndKeepEachOther(t *testing.T) {
+func TestFinishedAndTheBookmarkShareAFileAndKeepEachOther(t *testing.T) {
 	t.Parallel()
 	store := newStore(t)
-	if err := moveBookmark(store, "Courses/go.md", aPlace()); err != nil {
+	if err := moveBookmark(store, aPlace()); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.SetFinished("Notes/a.md", true); err != nil {
@@ -222,16 +182,16 @@ func TestFinishedAndBookmarksShareAFileAndKeepEachOther(t *testing.T) {
 	}
 	other := aPlace()
 	other.RelPath = "Notes/z.md"
-	if err := moveBookmark(store, "Courses/go.md", other); err != nil {
+	if err := moveBookmark(store, other); err != nil {
 		t.Fatal(err)
 	}
-	if got, found, err := store.Bookmark("Courses/go.md"); err != nil || !found || got.RelPath != "Notes/z.md" {
+	if got, found, err := store.Bookmark(); err != nil || !found || got.RelPath != "Notes/z.md" {
 		t.Errorf("the bookmark = %v, %v, %v", got, found, err)
 	}
 	if _, finished := finishedAt(t, store, "Notes/a.md"); !finished {
 		t.Error("setting a bookmark undid a finished note")
 	}
-	if _, _, err := store.ClearBookmark("Courses/go.md"); err != nil {
+	if _, _, err := store.ClearBookmark(); err != nil {
 		t.Fatal(err)
 	}
 	if _, finished := finishedAt(t, store, "Notes/a.md"); !finished {
@@ -246,7 +206,7 @@ func TestMoreFinishedNotesThanTheBoundAreRefusedWhenAddedAndKeptWhenStored(t *te
 	for i := range 10000 {
 		entries = append(entries, `{"path":"Notes/n`+strconv.Itoa(i)+`.md","at":"2026-09-17T10:00:00Z"}`)
 	}
-	writeFile(t, progressPath(store), `{"version":1,"vault":"/v","bookmarks":[],"finished":[`+strings.Join(entries, ",")+`]}`)
+	writeFile(t, progressPath(store), `{"version":1,"vault":"/v","finished":[`+strings.Join(entries, ",")+`]}`)
 	if err := store.SetFinished("Notes/one-more.md", true); !errors.Is(err, mark.ErrInvalid) {
 		t.Errorf("finishing one more = %v, want ErrInvalid", err)
 	}
@@ -256,59 +216,40 @@ func TestMoreFinishedNotesThanTheBoundAreRefusedWhenAddedAndKeptWhenStored(t *te
 	if err := store.SetFinished("Notes/one-more.md", true); err != nil {
 		t.Errorf("finishing one after clearing one = %v, want nil", err)
 	}
-	writeFile(t, progressPath(store), `{"version":1,"vault":"/v","bookmarks":[],"finished":[`+strings.Join(append(entries, `{"path":"Notes/over.md","at":"2026-09-17T10:00:00Z"}`), ",")+`]}`)
+	writeFile(t, progressPath(store), `{"version":1,"vault":"/v","finished":[`+strings.Join(append(entries, `{"path":"Notes/over.md","at":"2026-09-17T10:00:00Z"}`), ",")+`]}`)
 	if _, err := store.FinishedNotes(); !errors.Is(err, mark.ErrUnreadable) {
 		t.Errorf("a file beyond the bound = %v, want ErrUnreadable", err)
 	}
 }
 
-func TestClearingABookmarkRemovesOnlyThatCoursesAndWritesNothingWhereThereIsNone(t *testing.T) {
+func TestClearingABookmarkAnswersItAndWritesNothingWhereThereIsNone(t *testing.T) {
 	t.Parallel()
 	store := newStore(t)
-	if _, removed, err := store.ClearBookmark("Courses/go.md"); err != nil || removed {
+	if _, removed, err := store.ClearBookmark(); err != nil || removed {
 		t.Fatalf("ClearBookmark on an empty store = %v, %v", removed, err)
 	}
 	if _, err := os.Stat(progressPath(store)); !os.IsNotExist(err) {
 		t.Errorf("clearing nothing created %s", progressPath(store))
 	}
-	for _, course := range []string{"Courses/go.md", "Courses/rust.md", mark.NoCourse} {
-		if err := moveBookmark(store, course, aPlace()); err != nil {
-			t.Fatal(err)
-		}
+	if err := moveBookmark(store, aPlace()); err != nil {
+		t.Fatal(err)
 	}
-	if got, removed, err := store.ClearBookmark("Courses/go.md"); err != nil || !removed || got.RelPath != aPlace().RelPath {
-		t.Fatalf("ClearBookmark = %v, %v, %v, want the bookmark that was kept", got, removed, err)
+	before := contents(t, progressPath(store))
+	removed, had, err := store.ClearBookmark()
+	if err != nil || !had || removed != *aPlace() {
+		t.Fatalf("ClearBookmark = %v, %v, %v, want the bookmark that was kept", removed, had, err)
 	}
-	for course, want := range map[string]bool{"Courses/go.md": false, "Courses/rust.md": true, mark.NoCourse: true} {
-		if _, found, err := store.Bookmark(course); err != nil || found != want {
-			t.Errorf("Bookmark(%q) found = %v, %v; want %v", course, found, err, want)
-		}
+	if _, found := bookmarkOf(t, store); found {
+		t.Error("a cleared bookmark is still kept")
 	}
-	if _, removed, err := store.ClearBookmark("Courses/go.md"); err != nil || removed {
-		t.Errorf("clearing a bookmark twice = %v, %v", removed, err)
+	if _, had, err = store.ClearBookmark(); err != nil || had {
+		t.Errorf("clearing a bookmark twice = %v, %v", had, err)
 	}
-	if _, _, err := store.ClearBookmark("../escape.md"); !errors.Is(err, mark.ErrInvalid) {
-		t.Errorf("ClearBookmark of a path that climbs out = %v, want ErrInvalid", err)
+	if err = moveBookmark(store, &removed); err != nil {
+		t.Fatal(err)
 	}
-}
-
-// The last bookmark cleared leaves a file the next read takes, and the old
-// reader.json it was converted from does not bring it back.
-func TestAClearedConvertedBookmarkStaysCleared(t *testing.T) {
-	t.Parallel()
-	store := newStore(t)
-	writeFile(t, oldBookmarkPath(store), oldBookmark)
-	if _, found, err := store.Bookmark(mark.NoCourse); err != nil || !found {
-		t.Fatalf("the converted bookmark = %v, %v", found, err)
-	}
-	if _, removed, err := store.ClearBookmark(mark.NoCourse); err != nil || !removed {
-		t.Fatalf("ClearBookmark = %v, %v", removed, err)
-	}
-	if _, found, err := store.Bookmark(mark.NoCourse); err != nil || found {
-		t.Errorf("after clearing, the old bookmark came back: %v, %v", found, err)
-	}
-	if contents(t, oldBookmarkPath(store)) != oldBookmark {
-		t.Error("clearing changed the old file")
+	if after := contents(t, progressPath(store)); after != before {
+		t.Errorf("clearing a bookmark and setting it back changed the file:\nbefore %s\nafter  %s", before, after)
 	}
 }
 
@@ -318,10 +259,8 @@ func TestAClearedConvertedBookmarkStaysCleared(t *testing.T) {
 func TestMovingABookmarkAnswersTheOneItReplacedAndSettingItBackRestoresTheFile(t *testing.T) {
 	t.Parallel()
 	store := newStore(t)
-	course := "Courses/go.md"
-
 	first := aPlace()
-	if previous, had, err := store.MoveBookmark(course, first, nil); err != nil || had || previous != (mark.Bookmark{}) {
+	if previous, had, err := store.MoveBookmark(first, nil); err != nil || had || previous != (mark.Bookmark{}) {
 		t.Fatalf("the first MoveBookmark = %v, %v, %v; want nothing replaced", previous, had, err)
 	}
 	before := contents(t, progressPath(store))
@@ -329,14 +268,14 @@ func TestMovingABookmarkAnswersTheOneItReplacedAndSettingItBackRestoresTheFile(t
 	later := aPlace()
 	later.RelPath, later.Anchor, later.Offset = "Notes/z.md", "", 7
 	later.At = first.At.Add(time.Hour)
-	previous, had, err := store.MoveBookmark(course, later, nil)
+	previous, had, err := store.MoveBookmark(later, nil)
 	if err != nil || !had || previous != *first {
 		t.Fatalf("MoveBookmark = %v, %v, %v; want the first bookmark back", previous, had, err)
 	}
-	if got, found, err := store.Bookmark(course); err != nil || !found || got != *later {
+	if got, found, err := store.Bookmark(); err != nil || !found || got != *later {
 		t.Errorf("the bookmark after moving = %v, %v, %v; want the later one", got, found, err)
 	}
-	if _, _, err := store.MoveBookmark(course, &previous, nil); err != nil {
+	if _, _, err := store.MoveBookmark(&previous, nil); err != nil {
 		t.Fatal(err)
 	}
 	if after := contents(t, progressPath(store)); after != before {
@@ -344,59 +283,10 @@ func TestMovingABookmarkAnswersTheOneItReplacedAndSettingItBackRestoresTheFile(t
 	}
 }
 
-func TestAMovedBookmarkLeavesOtherCoursesAndTheFileAloneWhenRefused(t *testing.T) {
-	t.Parallel()
-	store := newStore(t)
-	for _, course := range []string{"Courses/go.md", mark.NoCourse} {
-		if err := moveBookmark(store, course, aPlace()); err != nil {
-			t.Fatal(err)
-		}
-	}
-	before := contents(t, progressPath(store))
-
-	bad := aPlace()
-	bad.Identity = "not an identity"
-	if _, _, err := store.MoveBookmark("Courses/go.md", bad, nil); !errors.Is(err, mark.ErrInvalid) {
-		t.Errorf("a refused bookmark = %v, want ErrInvalid", err)
-	}
-	if _, _, err := store.MoveBookmark("../escape.md", aPlace(), nil); !errors.Is(err, mark.ErrInvalid) {
-		t.Errorf("a course that climbs out = %v, want ErrInvalid", err)
-	}
-	if after := contents(t, progressPath(store)); after != before {
-		t.Errorf("a refusal changed the file:\nbefore %s\nafter  %s", before, after)
-	}
-}
-
-// A bookmark cleared and set back leaves the file as it was, however many other
-// courses have one: the order they are written in does not depend on the order
-// they were set in.
-func TestClearingAndSettingBackABookmarkRestoresTheFileWithSeveralKept(t *testing.T) {
-	t.Parallel()
-	store := newStore(t)
-	for _, course := range []string{"Courses/go.md", "Courses/rust.md", mark.NoCourse} {
-		if err := moveBookmark(store, course, aPlace()); err != nil {
-			t.Fatal(err)
-		}
-	}
-	before := contents(t, progressPath(store))
-
-	removed, had, err := store.ClearBookmark("Courses/go.md")
-	if err != nil || !had {
-		t.Fatalf("ClearBookmark = %v, %v", had, err)
-	}
-	if _, _, err = store.MoveBookmark("Courses/go.md", &removed, nil); err != nil {
-		t.Fatal(err)
-	}
-	if after := contents(t, progressPath(store)); after != before {
-		t.Errorf("clearing a bookmark and setting it back changed the file:\nbefore %s\nafter  %s", before, after)
-	}
-}
-
 // An undo that says what it expects to replace is refused where something else
 // is kept, and changes nothing, so another page's move is not lost.
 func TestAMoveThatExpectsAnotherBookmarkIsRefusedAndChangesNothing(t *testing.T) {
 	t.Parallel()
-	const course = "Courses/go.md"
 	first := aPlace()
 	later := aPlace()
 	later.RelPath, later.At = "Notes/z.md", first.At.Add(time.Hour)
@@ -418,17 +308,17 @@ func TestAMoveThatExpectsAnotherBookmarkIsRefusedAndChangesNothing(t *testing.T)
 			store := newStore(t)
 			var held string
 			if tt.kept {
-				if err := moveBookmark(store, course, first); err != nil {
+				if err := moveBookmark(store, first); err != nil {
 					t.Fatal(err)
 				}
 				held = contents(t, progressPath(store))
 			}
 
-			_, _, err := store.MoveBookmark(course, later, tt.expect)
+			_, _, err := store.MoveBookmark(later, tt.expect)
 			if errors.Is(err, mark.ErrChanged) != tt.changed || (err != nil) != tt.changed {
 				t.Fatalf("MoveBookmark = %v, want refused = %v", err, tt.changed)
 			}
-			kept, found, readErr := store.Bookmark(course)
+			kept, found, readErr := store.Bookmark()
 			if readErr != nil {
 				t.Fatal(readErr)
 			}

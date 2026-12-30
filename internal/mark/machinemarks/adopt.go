@@ -9,74 +9,99 @@ import (
 	"github.com/koopa0/yomihon/internal/mark/ledger"
 )
 
-// Earlier is what was kept under the configuration directory for the path a
-// vault had before it moved.
-type Earlier struct {
-	// Dir is the directory it is kept in, and Events the ledger there.
-	Dir    confdir.Dir
-	Events []ledger.Event
-	// Marks are those of the file of marks there. The ledger's word on a mark
-	// is the later one: a mark it has any line of is not read from here.
-	Marks []Mark
-}
-
-// adoption is one adoption: what was kept, and what of it may come.
-type adoption struct {
-	*Earlier
-
-	admit func(relPath string) bool
-}
-
-// Adopt takes in the marks kept for the path this vault had before it moved,
-// each only where admit lets the note it is on be read here, and writes this
-// machine's file. What it brings is what no machine file holds already, a
-// deleted mark included, and what is not the same act as a mark there. Nothing
-// kept that may come is nothing written.
-func (m *Marks) Adopt(ctx context.Context, earlier *Earlier, admit func(relPath string) bool) error {
-	_, err := m.run(ctx, &adoption{Earlier: earlier, admit: admit}, func(*view) (*proposal, error) {
-		return &proposal{restore: true}, nil
+// Adopt goes on with the ledger kept in from, the directory of the path this
+// vault had before it moved, whose lines are events.
+//
+// Where this vault is the one that ledger was kept for and has none of its own
+// yet, the ledger is carried here whole, and this machine goes on under the id
+// it had. Otherwise what comes is the marks the ledger holds, as this machine
+// last left them, each as a new line of its own: those admit lets the note they
+// are on be read here, that no machine file holds in any form, a deletion among
+// them, and that are not the same act as a mark that is there. They come all
+// together or, when the marks that are not deleted would pass the limit, not at
+// all, which is ErrLimit. Nothing that may come is nothing written.
+func (m *Marks) Adopt(ctx context.Context, from confdir.Dir, events []ledger.Event, admit func(relPath string) bool) error {
+	return m.exclusive(ctx, func(record recorder) error {
+		v, err := m.load()
+		if err != nil {
+			return err
+		}
+		st := stateOf(events)
+		theirs := merge(ledgerLines(events, &st))
+		carried := false
+		if v.ids[st.id] && !putsBackRefused(v, theirs, admit) {
+			if v, carried, err = m.carry(ctx, from); err != nil {
+				return err
+			}
+		}
+		brought := newHere(v, theirs, admit)
+		if !carried && len(brought) == 0 {
+			return nil
+		}
+		if v, err = m.settle(v, record); err != nil {
+			return err
+		}
+		lines, err := m.linesOf(v, brought)
+		if err != nil {
+			return err
+		}
+		if len(lines) == 0 && v.held() && v.missing == 0 {
+			return nil
+		}
+		return m.write(v, &change{lines: lines, grows: len(lines)}, record)
 	})
-	return err
 }
 
-// carry goes on with the ledger of the earlier path, when this vault is the one
-// it was kept for: the file of marks that ledger wrote is here, and it has
-// nothing to put back in it on a note admit refuses. The path the reader gives
-// may as well be another folder's, whose ledger would write every mark of that
-// folder into this one. It answers v as it is after.
-func (m *Marks) carry(ctx context.Context, v *view, from *adoption) (after *view, carried bool, err error) {
-	st := stateOf(from.Events)
-	if !v.ids[st.id] {
-		return v, false, nil
+// carry brings the ledger kept in from here whole, where there is none here yet,
+// and answers what is read after it.
+func (m *Marks) carry(ctx context.Context, from confdir.Dir) (v *view, carried bool, err error) {
+	if carried, err = m.ledger.Carry(ctx, from); err != nil {
+		return nil, false, err
 	}
-	for _, line := range newestOf(ledgerLines(from.Events, &st)) {
-		here := v.byMark[line.Mark.ID].newest[line.Writer()]
-		if (here == nil || here.Rev < line.Rev) && !from.admit(line.Mark.Path) {
-			return v, false, nil
+	v, err = m.load()
+	return v, carried, err
+}
+
+// putsBackRefused says a line of theirs that the vault does not hold is on a
+// note admit refuses. The path the reader gives may be another folder's, a copy
+// among them, whose ledger would write every mark of that folder into this one.
+func putsBackRefused(v *view, theirs map[string]resolved, admit func(relPath string) bool) bool {
+	for id, r := range theirs {
+		for _, line := range r.heads {
+			here := v.byMark[id].newest[line.Writer()]
+			if (here == nil || here.Rev < line.Rev) && !admit(line.Mark.Path) {
+				return true
+			}
 		}
 	}
-	if carried, err = m.ledger.Carry(ctx, from.Dir); err != nil || !carried {
-		return v, false, err
-	}
-	after, err = m.load()
-	return after, true, err
+	return false
 }
 
-// marks are the marks the adoption may bring: those of the earlier file and
-// then those the earlier ledger holds, as this machine last left them.
-func (a *adoption) marks() []Mark {
-	st := stateOf(a.Events)
-	recorded := merge(ledgerLines(a.Events, &st))
+// linesOf is a new line of this machine for each of marks.
+func (m *Marks) linesOf(v *view, marks []Mark) ([]*rawLine, error) {
+	lines := make([]*rawLine, len(marks))
+	for i := range marks {
+		line := m.newLine(v, &marks[i])
+		var err error
+		if lines[i], err = sealed(&line); err != nil {
+			return nil, err
+		}
+	}
+	return lines, nil
+}
+
+// newHere are the marks of theirs that an adoption brings, in the order of their
+// ids.
+func newHere(v *view, theirs map[string]resolved, admit func(relPath string) bool) []Mark {
 	var out []Mark
-	for i := range a.Marks {
-		if _, ok := recorded[a.Marks[i].ID]; !ok {
-			out = append(out, a.Marks[i])
+	for _, id := range slices.Sorted(maps.Keys(theirs)) {
+		mark := theirs[id].heads[0].Mark
+		if _, held := v.byMark[id]; held || mark.Deleted || !admit(mark.Path) {
+			continue
 		}
-	}
-	for _, id := range slices.Sorted(maps.Keys(recorded)) {
-		if mark := recorded[id].heads[0].Mark; !mark.Deleted {
+		if len(sameMark(v, func(head *Mark) bool { return SameAct(head, &mark) })) == 0 {
 			out = append(out, mark)
 		}
 	}
-	return slices.DeleteFunc(out, func(m Mark) bool { return !a.admit(m.Path) })
+	return out
 }

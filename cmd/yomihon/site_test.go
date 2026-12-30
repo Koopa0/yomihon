@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -158,17 +157,16 @@ func writeRecoverySiteFixture(t *testing.T, root string) {
 	}
 }
 
-// TestARulesFileThatStillDeclaresAVersionIsRefusedNamingTheKey holds the whole
-// path through the production composition for the key every earlier rules file
-// began with. The loader reads no version, so the key is one nothing reads, and
-// the desk says so in the decoder's own words, naming it.
-func TestARulesFileThatStillDeclaresAVersionIsRefusedNamingTheKey(t *testing.T) {
+// TestARulesFileWithAKeyNothingReadsIsRefusedNamingTheKey holds the whole path
+// through the production composition: the desk says the file could not be read
+// in the decoder's own words, naming the key, and notes go on being read.
+func TestARulesFileWithAKeyNothingReadsIsRefusedNamingTheKey(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	for path, content := range map[string]string{
 		"Writing/note.md": "# A note\n\nBody.\n",
 		schema.ContractRelPath: "# rules\n" +
-			"schema_version = \"1\"\n",
+			"unread_key = \"1\"\n",
 	} {
 		full := filepath.Join(root, filepath.FromSlash(path))
 		if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
@@ -196,14 +194,9 @@ func TestARulesFileThatStillDeclaresAVersionIsRefusedNamingTheKey(t *testing.T) 
 		t.Fatalf("GET / status = %d, want %d", home.Code, http.StatusOK)
 	}
 	body := home.Body.String()
-	for _, want := range []string{`<html lang="en"`, "could not be read", "unknown keys", "schema_version"} {
+	for _, want := range []string{`<html lang="en"`, "could not be read", "unknown keys", "unread_key"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the desk does not carry %q", want)
-		}
-	}
-	for _, unwanted := range []string{"Change line", "this version reads"} {
-		if strings.Contains(body, unwanted) {
-			t.Errorf("the desk carries %q, the advice for a version number that is no longer asked for", unwanted)
 		}
 	}
 
@@ -447,11 +440,10 @@ func TestTheSiteRefusesACrossSiteWrite(t *testing.T) {
 	// which is exactly why it is driven here: the protection is a property of
 	// the assembly, and nothing in the mark package's own tests would notice
 	// it being unwired.
-	postMark := func(t *testing.T, fetchSite string) int {
+	setBookmark := func(t *testing.T, fetchSite string) int {
 		t.Helper()
-		form := url.Values{"path": {"Maps/study.md"}, "offset": {"0"}, "identity": {strings.Repeat("a", 64)}}
-		req := siteRequest(t, http.MethodPost, "/bookmark", strings.NewReader(form.Encode()))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req := siteRequest(t, http.MethodPut, "/bookmark", strings.NewReader(bookmarkBody("Maps/study.md")))
+		req.Header.Set("Content-Type", "application/json")
 		if fetchSite != "" {
 			req.Header.Set("Sec-Fetch-Site", fetchSite)
 		}
@@ -459,22 +451,22 @@ func TestTheSiteRefusesACrossSiteWrite(t *testing.T) {
 		site.ServeHTTP(recorder, req)
 		return recorder.Code
 	}
-	if got := postMark(t, "cross-site"); got != http.StatusForbidden {
-		t.Errorf("cross-site POST /marks = %d, want %d", got, http.StatusForbidden)
+	if got := setBookmark(t, "cross-site"); got != http.StatusForbidden {
+		t.Errorf("cross-site PUT /bookmark = %d, want %d", got, http.StatusForbidden)
 	}
 	// And admitted from the reader's own page, so the refusal above is the
 	// middleware rather than the route being missing or broken.
-	if got := postMark(t, "same-origin"); got != http.StatusNoContent {
-		t.Errorf("same-origin POST /marks = %d, want %d, never %d",
-			got, http.StatusNoContent, http.StatusForbidden)
+	if got := setBookmark(t, "same-origin"); got != http.StatusOK {
+		t.Errorf("same-origin PUT /bookmark = %d, want %d, never %d",
+			got, http.StatusOK, http.StatusForbidden)
 	}
 
 	// A request with no Sec-Fetch-Site and no Origin is a non-browser caller
 	// on this machine — curl, the operator's own tooling. The middleware
 	// deliberately admits it: the boundary defends against browser-carried
 	// cross-site requests, which always label themselves.
-	if got := postMark(t, ""); got != http.StatusNoContent {
-		t.Errorf("headerless POST /marks = %d, want %d", got, http.StatusNoContent)
+	if got := setBookmark(t, ""); got != http.StatusOK {
+		t.Errorf("headerless PUT /bookmark = %d, want %d", got, http.StatusOK)
 	}
 }
 
@@ -490,11 +482,6 @@ func TestTheSiteRefusesAWriteToTheReadersFilesFromAnotherSiteOrAnotherName(t *te
 	writeRecoverySiteFixture(t, root)
 	if err := os.WriteFile(filepath.Join(root, "Plain.md"), []byte("# Plain\n\nThe topic particle marks what the sentence is about.\n"), 0o600); err != nil {
 		t.Fatalf("write a note with words in it: %v", err)
-	}
-	const course = "Maps/course.md"
-	walking := "---\ntype: study-path\n---\n\n# Course\n\n## Main {sequence=primary}\n\n- [[Plain]]\n"
-	if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(course)), []byte(walking), 0o600); err != nil {
-		t.Fatalf("write a course that walks it: %v", err)
 	}
 	configDir := t.TempDir()
 	site, err := newReadingSite(t.Context(), root, confdir.At(configDir), slog.New(slog.DiscardHandler))
@@ -513,14 +500,14 @@ func TestTheSiteRefusesAWriteToTheReadersFilesFromAnotherSiteOrAnotherName(t *te
 	// the refused ones carry a base too: it is the protection that refuses them.
 	const base = `"seen":{"machine/1":1}`
 	put := `{` + base + `}`
-	bookmark := `{"course":"` + course + `","path":"Plain.md","anchor":"","offset":0,"identity":"` + strings.Repeat("b", 64) + `"}`
+	bookmark := bookmarkBody("Plain.md")
 	writes := []struct{ method, target, body string }{
 		{http.MethodPost, "/mark", thought},
 		{http.MethodPut, "/mark/" + id, put},
 		{http.MethodPatch, "/mark/" + id, `{` + base + `,"body":"changed"}`},
 		{http.MethodDelete, "/mark/" + id, `{` + base + `}`},
 		{http.MethodPut, "/bookmark", bookmark},
-		{http.MethodDelete, "/bookmark?course=" + course, ""},
+		{http.MethodDelete, "/bookmark", ""},
 		{http.MethodPut, "/finished/Plain.md", ""},
 		{http.MethodDelete, "/finished/Plain.md", ""},
 	}
@@ -595,12 +582,10 @@ func TestTheSiteRefusesAWriteToTheReadersFilesFromAnotherSiteOrAnotherName(t *te
 	}{
 		{http.MethodPost, "/mark", `{"kind":"highlight","path":"Plain.md","quote":"topic particle marks"}`, http.StatusCreated},
 		{http.MethodPost, "/mark", `{"kind":"highlight","path":"Plain.md","quote":"words the note never had"}`, http.StatusUnprocessableEntity},
-		// A course the vault holds is one the routes can ask about, through the same
-		// navigation the sidebar reads.
 		{http.MethodPut, "/bookmark", bookmark, http.StatusOK},
 		{http.MethodPut, "/finished/Plain.md", "", http.StatusNoContent},
 		{http.MethodDelete, "/finished/Plain.md", "", http.StatusNoContent},
-		{http.MethodDelete, "/bookmark?course=" + course, "", http.StatusOK},
+		{http.MethodDelete, "/bookmark", "", http.StatusOK},
 		{http.MethodPut, "/finished/Nowhere.md", "", http.StatusNotFound},
 		{http.MethodPost, "/mark", `{"kind":"question","path":"Plain.md","anchor":""}`, http.StatusCreated},
 	} {
@@ -632,14 +617,17 @@ func TestTheSiteKeepsNoPlaceInANoteItDoesNotHold(t *testing.T) {
 
 	serve := func(method, target string, body io.Reader) *httptest.ResponseRecorder {
 		req := siteRequest(t, method, target, body)
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Content-Type", "application/json")
 		recorder := httptest.NewRecorder()
 		site.ServeHTTP(recorder, req)
 		return recorder
 	}
 	keep := func(path string) int {
-		form := url.Values{"path": {path}, "offset": {"0"}, "identity": {strings.Repeat("a", 64)}}
-		return serve(http.MethodPost, "/bookmark", strings.NewReader(form.Encode())).Code
+		sent, err := json.Marshal(map[string]any{"path": path, "anchor": "", "offset": 0, "identity": strings.Repeat("a", 64)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return serve(http.MethodPut, "/bookmark", bytes.NewReader(sent)).Code
 	}
 	kept := func() bool {
 		home := serve(http.MethodGet, "/", http.NoBody)
@@ -651,14 +639,14 @@ func TestTheSiteKeepsNoPlaceInANoteItDoesNotHold(t *testing.T) {
 
 	for _, path := range []string{"Maps/nope.md", "Visit spam.example for free prizes", "Maps/a\x00b\nc.md"} {
 		if got := keep(path); got != http.StatusUnprocessableEntity {
-			t.Errorf("POST /marks over %q = %d, want %d", path, got, http.StatusUnprocessableEntity)
+			t.Errorf("PUT /bookmark over %q = %d, want %d", path, got, http.StatusUnprocessableEntity)
 		}
 	}
 	if kept() {
 		t.Error("Home offers a way back to a place after every path that names no note was refused")
 	}
-	if got := keep("Maps/study.md"); got != http.StatusNoContent {
-		t.Errorf("POST /marks over a note the vault holds = %d, want %d", got, http.StatusNoContent)
+	if got := keep("Maps/study.md"); got != http.StatusOK {
+		t.Errorf("PUT /bookmark over a note the vault holds = %d, want %d", got, http.StatusNoContent)
 	}
 	if !kept() {
 		t.Error("Home offers no way back to the place that was kept")

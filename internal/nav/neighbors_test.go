@@ -6,7 +6,6 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/koopa0/yomihon/internal/schema"
 	"github.com/koopa0/yomihon/internal/vault"
 )
 
@@ -290,58 +289,5 @@ func pathNote(rel, title, body string) *vault.Note {
 		Frontmatter: map[string]any{"type": "study-path"},
 		Body:        "# " + title + "\n\n" + body,
 		BodyLine:    1,
-	}
-}
-
-// TestCourseUnitsNamesEachNoteTheCourseWalksOnce holds the list that says
-// whether a course walks a note, side branches included. The course is written
-// as an author writes it, so the list is the walk the product builds.
-func TestCourseUnitsNamesEachNoteTheCourseWalksOnce(t *testing.T) {
-	t.Parallel()
-
-	ref := func(name, rel string) NoteRef { return NoteRef{Name: name, RelPath: rel} }
-	body := "## Data {sequence=primary}\n\n" +
-		"- [[L01 Slices]]\n" +
-		"- [[L02 Planned]]\n" +
-		"- [[L03 Maps]]\n" +
-		"\t- 支線 {sequence=local}\n" +
-		"\t\t- [[S01 Side]]\n" +
-		"\t\t- [[L01 Slices]]\n" +
-		"\n### Text {sequence=primary}\n\n" +
-		"- [[Template-only]]\n" +
-		"- [[L04 Strings]]\n"
-	idx := resolver(t,
-		"Writing/L01 Slices.md", "Writing/L03 Maps.md", "Writing/L04 Strings.md",
-		"Writing/S01 Side.md", "System/templates/Template-only.md",
-	)
-	// A draft is a unit: the reader can open it.
-	drafts := draftFacts("Writing/L03 Maps.md")
-	course := buildPath(pathNote("Maps/go.md", "Go", body), idx, drafts, testArtifactPolicy(t))
-	m := &Model{paths: []Course{course}}
-
-	units, ok := m.CourseUnits("Maps/go.md")
-	if !ok {
-		t.Fatal("a course the model holds is not answered")
-	}
-	want := []NoteRef{
-		ref("L01 Slices", "Writing/L01 Slices.md"),
-		ref("L03 Maps", "Writing/L03 Maps.md"),
-		ref("L04 Strings", "Writing/L04 Strings.md"),
-		ref("S01 Side", "Writing/S01 Side.md"),
-	}
-	if diff := cmp.Diff(want, units); diff != "" {
-		t.Errorf("units (-want +got):\n%s", diff)
-	}
-	if _, ok := m.CourseUnits("Maps/other.md"); ok {
-		t.Error("a note that is no course answered as one")
-	}
-	// Where the rules close the courses there is no course to ask about, so what
-	// reads the shell's projection keeps no bookmark in one.
-	closed := m.WithoutInstanceProjections(Close(schema.Rejected("rules unavailable")))
-	if _, ok := closed.CourseUnits("Maps/go.md"); ok {
-		t.Error("a course answered while the courses are closed")
-	}
-	if _, ok := (*Model)(nil).CourseUnits("Maps/go.md"); ok {
-		t.Error("no model answered as one with a course")
 	}
 }

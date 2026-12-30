@@ -22,7 +22,7 @@
 // it is about, which the caller gives it beside the content. The content
 // itself it keeps as bytes and never reads.
 //
-// The ledger only grows, by one line a Record, until it is compacted: once it
+// The ledger only grows, by the lines of each Record, until it is compacted: once it
 // is past 8 MiB and twice what a compaction would leave of it, the next Record
 // rewrites it whole, through confdir's Replace, keeping every line but the
 // mark lines a newer line of the same mark by the same machine supersedes, and
@@ -115,8 +115,8 @@ type Event struct {
 	Machine string
 	// Process is the process that wrote the line.
 	Process string
-	// Mark is the id of the mark a mark's line is about. A mark's line recorded
-	// before lines carried it has none, and a compaction keeps it.
+	// Mark is the id of the mark a mark's line is about, which every mark's line
+	// has.
 	Mark string
 	// Content is the bytes the line keeps, kept exactly. The caller does not
 	// change the slice it is handed.
@@ -205,17 +205,23 @@ func Open(dir confdir.Dir, log *slog.Logger) *Ledger {
 	return &Ledger{dir: dir, log: log, compactAt: compactAt}
 }
 
-// Record appends e as the next line and syncs it, and answers the seq it took.
-// The line has that seq and the time now; e's own Seq and Time are not read,
-// and a copy of Content is kept. Nil means the line is on stable storage: it is
-// the commit. An error means the line may be in the
-// ledger whole, in part, or not at all, so a caller that records before it
-// writes the vault does not write the vault. ctx bounds the wait for the
-// ledger's lock, as confdir.Acquire says; once the lock is held the line is
-// appended whatever ctx says.
-func (l *Ledger) Record(ctx context.Context, e *Event) (uint64, error) {
-	if err := e.check(); err != nil {
-		return 0, err
+// Record appends events as the next lines, in their order, with one append and
+// one sync, and answers the seq the last of them took. Each line has a seq of
+// its own and the time now; an event's own Seq and Time are not read, and a copy
+// of its Content is kept. Nil means every line is on stable storage: it is the
+// commit. An error means the lines may be in the ledger whole, up to one of
+// them, or not at all, so a caller that records before it writes the vault does
+// not write the vault. ctx bounds the wait for the ledger's lock, as
+// confdir.Acquire says; once the lock is held the lines are appended whatever
+// ctx says.
+func (l *Ledger) Record(ctx context.Context, events ...*Event) (uint64, error) {
+	for _, e := range events {
+		if err := e.check(); err != nil {
+			return 0, err
+		}
+	}
+	if len(events) == 0 {
+		return 0, nil
 	}
 	var seq uint64
 	err := l.exclusive(ctx, func() error {
@@ -223,25 +229,30 @@ func (l *Ledger) Record(ctx context.Context, e *Event) (uint64, error) {
 		if err != nil {
 			return err
 		}
-		held := *e
+		var data []byte
+		if st.open {
+			data = append(data, '\n')
+		}
 		// The time as the line keeps it, to the millisecond, so that what is
 		// held from this Record and what a later read finds are the same.
-		held.Seq, held.Time = st.next, time.UnixMilli(time.Now().UnixMilli())
-		line := encode(&held)
-		if len(line)+2 > maxLineBytes {
-			return fmt.Errorf("%w: %d bytes", errTooLarge, len(line))
-		}
-		data := slices.Concat(line, []byte{'\n'})
-		if st.open {
-			data = slices.Concat([]byte{'\n'}, data)
+		now := time.UnixMilli(time.Now().UnixMilli())
+		held := make([]Event, len(events))
+		for i, e := range events {
+			held[i] = *e
+			held[i].Seq, held[i].Time = st.next+uint64(i), now // #nosec G115 -- an index is never negative
+			line := encode(&held[i])
+			if len(line)+2 > maxLineBytes {
+				return fmt.Errorf("%w: %d bytes", errTooLarge, len(line))
+			}
+			held[i].Content, held[i].raw = bytes.Clone(e.Content), line
+			data = append(append(data, line...), '\n')
 		}
 		if err = confdir.Append(l.dir, fileName, data); err != nil {
 			l.forget()
 			return fmt.Errorf("record a line of the ledger: %w", err)
 		}
-		seq = held.Seq
-		held.Content, held.raw = bytes.Clone(e.Content), line
-		l.extend(&st, &held, int64(len(data)))
+		seq = held[len(held)-1].Seq
+		l.extend(&st, held, int64(len(data)))
 		l.compactIfLong()
 		return nil
 	})
@@ -316,11 +327,14 @@ func (l *Ledger) Carry(ctx context.Context, from confdir.Dir) (bool, error) {
 }
 
 // check refuses an event the ledger would not read back as it was given: one
-// with no kind, or with a field other than Content that is not UTF-8, which
-// JSON would keep as U+FFFD.
+// with no kind, a mark's line that names no mark, or one with a field other than
+// Content that is not UTF-8, which JSON would keep as U+FFFD.
 func (e *Event) check() error {
 	if e.Kind == "" {
 		return errors.New("record a line of the ledger: no kind")
+	}
+	if e.Kind == KindMark && e.Mark == "" {
+		return errors.New("record a line of the ledger: a mark's line names no mark")
 	}
 	for _, field := range [...]string{e.Kind, e.ID, e.Machine, e.Process, e.Mark} {
 		if !utf8.ValidString(field) {
@@ -504,9 +518,9 @@ func (st *state) parse(data []byte) {
 }
 
 // extend makes what is held, st as it was before this process appended
-// appended bytes holding e, into the file as it is after, when the file is
+// appended bytes holding events, into the file as it is after, when the file is
 // what that append alone made of it; otherwise it is read again next time.
-func (l *Ledger) extend(st *state, e *Event, appended int64) {
+func (l *Ledger) extend(st *state, events []Event, appended int64) {
 	if st.info == nil && !st.absent {
 		l.forget()
 		return
@@ -530,8 +544,8 @@ func (l *Ledger) extend(st *state, e *Event, appended int64) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	st.events = append(st.events, *e)
-	st.info, st.absent, st.open, st.next = after, false, false, e.Seq+1
+	st.events = append(st.events, events...)
+	st.info, st.absent, st.open, st.next = after, false, false, events[len(events)-1].Seq+1
 	l.read = *st
 }
 
@@ -592,9 +606,9 @@ func (l *Ledger) compact() error {
 // compacted is the ledger rewritten from its lines, in their order, each kept
 // byte for byte, with what a compaction drops left out: a mark line that a
 // later line of the same mark by the same machine supersedes. Lines of a kind
-// the ledger does not read, lines of the files a write replaced, a mark's line
-// that names no mark, and the newest line of every mark by every machine are
-// kept, and so the line with the highest seq is. A process whose every line is
+// the ledger does not read, lines of the files a write replaced, and the newest
+// line of every mark by every machine are kept, and so the line with the highest
+// seq is. A process whose every line is
 // dropped is kept as one process line, under the seq of the first of them. A
 // line cut short is kept where it was: it is almost always a crash's, but a
 // hand's cannot be told from one, and nothing that cannot be read is dropped.
@@ -603,13 +617,13 @@ func compacted(st *state) []byte {
 	events, cuts := st.events, st.cuts
 	newest := map[[2]string]uint64{}
 	for i := range events {
-		if e := &events[i]; e.Kind == KindMark && e.Mark != "" {
+		if e := &events[i]; e.Kind == KindMark {
 			key := [2]string{e.Machine, e.Mark}
 			newest[key] = max(newest[key], e.Seq)
 		}
 	}
 	dropped := func(e *Event) bool {
-		return e.Kind == KindMark && e.Mark != "" && newest[[2]string{e.Machine, e.Mark}] != e.Seq
+		return e.Kind == KindMark && newest[[2]string{e.Machine, e.Mark}] != e.Seq
 	}
 	processes := map[[2]string]bool{}
 	for i := range events {

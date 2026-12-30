@@ -3,7 +3,6 @@ package machinemarks
 import (
 	"bytes"
 	"cmp"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -64,23 +63,6 @@ type view struct {
 	// ownErr is why.
 	ownErr        error
 	ledgerChanged int
-}
-
-// has says a line of some machine is a line of the mark id, a deletion among
-// them.
-func (v *view) has(id string) bool {
-	_, ok := v.byMark[id]
-	return ok
-}
-
-// holdsSame says a mark that is there and not deleted is the same act as m.
-func (v *view) holdsSame(m *Mark) bool {
-	for _, r := range v.byMark {
-		if head := &r.heads[0].Mark; !head.Deleted && SameAct(head, m) {
-			return true
-		}
-	}
-	return false
 }
 
 // live is how many marks are not deleted.
@@ -205,18 +187,6 @@ func (m *Marks) scan(v *view, f *machinefile.File) []*rawLine {
 	return out
 }
 
-// newestOf is the newest line of each writer of each mark, by the two together.
-func newestOf(ls []*rawLine) map[string]*rawLine {
-	out := map[string]*rawLine{}
-	for _, l := range ls {
-		key := l.Mark.ID + "|" + l.Writer()
-		if old := out[key]; old == nil || l.Rev > old.Rev {
-			out[key] = l
-		}
-	}
-	return out
-}
-
 // note takes what a line of the vault says of the counters and of who wrote
 // under this machine's id.
 func (v *view) note(m *Marks, l *rawLine) {
@@ -252,25 +222,16 @@ func (m *Marks) ours(st *machine, l *rawLine) bool {
 }
 
 // ledgerLines are the lines the ledger holds of this machine, the newest of
-// each mark under each of its ids and every line of a conversion, read as lines
-// of the vault are, all from events, the one read of the ledger load made.
+// each mark under each of its ids, read as lines of the vault are, all from
+// events, the one read of the ledger load made.
 func ledgerLines(events []ledger.Event, st *machine) []*rawLine {
 	var out []*rawLine
-	add := func(raw []byte) {
-		if l, verdict := decode(raw); verdict == readable && st.owns(l.M) {
-			out = append(out, &rawLine{markLine: l, raw: bytes.Clone(raw)})
-		}
-	}
 	for _, id := range st.ids() {
 		latest := latestLines(events, id)
 		for _, mark := range slices.Sorted(maps.Keys(latest)) {
-			add(latest[mark].Content)
-		}
-	}
-	for i := range events {
-		if events[i].Kind == kindConverted {
-			for _, raw := range sealedline.Lines(events[i].Content) {
-				add(raw)
+			raw := latest[mark].Content
+			if l, verdict := decode(raw); verdict == readable && st.owns(l.M) {
+				out = append(out, &rawLine{markLine: l, raw: bytes.Clone(raw)})
 			}
 		}
 	}
@@ -279,8 +240,7 @@ func ledgerLines(events []ledger.Event, st *machine) []*rawLine {
 
 // latestLines is the newest mark line of each mark that machine wrote among
 // events, by the id of the mark: what this machine last wrote of each under that
-// machine id. A line the ledger recorded before it carried the mark's id is
-// read for it.
+// machine id.
 func latestLines(events []ledger.Event, machine string) map[string]*ledger.Event {
 	latest := map[string]*ledger.Event{}
 	for i := range events {
@@ -288,29 +248,11 @@ func latestLines(events []ledger.Event, machine string) map[string]*ledger.Event
 		if e.Kind != ledger.KindMark || e.Machine != machine {
 			continue
 		}
-		id := e.Mark
-		if id == "" {
-			id = markIDOf(e.Content)
-		}
-		if held, ok := latest[id]; id != "" && (!ok || held.Seq < e.Seq) {
-			latest[id] = e
+		if held, ok := latest[e.Mark]; !ok || held.Seq < e.Seq {
+			latest[e.Mark] = e
 		}
 	}
 	return latest
-}
-
-// markIDOf is the id of the mark a line is about, or empty when it is not a
-// line of marks.
-func markIDOf(raw []byte) string {
-	var line struct {
-		Mark struct {
-			ID string `json:"id"`
-		} `json:"mark"`
-	}
-	if json.Unmarshal(raw, &line) != nil {
-		return ""
-	}
-	return line.Mark.ID
 }
 
 // canonical is the bytes of this machine's file for the lines it holds: its own

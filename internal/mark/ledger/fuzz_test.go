@@ -14,7 +14,7 @@ import (
 // line says, so no seq is given twice.
 func FuzzDecode(f *testing.F) {
 	f.Add(encode(&Event{Seq: 1, Kind: "header", ID: "1f3a9c07"}))
-	f.Add(encode(&Event{Seq: 7, Kind: KindMark, Machine: "a", Process: "s", Content: markLine("m1", "字")}))
+	f.Add(encode(&Event{Seq: 7, Kind: KindMark, Machine: "a", Process: "s", Mark: "m1", Content: markLine("m1", "字")}))
 	f.Add(encode(&Event{Seq: 9, Kind: "marks-replaced", Content: []byte{0xff, 0}}))
 	f.Add([]byte(`{"seq":3,"kind":"x","h":"0000000000000000"}`))
 	f.Add([]byte("{\"seq\":1\n\r\n{}\n"))

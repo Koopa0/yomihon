@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -71,9 +70,6 @@ var (
 	// not written to the vault. The marks it shows are the ledger's until
 	// Restore, or the next write, puts them there.
 	ErrNotInVault = errors.New("the change is kept in the ledger and is not in the vault")
-	// ErrLegacy means the earlier file of marks could not be read, so that it
-	// could not be taken in, and nothing is written until it can.
-	ErrLegacy = errors.New("the earlier file of marks cannot be taken in")
 )
 
 // StaleError is ErrStale with what the mark's lines say now, which the page
@@ -107,9 +103,6 @@ type Marks struct {
 	folder *machinefile.Folder
 	dir    confdir.Dir
 	ledger *ledger.Ledger
-	// legacy gives the marks of the earlier file, which the first write of a
-	// machine with no file of marks takes in. Nil takes in nothing.
-	legacy func() ([]Mark, error)
 	// now is the clock, and maxLive and maxLines are MaxLive and maxFileLines; a
 	// test of this package sets them.
 	now               func() time.Time
@@ -126,21 +119,19 @@ type Marks struct {
 
 // Open is the marks of the vault source reads, kept in dir, the vault's
 // directory under the configuration directory, which is where its ledger is.
-// legacy gives the marks of the earlier file, which the first write of a
-// machine that has no file of marks takes in; nil takes in nothing.
 //
 // It reads and writes nothing in either, and makes no folder: it pins the
 // reader folder, which is refused with ErrNotAFolder when it, or a folder in it
 // on the way to the machine files, is a link or not a folder, and with an
 // error when the vault's folder is no longer where source opened it. Close lets
 // the folder go.
-func Open(source *vault.Reader, dir confdir.Dir, log *slog.Logger, legacy func() ([]Mark, error)) (*Marks, error) {
+func Open(source *vault.Reader, dir confdir.Dir, log *slog.Logger) (*Marks, error) {
 	folder, err := machinefile.Open(source)
 	if err != nil {
 		return nil, err
 	}
 	return &Marks{
-		folder: folder, dir: dir, ledger: ledger.Open(dir, log), legacy: legacy,
+		folder: folder, dir: dir, ledger: ledger.Open(dir, log),
 		now: time.Now, maxLive: MaxLive, maxLines: maxFileLines,
 	}, nil
 }
@@ -260,226 +251,88 @@ func validateEdit(e *Edit) error {
 	return nil
 }
 
-// change is every write: it takes the vault's lock, brings this machine's id, a
-// conversion and a clone's retirement about, lets plan say what to write, and
-// writes it.
-func (m *Marks) change(ctx context.Context, plan func(*view) (*proposal, error)) (Result, error) {
-	return m.run(ctx, nil, plan)
-}
+// recorder records lines in the ledger, all of them or, when it fails, perhaps
+// the first of them.
+type recorder func(events ...*ledger.Event) error
 
-// run is change, with what an adoption brings from the vault's earlier path,
-// which is taken in before plan is asked; nil is no adoption.
-func (m *Marks) run(ctx context.Context, from *adoption, plan func(*view) (*proposal, error)) (Result, error) {
+// exclusive runs work as the one change of this machine's marks: the only one
+// of this process, and the only one of any on this vault, whose lock it holds.
+func (m *Marks) exclusive(ctx context.Context, work func(recorder) error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var res Result
-	err := confdir.Exclusive(ctx, m.dir, lockName, confdir.LockWait, func() error {
-		return m.locked(ctx, from, plan, &res)
+	return confdir.Exclusive(ctx, m.dir, lockName, confdir.LockWait, func() error {
+		if m.process.Load() == nil {
+			s := randomID()
+			m.process.Store(&s)
+		}
+		return work(func(events ...*ledger.Event) error {
+			_, err := m.ledger.Record(ctx, events...)
+			return err
+		})
 	})
-	if errors.Is(err, ErrNotInVault) {
-		// The change is in the ledger, which is the commit point: the caller is
-		// told what the change is, with the failure, and decides what to say.
-		return res, err
-	}
-	if err != nil {
-		return Result{}, err
-	}
-	return res, nil
 }
 
-// locked is change inside the lock.
-func (m *Marks) locked(ctx context.Context, from *adoption, plan func(*view) (*proposal, error), res *Result) error {
-	record := func(e *ledger.Event) error {
-		_, err := m.ledger.Record(ctx, e)
-		return err
-	}
-	if m.process.Load() == nil {
-		s := randomID()
-		m.process.Store(&s)
-	}
-	v, err := m.load()
-	if err != nil {
-		return err
-	}
-	var adopted []Mark
-	if from != nil {
-		var carried bool
-		if v, carried, err = m.carry(ctx, v, from); err != nil {
+// change is every write of one mark, and the restoring of what is held: it
+// takes the vault's lock, brings this machine's id and a clone's retirement
+// about, lets plan say what to write, and writes it.
+func (m *Marks) change(ctx context.Context, plan func(*view) (*proposal, error)) (Result, error) {
+	var res Result
+	err := m.exclusive(ctx, func(record recorder) error {
+		v, err := m.load()
+		if err != nil {
 			return err
 		}
-		if adopted = from.marks(); len(adopted) == 0 && !carried {
+		if v, err = m.settle(v, record); err != nil {
+			return err
+		}
+		p, err := plan(v)
+		if err != nil {
+			return err
+		}
+		if p.noWrite {
+			res.Seen = maps.Clone(p.base)
+			if res.Seen == nil {
+				res.Seen = Seen{}
+			}
 			return nil
 		}
+		return m.commit(v, p, record, &res)
+	})
+	if err != nil && !errors.Is(err, ErrNotInVault) {
+		return Result{}, err
 	}
-	if v.ownUnreadable {
-		// A write replaces the whole file, so one that had not read it would
-		// throw away what it holds: nothing is written until it can be read.
-		return fmt.Errorf("%w: %w", ErrOwnFileUnreadable, v.ownErr)
-	}
-	if v, err = m.settle(v, adopted, record); err != nil {
-		return err
-	}
-	p, err := plan(v)
-	if err != nil {
-		return err
-	}
-	if p.noWrite {
-		res.Seen = maps.Clone(p.base)
-		if res.Seen == nil {
-			res.Seen = Seen{}
-		}
-		return nil
-	}
-	return m.commit(v, p, record, res)
+	// A change that is not in the vault is in the ledger, which is the commit
+	// point: the caller is told what the change is, with the failure, and decides
+	// what to say.
+	return res, err
 }
 
 // settle brings about what a write needs before the write: an id for this
-// machine, the retirement of an id another machine has a copy of, and the
-// taking in of the earlier file and of what an adoption brings. It answers the
-// view as it is after.
-func (m *Marks) settle(v *view, adopted []Mark, record func(*ledger.Event) error) (*view, error) {
-	// apply records events and reads again what they changed.
-	apply := func(events ...*ledger.Event) error {
-		for _, e := range events {
-			if err := record(e); err != nil {
-				return err
-			}
-		}
-		var err error
-		v, err = m.load()
-		return err
+// machine, and the retirement of an id another machine has a copy of. It answers
+// the view as it is after, and refuses with ErrOwnFileUnreadable when this
+// machine's file cannot be read: a write replaces the whole file, so one that
+// had not read it would throw away what it holds.
+func (m *Marks) settle(v *view, record recorder) (*view, error) {
+	if v.ownUnreadable {
+		return nil, fmt.Errorf("%w: %w", ErrOwnFileUnreadable, v.ownErr)
 	}
-	if v.st.id == "" {
-		if err := apply(&ledger.Event{Kind: kindHeader, ID: v.newID()}); err != nil {
-			return nil, err
-		}
-	}
-	if v.clone {
+	header := &ledger.Event{Kind: kindHeader, ID: v.newID()}
+	var err error
+	switch {
+	case v.st.id == "":
+		err = record(header)
+	case v.clone:
 		// A line stands under this machine's id that none of its processes
 		// wrote: another machine has the same id, a copy of this one's
 		// configuration. This one leaves the id, and its old lines stay its own.
-		err := apply(&ledger.Event{Kind: kindRetire, ID: v.st.id}, &ledger.Event{Kind: kindHeader, ID: v.newID()})
-		if err != nil {
-			return nil, err
-		}
-	}
-	if m.legacy != nil && !v.st.converted && !v.ownFound {
-		if err := m.takeInEarlier(v, record); err != nil {
-			return nil, err
-		}
-		if err := apply(); err != nil {
-			return nil, err
-		}
-	}
-	if len(adopted) == 0 {
+		err = record(&ledger.Event{Kind: kindRetire, ID: v.st.id}, header)
+	default:
 		return v, nil
 	}
-	if err := m.convert(v, adopted, true, record); err != nil {
-		return nil, err
-	}
-	return v, apply()
-}
-
-// takeInEarlier takes in this vault's earlier file of marks, which a machine's
-// first write does.
-func (m *Marks) takeInEarlier(v *view, record func(*ledger.Event) error) error {
-	legacy, err := m.legacy()
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrLegacy, err)
-	}
-	return m.convert(v, legacy, false, record)
-}
-
-// convert takes in marks as one line of the ledger holding every line, so
-// that a conversion is one commit and one sync however many marks there are.
-// The files they come from are only read, and a mark that does not fit a line
-// stays there, is recorded as skipped and keeps no other from going through.
-//
-// The first conversion takes in this vault's earlier file. adopted is one of
-// the marks an adoption brings from the vault's earlier path, which takes in
-// only what no line of any machine has, by id, nor an earlier conversion
-// skipped, and what is not the same act as a mark that is there and not
-// deleted: a mark that was taken in and then deleted has its deletion in the
-// vault and is not brought back, and the reader's own mark in the same place
-// stays theirs. It is refused whole, with ErrLimit, when the marks that are not
-// deleted would pass the limit.
-func (m *Marks) convert(v *view, marks []Mark, adopted bool, record func(*ledger.Event) error) error {
-	type skipped struct {
-		mark Mark
-		why  error
-	}
-	var (
-		batch []byte
-		skips []skipped
-		taken []*Mark
-		grows int
-	)
-	t := m.now().UnixMilli()
-	for i := range marks {
-		mark := &marks[i]
-		if v.has(mark.ID) || adopted && v.adoptedAlready(mark, taken) {
-			continue
-		}
-		raw, why := m.legacyLine(v, mark, t)
-		if why != nil {
-			skips = append(skips, skipped{*mark, why})
-			continue
-		}
-		batch = append(append(batch, raw...), '\n')
-		taken = append(taken, mark)
-		if !mark.Deleted {
-			grows++
-		}
-	}
-	if adopted && grows > 0 && v.live()+grows > m.maxLive {
-		return fmt.Errorf("%w: %d marks are kept and %d would be brought across", ErrLimit, v.live(), grows)
-	}
-	for i := range skips {
-		if err := skip(record, v, &skips[i].mark, skips[i].why); err != nil {
-			return err
-		}
-	}
-	if adopted && len(batch) == 0 {
-		return nil
-	}
-	return record(&ledger.Event{Kind: kindConverted, Machine: v.st.id, Process: m.currentProcess(), Content: batch})
-}
-
-// adoptedAlready says a mark an adoption brings is one the vault has in some
-// form, or that the adoption took already: one skipped before, or the same act
-// as a mark that is there or that is being taken in with it.
-func (v *view) adoptedAlready(mark *Mark, taken []*Mark) bool {
-	return v.st.skipped[mark.ID] || v.holdsSame(mark) ||
-		slices.ContainsFunc(taken, func(other *Mark) bool { return other.ID == mark.ID || SameAct(other, mark) })
-}
-
-// legacyLine is the line a mark of the earlier file becomes, or why it cannot.
-func (m *Marks) legacyLine(v *view, mark *Mark, t int64) ([]byte, error) {
-	if err := validate(mark, nil); err != nil {
-		return nil, err
-	}
-	line := markLine{Fmt: lineFormat, M: v.st.id, Rev: m.nextRev(v), T: t, Mark: *mark, S: m.currentProcess()}
-	raw, err := line.encode()
 	if err != nil {
 		return nil, err
 	}
-	if len(raw) > maxLineBytes {
-		return nil, fmt.Errorf("a line of %d bytes", len(raw))
-	}
-	return raw, nil
-}
-
-// skip records that a mark of the earlier file was not taken in.
-func skip(record func(*ledger.Event) error, v *view, mark *Mark, why error) error {
-	content := []byte(mark.ID + " " + why.Error())
-	if !ValidID(mark.ID) {
-		content = []byte(strings.Repeat("0", 32) + " " + why.Error())
-	}
-	err := record(&ledger.Event{Kind: kindSkipped, ID: v.st.id, Content: content})
-	if err != nil {
-		return fmt.Errorf("record a mark of the earlier file that was not taken in: %w", err)
-	}
-	return nil
+	return m.load()
 }
 
 // nextRev is the rev of the next line this process writes: above the ledger's
@@ -508,32 +361,55 @@ func randomID() string {
 	return hex.EncodeToString(b[:])
 }
 
-// commit writes the proposal: the line to the ledger, which is the commit, and
-// then the file to the vault.
-func (m *Marks) commit(v *view, p *proposal, record func(*ledger.Event) error, res *Result) error {
-	own := make(map[string][]*rawLine, len(v.own)+1)
-	maps.Copy(own, v.own)
-	var line *rawLine
-	if !p.restore {
-		var err error
-		if line, err = m.prepare(v, p); err != nil {
-			return err
+// commit writes the proposal: its line, or, for a restore, what is held when the
+// file does not hold it.
+func (m *Marks) commit(v *view, p *proposal, record recorder, res *Result) error {
+	if p.restore {
+		res.Seen = Seen{}
+		if v.held() && v.missing == 0 {
+			return nil
 		}
-		own[p.mark.ID] = append([]*rawLine{line}, slices.DeleteFunc(slices.Clone(v.own[p.mark.ID]), func(ol *rawLine) bool {
+		return m.write(v, &change{}, record)
+	}
+	line, err := m.prepare(v, p)
+	if err != nil {
+		return err
+	}
+	res.Rev = line.Rev
+	// What the page has read, and no more: what the line says it read, and
+	// the line itself. A line that came in while the page was open is not
+	// here, so a send made on top of this answer does not cover it.
+	res.Seen = maps.Clone(line.Seen)
+	if res.Seen == nil {
+		res.Seen = Seen{}
+	}
+	res.Seen[line.Writer()] = line.Rev
+	c := &change{lines: []*rawLine{line}, aside: setAside(v, p, line)}
+	if p.grows {
+		c.grows = 1
+	}
+	return m.write(v, c, record)
+}
+
+// change is what one write puts into this machine's file and the ledger.
+type change struct {
+	// lines are the new lines, none for a restore, and aside the lines of this
+	// machine's own that they replace and that are kept in the ledger.
+	lines, aside []*rawLine
+	// grows is by how many the marks that are not deleted grow.
+	grows int
+}
+
+// write records c in the ledger, which is the commit, and then writes this
+// machine's file to the vault. Every bound is asked before anything is
+// recorded.
+func (m *Marks) write(v *view, c *change, record recorder) error {
+	own := maps.Clone(v.own)
+	for _, line := range c.lines {
+		id := line.Mark.ID
+		own[id] = append([]*rawLine{line}, slices.DeleteFunc(slices.Clone(own[id]), func(ol *rawLine) bool {
 			return replaces(&line.markLine, &ol.markLine)
 		})...)
-		res.Rev = line.Rev
-		// What the page has read, and no more: what the line says it read, and
-		// the line itself. A line that came in while the page was open is not
-		// here, so a send made on top of this answer does not cover it.
-		res.Seen = maps.Clone(line.Seen)
-		if res.Seen == nil {
-			res.Seen = Seen{}
-		}
-		res.Seen[line.Writer()] = line.Rev
-	} else if v.held() && v.missing == 0 {
-		res.Seen = Seen{}
-		return nil
 	}
 	data := v.canonical(own)
 	if len(data) > machinefile.MaxFileBytes {
@@ -542,14 +418,14 @@ func (m *Marks) commit(v *view, p *proposal, record func(*ledger.Event) error, r
 	if n := len(sealedline.Lines(data)); n > m.maxLines {
 		return fmt.Errorf("%w: this machine's file would hold %d lines", ErrLimit, n)
 	}
-	if p.grows && v.live() >= m.maxLive {
-		return fmt.Errorf("%w: %d are kept", ErrTooMany, v.live())
+	if c.grows > 0 && v.live()+c.grows > m.maxLive {
+		return fmt.Errorf("%w: %d are kept and there would be %d more", ErrTooMany, v.live(), c.grows)
 	}
-	if err := m.recordFirst(v, line, setAside(v, p, line), record); err != nil {
+	if err := m.recordFirst(v, c, record); err != nil {
 		return err
 	}
 	if err := m.folder.Replace(v.st.id, data); err != nil {
-		if line == nil {
+		if len(c.lines) == 0 {
 			return err
 		}
 		return fmt.Errorf("%w: %w", ErrNotInVault, err)
@@ -563,9 +439,6 @@ func (m *Marks) commit(v *view, p *proposal, record func(*ledger.Event) error, r
 // a page that read it changes that one. By the rule that a writer's newer line
 // always replaces its older, the older would be in no file and no ledger.
 func setAside(v *view, p *proposal, line *rawLine) []*rawLine {
-	if line == nil {
-		return nil
-	}
 	id := p.mark.ID
 	r, shown := v.byMark[id]
 	if !shown {
@@ -593,33 +466,24 @@ func sameValue(a, b *Mark) bool {
 }
 
 // recordFirst records in the ledger what is to be kept before the file is
-// replaced: the file as it is when it is not what this machine last wrote, then
-// the line.
-func (m *Marks) recordFirst(v *view, line *rawLine, aside []*rawLine, record func(*ledger.Event) error) error {
+// replaced: the file as it is when it is not what this machine last wrote, each
+// line that is set aside, then the new lines, which are the commit. They are
+// recorded in that order, so a kill part way leaves something kept twice at
+// worst, never not at all.
+func (m *Marks) recordFirst(v *view, c *change, record recorder) error {
+	process := m.currentProcess()
+	var events []*ledger.Event
 	if !v.held() && len(v.ownDisk) > 0 {
-		// What is in the vault is not what this machine last wrote. It is about
-		// to be replaced, so it is kept first, whole.
-		err := record(&ledger.Event{
-			Kind: kindReplaced, ID: v.st.id, Process: m.currentProcess(), Content: v.ownDisk,
-		})
-		if err != nil {
-			return fmt.Errorf("keep the file about to be replaced: %w", err)
-		}
+		events = append(events, &ledger.Event{Kind: kindReplaced, ID: v.st.id, Process: process, Content: v.ownDisk})
 	}
-	// Each line the new one replaces that held a value nobody was shown is kept
-	// whole before the line that replaces it, which is the commit point: a kill
-	// between the two leaves the value kept twice at worst, never not at all.
-	for _, ol := range aside {
-		err := record(&ledger.Event{Kind: kindSetAside, Machine: ol.M, Process: m.currentProcess(), Content: ol.raw})
-		if err != nil {
-			return fmt.Errorf("set a value aside: %w", err)
-		}
+	for _, line := range c.aside {
+		events = append(events, &ledger.Event{Kind: kindSetAside, Machine: line.M, Process: process, Content: line.raw})
 	}
-	if line != nil {
-		err := record(&ledger.Event{Kind: ledger.KindMark, Machine: v.st.id, Process: m.currentProcess(), Mark: line.Mark.ID, Content: line.raw})
-		if err != nil {
-			return fmt.Errorf("record the line: %w", err)
-		}
+	for _, line := range c.lines {
+		events = append(events, &ledger.Event{Kind: ledger.KindMark, Machine: v.st.id, Process: process, Mark: line.Mark.ID, Content: line.raw})
+	}
+	if err := record(events...); err != nil {
+		return fmt.Errorf("record the change: %w", err)
 	}
 	return nil
 }
@@ -634,7 +498,8 @@ func (m *Marks) prepare(v *view, p *proposal) (*rawLine, error) {
 			return nil, err
 		}
 	}
-	line := markLine{Fmt: lineFormat, M: v.st.id, Rev: m.nextRev(v), T: m.now().UnixMilli(), Mark: p.mark, Edit: p.edit, S: m.currentProcess()}
+	line := m.newLine(v, &p.mark)
+	line.Edit = p.edit
 	self := line.Writer()
 	for w, n := range p.base {
 		// A line says it had read no more of another's than there is, and no
@@ -648,6 +513,16 @@ func (m *Marks) prepare(v *view, p *proposal) (*rawLine, error) {
 		}
 	}
 	foldSeen(&line, v.own[id])
+	return sealed(&line)
+}
+
+// newLine is the next line of this process, which holds mark, and takes its rev.
+func (m *Marks) newLine(v *view, mark *Mark) markLine {
+	return markLine{Fmt: lineFormat, M: v.st.id, Rev: m.nextRev(v), T: m.now().UnixMilli(), Mark: *mark, S: m.currentProcess()}
+}
+
+// sealed is line as it is written, or why it cannot be.
+func sealed(line *markLine) (*rawLine, error) {
 	raw, err := line.encode()
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidMark, err)
@@ -655,7 +530,7 @@ func (m *Marks) prepare(v *view, p *proposal) (*rawLine, error) {
 	if len(raw) > maxLineBytes {
 		return nil, fmt.Errorf("%w: a line of %d bytes", ErrLimit, len(raw))
 	}
-	return &rawLine{markLine: line, raw: raw}, nil
+	return &rawLine{markLine: *line, raw: raw}, nil
 }
 
 // foldSeen adds to a new line what the lines of this machine that it replaces

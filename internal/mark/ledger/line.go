@@ -83,7 +83,7 @@ func decode(raw []byte) (Event, verdict) {
 	case sealedline.Whole:
 	}
 	var w wire
-	if json.Unmarshal(raw, &w) != nil || w.Seq == 0 || w.Kind == "" {
+	if json.Unmarshal(raw, &w) != nil || w.Seq == 0 || w.Kind == "" || (w.Kind == KindMark && w.Mark == "") {
 		return Event{}, changed
 	}
 	e := Event{

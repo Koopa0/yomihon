@@ -68,7 +68,7 @@ func (h *Handler) home(w http.ResponseWriter, r *http.Request) {
 	kept, hasMark := h.sources.Bookmark()
 	keptRow := continueRow(&kept, hasMark, snap, visibleNav, lang)
 	keptRow.Endpoint = h.sources.MarkAddress
-	if keptRow.Show && !kept.At.IsZero() {
+	if keptRow.Show {
 		keptRow.Age, keptRow.AgeAt = pages.Ago(kept.At, now, lang), kept.At.Format(time.RFC3339)
 	}
 	view := pages.HomeView{

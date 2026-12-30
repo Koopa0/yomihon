@@ -2,6 +2,8 @@ package mark
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -194,6 +196,14 @@ func markID(sent string) (string, error) {
 	return sent, nil
 }
 
+// newID makes the name of a new mark: 128 random bits, which two marks never
+// share.
+func newID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:]) // crypto/rand.Read never returns an error
+	return hex.EncodeToString(b[:])
+}
+
 // answerExisting answers a request to keep a mark with an id the page made,
 // when a mark of that id is kept already: the same send again, which keeps
 // nothing twice. It reports whether it answered.
@@ -238,8 +248,8 @@ func (h *Handler) standsIn(m *machinemarks.Mark, page *Page) bool {
 }
 
 // readable finds the mark a request names, and answers for one that is not
-// there. A request that is to change it is write.
-func (h *Handler) readable(w http.ResponseWriter, r *http.Request, write bool) (machinemarks.Entry, bool) {
+// there.
+func (h *Handler) readable(w http.ResponseWriter, r *http.Request) (machinemarks.Entry, bool) {
 	id := r.PathValue("id")
 	if !machinemarks.ValidID(id) {
 		h.absent(w, r)
@@ -250,26 +260,8 @@ func (h *Handler) readable(w http.ResponseWriter, r *http.Request, write bool) (
 		h.refuse(w, r, fmt.Errorf("%w: %w", ErrUnreadable, err), "read a mark")
 		return machinemarks.Entry{}, false
 	}
-	if _, pending := h.vaultMarks.earlier(view, id); write && pending {
-		// A change addressed to a mark that only the earlier file has takes the
-		// earlier marks in first, as the first write of any kind does, and is
-		// then made on what was taken in.
-		if err = h.vaultMarks.TakeIn(writeContext(r)); err != nil {
-			h.refuse(w, r, err, "take in the earlier marks")
-			return machinemarks.Entry{}, false
-		}
-		if view, err = h.vaultMarks.View(); err != nil {
-			h.refuse(w, r, fmt.Errorf("%w: %w", ErrUnreadable, err), "read a mark")
-			return machinemarks.Entry{}, false
-		}
-	}
 	if entry, ok := view.Entry(id, AllMarks); ok {
 		return entry, true
-	}
-	if pending, ok := h.vaultMarks.earlier(view, id); ok {
-		// Nothing of it is in the vault for the page to have read, so a change
-		// made on this answer is told what it became and is sent again.
-		return machinemarks.Entry{Values: []machinemarks.Value{{Mark: pending}}, Seen: machinemarks.Seen{}}, true
 	}
 	h.absent(w, r)
 	return machinemarks.Entry{}, false
@@ -282,7 +274,7 @@ func (h *Handler) readable(w http.ResponseWriter, r *http.Request, write bool) (
 // deleted set, so that what was deleted can be put back.
 func (h *Handler) getMark(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	entry, ok := h.readable(w, r, false)
+	entry, ok := h.readable(w, r)
 	if !ok {
 		return
 	}
@@ -313,7 +305,7 @@ func (h *Handler) reviseMark(w http.ResponseWriter, r *http.Request) {
 	if h.refuseWrite(w, r) {
 		return
 	}
-	entry, ok := h.readable(w, r, true)
+	entry, ok := h.readable(w, r)
 	if !ok {
 		return
 	}
@@ -398,7 +390,7 @@ func (h *Handler) removeMark(w http.ResponseWriter, r *http.Request) {
 	if h.refuseWrite(w, r) {
 		return
 	}
-	entry, ok := h.readable(w, r, true)
+	entry, ok := h.readable(w, r)
 	if !ok {
 		return
 	}
@@ -438,7 +430,7 @@ func (h *Handler) putBack(w http.ResponseWriter, r *http.Request) {
 	if h.refuseWrite(w, r) {
 		return
 	}
-	entry, ok := h.readable(w, r, true)
+	entry, ok := h.readable(w, r)
 	if !ok {
 		return
 	}
@@ -570,7 +562,7 @@ func (h *Handler) refuse(w http.ResponseWriter, r *http.Request, err error, doin
 		http.Error(w, wording.RequestUnreadable.In(lang), status)
 	case status == http.StatusUnprocessableEntity:
 		http.Error(w, wording.MarkNotKept.In(lang), status)
-	case errors.Is(err, ErrUnreadable), errors.Is(err, machinemarks.ErrOwnFileUnreadable), errors.Is(err, machinemarks.ErrLegacy):
+	case errors.Is(err, ErrUnreadable), errors.Is(err, machinemarks.ErrOwnFileUnreadable):
 		h.log.Error("read the marks", "doing", doing, "directory", h.store.Dir(), "error", err)
 		http.Error(w, wording.QuestionUnavailable.In(lang), status)
 	default:

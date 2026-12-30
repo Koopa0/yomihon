@@ -7,17 +7,11 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"slices"
-	"strconv"
 	"time"
 
 	"github.com/koopa0/yomihon/internal/origin"
 	"github.com/koopa0/yomihon/internal/wording"
 )
-
-// maxFormBytes bounds the body a mark arrives in: a path, an id, a number and a
-// digest never come near it.
-const maxFormBytes = 4096
 
 // writeContext is the context a change of the reader's marks is made under: the
 // request's, without its cancellation. A change the server has received is made
@@ -42,23 +36,17 @@ const (
 	FinishedPath = "/finished"
 )
 
-// retiredBookmarkPath is where a bookmark was posted before the route took its
-// present name. A page drawn by the previous version may still post there.
-const retiredBookmarkPath = "/marks"
-
-// Places says whether a note is readable now and renders an anchor, what words
-// it holds, and what the courses walk. An empty anchor names the note as a
+// Places says whether a note is readable now and renders an anchor, and what
+// words it holds. An empty anchor names the note as a
 // whole. The routes keep a mark only in a note this reports readable, so none
 // stores a path the vault never showed. The mark route also asks
 // about the anchor; the bookmark route holds its anchor to a shape only.
 // Reading is what a quote is found in, in the language the page is drawn in,
 // because a page's own words (a callout's title, a footnote's label) are part
-// of what a reader selects. Units is the notes a course walks, its side branches
-// included; ok is false for a course there is none of.
+// of what a reader selects.
 type Places interface {
 	HasPlace(rel, anchor string) bool
 	Reading(rel string, lang wording.Lang) (Page, bool)
-	Units(course string) (units []string, ok bool)
 }
 
 // Handler serves the routes a mark reaches the process through, and the ones a
@@ -75,7 +63,7 @@ type Places interface {
 // of a mark that can reach the desk as text, so a path nobody's note carries is
 // refused rather than stored for a later page to print. It reaches the
 // highlights, thoughts and questions only through VaultMarks, which keeps them
-// in the vault's machine files, and the bookmarks and finished notes only
+// in the vault's machine files, and the bookmark and finished notes only
 // through a Store, which keeps them in the configuration directory.
 type Handler struct {
 	store      *Store
@@ -102,14 +90,12 @@ func NewHandler(store *Store, vaultMarks *VaultMarks, places Places, log *slog.L
 	return &Handler{store: store, vaultMarks: vaultMarks, places: places, log: log}
 }
 
-// Register mounts the routes, and the retired address that leads to one. The
-// serving command supplies the loopback and cross-origin protections.
+// Register mounts the routes. The serving command supplies the loopback and
+// cross-origin protections.
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+BookmarkPath, h.getBookmark)
-	mux.HandleFunc("POST "+BookmarkPath, h.postBookmark)
 	mux.HandleFunc("PUT "+BookmarkPath, h.putBookmark)
 	mux.HandleFunc("DELETE "+BookmarkPath, h.removeBookmark)
-	mux.HandleFunc("POST "+retiredBookmarkPath, movedTo(BookmarkPath))
 	mux.HandleFunc("POST "+MarkPath, h.addMark)
 	mux.HandleFunc("GET "+MarkPath+"/{id}", h.getMark)
 	mux.HandleFunc("PUT "+MarkPath+"/{id}", h.putBack)
@@ -120,39 +106,20 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE "+FinishedPath+"/{path...}", h.finish(false))
 }
 
-// movedTo answers a retired address with a permanent redirect that keeps the
-// method and the body, so a form posted by an older page still arrives. The
-// target is a constant path on this server and the query is carried over.
-func movedTo(target string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		where := target
-		if r.URL.RawQuery != "" {
-			where += "?" + r.URL.RawQuery
-		}
-		http.Redirect(w, r, where, http.StatusPermanentRedirect) // #nosec G710 -- where starts with a constant path on this server
-	}
-}
-
 // getBookmark answers where the bookmark kept now is, for a page that was drawn
 // before it was last set: one shown again from the browser's cache is the page
 // of the visit before, and what it draws of the place is that visit's. It names
 // the note, the anchor, how far below it and when, which is all a page needs to
 // tell whether the place is in it, where, and how old it is; the identity is
 // the page's own business and is not sent. It answers no content where none is
-// kept. The course is the one the bookmark is kept for, and absent for reading
-// outside any. The browser is told not to keep the answer: one that was kept
+// kept. The browser is told not to keep the answer: one that was kept
 // would be the staleness this exists to remove.
 //
 // A file that cannot be read answers no content too, and is logged: the page
 // asked on the reader's behalf, and there is nowhere to continue from.
 func (h *Handler) getBookmark(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	course, ok := courseOf(r)
-	if !ok || (course != NoCourse && validatePath(course) != nil) {
-		http.Error(w, wording.BookmarkRefused.In(origin.Language(r)), http.StatusUnprocessableEntity)
-		return
-	}
-	b, found, err := h.store.Bookmark(course)
+	b, found, err := h.store.Bookmark()
 	if err != nil {
 		h.log.Warn("read the bookmark", "directory", h.store.Dir(), "error", err)
 	}
@@ -169,36 +136,6 @@ func (h *Handler) getBookmark(w http.ResponseWriter, r *http.Request) {
 	}{Path: b.RelPath, Anchor: b.Anchor, Offset: b.Offset, At: b.At}); err != nil {
 		h.log.Log(r.Context(), origin.WriteFailureLevel(r, err), "send the bookmark", "error", err)
 	}
-}
-
-// postBookmark keeps the place this submission names, replacing whatever was
-// kept before. It is what a page drawn by an earlier version sends, which may
-// still be open; a page drawn now sets the bookmark with putBookmark, whose
-// answer names what was replaced. It answers no content on success.
-func (h *Handler) postBookmark(w http.ResponseWriter, r *http.Request) {
-	lang := origin.Language(r)
-	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, wording.MarkFormUnreadable.In(lang), http.StatusBadRequest)
-		return
-	}
-	offset, err := strconv.Atoi(r.PostForm.Get("offset"))
-	if err != nil {
-		http.Error(w, wording.BookmarkRefused.In(lang), http.StatusUnprocessableEntity)
-		return
-	}
-	b := &Bookmark{
-		RelPath:  r.PostForm.Get("path"),
-		Anchor:   r.PostForm.Get("anchor"),
-		Offset:   offset,
-		Identity: r.PostForm.Get("identity"),
-		At:       stamp(),
-	}
-	if _, _, err = h.setBookmark(NoCourse, b, nil); err != nil {
-		h.refuseBookmark(w, r, err, "keep the bookmark")
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // refuseBookmark answers for a bookmark that was not kept or cleared.
@@ -221,11 +158,10 @@ func (h *Handler) refuseBookmark(w http.ResponseWriter, r *http.Request, err err
 	http.Error(w, wording.BookmarkNotStored.In(lang), http.StatusInternalServerError)
 }
 
-// setBookmark stores b as the bookmark of course and answers the one it
-// replaced, if that is the one expect names, when its shape is one these files
-// hold, its note is one the vault holds and, for a course, the course walks it.
-// The shape is judged first, so a path no note could carry never reaches the
-// vault to be looked up.
+// setBookmark stores b and answers the one it replaced, if that is the one
+// expect names, when its shape is one progress.json holds and its note is one the
+// vault holds. The shape is judged first, so a path no note could carry never
+// reaches the vault to be looked up.
 //
 // Only the note is asked after: the empty anchor names it as a whole. An anchor
 // is any id the rendered body carries — a block address or a footnote as
@@ -233,37 +169,12 @@ func (h *Handler) refuseBookmark(w http.ResponseWriter, r *http.Request, err err
 // alone, so asking it about the anchor would refuse a place a reading page
 // honestly stamps. The anchor stays bounded by its shape, and it only ever
 // reaches the desk inside an address.
-func (h *Handler) setBookmark(course string, b *Bookmark, expect *Expectation) (Bookmark, bool, error) {
-	if err := validateBookmark(course, b); err != nil {
+func (h *Handler) setBookmark(b *Bookmark, expect *Expectation) (Bookmark, bool, error) {
+	if err := validateBookmark(b); err != nil {
 		return Bookmark{}, false, err
 	}
 	if !h.places.HasPlace(b.RelPath, "") {
 		return Bookmark{}, false, fmt.Errorf("%w: %q is not a note this vault holds", ErrInvalid, b.RelPath)
 	}
-	if course != NoCourse && !h.walks(course, b.RelPath) {
-		return Bookmark{}, false, fmt.Errorf("%w: %q does not walk %q", ErrInvalid, course, b.RelPath)
-	}
-	return h.store.MoveBookmark(course, b, expect)
-}
-
-// walks says whether the course walks rel, on its main line or on a side
-// branch.
-func (h *Handler) walks(course, rel string) bool {
-	units, ok := h.places.Units(course)
-	return ok && slices.Contains(units, rel)
-}
-
-// courseOf reads the course a request names in its query: none, for reading
-// outside any course, or one. It is false for a request that names two, which
-// no page makes.
-func courseOf(r *http.Request) (string, bool) {
-	named := r.URL.Query()["course"]
-	switch len(named) {
-	case 0:
-		return NoCourse, true
-	case 1:
-		return named[0], true
-	default:
-		return NoCourse, false
-	}
+	return h.store.MoveBookmark(b, expect)
 }

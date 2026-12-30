@@ -22,6 +22,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/koopa0/yomihon/internal/egress"
+	"github.com/koopa0/yomihon/internal/mark"
 	"github.com/koopa0/yomihon/internal/mark/confdir"
 	"github.com/koopa0/yomihon/internal/mark/machinemarks"
 	"github.com/koopa0/yomihon/internal/schema"
@@ -817,8 +818,7 @@ func TestLeftOpenRefusesWithoutPrivacyAuthority(t *testing.T) {
 
 // A rules file that cannot be used is a refusal, never a folder with no rules
 // file: what it withholds is unknown, so a note under it must not be listed,
-// and nothing the file wrote comes back out. That holds for the key every
-// earlier rules file began with, which is one more key nothing reads.
+// and nothing the file wrote comes back out.
 func TestLeftOpenRefusesARulesFileItCannotUse(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -826,7 +826,6 @@ func TestLeftOpenRefusesARulesFileItCannotUse(t *testing.T) {
 		rules string
 		want  string
 	}{
-		{"a version key", "schema_version = \"1\"\n[privacy]\nnever_egress_dirs = [\"Private\"]\n", "could not use it"},
 		{"a key nothing reads", "unknown_key = true\n[privacy]\nnever_egress_dirs = [\"Private\"]\n", "could not use it"},
 		{"a key whose value is a secret", "SecretKey = \"SECRET-token\"\n[privacy]\nnever_egress_dirs = [\"Private\"]\n", "could not use it"},
 	} {
@@ -904,8 +903,9 @@ func TestLeftOpenReadsAFolderWithNoRulesFile(t *testing.T) {
 const leftOpenNoLocationListed = "yomihon: no question is listed from the marks file for this folder\n"
 
 // No marks file and one that lists nothing both list nothing; stderr says
-// which, and only that. A damaged one is refused without naming where it
-// lives, since that path spells the home directory.
+// which, and only that. Marks that cannot be read at all are refused without
+// naming where they live, since that path spells the home directory; a file of
+// them that cannot be is said beside the rest.
 func TestLeftOpenTellsTheStatesOfTheMarksFileApart(t *testing.T) {
 	t.Parallel()
 	// The reader's marks live in the vault's own files, so each state has a
@@ -928,26 +928,15 @@ func TestLeftOpenTellsTheStatesOfTheMarksFileApart(t *testing.T) {
 	leftOpenMarks(t, withheldRoot, withheld,
 		machinemarks.Mark{Kind: machinemarks.Question, Path: "Private/Secret plan.md", Anchor: "hidden-heading", At: leftOpenDay(1)},
 		machinemarks.Mark{Kind: machinemarks.Question, Path: "Private/Gone.md", At: leftOpenDay(2)})
-	// The earlier file of marks, which is read until the vault's own files take
-	// it in, is where a reader's marks can still be damaged or out of reach.
-	damagedRoot, damaged := fresh(), t.TempDir()
-	damagedDir := earlierMarksDir(t, damaged, damagedRoot)
-	if err := os.MkdirAll(damagedDir, 0o700); err != nil {
+	// A file where the reader folder should be, and a folder where another
+	// computer's file of marks should be: nothing can be read of the first, and
+	// the second hides only its own marks.
+	blockedRoot, blocked := fresh(), t.TempDir()
+	putOpenThoughtFile(t, blockedRoot, "reader-notes", "not a folder")
+	partRoot, part := fresh(), t.TempDir()
+	if err := os.MkdirAll(filepath.Join(partRoot, filepath.FromSlash(marksFolder), "deadbeef.jsonl"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(damagedDir, "marks.json"), []byte("{broken"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	// A file the machine refuses to open is the case whose own error names
-	// the file's absolute path, and so the configuration directory's.
-	lockedRoot, locked := fresh(), t.TempDir()
-	writeEarlierMarks(t, locked, vaultNameOf(t, lockedRoot), machinemarks.Mark{ID: markID(1), Kind: machinemarks.Question, Path: "Source.md", At: leftOpenDay(1)})
-	lockedFile := filepath.Join(earlierMarksDir(t, locked, lockedRoot), "marks.json")
-	if err := os.Chmod(lockedFile, 0); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(lockedFile, 0o600) }) //nolint:errcheck // TempDir removal reports what is left
-	_, lockedErr := os.ReadFile(lockedFile)               // #nosec G304 -- a test's own path
 
 	for _, tt := range []struct {
 		name      string
@@ -958,14 +947,11 @@ func TestLeftOpenTellsTheStatesOfTheMarksFileApart(t *testing.T) {
 		{name: "no marks file", root: missingRoot, configDir: missing, want: leftOpenResult{stderr: "yomihon: no question is listed; there is no marks file for this folder\n"}},
 		{name: "every mark cleared", root: clearedRoot, configDir: cleared, want: leftOpenResult{stderr: leftOpenNoLocationListed}},
 		{name: "only withheld marks", root: withheldRoot, configDir: withheld, want: leftOpenResult{stderr: leftOpenNoLocationListed}},
-		{name: "damaged marks file", root: damagedRoot, configDir: damaged, want: leftOpenResult{exit: 2, stderr: "yomihon: the marks for this folder cannot be read; nothing was listed\n"}},
-		{name: "unopenable marks file", root: lockedRoot, configDir: locked, want: leftOpenResult{exit: 2, stderr: "yomihon: the marks for this folder cannot be read; nothing was listed\n"}},
+		{name: "a reader folder that is a file", root: blockedRoot, configDir: blocked, want: leftOpenResult{exit: 2, stderr: "yomihon: the marks for this folder cannot be read; nothing was listed\n"}},
+		{name: "a file of marks that cannot be read", root: partRoot, configDir: part, want: leftOpenResult{stderr: leftOpenNoLocationListed + "yomihon: some marks could not be read; this list may be incomplete\n"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if tt.configDir == locked && lockedErr == nil {
-				t.Skip("this user can read a mode-0 file, so no read fails")
-			}
 			got := leftOpen(t, tt.root, tt.configDir, "--format", "json")
 			if strings.Contains(got.stderr, tt.configDir) || strings.Contains(got.stderr, filepath.Base(tt.configDir)) {
 				t.Errorf("caught: %s: stderr names the configuration directory: %q", tt.name, got.stderr)
@@ -980,9 +966,6 @@ func TestLeftOpenTellsTheStatesOfTheMarksFileApart(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(missingRoot, "reader-notes")); !os.IsNotExist(err) {
 		t.Errorf("caught: listing made the reader folder in a vault with no marks (err %v)", err)
-	}
-	if data, err := os.ReadFile(filepath.Join(damagedDir, "marks.json")); err != nil || string(data) != "{broken" { // #nosec G304 -- a test's own path
-		t.Errorf("caught: listing changed a damaged marks file: %q, %v", data, err)
 	}
 }
 
@@ -1309,11 +1292,10 @@ func TestLeftOpenMatchesAWithheldDirectoryOnlyAsAName(t *testing.T) {
 func movedFolder(t *testing.T) (root, configDir, earlier string) {
 	t.Helper()
 	root, configDir = t.TempDir(), t.TempDir()
-	earlier = filepath.Join(t.TempDir(), "earlier", "vault")
 	putOpenThoughtFile(t, root, schema.ContractRelPath, leftOpenContract)
 	putOpenThoughtFile(t, root, "Source.md", "# Source\n\n## Chapter\n\nwords\n")
 	putOpenThoughtFile(t, root, "Private/Secret plan.md", "# Secret plan\n\n## Hidden heading\n\nwords\n")
-	writeEarlierMarks(t, configDir, earlier,
+	earlier = leftForAFolderThatMoved(t, configDir,
 		machinemarks.Mark{ID: markID(1), Kind: machinemarks.Question, Path: "Source.md", Anchor: "chapter", At: leftOpenDay(1)},
 		machinemarks.Mark{ID: markID(2), Kind: machinemarks.Question, Path: "Private/Secret plan.md", Anchor: "hidden-heading", At: leftOpenDay(2)},
 		machinemarks.Mark{ID: markID(3), Kind: machinemarks.Question, Path: "Private/Gone.md", Anchor: "lost", At: leftOpenDay(3)},
@@ -1367,10 +1349,9 @@ func TestMarksAdoptBringsAcrossNothingThisFolderWithholdsOrHasNot(t *testing.T) 
 	}
 }
 
-// The marks a folder has in its own machine file come from it as the older
-// file's do, one by one under the rules: a path the reader gave may be another
-// folder's, and its ledger holds every mark of that folder, those on ground it
-// withholds among them.
+// Marks come from another folder's ledger one by one, under the rules: a path the
+// reader gave may be another folder's, and its ledger holds every mark of that
+// folder, those on ground it withholds among them.
 func TestMarksAdoptTakesNoWithheldMarkOutOfAnotherFoldersLedger(t *testing.T) {
 	t.Parallel()
 	const secret = "SECRET thought"
@@ -1433,7 +1414,7 @@ func TestMarksAdoptTakesNoWithheldMarkOutOfAnotherFoldersLedger(t *testing.T) {
 func TestMarksAdoptLeavesTheEarlierMarksAndTheNotesAsTheyWere(t *testing.T) {
 	t.Parallel()
 	root, configDir, earlier := movedFolder(t)
-	earlierDir := nameMarksDir(t, configDir, earlier)
+	earlierDir := keptDir(t, configDir, earlier)
 	readerFolder := filepath.Join(root, "reader-notes")
 	outsideReaderFolder := func() map[string]string {
 		files := treeBytes(t, root)
@@ -1491,20 +1472,27 @@ func TestMarksAdoptRefusesWhatItCannotAdoptWithoutNamingAPath(t *testing.T) {
 	// A directory copied by hand to the name another path gives records the path
 	// it was made for.
 	copiedRoot := filepath.Join(t.TempDir(), "copied")
-	copiedDir := nameMarksDir(t, configDir, copiedRoot)
-	data, err := os.ReadFile(filepath.Join(nameMarksDir(t, configDir, earlier), "marks.json")) // #nosec G304 -- a file of this test's own temporary directory
+	copiedDir := keptDir(t, configDir, copiedRoot)
+	progress, err := mark.Open(confdir.At(configDir), earlier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = progress.SetFinished("Source.md", true); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(progress.Dir(), "progress.json")) // #nosec G304 -- a file of this test's own temporary directory
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err = os.MkdirAll(copiedDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(filepath.Join(copiedDir, "marks.json"), data, 0o600); err != nil { // #nosec G703 -- fixture path under t.TempDir
+	if err = os.WriteFile(filepath.Join(copiedDir, "progress.json"), data, 0o600); err != nil { // #nosec G703 -- fixture path under t.TempDir
 		t.Fatal(err)
 	}
 
 	damagedRoot := filepath.Join(t.TempDir(), "damaged")
-	damagedDir := nameMarksDir(t, configDir, damagedRoot)
+	damagedDir := keptDir(t, configDir, damagedRoot)
 	if err = os.MkdirAll(damagedDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -1562,29 +1550,5 @@ func TestOnlyMarksTakesAdopt(t *testing.T) {
 		if wantLine := "yomihon: " + command + " does not accept --adopt\n"; exit != 2 || stdout.Len() != 0 || stderr.String() != wantLine {
 			t.Errorf("%s --adopt: exit %d, stdout %q, stderr %q; want 2, nothing, %q", command, exit, stdout.String(), stderr.String(), wantLine)
 		}
-	}
-}
-
-// A reader who has not marked anything since the upgrade still has the marks the
-// earlier file kept, and the command lists them: they are not hidden until a
-// first write takes them into the vault, and the listing writes nothing, not
-// even the reader folder.
-func TestLeftOpenListsTheEarlierFilesQuestionsBeforeAnyWrite(t *testing.T) {
-	t.Parallel()
-	root, configDir := t.TempDir(), t.TempDir()
-	putOpenThoughtFile(t, root, schema.ContractRelPath, leftOpenContract)
-	putOpenThoughtFile(t, root, "Source.md", "# Source\n\n## Chapter\n\nwords\n")
-	writeEarlierMarks(t, configDir, vaultNameOf(t, root),
-		machinemarks.Mark{ID: markID(1), Kind: machinemarks.Question, Path: "Source.md", Anchor: "chapter", At: leftOpenDay(1)})
-	before := treeBytes(t, root, configDir)
-	got := leftOpen(t, root, configDir, "--format", "json")
-	if got.exit != 0 || !strings.Contains(got.stdout, `"Source.md"`) || !strings.Contains(got.stdout, "chapter") {
-		t.Fatalf("marks: exit %d, stdout %q, stderr %q; want the earlier file's question listed", got.exit, got.stdout, got.stderr)
-	}
-	if diff := cmp.Diff(before, treeBytes(t, root, configDir)); diff != "" {
-		t.Errorf("caught: listing the earlier file's marks wrote files (-before +after):\n%s", diff)
-	}
-	if _, err := os.Stat(filepath.Join(root, "reader-notes")); !os.IsNotExist(err) {
-		t.Errorf("caught: listing made the reader folder (err %v)", err)
 	}
 }

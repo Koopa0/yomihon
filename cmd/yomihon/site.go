@@ -273,12 +273,12 @@ func composeReadingSite(ctx context.Context, source *vault.Reader, configDir con
 	return site, nil
 }
 
-// bookmarkFrom reads the bookmark kept for reading outside any course. A file
-// that cannot be read is logged and answers no bookmark: the page asks on the
-// reader's behalf, and there is nowhere to continue from.
+// bookmarkFrom reads the bookmark. A file that cannot be read is logged and
+// answers no bookmark: the page asks on the reader's behalf, and there is
+// nowhere to continue from.
 func bookmarkFrom(marks *mark.Store, log *slog.Logger) func() (mark.Bookmark, bool) {
 	return func() (mark.Bookmark, bool) {
-		kept, found, err := marks.Bookmark(mark.NoCourse)
+		kept, found, err := marks.Bookmark()
 		if err != nil {
 			log.Warn("read the bookmark", "directory", marks.Dir(), "error", err)
 			return mark.Bookmark{}, false

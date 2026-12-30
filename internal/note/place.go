@@ -11,7 +11,6 @@ import (
 	"github.com/koopa0/yomihon/internal/graph"
 	"github.com/koopa0/yomihon/internal/mark"
 	"github.com/koopa0/yomihon/internal/render"
-	"github.com/koopa0/yomihon/internal/shell"
 	"github.com/koopa0/yomihon/internal/snapshot"
 	"github.com/koopa0/yomihon/internal/ui/pages"
 	"github.com/koopa0/yomihon/internal/wording"
@@ -40,24 +39,6 @@ func (h *Handler) Reading(rel string, lang wording.Lang) (mark.Page, bool) {
 		Text:     render.TextContent(snap.Render(rel, n.Body, lang).HTML),
 		Identity: hex.EncodeToString(n.ContentIdentity[:]),
 	}, true
-}
-
-// Units is the notes the course at course walks, as the sidebar and the course
-// page read it: the shell's own projection of the navigation model, so rules
-// that close the courses close this too. ok is false where no course answers to
-// course.
-func (h *Handler) Units(course string) (units []string, ok bool) {
-	snap := h.sources.Snapshot().Capture()
-	visible := shell.Project(h.sources.VaultName, h.sources.Authority(), snap)
-	refs, ok := visible.Nav.CourseUnits(course)
-	if !ok {
-		return nil, false
-	}
-	units = make([]string, len(refs))
-	for i := range refs {
-		units[i] = refs[i].RelPath
-	}
-	return units, true
 }
 
 // placeResolver owns a request's captured generation and lazily resolves each

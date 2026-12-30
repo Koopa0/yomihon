@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -1111,12 +1110,11 @@ func TestAWriteFromOneVaultsPageToAnotherVaultsPortIsRefused(t *testing.T) {
 
 	post := func(headers map[string]string) int {
 		t.Helper()
-		form := url.Values{"path": {"Maps/study.md"}, "offset": {"0"}, "identity": {strings.Repeat("a", 64)}}
-		req, reqErr := http.NewRequestWithContext(t.Context(), http.MethodPost, addressOfEntry(&target)+"bookmark", strings.NewReader(form.Encode()))
+		req, reqErr := http.NewRequestWithContext(t.Context(), http.MethodPut, addressOfEntry(&target)+"bookmark", strings.NewReader(bookmarkBody("Maps/study.md")))
 		if reqErr != nil {
 			t.Fatal(reqErr)
 		}
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Content-Type", "application/json")
 		for name, value := range headers {
 			req.Header.Set(name, value)
 		}
@@ -1139,8 +1137,8 @@ func TestAWriteFromOneVaultsPageToAnotherVaultsPortIsRefused(t *testing.T) {
 	// Its own page is let through, so the refusals above are the boundary and
 	// not a route that is missing.
 	own := strings.TrimSuffix(addressOfEntry(&target), "/")
-	if got := post(map[string]string{"Origin": own, "Sec-Fetch-Site": "same-origin"}); got != http.StatusNoContent {
-		t.Errorf("a write from the vault's own page = %d, want %d", got, http.StatusNoContent)
+	if got := post(map[string]string{"Origin": own, "Sec-Fetch-Site": "same-origin"}); got != http.StatusOK {
+		t.Errorf("a write from the vault's own page = %d, want %d", got, http.StatusOK)
 	}
 }
 

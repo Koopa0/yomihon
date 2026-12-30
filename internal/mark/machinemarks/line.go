@@ -159,8 +159,7 @@ func (l *markLine) wellFormed() bool {
 
 // The bounds a mark is held to: the size of the things themselves, so that a
 // value beyond them was not produced by a reading page. A line of another
-// machine, and a mark of the earlier file, is untrusted, and is held to them
-// too.
+// machine is untrusted, and is held to them too.
 const (
 	maxPathBytes    = 1024
 	maxAnchorBytes  = 256
@@ -172,10 +171,9 @@ const (
 
 // Validate says m is a mark the machine files hold, and what is wrong with it
 // when it is not, wrapping ErrInvalidMark. It is the one rule of a mark's
-// shape, which a page's request, a line of any machine and a mark of the
-// earlier file are all held to: a highlight is a passage and carries no words
-// of its own, a thought says something, and every field is in its shape and
-// within its bound. A deleted mark keeps the words it had, and need not have
+// shape, which a page's request and a line of any machine are both held to: a
+// highlight is a passage and carries no words of its own, a thought says
+// something, and every field is in its shape and within its bound. A deleted mark keeps the words it had, and need not have
 // any.
 func (m *Mark) Validate() error {
 	if err := m.shape(); err != nil {

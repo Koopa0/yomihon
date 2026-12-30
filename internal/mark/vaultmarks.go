@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"sync"
 	"time"
 
@@ -54,9 +53,8 @@ type VaultMarks struct {
 	mendedAt time.Time
 }
 
-// OpenVaultMarks names the marks of the vault source holds. It reads and writes
-// nothing: the earlier file of marks, which store keeps, is what the first
-// write of a machine with no file takes in.
+// OpenVaultMarks names the marks of the vault source holds, whose directory under
+// the configuration directory is store's. It reads and writes nothing.
 func OpenVaultMarks(store *Store, source *vault.Reader, log *slog.Logger) *VaultMarks {
 	if store == nil || source == nil || log == nil {
 		panic("mark: OpenVaultMarks requires a Store, a vault and a logger")
@@ -72,7 +70,7 @@ func (vm *VaultMarks) Marks() (*machinemarks.Marks, error) {
 	if vm.marks != nil {
 		return vm.marks, nil
 	}
-	marks, err := machinemarks.Open(vm.source, vm.store.dir, vm.log, vm.store.MachineMarks)
+	marks, err := machinemarks.Open(vm.source, vm.store.dir, vm.log)
 	if err != nil {
 		return nil, fmt.Errorf("open the reader folder: %w", err)
 	}
@@ -81,18 +79,11 @@ func (vm *VaultMarks) Marks() (*machinemarks.Marks, error) {
 }
 
 // View reads the marks of every machine, which writes nothing and makes no
-// folder.
-//
-// Where the reader folder cannot be entered, because it is a link or not a
-// folder, the view holds no mark of the vault and the earlier file's marks are
-// what Pending lists, so that the reader still sees the marks they have; the
-// writes are refused, and Mend says so to the log.
+// folder. It is an error where the reader folder cannot be entered: the marks
+// there are not known, which is not the same as none.
 func (vm *VaultMarks) View() (*machinemarks.View, error) {
 	marks, err := vm.Marks()
 	if err != nil {
-		if errors.Is(err, machinemarks.ErrNotAFolder) {
-			return machinemarks.LegacyView(), nil
-		}
 		return nil, err
 	}
 	return marks.View()
@@ -125,43 +116,6 @@ func (vm *VaultMarks) Writable() string {
 	}
 }
 
-// Pending are the marks of the earlier file that this machine's next write takes
-// in and that a read of the vault does not show yet. A page that listed only what
-// the vault holds would, for a reader who has not marked anything since the
-// upgrade, show none of the marks they have: they are shown from the earlier
-// file, which a read never changes, until the first write takes them in. A mark
-// that does not hold its shape is not among them, since the take-in leaves it in
-// the file. A file that cannot be read is an error and not an empty list.
-func (vm *VaultMarks) Pending(view *machinemarks.View) ([]machinemarks.Mark, error) {
-	if !view.AwaitsTakeIn() {
-		return nil, nil
-	}
-	earlier, err := vm.store.MachineMarks()
-	if err != nil {
-		return nil, err
-	}
-	var out []machinemarks.Mark
-	for i := range earlier {
-		if _, there := view.Entry(earlier[i].ID, AllMarks); !there && earlier[i].Validate() == nil {
-			out = append(out, earlier[i])
-		}
-	}
-	return out, nil
-}
-
-// earlier is the mark with this id that only the earlier file has.
-func (vm *VaultMarks) earlier(view *machinemarks.View, id string) (machinemarks.Mark, bool) {
-	pending, err := vm.Pending(view)
-	if err != nil {
-		return machinemarks.Mark{}, false
-	}
-	at := slices.IndexFunc(pending, func(m machinemarks.Mark) bool { return m.ID == id })
-	if at < 0 {
-		return machinemarks.Mark{}, false
-	}
-	return pending[at], true
-}
-
 // Questions is the questions the reader has open: the ones that are not
 // resolved.
 func (vm *VaultMarks) Questions() ([]machinemarks.Mark, error) {
@@ -178,29 +132,19 @@ func (vm *VaultMarks) Live(rel string) ([]machinemarks.Mark, error) {
 // All is every mark.
 func (vm *VaultMarks) All() ([]machinemarks.Mark, error) { return vm.kept(AllMarks) }
 
-// kept is the marks the reader has kept and not deleted that want asks for, the
-// vault's in the order they were made and then the earlier file's, until they
-// are taken in. A conflict is shown as the value that counts, so a page that
-// draws these draws what the newest of the writers wrote. An error says the
-// marks cannot be read.
+// kept is the marks the reader has kept and not deleted that want asks for, in
+// the order they were made. A conflict is shown as the value that counts, so a
+// page that draws these draws what the newest of the writers wrote. An error says
+// the marks cannot be read.
 func (vm *VaultMarks) kept(want func(*machinemarks.Mark) bool) ([]machinemarks.Mark, error) {
 	view, err := vm.View()
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}
-	pending, err := vm.Pending(view)
-	if err != nil {
-		return nil, err
-	}
 	var out []machinemarks.Mark
 	for _, e := range view.Entries(AllMarks) {
 		if m := e.Mark(); !m.Deleted && want(&m) {
 			out = append(out, m)
-		}
-	}
-	for i := range pending {
-		if !pending[i].Deleted && want(&pending[i]) {
-			out = append(out, pending[i])
 		}
 	}
 	return out, nil
@@ -233,7 +177,7 @@ func (vm *VaultMarks) Mend() {
 
 	marks, err := vm.Marks()
 	if err != nil {
-		vm.say("folder", fmt.Sprintf("unusable: %v", err), "the reader folder cannot be used: the marks shown are those of the earlier file, and none is kept", "error", err)
+		vm.say("folder", fmt.Sprintf("unusable: %v", err), "the reader folder cannot be used: no mark is shown and none is kept", "error", err)
 		return
 	}
 	vm.say("folder", "", "")
@@ -246,7 +190,7 @@ func (vm *VaultMarks) Mend() {
 	vm.say("files", edgeState(view), "the reader's marks have a state this machine cannot show or use",
 		"other_computers_damaged", view.Damaged(), "own_damaged", view.DamagedOwn(),
 		"unreadable_files", view.Unreadable(), "own_file_unreadable", view.OwnUnreadable(),
-		"later_format_lines", view.Newer(), "earlier_file_skipped", view.LegacySkipped(),
+		"later_format_lines", view.Newer(),
 		"ledger_changed", view.LedgerChanged(), "configuration_copied", view.IDRetired())
 	missing := view.Missing()
 	if missing == 0 {
@@ -270,10 +214,10 @@ func (vm *VaultMarks) Mend() {
 // edgeState names the states of the files that the reader is not told of, empty
 // when there is none, so that the log says a state when it changes.
 func edgeState(v *machinemarks.View) string {
-	if v.Damaged()+v.DamagedOwn()+v.Unreadable()+v.Newer()+v.LegacySkipped()+v.LedgerChanged() == 0 && !v.OwnUnreadable() && !v.IDRetired() {
+	if !v.Incomplete() && v.DamagedOwn() == 0 && !v.IDRetired() {
 		return ""
 	}
-	return fmt.Sprintf("%d/%d/%d/%d/%d/%d/%t/%t", v.Damaged(), v.DamagedOwn(), v.Unreadable(), v.Newer(), v.LegacySkipped(), v.LedgerChanged(), v.OwnUnreadable(), v.IDRetired())
+	return fmt.Sprintf("%d/%d/%d/%d/%d/%t/%t", v.Damaged(), v.DamagedOwn(), v.Unreadable(), v.Newer(), v.LedgerChanged(), v.OwnUnreadable(), v.IDRetired())
 }
 
 // say logs a state of one topic at Warn the first time it is seen and again only
@@ -301,35 +245,4 @@ func (vm *VaultMarks) Close() error {
 	err := vm.marks.Close()
 	vm.marks = nil
 	return err
-}
-
-// TakeIn takes the marks of this vault's earlier file into its machine files,
-// as the first write of any kind does. ctx bounds its waits for the locks.
-func (vm *VaultMarks) TakeIn(ctx context.Context) error {
-	marks, err := vm.Marks()
-	if err != nil {
-		return err
-	}
-	_, err = marks.Restore(ctx)
-	return err
-}
-
-// Held says the reader has marks for this vault anywhere: in the vault's files,
-// in the ledger, or in the earlier file. A reader who never marked anything
-// and one who cleared every mark both hold none, and only the files tell them
-// apart.
-func (vm *VaultMarks) Held() (bool, error) {
-	view, err := vm.View()
-	if err != nil {
-		return true, fmt.Errorf("%w: %w", ErrUnreadable, err)
-	}
-	pending, err := vm.Pending(view)
-	if err != nil {
-		return true, err
-	}
-	if view.MachineID() != "" || len(view.Entries(AllMarks)) > 0 || len(pending) > 0 {
-		return true, nil
-	}
-	_, _, stored, err := vm.store.loadMarks()
-	return stored, err
 }

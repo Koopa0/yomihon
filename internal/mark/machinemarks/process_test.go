@@ -66,7 +66,7 @@ func openMarks(root, conf string) (*Marks, func(), error) {
 	if err != nil {
 		return nil, nil, errors.Join(err, r.Close())
 	}
-	m, err := Open(r, dir, slog.New(slog.DiscardHandler), nil)
+	m, err := Open(r, dir, slog.New(slog.DiscardHandler))
 	if err != nil {
 		return nil, nil, errors.Join(err, r.Close())
 	}

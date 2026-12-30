@@ -15,14 +15,10 @@
 //
 // Each mark has the note, the id of the nearest anchor above it, and, for a span
 // of text, the words chosen and a little of what surrounds them, so a mark can
-// find its place again after the note is edited. Bookmarks are in progress.json,
-// one for each course and one for reading outside any course, replaced whole
-// through confdir; a file that cannot be read is kept as it is and reported,
-// never replaced by the next change.
-//
-// Files an earlier version wrote, marks.json, reader.json and uncertainty.json,
-// are read, and the first write of a machine that has no file of marks takes
-// marks.json in. They are never changed or removed. See migrate.go.
+// find its place again after the note is edited. The bookmark, one for the vault,
+// and the finished notes are in progress.json, replaced whole through confdir; a
+// file that cannot be read is kept as it is and reported, never replaced by the
+// next change.
 //
 // The reading server writes the marks, through the routes of this package. The
 // marks command, which answers about the reader, reads, and writes only when it

@@ -16,6 +16,7 @@ import (
 	"github.com/koopa0/yomihon/internal/mark"
 	"github.com/koopa0/yomihon/internal/mark/confdir"
 	"github.com/koopa0/yomihon/internal/mark/machinemarks"
+	"github.com/koopa0/yomihon/internal/mark/sealedline"
 	"github.com/koopa0/yomihon/internal/vault"
 	"github.com/koopa0/yomihon/internal/wording"
 )
@@ -23,12 +24,8 @@ import (
 // anIdentity is a content identity in the one spelling a reading page stamps.
 const anIdentity = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-// The two bodies a page sends: the JSON of the mark and bookmark routes, and
-// the form the question and bookmark buttons post.
-const (
-	jsonBody = "application/json"
-	formBody = "application/x-www-form-urlencoded"
-)
+// jsonBody is the type of every body a page sends.
+const jsonBody = "application/json"
 
 func markID(n int) string { return fmt.Sprintf("%032x", n) }
 
@@ -80,30 +77,59 @@ func newStoreFor(t *testing.T, configDir, vaultRoot string) *mark.Store {
 	return store
 }
 
-// moveBookmark sets the bookmark of a course and asks nothing of what it
-// replaced, for the tests that are about something else.
-func moveBookmark(store *mark.Store, course string, b *mark.Bookmark) error {
-	_, _, err := store.MoveBookmark(course, b, nil)
+// moveBookmark sets the bookmark and asks nothing of what it replaced, for the
+// tests that are about something else.
+func moveBookmark(store *mark.Store, b *mark.Bookmark) error {
+	_, _, err := store.MoveBookmark(b, nil)
 	return err
 }
 
-// bookmarkFor is the bookmark kept for course and whether there is one, failing
-// the test when the file cannot be read.
-func bookmarkFor(t *testing.T, store *mark.Store, course string) (mark.Bookmark, bool) {
+// bookmarkOf is the bookmark kept and whether there is one, failing the test
+// when the file cannot be read.
+func bookmarkOf(t *testing.T, store *mark.Store) (mark.Bookmark, bool) {
 	t.Helper()
-	held, found, err := store.Bookmark(course)
+	held, found, err := store.Bookmark()
 	if err != nil {
-		t.Fatalf("Bookmark(%q): %v", course, err)
+		t.Fatalf("Bookmark: %v", err)
 	}
 	return held, found
 }
 
-func marksPath(store *mark.Store) string { return filepath.Join(store.Dir(), "marks.json") }
-
 func progressPath(store *mark.Store) string { return filepath.Join(store.Dir(), "progress.json") }
 
-// writeFile puts bytes where a store looks, as a reader or an earlier version
-// would have left them.
+// leaveAsAnotherMachine leaves marks in the vault at root as the file of another
+// computer, which git brought here: this one has no file and no ledger.
+func leaveAsAnotherMachine(t *testing.T, root string, marks ...machinemarks.Mark) {
+	t.Helper()
+	const machine = "fedcba98"
+	var file strings.Builder
+	for i := range marks {
+		line, err := sealedline.Seal(map[string]any{
+			"fmt": 1, "m": machine, "s": "76543210", "rev": i + 1, "t": marks[i].At.UnixMilli(), "mark": marks[i],
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		file.Write(line)
+		file.WriteByte('\n')
+	}
+	writeFile(t, filepath.Join(root, "reader-notes", ".yomihon", "marks", machine+".jsonl"), file.String())
+}
+
+// manyThoughts is n thoughts about note, none deleted.
+func manyThoughts(note string, n int) []machinemarks.Mark {
+	out := make([]machinemarks.Mark, n)
+	for i := range out {
+		out[i] = machinemarks.Mark{
+			ID: markID(i + 1), Kind: machinemarks.Thought, Path: note, Body: "one of many",
+			At: time.Date(2026, 9, 22, 10, 0, 0, 0, time.UTC),
+		}
+	}
+	return out
+}
+
+// writeFile puts bytes where a store looks, as a person or a damaged disk would
+// have left them.
 func writeFile(t *testing.T, path, data string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -159,7 +185,6 @@ func tree(t *testing.T, dir string) map[string]string {
 
 // notes are the notes a route can place a mark in: each path with the words its
 // page holds. Every note has one place, "section-one", and the note as a whole.
-// No course walks any of them.
 type notes map[string]string
 
 func (n notes) HasPlace(rel, anchor string) bool {
@@ -172,8 +197,6 @@ func (n notes) Reading(rel string, _ wording.Lang) (mark.Page, bool) {
 	return mark.Page{Text: text, Identity: anIdentity}, ok
 }
 
-func (notes) Units(string) (units []string, ok bool) { return nil, false }
-
 // vaultPlaces is a vault that holds the places it names, at any anchor, and
 // whose notes have no words: the bookmark and question routes find none. A nil
 // map holds every place.
@@ -184,8 +207,6 @@ func (p vaultPlaces) HasPlace(rel, anchor string) bool {
 }
 
 func (vaultPlaces) Reading(string, wording.Lang) (mark.Page, bool) { return mark.Page{}, true }
-
-func (vaultPlaces) Units(string) (units []string, ok bool) { return nil, false }
 
 // aServer is the routes over a real folder serving as the vault: where it is,
 // the configuration directory its marks are kept beside, and the marks as the

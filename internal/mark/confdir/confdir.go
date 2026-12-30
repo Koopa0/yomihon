@@ -254,7 +254,7 @@ func install(dir Dir, name string, data []byte, directories []directory) error {
 
 // temporaryPattern is what os.CreateTemp is given for a sibling of the file
 // called name: a dot, the name without its extension, a dash, the random part
-// and the extension, so ".marks-*.json" beside marks.json.
+// and the extension, so ".progress-*.json" beside progress.json.
 func temporaryPattern(name string) string {
 	extension := filepath.Ext(name)
 	return "." + strings.TrimSuffix(name, extension) + "-*" + extension

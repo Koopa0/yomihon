@@ -1,11 +1,11 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/koopa0/yomihon/internal/mark"
@@ -26,6 +26,11 @@ type keptMarks struct {
 
 // markID is the id of the n-th mark a test names by hand.
 func markID(n int) string { return fmt.Sprintf("%032x", n) }
+
+// bookmarkBody is what a page sends to set the bookmark at the top of a note.
+func bookmarkBody(path string) string {
+	return fmt.Sprintf(`{"path":%q,"anchor":"","offset":0,"identity":%q}`, path, strings.Repeat("a", 64))
+}
 
 // keep leaves each mark in the vault. A mark with no id is given one.
 func (k keptMarks) keep(marks ...machinemarks.Mark) {
@@ -72,20 +77,6 @@ func (k keptMarks) forget(id string) {
 	}
 }
 
-// earlierDir is the directory under the configuration directory where the
-// earlier file of marks (marks.json) of this vault is, or would be.
-func (k keptMarks) earlierDir() string {
-	k.t.Helper()
-	return earlierMarksDir(k.t, k.config, k.root)
-}
-
-// earlierMarksDir is the directory the earlier file of marks of the vault at
-// root is kept in under configDir.
-func earlierMarksDir(t *testing.T, configDir, root string) string {
-	t.Helper()
-	return nameMarksDir(t, configDir, vaultNameOf(t, root))
-}
-
 // vaultNameOf is the name the marks of the vault at root go by: its path as the
 // vault reader resolves it.
 func vaultNameOf(t *testing.T, root string) string {
@@ -101,9 +92,9 @@ func vaultNameOf(t *testing.T, root string) string {
 	return name
 }
 
-// nameMarksDir is the same for a vault that is named by its path alone, one
-// that need not exist.
-func nameMarksDir(t *testing.T, configDir, vaultRoot string) string {
+// keptDir is the directory under configDir that holds what is kept for the vault
+// named vaultRoot, which need not exist.
+func keptDir(t *testing.T, configDir, vaultRoot string) string {
 	t.Helper()
 	store, err := mark.Open(confdir.At(configDir), vaultRoot)
 	if err != nil {
@@ -112,39 +103,21 @@ func nameMarksDir(t *testing.T, configDir, vaultRoot string) string {
 	return store.Dir()
 }
 
-// writeEarlierMarks writes the earlier file of marks (marks.json) of the vault
-// at vaultRoot, by hand: the shape a reader who used the version before the
-// machine files left behind, which the product only reads.
-func writeEarlierMarks(t *testing.T, configDir, vaultRoot string, marks ...machinemarks.Mark) {
+// leftForAFolderThatMoved leaves marks in a folder and takes the folder away, so
+// that what this computer keeps for its path is all there is of it. It answers
+// that path.
+func leftForAFolderThatMoved(t *testing.T, configDir string, marks ...machinemarks.Mark) string {
 	t.Helper()
-	dir := nameMarksDir(t, configDir, vaultRoot)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	root := filepath.Join(t.TempDir(), "earlier")
+	if err := os.Mkdir(root, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	// The earlier file kept a question's words as its reason.
-	type earlier struct {
-		machinemarks.Mark
-
-		Reason string `json:"reason,omitempty"`
-	}
-	held := make([]earlier, len(marks))
-	for i := range marks {
-		held[i] = earlier{Mark: marks[i]}
-		if marks[i].Kind == machinemarks.Question {
-			held[i].Reason, held[i].Body = marks[i].Body, ""
-		}
-	}
-	data, err := json.Marshal(struct {
-		Version int       `json:"version"`
-		Vault   string    `json:"vault"`
-		Marks   []earlier `json:"marks"`
-	}{Version: 1, Vault: vaultRoot, Marks: held})
-	if err != nil {
+	earlier := vaultNameOf(t, root)
+	keptMarks{t: t, root: root, config: configDir}.keep(marks...)
+	if err := os.RemoveAll(root); err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(filepath.Join(dir, "marks.json"), data, 0o600); err != nil { // #nosec G703 -- a file under t.TempDir
-		t.Fatal(err)
-	}
+	return earlier
 }
 
 // heldQuestions is the questions the reader has open in the vault at root, read

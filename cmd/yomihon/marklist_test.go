@@ -117,37 +117,26 @@ func TestOpenThoughtsKeepsMarksWithoutGovernanceAndReportsCorruption(t *testing.
 					t.Errorf("marks-only empty state is missing %q", sentence)
 				}
 			}
-			// A damaged earlier file of marks that nothing has been taken in from
-			// yet is the one damage that makes the marks unreadable: once the
-			// vault's own files hold them, the earlier file is not asked again.
+			// A file where the reader folder should be: what is kept there is
+			// unknown, which is not the same as nothing.
 			damaged := t.TempDir()
 			if contractText != "" {
 				putOpenThoughtFile(t, damaged, schema.ContractRelPath, contractText)
 			}
 			putOpenThoughtFile(t, damaged, "Source.md", "source\n")
 			putOpenThoughtFile(t, damaged, "LooksLikeAnAnswer.md", openThoughtNote("Never guessed", "reflection", draftFlag, "2026-09-01"))
-			site, marks = openThoughtSite(t, damaged)
-			const corrupt = "{broken"
-			if err := os.MkdirAll(marks.earlierDir(), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(marks.earlierDir(), "marks.json"), []byte(corrupt), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			putOpenThoughtFile(t, damaged, "reader-notes", "not a folder")
+			site, _ = openThoughtSite(t, damaged)
 			page = openThoughtPage(t, site, "/marks", "en")
 			if !strings.Contains(page, "Marks cannot be read right now") || strings.Contains(page, "No marks yet") || strings.Contains(page, "0 items") {
-				t.Error("corrupt marks were presented as an empty shelf rather than unavailable")
+				t.Error("marks that cannot be read were presented as an empty shelf rather than unavailable")
 			}
 			if strings.Contains(page, "Contract capabilities") || strings.Contains(page, "Some pages cannot be shown because of it") {
-				t.Error("the reader's damaged mark file was mislabeled as a vault contract failure")
+				t.Error("marks that cannot be read were mislabeled as a vault contract failure")
 			}
 			home := openThoughtPage(t, site, "/", "en")
 			if !strings.Contains(home, "Marks cannot be read right now") || strings.Contains(openThoughtBlock(t, home), "No marks yet") {
 				t.Error("Home hid unavailable marks behind an empty shelf")
-			}
-			data, err := os.ReadFile(filepath.Join(marks.earlierDir(), "marks.json"))
-			if err != nil || string(data) != corrupt {
-				t.Error("reading Home overwrote corrupt mark data")
 			}
 		})
 	}

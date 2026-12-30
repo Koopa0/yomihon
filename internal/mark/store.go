@@ -2,33 +2,28 @@ package mark
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
-	"slices"
-	"strings"
 
 	"github.com/koopa0/yomihon/internal/mark/confdir"
-	"github.com/koopa0/yomihon/internal/mark/machinemarks"
 )
 
 // Store is what the reader keeps for one vault under the configuration
-// directory of the person running it, beside the vault's ledger: the bookmarks
-// and the finished notes, and the earlier files of marks, which it only reads.
+// directory of the person running it, beside the vault's ledger: the bookmark and
+// the finished notes, in progress.json.
 //
-// It holds nothing in memory. The files on disk are the record, so a reader who
-// deletes one has deleted it, rather than arguing with a copy this process is
+// It holds nothing in memory. The file on disk is the record, so a reader who
+// deletes it has deleted it, rather than arguing with a copy this process is
 // still holding. A reader who sets nothing leaves no directory behind: it is
 // created by the first write.
 type Store struct {
-	// configDir is kept to name the directory of another vault's marks, which
+	// configDir is kept to name the directory of the vault's earlier path, which
 	// Adopt reads.
 	configDir confdir.ConfigDir
 	dir       confdir.Dir
-	// vaultRoot is written inside each file, because the directory holding it
-	// is named after a digest.
+	// vaultRoot is written inside the file, because the directory holding it is
+	// named after a digest.
 	vaultRoot string
 }
 
@@ -55,46 +50,25 @@ func (s *Store) Dir() string {
 	return s.dir.Path()
 }
 
-// exclusive runs change as the only writer of this vault's marks and progress,
+// exclusive runs change as the only writer of this vault's progress.json,
 // in this process and in any other on the same directory: a change reads a file
 // and replaces it whole, so one that read before another replaced would write
 // the other's away. confdir lets this process's changes through one at a time
 // in the order they asked. The store's methods take no context, so the wait for
 // the lock is bounded by confdir.LockWait alone.
 func (s *Store) exclusive(change func() error) error {
-	return confdir.Exclusive(context.Background(), s.dir, lockFile, confdir.LockWait, change)
+	return confdir.Exclusive(context.Background(), s.dir, progressLock, confdir.LockWait, change)
 }
 
-// loadMarks reads marks.json, and the vault it records. When it is not there
-// the marks are those an earlier version kept, converted, which record none.
-// stored says whether either file exists.
-func (s *Store) loadMarks() (held []machinemarks.Mark, recorded string, stored bool, err error) {
-	data, err := confdir.Read(s.dir, marksFile, maxMarksFileBytes)
-	switch {
-	case err == nil:
-		held, recorded, err = decodeMarks(data)
-		return held, recorded, true, err
-	case errors.Is(err, os.ErrNotExist):
-		held, stored, err = legacyQuestions(s.dir)
-		return held, "", stored, err
-	default:
-		return nil, "", true, fmt.Errorf("%w: %s: %w", ErrUnreadable, marksFile, err)
-	}
-}
-
-// loadProgress reads progress.json. When it is not there the bookmarks are the
-// one an earlier version kept, converted into the bookmark for no course.
+// loadProgress reads progress.json. When it is not there the reader has kept
+// nothing.
 func (s *Store) loadProgress() (progress, error) {
 	data, err := confdir.Read(s.dir, progressFile, maxProgressFileBytes)
 	switch {
 	case err == nil:
 		return decodeProgress(data)
 	case errors.Is(err, os.ErrNotExist):
-		legacy, found, legacyErr := legacyBookmark(s.dir)
-		if legacyErr != nil || !found {
-			return progress{bookmarks: []courseBookmark{}}, legacyErr
-		}
-		return progress{bookmarks: []courseBookmark{{Course: NoCourse, Bookmark: legacy}}}, nil
+		return progress{}, nil
 	default:
 		return progress{}, fmt.Errorf("%w: %s: %w", ErrUnreadable, progressFile, err)
 	}
@@ -103,23 +77,9 @@ func (s *Store) loadProgress() (progress, error) {
 // saveProgress replaces progress.json with p, or refuses it unchanged. The
 // caller holds the lock and read p from loadProgress under it.
 func (s *Store) saveProgress(p progress) error {
-	if p.bookmarks == nil {
-		p.bookmarks = []courseBookmark{}
-	}
-	// One order, so that clearing a bookmark and setting it back leaves the
-	// file as it was whatever else is kept.
-	slices.SortFunc(p.bookmarks, func(a, b courseBookmark) int { return strings.Compare(a.Course, b.Course) })
-	data, err := encode(progressDocument{Version: documentVersion, Vault: s.vaultRoot, Bookmarks: p.bookmarks, Finished: p.finished}, maxProgressFileBytes)
+	data, err := encode(&progressDocument{Version: documentVersion, Vault: s.vaultRoot, Bookmark: p.bookmark, Finished: p.finished})
 	if err != nil {
 		return err
 	}
 	return confdir.Replace(s.dir, progressFile, data)
-}
-
-// newID makes the name of a new mark: 128 random bits, which two marks never
-// share.
-func newID() string {
-	var b [16]byte
-	_, _ = rand.Read(b[:]) // crypto/rand.Read never returns an error
-	return hex.EncodeToString(b[:])
 }

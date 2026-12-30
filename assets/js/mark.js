@@ -310,7 +310,7 @@ async function takeBack(control, said, made) {
   const previous = made?.previous ?? null;
   let answer;
   if (previous) {
-    answer = await change('PUT', endpoint, { ...asSent(previous), replaces: made.bookmark.at });
+    answer = await change('PUT', endpoint, { ...previous, replaces: made.bookmark.at });
   } else {
     const held = await bookmarkNow(endpoint);
     answer = held && held.at === made?.bookmark?.at ? await change('DELETE', endpoint) : { status: 409 };
@@ -325,13 +325,6 @@ async function takeBack(control, said, made) {
     say(said, answer.status === 409 ? control.dataset.markElsewhere : control.dataset.markFailed, 'refused');
     recall();
   }
-}
-
-// asSent is a bookmark the server answered, as putting it back sends it. One
-// kept before bookmarks carried a time is answered with the year one, which no
-// bookmark is put back at, so it goes back at the time it is put back.
-function asSent({ path, anchor, offset, identity, at }) {
-  return { path, anchor, offset, identity, at: Date.parse(at) > 0 ? at : undefined };
 }
 
 // bookmarkNow asks the server where the bookmark is: null where there is none,
@@ -677,7 +670,7 @@ function initRemove() {
     say(said, said.dataset.removed, 'kept', status === 200 && json ? {
       label: said.dataset.undo ?? '',
       run: async () => {
-        const answer = await change('PUT', endpoint, { ...asSent(json), replaces: null });
+        const answer = await change('PUT', endpoint, { ...json, replaces: null });
         if (answer.status !== 200) {
           say(said, answer.status === 409 ? said.dataset.elsewhere : said.dataset.failed, 'refused');
           return;

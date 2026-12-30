@@ -105,7 +105,7 @@ func latestIn(l *Ledger, machine string) (map[string]Event, error) {
 	}
 	latest := map[string]Event{}
 	for i := range events {
-		if e := &events[i]; e.Kind == KindMark && e.Machine == machine && e.Mark != "" && e.Seq > latest[e.Mark].Seq {
+		if e := &events[i]; e.Kind == KindMark && e.Machine == machine && e.Seq > latest[e.Mark].Seq {
 			latest[e.Mark] = *e
 		}
 	}
@@ -245,6 +245,34 @@ func TestEachLineTakesItsOwnSeqAndTheyOnlyGoUp(t *testing.T) {
 	}
 }
 
+// Lines recorded together stand in the order they were given, each with a seq of
+// its own, and the process that recorded them holds what another reads; the
+// answer is the seq of the last.
+func TestLinesRecordedTogetherAreLinesOfTheirOwn(t *testing.T) {
+	t.Parallel()
+	dir := vaultDir(t)
+	l, _ := open(t, dir)
+	record(t, l, &Event{Kind: "header", ID: "aaaaaaaa"})
+	last, err := l.Record(t.Context(), markEvent("aaaaaaaa", "s", "m1", "one"), markEvent("aaaaaaaa", "s", "m2", "two"))
+	if err != nil || last != 3 {
+		t.Fatalf("Record of two lines = %d, %v; want the seq of the second, 3", last, err)
+	}
+	if next := record(t, l, markEvent("aaaaaaaa", "s", "m1", "three")); next != 4 {
+		t.Errorf("the line after them took seq %d, want 4", next)
+	}
+	other, _ := open(t, dir)
+	for name, reader := range map[string]*Ledger{"the process that recorded them": l, "another": other} {
+		var got []string
+		held, changed := events(t, reader)
+		for i := range held {
+			got = append(got, fmt.Sprintf("%d %s", held[i].Seq, held[i].Mark))
+		}
+		if want := []string{"1 ", "2 m1", "3 m2", "4 m1"}; !slices.Equal(got, want) || changed != 0 {
+			t.Errorf("%s reads %q (%d changed), want %q", name, got, changed, want)
+		}
+	}
+}
+
 // A crash part way through a line leaves its first part at the end of the
 // ledger. It was never committed: it is read past, said to be no changed line,
 // and the next line begins on a line of its own so that neither spoils the
@@ -258,7 +286,7 @@ func TestALineCutShortIsReadPastAndTheNextBeginsOnItsOwn(t *testing.T) {
 	l, _ := open(t, dir)
 	record(t, l, markEvent("a", "s", "m1", "one"))
 	record(t, l, markEvent("a", "s", "m2", "two"))
-	cutLine := encode(&Event{Seq: 3, Kind: KindMark, Machine: "a", Content: markLine("m3", "three")})
+	cutLine := encode(&Event{Seq: 3, Kind: KindMark, Machine: "a", Mark: "m3", Content: markLine("m3", "three")})
 	// `{"seq":3,` is the first 9 bytes: a line cut inside them says no seq.
 	for _, tt := range []struct {
 		at   int
@@ -429,7 +457,7 @@ func TestCompactionKeepsEveryLiveLine(t *testing.T) {
 	record(t, l, markEvent("bbbbbbbb", "s9", "m1", "b1")) // another id of this machine writes the same mark
 	record(t, l, &Event{Kind: "retire", ID: "aaaaaaaa"})
 	record(t, l, markEvent("aaaaaaaa", "s3", "m1", "a3"))
-	record(t, l, &Event{Kind: KindMark, Machine: "aaaaaaaa", Process: "s1", Content: []byte("not a line of marks")})
+	record(t, l, &Event{Kind: KindMark, Machine: "aaaaaaaa", Process: "s1", Mark: "m3", Content: []byte("not a line of marks")})
 	record(t, l, markEvent("bbbbbbbb", "s9", "m1", "b2"))
 	record(t, l, markEvent("aaaaaaaa", "s3", "m2", "a3"))
 	// A line of a later version: a field this one does not know, under a
@@ -461,7 +489,7 @@ func TestCompactionKeepsEveryLiveLine(t *testing.T) {
 	after, changed := events(t, l)
 	var wantSeqs []uint64
 	for i := range before {
-		if e := &before[i]; e.Kind != KindMark || e.Mark == "" || e.Seq == latestOf(before, e).Seq {
+		if e := &before[i]; e.Kind != KindMark || e.Seq == latestOf(before, e).Seq {
 			wantSeqs = append(wantSeqs, e.Seq)
 		}
 	}
@@ -624,7 +652,7 @@ func TestALeftoverOfACompactionIsRemovedAndNothingElse(t *testing.T) {
 	dir := vaultDir(t)
 	l, _ := open(t, dir)
 	record(t, l, markEvent("a", "s", "m1", "one"))
-	keep := []string{".marks-123.json", ".progress-9.json", ".ledger.damaged-4.jsonl", "marks.json", damagedName}
+	keep := []string{".progress-9.json", ".ledger.damaged-4.jsonl", "progress.json", damagedName}
 	for _, name := range append([]string{".ledger-123.jsonl", ".ledger-4294967295.jsonl"}, keep...) {
 		writeFile(t, dir, name, []byte("x\n"))
 	}
@@ -1106,8 +1134,13 @@ func TestALineLongerThanItsLimitIsRefused(t *testing.T) {
 	if _, err := l.Record(t.Context(), &Event{}); err == nil {
 		t.Error("Record of a line with no kind = nil, want an error")
 	}
-	if _, err := l.Record(t.Context(), &Event{Kind: KindMark, Machine: "a\xff"}); err == nil {
+	if _, err := l.Record(t.Context(), &Event{Kind: KindMark, Mark: "m1", Machine: "a\xff"}); err == nil {
 		t.Error("Record of a writer that is not UTF-8 = nil, want an error: it would be read back as another")
+	}
+	// Beside a line that would be recorded, one that is refused refuses both.
+	tooLong := &Event{Kind: "marks-replaced", Content: bytes.Repeat([]byte("x"), maxLineBytes)}
+	if _, err := l.Record(t.Context(), markEvent("a", "s", "m1", "fine"), tooLong); !errors.Is(err, errTooLarge) {
+		t.Errorf("Record of two lines, one past its limit = %v, want errTooLarge", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir.Path(), fileName)); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("a refused line made the ledger: %v", err)

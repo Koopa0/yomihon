@@ -157,8 +157,8 @@ func TestRemoveLeftoversTakesOnlyWhatReplaceLeftForThatName(t *testing.T) {
 		}
 	}
 	kept := []string{
-		"ledger.jsonl", "ledger.lock", "ledger.damaged.jsonl", "marks.json",
-		".marks-123.json", ".ledger.damaged-123.jsonl", ".ledger-123.json",
+		"ledger.jsonl", "ledger.lock", "ledger.damaged.jsonl", "progress.json",
+		".progress-123.json", ".ledger.damaged-123.jsonl", ".ledger-123.json",
 		".ledger-123.jsonl.bak", "x.ledger-123.jsonl", ".ledger-12a.jsonl",
 		".ledger-.jsonl", ".ledger-12345678901.jsonl", ".ledger--1.jsonl", "123.jsonl", "ledger-123.jsonl",
 	}
@@ -207,13 +207,13 @@ func TestALockMakesItsDirectoryDurably(t *testing.T) {
 	dir := dirFor(t, config, "/vaults/v")
 	unreadableDir(t, config, 0o300)
 
-	err := confdir.Exclusive(t.Context(), dir, "marks.lock", 0, func() error {
-		return confdir.Replace(dir, "marks.json", []byte("{}"))
+	err := confdir.Exclusive(t.Context(), dir, "progress.lock", 0, func() error {
+		return confdir.Replace(dir, "progress.json", []byte("{}"))
 	})
 	if err == nil {
 		t.Fatal("a first change whose new directories' parent cannot be synced = nil, want an error")
 	}
-	if _, statErr := os.Stat(dir.Join("marks.json")); !errors.Is(statErr, os.ErrNotExist) {
+	if _, statErr := os.Stat(dir.Join("progress.json")); !errors.Is(statErr, os.ErrNotExist) {
 		t.Errorf("the refused change installed its file: %v", statErr)
 	}
 }

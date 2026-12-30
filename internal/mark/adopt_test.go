@@ -72,8 +72,7 @@ func (v aMovedVault) kept(t *testing.T) *mark.VaultMarks {
 }
 
 // inVault is the marks the reader has in the vault at the path it has now, the
-// ones not deleted, by id: what its machine files hold and what its earlier file
-// still would give the first write.
+// ones not deleted, by id.
 func (v aMovedVault) inVault(t *testing.T) []machinemarks.Mark {
 	t.Helper()
 	kept := v.kept(t)
@@ -82,11 +81,7 @@ func (v aMovedVault) inVault(t *testing.T) []machinemarks.Mark {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pending, err := kept.Pending(view)
-	if err != nil {
-		t.Fatal(err)
-	}
-	held := pending
+	var held []machinemarks.Mark
 	for _, e := range view.Entries(mark.AllMarks) {
 		if !e.Deleted() {
 			held = append(held, e.Mark())
@@ -96,22 +91,16 @@ func (v aMovedVault) inVault(t *testing.T) []machinemarks.Mark {
 	return held
 }
 
-// keepEverything leaves one of each thing in the old vault's directory: a
-// highlight, a question and a thought in marks.json, a bookmark for no course and
-// one for a course, and two finished notes.
-func (v aMovedVault) keepEverything(t *testing.T) {
+// keepEverything leaves one of each thing at the old path: a highlight, a
+// question and a thought in the vault there, a bookmark, and two finished notes.
+// It answers the marks, by id.
+func (v aMovedVault) keepEverything(t *testing.T) []machinemarks.Mark {
 	t.Helper()
-	thought := aHighlight()
+	highlight, question, thought := *aHighlight(), *aQuestion(), *aHighlight()
 	thought.Kind, thought.Body, thought.Quote, thought.Anchor = machinemarks.Thought, "this is why", "second", "section-two"
-	// Nothing writes marks.json any more, so the marks of the earlier version
-	// are left as it left them, by hand.
-	writeFile(t, marksPath(v.old), marksJSON(t, v.oldRoot, *aHighlight(), *aQuestion(), *thought))
-	if err := moveBookmark(v.old, mark.NoCourse, aPlace()); err != nil {
-		t.Fatal(err)
-	}
-	course := aPlace()
-	course.RelPath = "Courses/go/two.md"
-	if err := moveBookmark(v.old, "Courses/go/index.md", course); err != nil {
+	highlight.ID, question.ID, thought.ID = markID(1), markID(2), markID(3)
+	v.leaveAtOldPath(t, highlight, question, thought)
+	if err := moveBookmark(v.old, aPlace()); err != nil {
 		t.Fatal(err)
 	}
 	for _, note := range []string{"Notes/source.md", "Courses/go/one.md"} {
@@ -119,6 +108,16 @@ func (v aMovedVault) keepEverything(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	return []machinemarks.Mark{highlight, question, thought}
+}
+
+// leaveAtOldPath leaves marks in the vault while it is at its old path.
+func (v aMovedVault) leaveAtOldPath(t *testing.T, marks ...machinemarks.Mark) {
+	t.Helper()
+	if err := os.MkdirAll(v.oldRoot, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	marktest.Leave(t, v.oldRoot, confdir.At(v.config), marks...)
 }
 
 // directoryBytes is every file of dir by name, for telling that nothing in it
@@ -168,37 +167,18 @@ func finishedAtFor(t *testing.T, store *mark.Store, note string) time.Time {
 	return at
 }
 
-// listedMarks is the marks of marks.json, as a machine file takes them in.
-func listedMarks(t *testing.T, store *mark.Store) []machinemarks.Mark {
-	t.Helper()
-	held, err := store.MachineMarks()
-	if err != nil {
-		t.Fatalf("MachineMarks: %v", err)
-	}
-	return held
-}
-
 func TestAdoptBringsAcrossWhatWasKeptForTheOldPath(t *testing.T) {
 	t.Parallel()
 	v := movedVault(t)
-	v.keepEverything(t)
+	want := v.keepEverything(t)
 	if err := v.adopt(t, admitEverything); err != nil {
 		t.Fatalf("Adopt: %v", err)
 	}
-	want := listedMarks(t, v.old)
-	slices.SortFunc(want, func(a, b machinemarks.Mark) int { return strings.Compare(a.ID, b.ID) })
 	if diff := cmp.Diff(want, v.inVault(t)); diff != "" {
 		t.Errorf("the marks are not the old vault's (-old +now):\n%s", diff)
 	}
-	for _, course := range []string{mark.NoCourse, "Courses/go/index.md"} {
-		want, _ := bookmarkFor(t, v.old, course)
-		got, found := bookmarkFor(t, v.now, course)
-		if !found {
-			t.Fatalf("the bookmark for %q is not there", course)
-		}
-		if diff := cmp.Diff(want, got); diff != "" {
-			t.Errorf("the bookmark for %q (-old +now):\n%s", course, diff)
-		}
+	if got, found := bookmarkOf(t, v.now); !found || got != *aPlace() {
+		t.Errorf("the bookmark = %+v, %v, want the one kept at the old path", got, found)
 	}
 	if diff := cmp.Diff(finishedFor(t, v.old), finishedFor(t, v.now)); diff != "" {
 		t.Errorf("the finished notes (-old +now):\n%s", diff)
@@ -229,8 +209,8 @@ func TestAdoptTwiceChangesNothingTheSecondTime(t *testing.T) {
 	}
 }
 
-// The old directory is where the reader's marks were left, and the earlier
-// version of yomihon that wrote them may still be run against it.
+// The old directory is only read: what was refused, or the reader takes for the
+// wrong folder, is still there to be adopted from.
 func TestAdoptLeavesTheOldDirectoryAsItWas(t *testing.T) {
 	t.Parallel()
 	v := movedVault(t)
@@ -253,10 +233,10 @@ func TestAdoptKeepsWhatTheVaultAlreadyHas(t *testing.T) {
 
 	ownHighlight := *aHighlight()
 	ownHighlight.ID = markID(10)
-	writeFile(t, marksPath(v.now), marksJSON(t, v.newRoot, ownHighlight))
+	marktest.Leave(t, v.newRoot, confdir.At(v.config), ownHighlight)
 	ownBookmark := aPlace()
 	ownBookmark.Anchor, ownBookmark.Offset = "a-newer-place", 7
-	if err := moveBookmark(v.now, mark.NoCourse, ownBookmark); err != nil {
+	if err := moveBookmark(v.now, ownBookmark); err != nil {
 		t.Fatal(err)
 	}
 	if err := v.now.SetFinished("Notes/source.md", true); err != nil {
@@ -271,56 +251,14 @@ func TestAdoptKeepsWhatTheVaultAlreadyHas(t *testing.T) {
 	if len(held) != 3 || !slices.ContainsFunc(held, func(m machinemarks.Mark) bool { return m.ID == ownHighlight.ID }) {
 		t.Errorf("the marks are %+v, want 3: the highlight this vault has, and the question and thought it has not", held)
 	}
-	if got, _ := bookmarkFor(t, v.now, mark.NoCourse); got.Anchor != "a-newer-place" {
+	if got, _ := bookmarkOf(t, v.now); got.Anchor != "a-newer-place" {
 		t.Errorf("the bookmark this vault kept was replaced by %+v", got)
-	}
-	if got, _ := bookmarkFor(t, v.now, "Courses/go/index.md"); got.RelPath != "Courses/go/two.md" {
-		t.Errorf("the bookmark for the course it had none for did not come across: %+v", got)
 	}
 	if at := finishedAtFor(t, v.now, "Notes/source.md"); !at.Equal(ownFinishedAt) {
 		t.Errorf("a note finished here is finished at %v, want the time it was finished here, %v", at, ownFinishedAt)
 	}
 	if finished := finishedFor(t, v.now); len(finished) != 2 {
 		t.Errorf("%d notes are finished, want 2", len(finished))
-	}
-}
-
-// Two thoughts in one place say two things.
-func TestAdoptDoesNotTakeAThoughtForTheOneAlreadyThere(t *testing.T) {
-	t.Parallel()
-	v := movedVault(t)
-	thought := func(body string) *machinemarks.Mark {
-		m := aHighlight()
-		m.Kind, m.Body = machinemarks.Thought, body
-		return m
-	}
-	older, newer := thought("what the old one said"), thought("what this one says")
-	older.ID, newer.ID = markID(1), markID(2)
-	writeFile(t, marksPath(v.old), marksJSON(t, v.oldRoot, *older))
-	writeFile(t, marksPath(v.now), marksJSON(t, v.newRoot, *newer))
-	if err := v.adopt(t, admitEverything); err != nil {
-		t.Fatalf("Adopt: %v", err)
-	}
-	if held := v.inVault(t); len(held) != 2 {
-		t.Errorf("%d thoughts are kept, want both", len(held))
-	}
-}
-
-// The same words marked at two places of one section are two marks, as the
-// route that keeps a mark holds them: both are brought across, and neither is
-// taken for the other.
-func TestAdoptBringsTheSameWordsAtTwoPlacesAsTwoMarks(t *testing.T) {
-	t.Parallel()
-	v := movedVault(t)
-	first, second := aHighlight(), aHighlight()
-	first.ID, second.ID = markID(1), markID(2)
-	second.Before, second.After = "Elsewhere, ", " is said again"
-	writeFile(t, marksPath(v.old), marksJSON(t, v.oldRoot, *first, *second))
-	if err := v.adopt(t, admitEverything); err != nil {
-		t.Fatalf("Adopt: %v", err)
-	}
-	if held := v.inVault(t); len(held) != 2 {
-		t.Errorf("%d highlights were brought across, want both", len(held))
 	}
 }
 
@@ -331,7 +269,7 @@ func TestAdoptBringsAcrossOnlyWhatIsAdmitted(t *testing.T) {
 	t.Parallel()
 	v := movedVault(t)
 	v.keepEverything(t)
-	admit := func(rel string) bool { return rel == "Notes/source.md" || rel == "Courses/go/index.md" }
+	admit := func(rel string) bool { return rel == "Notes/source.md" }
 	if err := v.adopt(t, admit); err != nil {
 		t.Fatalf("Adopt: %v", err)
 	}
@@ -344,13 +282,8 @@ func TestAdoptBringsAcrossOnlyWhatIsAdmitted(t *testing.T) {
 	if got := len(held); got != 3 {
 		t.Errorf("%d marks came across, want the 3 on the admitted note", got)
 	}
-	// Its course is admitted, but the note it points at is not, and a bookmark
-	// that points at ground this vault withholds is not one to bring over.
-	if _, found := bookmarkFor(t, v.now, "Courses/go/index.md"); found {
-		t.Error("the bookmark for a course came across although its note is refused")
-	}
-	if _, found := bookmarkFor(t, v.now, mark.NoCourse); found {
-		t.Error("the bookmark for no course came across although its note is refused")
+	if _, found := bookmarkOf(t, v.now); found {
+		t.Error("the bookmark came across although its note is refused")
 	}
 	finished := finishedFor(t, v.now)
 	if len(finished) != 1 || finished[0].RelPath != "Notes/source.md" {
@@ -381,7 +314,9 @@ func TestAdoptRefusesWhatCannotBeAdoptedAndNamesNoPath(t *testing.T) {
 	roots := t.TempDir()
 	elsewhereRoot := filepath.Join(roots, "elsewhere")
 	other := newStoreFor(t, v.config, elsewhereRoot)
-	writeFile(t, marksPath(other), marksJSON(t, elsewhereRoot, *aQuestion()))
+	if err := moveBookmark(other, aPlace()); err != nil {
+		t.Fatal(err)
+	}
 	// A directory copied by hand to the name another path gives records the path
 	// it was made for, and says so.
 	copiedRoot := filepath.Join(roots, "copied")
@@ -391,7 +326,7 @@ func TestAdoptRefusesWhatCannotBeAdoptedAndNamesNoPath(t *testing.T) {
 	// A directory that holds a progress file with nothing in it holds nothing.
 	emptiedRoot := filepath.Join(roots, "emptied")
 	writeFile(t, progressPath(newStoreFor(t, v.config, emptiedRoot)),
-		`{"version":1,"vault":`+strconv.Quote(emptiedRoot)+`,"bookmarks":[]}`)
+		`{"version":1,"vault":`+strconv.Quote(emptiedRoot)+`}`)
 
 	tests := []struct {
 		name string
@@ -431,52 +366,25 @@ func TestAdoptFindsTheDirectoryOfAnyCleanSpellingOfThePath(t *testing.T) {
 	}
 }
 
-// An earlier version's files record no vault, so the directory is taken by its
-// name, converted the way a read converts them, and left as they were.
-func TestAdoptTakesADirectoryThatOnlyAnEarlierVersionWrote(t *testing.T) {
-	t.Parallel()
-	v := movedVault(t)
-	writeFile(t, filepath.Join(v.old.Dir(), "uncertainty.json"), `[{"path":"Notes/source.md","anchor":"section-one","time":"2026-09-22T10:00:00Z"}]`)
-	writeFile(t, filepath.Join(v.old.Dir(), "reader.json"), `{"version":1,"continuation":{"path":"Notes/source.md","anchor":"section-one","offset":3,"identity":"`+anIdentity+`","at":"2026-09-17T10:00:00Z"}}`)
-	before := directoryBytes(t, v.old.Dir())
-	if err := v.adopt(t, admitEverything); err != nil {
-		t.Fatalf("Adopt: %v", err)
-	}
-	if held := v.inVault(t); len(held) != 1 || held[0].Kind != machinemarks.Question {
-		t.Errorf("marks %+v came across, want the one question", held)
-	}
-	if got, found, err := v.now.Bookmark(mark.NoCourse); err != nil || !found || got.Offset != 3 {
-		t.Errorf("the bookmark %+v (found %v, %v) did not come across", got, found, err)
-	}
-	if diff := cmp.Diff(before, directoryBytes(t, v.old.Dir())); diff != "" {
-		t.Errorf("the earlier version's files changed (-before +after):\n%s", diff)
-	}
-}
-
-// Marks the vault could not hold beside its own are refused whole.
+// Marks the vault could not hold beside its own are refused whole, and the
+// bookmark with them.
 func TestAdoptOfMarksThatWouldPassTheBoundTakesNoneIn(t *testing.T) {
 	t.Parallel()
 	v := movedVault(t)
-	// An id that none of the full file's marks has, so that this mark is the one
-	// that does not fit.
 	question := aQuestion()
 	question.ID = markID(machinemarks.MaxLive + 1)
-	writeFile(t, marksPath(v.old), marksJSON(t, v.oldRoot, *question))
-	if err := moveBookmark(v.old, mark.NoCourse, aPlace()); err != nil {
+	v.leaveAtOldPath(t, *question)
+	if err := moveBookmark(v.old, aPlace()); err != nil {
 		t.Fatal(err)
 	}
-	full := make([]string, machinemarks.MaxLive)
-	for i := range full {
-		full[i] = aStoredQuestion(i)
-	}
-	writeFile(t, marksPath(v.now), aMarksFile(full...))
+	leaveAsAnotherMachine(t, v.newRoot, manyThoughts("Notes/source.md", machinemarks.MaxLive)...)
 	if err := v.adopt(t, admitEverything); !errors.Is(err, mark.ErrInvalid) {
 		t.Fatalf("Adopt = %v, want ErrInvalid", err)
 	}
-	if held := v.inVault(t); slices.ContainsFunc(held, func(m machinemarks.Mark) bool { return m.ID == question.ID }) {
-		t.Error("the mark that does not fit was taken in")
+	if held := v.inVault(t); len(held) != machinemarks.MaxLive {
+		t.Errorf("%d marks are kept, want the %d that were there", len(held), machinemarks.MaxLive)
 	}
-	if _, found := bookmarkFor(t, v.now, mark.NoCourse); found {
+	if _, found := bookmarkOf(t, v.now); found {
 		t.Error("the bookmark came across from an adoption that was refused")
 	}
 }
@@ -489,7 +397,7 @@ func TestAdoptWithAnUnreadableFileReportsItAndWritesNothing(t *testing.T) {
 		t.Parallel()
 		v := movedVault(t)
 		v.keepEverything(t)
-		writeFile(t, marksPath(v.old), `{"version":9,"vault":"x","marks":[]}`)
+		writeFile(t, progressPath(v.old), `{"version":9,"vault":"x"}`)
 		if err := v.adopt(t, admitEverything); !errors.Is(err, mark.ErrEarlierUnreadable) {
 			t.Fatalf("Adopt = %v, want ErrEarlierUnreadable", err)
 		}
@@ -517,7 +425,7 @@ func TestAdoptWithAnUnreadableFileReportsItAndWritesNothing(t *testing.T) {
 func TestAdoptWritesFilesThatNameThisVaultAndKeepTheirTimes(t *testing.T) {
 	t.Parallel()
 	v := movedVault(t)
-	v.keepEverything(t)
+	before := v.keepEverything(t)
 	if err := v.adopt(t, admitEverything); err != nil {
 		t.Fatalf("Adopt: %v", err)
 	}
@@ -531,11 +439,8 @@ func TestAdoptWritesFilesThatNameThisVaultAndKeepTheirTimes(t *testing.T) {
 	if err = json.Unmarshal(data, &head); err != nil || head.Vault != v.newRoot {
 		t.Errorf("progress.json records the vault %q (%v), want %q", head.Vault, err, v.newRoot)
 	}
-	if _, err = os.Stat(marksPath(v.now)); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("an adoption wrote marks.json, which is only read: %v", err)
-	}
 	for _, m := range v.inVault(t) {
-		if before := listedMarks(t, v.old); !slices.ContainsFunc(before, func(o machinemarks.Mark) bool { return o.ID == m.ID && o.At.Equal(m.At) }) {
+		if !slices.ContainsFunc(before, func(o machinemarks.Mark) bool { return o.ID == m.ID && o.At.Equal(m.At) }) {
 			t.Errorf("the mark %s came across made at %v, not when it was made", m.ID, m.At)
 		}
 	}
@@ -565,12 +470,9 @@ func ledgerOf(t *testing.T, config, root string) string {
 func aVaultWithMarks(t *testing.T) aMovedVault {
 	t.Helper()
 	v := movedVault(t)
-	if err := os.MkdirAll(v.oldRoot, 0o750); err != nil {
-		t.Fatal(err)
-	}
 	thought := aHighlight()
 	thought.Kind, thought.Body, thought.Path = machinemarks.Thought, "a private thought", "Notes/private.md"
-	marktest.Leave(t, v.oldRoot, confdir.At(v.config), *aQuestion(), *thought)
+	v.leaveAtOldPath(t, *aQuestion(), *thought)
 	return v
 }
 

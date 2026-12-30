@@ -139,22 +139,22 @@ func TestReplaceInstallsAFileOwnerOnlyAndLeavesNothingBesideIt(t *testing.T) {
 	t.Parallel()
 	dir := dirFor(t, t.TempDir(), "/vaults/v")
 	for _, data := range []string{"first\n", "second\n"} {
-		if err := confdir.Replace(dir, "marks.json", []byte(data)); err != nil {
+		if err := confdir.Replace(dir, "progress.json", []byte(data)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	got, err := confdir.Read(dir, "marks.json", 1<<10)
+	got, err := confdir.Read(dir, "progress.json", 1<<10)
 	if err != nil || string(got) != "second\n" {
 		t.Fatalf("Read = %q, %v; want the second write", got, err)
 	}
 	entries, err := os.ReadDir(dir.Path())
-	if err != nil || len(entries) != 1 || entries[0].Name() != "marks.json" {
-		t.Errorf("the directory holds %v, %v; want only marks.json", entries, err)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "progress.json" {
+		t.Errorf("the directory holds %v, %v; want only progress.json", entries, err)
 	}
 	if runtime.GOOS == "windows" {
 		return
 	}
-	if info, statErr := os.Stat(dir.Join("marks.json")); statErr != nil || info.Mode().Perm() != 0o600 {
+	if info, statErr := os.Stat(dir.Join("progress.json")); statErr != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("file mode = %v, %v; want 600", info, statErr)
 	}
 	if info, statErr := os.Stat(dir.Path()); statErr != nil || info.Mode().Perm() != 0o700 {
@@ -170,22 +170,22 @@ func TestReplaceInstallsAFileOwnerOnlyAndLeavesNothingBesideIt(t *testing.T) {
 func TestReplaceRefusesAWriteWhoseDirectoryCannotBeSynced(t *testing.T) {
 	t.Parallel()
 	dir := homeIn(t)
-	if err := confdir.Replace(dir, "marks.json", []byte("kept\n")); err != nil {
+	if err := confdir.Replace(dir, "progress.json", []byte("kept\n")); err != nil {
 		t.Fatal(err)
 	}
 	unreadableDir(t, dir.Path(), 0o300)
 
-	if err := confdir.Replace(dir, "marks.json", []byte("new\n")); err == nil {
+	if err := confdir.Replace(dir, "progress.json", []byte("new\n")); err == nil {
 		t.Fatal("Replace into a directory that cannot be synced = nil, want an error")
 	}
 	if err := os.Chmod(dir.Path(), 0o700); err != nil { // #nosec G302 -- the test's own temporary directory, readable again
 		t.Fatal(err)
 	}
-	if got, err := confdir.Read(dir, "marks.json", 1<<10); err != nil || string(got) != "kept\n" {
+	if got, err := confdir.Read(dir, "progress.json", 1<<10); err != nil || string(got) != "kept\n" {
 		t.Errorf("after the refused write the file reads %q, %v; want what was kept before", got, err)
 	}
 	if entries, err := os.ReadDir(dir.Path()); err != nil || len(entries) != 1 {
-		t.Errorf("the directory holds %v, %v; want only marks.json, with no temporary file left beside it", entries, err)
+		t.Errorf("the directory holds %v, %v; want only progress.json, with no temporary file left beside it", entries, err)
 	}
 }
 

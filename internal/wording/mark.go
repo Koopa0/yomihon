@@ -21,11 +21,8 @@ var (
 // BookmarkRemoveControl is on the desk, beside the way back to the bookmark.
 var BookmarkRemoveControl = both("移除書籤", "Remove bookmark")
 
-// MarkFormUnreadable is what the mark route answers a submission it cannot
-// parse at all.
-var MarkFormUnreadable = both("表單無法解讀。", "The form could not be read.")
-
-// BookmarkRefused is what it answers a submission whose shape it will not store.
+// BookmarkRefused is what the bookmark route answers a submission whose shape it
+// will not store.
 // The reader is not told which field, because they wrote none of them: the
 // page did, and a reader cannot act on the difference.
 var BookmarkRefused = both("這個書籤無法保留。", "That bookmark could not be kept.")
@@ -52,7 +49,7 @@ var MarkNotFound = both("找不到這則標記。", "That mark is not here.")
 var RequestUnreadable = both("請求無法解讀。", "The request could not be read.")
 
 // BookmarkNotFound is what a route answers a request to clear a bookmark when
-// the course or the vault has none.
+// none is kept.
 var BookmarkNotFound = both("這裡沒有書籤。", "There is no bookmark here.")
 
 // BookmarkMovedElsewhere is what a route answers a request to put a bookmark

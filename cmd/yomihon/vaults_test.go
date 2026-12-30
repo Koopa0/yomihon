@@ -133,7 +133,7 @@ func TestVaultsRemoveTakesOneOutByNameOrByPathAndKeepsItsMarks(t *testing.T) {
 	if err := os.MkdirAll(marks, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(marks, "marks.json"), []byte("{}"), 0o600); err != nil { // #nosec G703 -- a file under t.TempDir
+	if err := os.WriteFile(filepath.Join(marks, "progress.json"), []byte("{}"), 0o600); err != nil { // #nosec G703 -- a file under t.TempDir
 		t.Fatal(err)
 	}
 
@@ -155,7 +155,7 @@ func TestVaultsRemoveTakesOneOutByNameOrByPathAndKeepsItsMarks(t *testing.T) {
 	if err != nil || len(list) != 0 {
 		t.Errorf("after removing three the list holds %+v, %v", list, err)
 	}
-	if _, err = os.Stat(filepath.Join(marks, "marks.json")); err != nil {
+	if _, err = os.Stat(filepath.Join(marks, "progress.json")); err != nil {
 		t.Errorf("the vault's marks were touched: %v", err)
 	}
 	if _, err = os.Stat(a); err != nil {

@@ -168,25 +168,15 @@ func (x *exporter) gather(kept *mark.VaultMarks) (marks []exportedMark, incomple
 	if err != nil {
 		return nil, false, err
 	}
-	pending, err := kept.Pending(view)
-	if err != nil {
-		return nil, false, err
-	}
 	for _, e := range view.Entries(x.admit) {
 		if !e.Deleted() {
 			marks = append(marks, exportedMark{mark: e.Mark(), others: otherValues(e.Values, e.Aside)})
 		}
 	}
-	for i := range pending {
-		if x.admit(&pending[i]) {
-			marks = append(marks, exportedMark{mark: pending[i]})
-		}
-	}
 	slices.SortStableFunc(marks, func(a, b exportedMark) int {
 		return cmp.Or(cmp.Compare(exportRank(&a.mark), exportRank(&b.mark)), a.mark.At.Compare(b.mark.At), strings.Compare(a.mark.ID, b.mark.ID))
 	})
-	incomplete = view.Unreadable()+view.Damaged()+view.Newer()+view.LegacySkipped()+view.LedgerChanged() > 0 || view.OwnUnreadable()
-	return marks, incomplete, nil
+	return marks, view.Incomplete(), nil
 }
 
 // exportRank is where the group of a mark stands in an export: what the reader

@@ -112,29 +112,19 @@ func (v *View) Unreadable() int { return v.v.unreadable }
 // made until it can be read.
 func (v *View) OwnUnreadable() bool { return v.v.ownUnreadable }
 
-// LegacySkipped is how many marks of the earlier file could not be taken in
-// when it was, because they do not fit a line: they stay in the earlier file,
-// which is never changed.
-func (v *View) LegacySkipped() int { return len(v.v.st.skipped) }
-
 // LedgerChanged is how many lines of the ledger were changed after they were
 // written, which is said and never read.
 func (v *View) LedgerChanged() int { return v.v.ledgerChanged }
+
+// Incomplete says some mark may be missing from this reading: another machine's
+// file or this one's could not be read, or a line of them or of the ledger was
+// not one to read. Damaged lines of this machine's own file are not such a
+// thing, since those marks are shown from the ledger.
+func (v *View) Incomplete() bool {
+	return v.Unreadable()+v.Damaged()+v.Newer()+v.LedgerChanged() > 0 || v.OwnUnreadable()
+}
 
 // IDRetired says this machine took a new id, because another computer was found
 // writing under its old one: a copy of this one's configuration. It is for the
 // log; the reader is not told.
 func (v *View) IDRetired() bool { return len(v.v.st.retired) > 0 }
-
-// AwaitsTakeIn says the marks of the earlier file have not been taken in yet:
-// this machine has no file of marks and no conversion in its ledger, so its next
-// write takes them in. Until then they are in the earlier file only, and a page
-// that listed only what a read finds would not show them.
-func (v *View) AwaitsTakeIn() bool { return !v.v.st.converted && !v.v.ownFound }
-
-// LegacyView is the view of a vault whose reader folder cannot be entered: it
-// holds no mark, and says the earlier file is not taken in, so that what a page
-// lists from the earlier file, which a read never changes, is still shown.
-func LegacyView() *View {
-	return &View{v: &view{byMark: map[string]resolved{}, own: map[string][]*rawLine{}, ids: map[string]bool{}}}
-}

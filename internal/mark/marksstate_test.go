@@ -222,27 +222,3 @@ func TestKeptLiveListsTheMarksOfOneNoteThatAreNotDeleted(t *testing.T) {
 		t.Fatal("a mark of another note was not kept")
 	}
 }
-
-// A reader who has marked nothing since the upgrade still has the marks of the
-// earlier file, and the page of a note lists those of that note which are not
-// deleted, before the first write takes them in.
-func TestKeptLiveListsTheEarlierMarksOfThatNoteToo(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	writeFile(t, marksPath(r.store), aMarksFile(
-		`{"id":"`+markID(1)+`","kind":"thought","path":"`+aNote+`","body":"earlier thought","at":"2026-09-22T11:00:00Z"}`,
-		`{"id":"`+markID(3)+`","kind":"highlight","path":"`+otherNote+`","quote":"a passage elsewhere","at":"2026-09-22T12:00:00Z"}`,
-	))
-
-	live, err := r.vaultMarks.Live(aNote)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	for i := range live {
-		got = append(got, live[i].ID+":"+live[i].Body)
-	}
-	if diff := cmp.Diff([]string{markID(1) + ":earlier thought"}, got); diff != "" {
-		t.Errorf("Live() over the earlier file (-want +got):\n%s", diff)
-	}
-}

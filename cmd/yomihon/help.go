@@ -138,8 +138,7 @@ var commandHelp = map[string]string{
 	openCommand: "Usage: yomihon " + openCommand + " [--root <dir>] [--format json|human] [--adopt <earlier path>] [--export]\n" +
 		"\n" +
 		"Lists the marks in a vault: the questions you marked, and your thoughts that\n" +
-		"still declare draft: true — newest first, as My marks shows them. The old\n" +
-		"name, left-open, still works.\n" +
+		"still declare draft: true — newest first, as My marks shows them.\n" +
 		"\n" +
 		"Marks are in the vault, under reader-notes/.yomihon/marks/, one file for each\n" +
 		"computer, and go where the vault goes. A mark whose note or heading is gone is\n" +
@@ -149,17 +148,17 @@ var commandHelp = map[string]string{
 		"Writes one JSON object per line when the output is not a terminal, and a\n" +
 		"human list when it is; --format decides instead of the terminal.\n" +
 		"\n" +
-		"Bookmarks and the notes finished are kept on this computer instead, found by\n" +
-		"the folder's path as it is spelled, so a folder that moved has none of them.\n" +
-		"--adopt takes the path it had, as an absolute path spelled as it was, and\n" +
-		"brings them across before the list is made, together with any marks kept on\n" +
-		"this computer for that path, but only those on a note this folder holds and\n" +
-		"the rules let be read. Where a folder still stands at the earlier path, its\n" +
-		"rules are asked as well. What was kept for the earlier path is not changed or\n" +
-		"removed. Running it again brings back a bookmark or a finished note cleared\n" +
-		"here since, and not a mark removed here. It is the one thing this command\n" +
-		"writes: this computer's own file of marks in the vault, and the reader's own\n" +
-		"configuration directory.\n" +
+		"The bookmark and the notes finished are kept on this computer instead, with\n" +
+		"a copy of what this computer has marked, found by the folder's path as it is\n" +
+		"spelled, so a folder that moved has none of them. --adopt takes the path it\n" +
+		"had, as an absolute path spelled as it was, and brings them across before the\n" +
+		"list is made, but only what is on a note this folder holds and the rules let\n" +
+		"be read. Where a folder still stands at the earlier path, its rules are asked\n" +
+		"as well. What was kept for the earlier path is not changed or removed. Running\n" +
+		"it again brings back a bookmark or a finished note cleared here since, and\n" +
+		"not a mark removed here. It is the one thing this command writes: this\n" +
+		"computer's own file of marks in the vault, and the reader's own configuration\n" +
+		"directory.\n" +
 		"\n" +
 		"Nothing under a directory the rules withhold from agent-facing output\n" +
 		"is listed, nor an item whose title or heading links there in any link\n" +
@@ -173,16 +172,18 @@ var commandHelp = map[string]string{
 		"file withholds nothing; a rules file has to declare [privacy] before anything\n" +
 		"is listed.\n" +
 		"\n" +
-		"A list that leaves out what could not be read would read as complete, so an\n" +
-		"unreadable marks file stops this command, and so does a note or a folder\n" +
-		"outside withheld ground that could not be read. A note there whose frontmatter\n" +
+		"A list that leaves out what could not be read would read as complete, so a\n" +
+		"reader folder that cannot be read stops this command, and so does a note or a\n" +
+		"folder outside withheld ground that could not be. Where one file of marks\n" +
+		"could not be read in full, the rest is listed and one line on stderr says the\n" +
+		"list may be incomplete. A note there whose frontmatter\n" +
 		"could not be read, or one larger than 1 MiB, may be a thought still open: the\n" +
 		"list is given without it, and one line on stderr names it. A templates entry\n" +
 		"in the rules file that cannot be used stops it too, since a template could\n" +
 		"then be listed as a thought.\n" +
 		"\n" +
 		"Exits 0 with the list, an empty one included, and 2 when the command itself\n" +
-		"could not run, an unreadable marks file, note or folder included.\n" +
+		"could not run, a note or a folder that could not be read included.\n" +
 		"\n" +
 		"--export is the one way this command prints what you wrote. It writes every\n" +
 		"highlight, thought and question as Markdown to standard output, for you to\n" +

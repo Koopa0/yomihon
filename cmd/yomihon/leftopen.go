@@ -29,11 +29,11 @@ import (
 )
 
 // The command that hands a program what the reader has left open: the
-// locations they marked "Not sure yet" and the thoughts that still declare
-// draft: true, the same selection the My marks page shows. Its name,
-// and the names and values of its output fields, are gathered here so that
-// renaming any of them is one edit: the command line's own words are decided
-// when the command that needs them is.
+// questions they marked and have not resolved, and the thoughts that still
+// declare draft: true. My marks shows these among the reader's other marks. The
+// command's name, and the names and values of its output fields, are gathered
+// here so that renaming any of them is one edit: the command line's own words
+// are decided when the command that needs them is.
 //
 // It is the one command that is about the reader rather than the vault. It
 // reads the reader's marks, which the vault's machine files hold, and writes
@@ -42,10 +42,6 @@ import (
 // folder under the configuration directory, and nothing else.
 const (
 	openCommand = "marks"
-
-	// retiredOpenCommand is the name the command had before it was called
-	// marks; it still runs the same command.
-	retiredOpenCommand = "left-open"
 
 	openKindLocation = "location"
 	openKindThought  = "thought"
@@ -88,9 +84,9 @@ type openThought struct {
 }
 
 var (
-	// errOpenMarksUnreadable is the whole answer about a marks file that
-	// exists and cannot be read. The machine's own error names the file's
-	// absolute path, which spells the home directory, so it is not repeated.
+	// errOpenMarksUnreadable is the whole answer about marks that are there and
+	// cannot be read. The machine's own error names an absolute path, which
+	// spells the home directory, so it is not repeated.
 	errOpenMarksUnreadable = errors.New(
 		`the marks for this folder cannot be read; nothing was listed`)
 
@@ -139,6 +135,10 @@ const openAdoptedNotice = "adopted what was kept for the earlier path, where thi
 const (
 	openNoMarksFileNotice = `no question is listed; there is no marks file for this folder`
 	openNoMarksNotice     = `no question is listed from the marks file for this folder`
+
+	// openMarksIncomplete is the line for a file of marks, or a line of one, that
+	// could not be read: the questions of the rest are still listed.
+	openMarksIncomplete = `some marks could not be read; this list may be incomplete`
 )
 
 // openRequest is one resolved invocation of the command.
@@ -244,7 +244,8 @@ func (r *openRequest) produce(ctx context.Context) (payload egress.Payload, noti
 // list builds the payload under the privacy gate and seals it, which looks at
 // the rules file again once the payload exists. notices are the lines that say
 // the earlier path's marks were brought across before the list was made, why no
-// marked location is listed, and which notes the list could not place.
+// marked location is listed, that some marks could not be read, and which notes
+// the list could not place.
 func (r *openRequest) list(ctx context.Context) (payload egress.Payload, notices []string, err error) {
 	opened, err := r.openVault(ctx)
 	if err != nil {
@@ -266,11 +267,11 @@ func (r *openRequest) list(ctx context.Context) (payload egress.Payload, notices
 	if adopted {
 		notices = append(notices, openAdoptedNotice)
 	}
-	kept, stored, err := r.marks(source, source.Name())
+	kept, err := r.marks(source)
 	if err != nil {
 		return egress.Payload{}, nil, err
 	}
-	entries := openEntries(snap, gate, kept, allowed)
+	entries := openEntries(snap, gate, kept.questions, allowed)
 	if r.afterAssemble != nil {
 		r.afterAssemble()
 	}
@@ -288,8 +289,11 @@ func (r *openRequest) list(ctx context.Context) (payload egress.Payload, notices
 	if err != nil {
 		return egress.Payload{}, nil, err
 	}
-	if notice := openNotice(entries, stored); notice != "" {
+	if notice := openNotice(entries, kept.stored); notice != "" {
 		notices = append(notices, notice)
+	}
+	if kept.incomplete {
+		notices = append(notices, openMarksIncomplete)
 	}
 	return payload, append(notices, openUnplaced(snap, allowed)...), nil
 }
@@ -455,8 +459,8 @@ func unreadableThought(snap *snapshot.Generation, rel string) bool {
 	return thought && snap.NotBoolean(rel, schema.DraftField)
 }
 
-// adoptEarlier brings the marks, bookmarks and finished notes kept for the
-// folder's earlier path across to this folder, each only where this folder's
+// adoptEarlier brings the marks, the bookmark and the finished notes kept for
+// the folder's earlier path across to this folder, each only where this folder's
 // scan holds the note and the gate lets it be read. The gate's own readable
 // test is the one asked, so a note in withheld ground is refused here as it is
 // refused in the list: what another folder's marks say of ground this folder
@@ -539,31 +543,42 @@ func earlierRules(ctx context.Context, earlier string) (allowed func(rel string)
 	}
 }
 
+// keptQuestions is what the reader's marks say to the list.
+type keptQuestions struct {
+	questions []machinemarks.Mark
+	// stored tells no marks from marks that were all taken away.
+	stored bool
+	// incomplete says some marks could not be read.
+	incomplete bool
+}
+
 // marks reads the reader's marked locations for this vault, never writing a
-// file: the vault's machine files are read, and nothing is made or taken in.
-// stored tells no marks from marks that were all taken away.
-func (r *openRequest) marks(source *vault.Reader, vaultRoot string) (kept []machinemarks.Mark, stored bool, err error) {
+// file: the vault's machine files are read, and nothing is made.
+func (r *openRequest) marks(source *vault.Reader) (kept keptQuestions, err error) {
 	if r.configDir.IsZero() {
 		reason := cmp.Or(r.noConfigDir, "the environment names none")
-		return nil, false, fmt.Errorf(`no configuration directory, so the marks for this folder cannot be found: %s; nothing was listed`, reason)
+		return keptQuestions{}, fmt.Errorf(`no configuration directory, so the marks for this folder cannot be found: %s; nothing was listed`, reason)
 	}
-	store, err := mark.Open(r.configDir, vaultRoot)
+	store, err := mark.Open(r.configDir, source.Name())
 	if err != nil {
-		return nil, false, errOpenMarksUnreadable
+		return keptQuestions{}, errOpenMarksUnreadable
 	}
 	reader := mark.OpenVaultMarks(store, source, slog.New(slog.DiscardHandler))
 	defer func() {
 		if closeErr := reader.Close(); closeErr != nil && err == nil {
-			kept, stored, err = nil, false, errOpenMarksUnreadable
+			kept, err = keptQuestions{}, errOpenMarksUnreadable
 		}
 	}()
-	if kept, err = reader.Questions(); err != nil {
-		return nil, false, errOpenMarksUnreadable
+	view, err := reader.View()
+	if err != nil {
+		return keptQuestions{}, errOpenMarksUnreadable
 	}
-	if stored, err = reader.Held(); err != nil {
-		return nil, false, errOpenMarksUnreadable
+	kept.incomplete = view.Incomplete()
+	kept.stored = kept.incomplete || view.MachineID() != "" || len(view.Entries(mark.AllMarks)) > 0
+	if kept.questions, err = reader.Questions(); err != nil {
+		return keptQuestions{}, errOpenMarksUnreadable
 	}
-	return kept, stored, nil
+	return kept, nil
 }
 
 // openEntry is one listed item: exactly one of its two fields is set.
