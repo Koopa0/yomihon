@@ -41,7 +41,7 @@ function readingColumn() {
 
 // The sentence a press earns is a small label beside the control. It is not on
 // a timer: a sentence that leaves by itself is one a slow reader never got to
-// read (D93, D94). It stays until the reader does the next thing — presses
+// read. It stays until the reader does the next thing — presses
 // anywhere, or a key — and that action takes it away, the way a reader's next
 // move ends any reply.
 const saidUntil = new WeakMap();

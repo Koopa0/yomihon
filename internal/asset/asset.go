@@ -14,12 +14,9 @@
 // anything outside the set decided at build time.
 //
 // Handing a reader arbitrary bytes out of the vault is a different problem
-// with a different answer, and this package is not where it was answered.
-// The route that serves a vault image or PDF lives in internal/note, and it
-// admits a path by rule and by membership of the current scan rather than by
-// lookup in a closed set. An audit of how vault files reach a browser has to
-// read that route; nothing about this one constrains it. This package is
-// narrower on purpose and must not grow into it.
+// with a different answer: the route that serves a vault image or PDF lives in
+// internal/note, and admits a path by rule and by membership of the current
+// scan.
 package asset
 
 import (

@@ -1,5 +1,5 @@
 // Package nav turns a scanner-captured vault projection into the folder tree,
-// map and study-path trees, report list and recent-note summaries the sidebar
+// index and course trees, report list and recent-note summaries the sidebar
 // and Home read. Each Model is immutable after construction and published with
 // the atomic vault snapshot, so a request needs no lock and no metadata read.
 // A malformed map or unreadable note is reported, never fatal, and every

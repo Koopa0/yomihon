@@ -1,14 +1,6 @@
-// Package note owns the general reading surface — every route a reader
-// reaches that is not one of the dedicated faces. Register mounts Home, one
-// rendered note, two notes read side by side, one folder, the
-// maps mode page, the folders mode page, the reader's marks, the copies a reader
-// takes of them and of a passage, the whole-vault health page, a vault file's raw
-// bytes, the freshness poll a page keeps open on the note it is
-// showing, the excerpt a hover card shows of the note under the reader's
-// pointer, and the catch-all that
-// answers a path the vault has nothing at. The last is deliberately last: it
-// gives an unknown GET path a page with a way onward.
-// LocalizedRouter handles the mux's separate method refusal.
+// Package note owns the general reading surface: every page and answer that is
+// not a course, a search, a report or the settings. Register lists its routes.
+// The last answers an unknown path with a page that has a way onward.
 //
 // A vault file with no dedicated reader is shown here too, as an honest
 // stand-in page rather than as something this package pretends to render.

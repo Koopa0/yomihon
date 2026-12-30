@@ -1,4 +1,4 @@
-// Package sequence reads the declared structure of a study path: which rows a
+// Package sequence reads the declared structure of a course: which rows a
 // course lists, which branch each row belongs to, what role the author gave
 // that branch, and what could not be determined. It is the one place that
 // answers those questions, so navigation and the judge read one interpretation

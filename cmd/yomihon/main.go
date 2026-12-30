@@ -1,7 +1,7 @@
-// yomihon is the local reading-and-adjudication interface for the Obsidian
-// vault. Its HTTP server listens only on 127.0.0.1 and writes into the vault
-// only the reader's own marks, under reader-notes/.yomihon/marks/. Nothing here
-// contacts a network.
+// yomihon is a local reading room for a folder of Markdown, with commands that
+// check the same folder. Its HTTP server listens only on 127.0.0.1 and writes
+// into the vault only the reader's own marks, under
+// reader-notes/.yomihon/marks/. Nothing here contacts a network.
 package main
 
 import (

@@ -12,9 +12,8 @@ import (
 	"github.com/koopa0/yomihon/internal/wording"
 )
 
-// PathView is everything the study-path page needs: the current path's branches
-// with their anchors, the switcher across every study path, and the figures the
-// header metarow reads. Navigation has already classified every
+// PathView is everything a course page needs: the course's branches with their
+// anchors and the figures the header's row reads. Navigation has already classified every
 // entry, so the page never resolves a wikilink.
 type PathView struct {
 	Title     string
@@ -325,9 +324,8 @@ func (v *PathBranchView) runLabel(first int, lang wording.Lang) string {
 	return wording.MainLine.In(lang)
 }
 
-// BuildPathView draws one study path's declared structure into the page view and
-// builds the switcher from every study path in the vault. It draws what the
-// grammar lets navigation read and nothing else; a branch outside the course
+// BuildPathView draws one course's declared structure into the page view. It
+// draws what the grammar lets navigation read and nothing else; a branch outside the course
 // keeps its prose on the note's own page.
 //
 // cover is what the request brought with it. Its Here is the vault-relative

@@ -32,7 +32,7 @@ var (
 
 	// railChoice is whether the left column stands beside the text on a wide
 	// window. Collapsed is the fallback: a reader who never chose reads full
-	// screen, with the text alone in the middle of the window (D94).
+	// screen, with the text alone in the middle of the window.
 	railChoice = preference{cookie: "yomihon_rail", values: []string{"open", "collapsed"}, fallback: "collapsed"}
 
 	// marksChoice is whether the reader's own marks are drawn in the text. They

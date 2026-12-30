@@ -2,30 +2,15 @@
 // what they choose there.
 //
 // Nothing chosen here is written into the vault. Each choice lands in one
-// cookie on this machine's own address, which the page shell reads back on the
-// next request so the first painted byte already carries it. What values a
-// cookie may hold, and what a cookie holding none of them means, is answered
-// by the table that shell keeps: this package adds the words for those values,
-// the form that submits them, and the answer to a request no rendered form
-// could have sent.
+// cookie, which the page shell reads back on the next request, so the first
+// painted byte already carries it. The shell's table says what values a cookie
+// may hold; this package adds the words for them, the form that submits them,
+// and the answer to a request no rendered form could have sent.
 //
-// The choices are applied by one ordinary form post — every field the page
-// renders, each with one value, the cookies they land in, and a redirect back
-// to where the reader was. Everything picked in a visit goes together, because
-// a reader setting up their reading picks a size and a face in one sitting and
-// a submission that took one of them would be discarding the other in silence.
-//
-// That post answers a browser running nothing, which is why the page is built
-// to be usable by one: the interface language cannot be changed by any script,
-// because the words on a rendered page are the server's, and a page that works
-// without scripting for the hardest of these choices may as well work without
-// it for all of them. Where a script is running, every choice but the language
-// reaches the same cookies as the reader picks it, without asking this side for
-// anything; the language still comes back here, because only this side can
-// rewrite the words. What the page marks on each option so the other side can
-// do that — which values a cookie may carry, and which option answers for a
-// cookie carrying none — is the same knowledge this file already had to hold
-// in order to refuse a submission, said out loud rather than copied.
+// The page works without a script: one form post carries every field and
+// redirects back to where the reader was. Where a script runs, every choice but
+// the language is kept as the reader picks it; the language comes back here,
+// because the words on a page are the server's.
 package preference
 
 import (

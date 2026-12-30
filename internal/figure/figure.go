@@ -2,10 +2,8 @@
 // the reader's browser.
 //
 // A figure is a single self-contained .html file a note embeds with
-// ![[name.html]]. It is shown in a frame of its own, and it reaches nothing:
-// no domain is trusted, so nothing is loaded from any of them, and a domain
-// that changes hands, is compromised, or redirects somewhere else has nothing
-// to act on. Two things decide how far a figure may go, and both are read off
+// ![[name.html]]. It is shown in a frame of its own whose policy trusts no
+// domain, so nothing is loaded from any. Two things decide how far a figure may go, and both are read off
 // the same bytes: what the markup asks the browser to do when the figure
 // opens, and whether the owner approved those exact bytes to run their inline
 // scripts.

@@ -1,9 +1,8 @@
-// Package course serves a study path as a course: the study-path tree with a
-// switcher across every study path in the vault, and the same course read
-// aloud. The tree reads paths the navigation model already parsed; the
-// listening page renders each lesson the course teaches, because a note's
-// read-aloud markers survive only into rendered HTML and the snapshot keeps
-// none.
+// Package course serves the list of courses, a course with its branches, and
+// the same course read aloud. The course page reads what the navigation model
+// already parsed; the listening page renders each unit the course teaches,
+// because a note's read-aloud markers survive only into rendered HTML and the
+// snapshot keeps none.
 package course
 
 import (

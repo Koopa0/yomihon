@@ -2,7 +2,8 @@
 // scanner observes the rooted vault capability, reads each markdown file at most
 // once per generation, builds every derived projection from those captured
 // notes, and publishes one generation with an atomic pointer swap. A rebuild
-// that cannot read everything retains the last published generation.
+// that cannot read everything retains the last published generation at first,
+// and after three such rebuilds publishes what it could read.
 package snapshot
 
 import (

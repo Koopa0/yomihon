@@ -1,4 +1,4 @@
-// Package report serves the shelf of reports: the Markdown files written
+// Package report serves the list of reports: the Markdown files written
 // directly in System/reports/. A report opens on the reading page like any
 // other note, so this package lists them and serves nothing else.
 package report
