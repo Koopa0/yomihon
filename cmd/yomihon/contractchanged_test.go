@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -147,40 +148,68 @@ func TestARefusedRulesFileNamesTheRestartEverywhere(t *testing.T) {
 	}
 }
 
-// TestARulesFileOutOfReachAsksForNoRestart is the case a restart does not mend.
-// A rules file that was read at start and cannot be read just now is read again
-// for the next page, so a reader sent to restart would do it for nothing.
-func TestARulesFileOutOfReachAsksForNoRestart(t *testing.T) {
+// TestARulesFileOutOfReachNamesWhatMendsIt covers a rules file that was read at
+// start and cannot be read just now. The next page reads it again, so one that
+// is there but refused needs no restart; one that is gone comes back by being
+// put back, and only an author who took it away on purpose has to restart.
+func TestARulesFileOutOfReachNamesWhatMendsIt(t *testing.T) {
 	t.Parallel()
 
-	root := t.TempDir()
-	writeRecoverySiteFixture(t, root)
-	site := openReadingSite(t, root)
-	contractPath := filepath.Join(root, filepath.FromSlash(schema.ContractRelPath))
-	if err := os.Rename(contractPath, contractPath+".away"); err != nil {
-		t.Fatalf("move the rules file away: %v", err)
-	}
-
-	for _, lang := range []wording.Lang{wording.ZhHant, wording.En} {
-		for _, target := range []string{"/", "/courses", "/indexes", "/courses/Maps/study.md"} {
-			code, page := pageIn(t, site, target, lang)
-			said := words(page)
-			if want := wording.ContractOutOfReach.In(lang); !strings.Contains(said, want) {
-				t.Errorf("GET %s in %s does not say %q; status %d", target, lang, want, code)
+	for _, tt := range []struct {
+		name       string
+		take, mend func(path string) error
+		want       wording.Phrase
+		gone       bool
+	}{
+		{
+			name: "refused by its permissions",
+			take: func(path string) error { return os.Chmod(path, 0) },
+			mend: func(path string) error { return os.Chmod(path, 0o600) }, // #nosec G302 -- the fixture's own mode
+			want: wording.ContractOutOfReach,
+		},
+		{
+			name: "gone",
+			take: func(path string) error { return os.Rename(path, path+".away") },
+			mend: func(path string) error { return os.Rename(path+".away", path) },
+			want: wording.ContractGone,
+			gone: true,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if !tt.gone && runtime.GOOS == "windows" {
+				t.Skip("a mode does not keep a file from being read on Windows")
 			}
-			for _, step := range []wording.Phrase{wording.RestartYomihon, wording.RestartOnceMended} {
-				if strings.Contains(said, step.In(lang)) {
-					t.Errorf("GET %s in %s says %q about a file the next request reads again", target, lang, step.In(lang))
+			root := t.TempDir()
+			writeRecoverySiteFixture(t, root)
+			site := openReadingSite(t, root)
+			contractPath := filepath.Join(root, filepath.FromSlash(schema.ContractRelPath))
+			if err := tt.take(contractPath); err != nil {
+				t.Fatalf("take the rules file away: %v", err)
+			}
+
+			for _, lang := range []wording.Lang{wording.ZhHant, wording.En} {
+				for _, target := range []string{"/", "/courses", "/indexes", "/courses/Maps/study.md"} {
+					code, page := pageIn(t, site, target, lang)
+					said := words(page)
+					if want := tt.want.In(lang); !strings.Contains(said, want) {
+						t.Errorf("GET %s in %s does not say %q; status %d", target, lang, want, code)
+					}
+					for _, step := range []wording.Phrase{wording.RestartYomihon, wording.RestartOnceMended} {
+						if !tt.gone && strings.Contains(said, step.In(lang)) {
+							t.Errorf("GET %s in %s says %q about a file the next request reads again", target, lang, step.In(lang))
+						}
+					}
 				}
 			}
-		}
-	}
 
-	if err := os.Rename(contractPath+".away", contractPath); err != nil {
-		t.Fatalf("put the rules file back: %v", err)
-	}
-	if code, page := pageIn(t, site, "/courses", wording.En); code != http.StatusOK || strings.Contains(page, "data-home-fault") {
-		t.Errorf("the course index still states a fault once the file is back; status %d", code)
+			if err := tt.mend(contractPath); err != nil {
+				t.Fatalf("give the rules file back: %v", err)
+			}
+			if code, page := pageIn(t, site, "/courses", wording.En); code != http.StatusOK || strings.Contains(page, "data-home-fault") {
+				t.Errorf("the course index still states a fault once the file is back; status %d", code)
+			}
+		})
 	}
 }
 

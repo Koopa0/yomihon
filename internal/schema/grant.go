@@ -38,8 +38,8 @@ const (
 	// the fault in whichever language it is speaking.
 	ReasonContractUnreadable
 	// ReasonContractOutOfReach is a contract that loaded and whose file cannot
-	// be read just now. The next capture reads it again, so nothing has to be
-	// restarted. Cause carries the reader's error.
+	// be read just now, or is gone. The next capture looks for it again. Cause
+	// carries the reader's error, which tells the two apart.
 	ReasonContractOutOfReach
 	// ReasonContractChanged is a declaration whose source bytes moved after
 	// yomihon read them. The latch holds until the process is started again,

@@ -2,6 +2,8 @@ package pages
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"net/http"
 	"slices"
 	"strings"
@@ -40,7 +42,11 @@ func FaultOf(lang wording.Lang, claims ...schema.Claim) Fault {
 		case schema.ReasonContractUnreadable:
 			s, q = wording.JoinGuide(wording.ContractUnreadable, wording.RestartOnceMended, lang), causeText(claim)
 		case schema.ReasonContractOutOfReach:
-			s, q = wording.ContractOutOfReach.In(lang), causeText(claim)
+			if errors.Is(claim.Cause(), fs.ErrNotExist) {
+				s, q = wording.ContractGone.In(lang), ""
+			} else {
+				s, q = wording.ContractOutOfReach.In(lang), causeText(claim)
+			}
 		case schema.ReasonContractChanged:
 			s, q = wording.JoinGuide(wording.ContractChanged, wording.RestartYomihon, lang), ""
 		case schema.ReasonUnstated:

@@ -122,10 +122,15 @@ var (
 // own error, which it quotes. ContractUnreadable is a file refused when yomihon
 // started, and RestartOnceMended follows it. ContractOutOfReach is one that was
 // read then and cannot be read just now; it is read again for the next page, so
-// no step follows it.
+// no step follows it. ContractGone is one that was read then and is no longer
+// there, which its author may have meant.
 var (
 	ContractUnreadable = both("規則檔讀不進來。", "The rules file cannot be read.")
 	ContractOutOfReach = both("現在讀不到規則檔。", "The rules file cannot be read just now.")
+	ContractGone       = both(
+		"規則檔不見了。請放回原處；如果是刻意拿掉的，請重新啟動 yomihon。",
+		"The rules file is gone. Put it back, or restart yomihon if you removed it on purpose.",
+	)
 )
 
 // ContractChanged is what a reader is told when the contract's bytes moved
