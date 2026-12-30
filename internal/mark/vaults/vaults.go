@@ -7,9 +7,8 @@
 // through internal/mark/confdir, which is where the promise that yomihon writes
 // only under the configuration directory is kept.
 //
-// A folder is added only by the command line, by the folder's own path. What a
-// page may ask of the list is an id, and only for the two things that act on an
-// entry already in it.
+// A folder is added and removed only by the command line. A page only has the
+// read of its own vault recorded, by the vault's id.
 package vaults
 
 import (
@@ -39,10 +38,6 @@ var ErrDamaged = errors.New("the list of vaults cannot be read")
 
 // ErrUnknown means no vault in the list has the id.
 var ErrUnknown = errors.New("no vault in the list has that id")
-
-// ErrNotRemoved means this process did not remove a vault with that id, or has
-// forgotten it. A page asking to bring a vault back is never taken at its word.
-var ErrNotRemoved = errors.New("no vault removed here is remembered under that id")
 
 // MinPort is the lowest port a vault is given: the ports below it are the
 // system's, which a reader cannot bind without more than they were given.
@@ -86,15 +81,11 @@ const (
 	// touchEvery is how often a vault's last-read time is written. The list
 	// shows a date, and every page load would otherwise be a write.
 	touchEvery = time.Minute
-
-	// rememberRemoved is how many removed vaults can be brought back. It is the
-	// undo window's room, not a history.
-	rememberRemoved = 32
 )
 
 // Entry is one vault the reader has opened.
 type Entry struct {
-	// ID names the vault to a page. It is the name of the vault's directory of
+	// ID names the vault. It is the name of the vault's directory of
 	// marks, so a vault added again after it was removed finds its marks where
 	// it left them, and it spells no path.
 	ID string `json:"id"`

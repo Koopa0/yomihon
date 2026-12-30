@@ -122,7 +122,7 @@ func removeVault(store *vaults.Store, which string, stdout, stderr io.Writer) in
 	if err != nil {
 		return commandError(stderr, err)
 	}
-	if _, err = store.Remove(chosen.ID); err != nil {
+	if err = store.Remove(chosen.ID); err != nil {
 		return commandError(stderr, fmt.Errorf("remove the vault: %w", err))
 	}
 	said := fmt.Sprintf("removed %s  %s\n", chosen.Name, vault.Tilde(chosen.Path))

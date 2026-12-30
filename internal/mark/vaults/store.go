@@ -34,12 +34,10 @@ type Store struct {
 	// about it. Nil says nothing.
 	say func(line string)
 
-	mu           sync.Mutex
-	stamp        stamp
-	told         stamp
-	touched      map[string]touch
-	removed      map[string]Entry
-	removedOrder []string
+	mu      sync.Mutex
+	stamp   stamp
+	told    stamp
+	touched map[string]touch
 }
 
 // stamp is how the list looked the last time it was read.
@@ -77,7 +75,6 @@ func Open(configDir confdir.ConfigDir, free func(port int) bool, say func(line s
 		free:      free,
 		say:       say,
 		touched:   map[string]touch{},
-		removed:   map[string]Entry{},
 		own:       map[int]bool{},
 	}, nil
 }
@@ -177,7 +174,6 @@ func (s *Store) Add(root string, start int, at time.Time) (entry Entry, added bo
 	if err != nil {
 		return Entry{}, false, err
 	}
-	s.forget(id)
 	// The page the reader is about to open counts as read now, so it is not a
 	// second write.
 	s.touched[id] = touch{at: entry.LastRead, name: entry.Name}
@@ -224,67 +220,24 @@ func (s *Store) Touch(id, name string, at time.Time) (written bool, err error) {
 	return written, nil
 }
 
-// Remove takes the vault out of the list and remembers it so that Restore can
-// put it back. Only the list entry goes: the vault's marks, bookmark and
-// finished notes are in directories this does not touch, and they are there when
-// the folder is added again.
-func (s *Store) Remove(id string) (Entry, error) {
+// Remove takes the vault out of the list. Only the list entry goes: the vault's
+// marks, bookmark and finished notes are in directories this does not touch, and
+// they are there when the folder is added again.
+func (s *Store) Remove(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var gone Entry
 	err := s.update(func(list []Entry) ([]Entry, bool, error) {
 		i := indexOf(list, id)
 		if i < 0 {
 			return nil, false, ErrUnknown
 		}
-		gone = list[i]
 		return slices.Delete(list, i, i+1), true, nil
 	})
 	if err != nil {
-		return Entry{}, err
+		return err
 	}
 	delete(s.touched, id)
-	s.remember(&gone)
-	return gone, nil
-}
-
-// Restore puts back a vault this Store removed and still remembers, with the
-// id and port it had. It takes an id and nothing else, and only one that
-// Remove answered: a path, an id it never held or one removed by another
-// process is ErrNotRemoved, so a page cannot use it to add a folder. If the
-// port was given to another vault in the meantime the vault takes the next free
-// one.
-func (s *Store) Restore(id string) (Entry, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	was, ok := s.removed[id]
-	if !ok {
-		return Entry{}, ErrNotRemoved
-	}
-	var back Entry
-	err := s.update(func(list []Entry) ([]Entry, bool, error) {
-		if i := indexOf(list, id); i >= 0 {
-			back = list[i]
-			return list, false, nil
-		}
-		if len(list) >= maxVaults {
-			return nil, false, ErrFull
-		}
-		if slices.ContainsFunc(list, func(e Entry) bool { return e.Port == was.Port }) {
-			port, portErr := s.choosePort(list, was.Port)
-			if portErr != nil {
-				return nil, false, portErr
-			}
-			was.Port = port
-		}
-		back = was
-		return append(list, was), true, nil
-	})
-	if err != nil {
-		return Entry{}, err
-	}
-	s.forget(id)
-	return back, nil
+	return nil
 }
 
 // SetPort says that the vault is served on port. The process that serves a
@@ -326,24 +279,6 @@ func (s *Store) choosePort(list []Entry, from int) (int, error) {
 		return port, nil
 	}
 	return 0, ErrNoPort
-}
-
-func (s *Store) remember(e *Entry) {
-	s.forget(e.ID)
-	s.removed[e.ID] = *e
-	s.removedOrder = append(s.removedOrder, e.ID)
-	if len(s.removedOrder) > rememberRemoved {
-		delete(s.removed, s.removedOrder[0])
-		s.removedOrder = s.removedOrder[1:]
-	}
-}
-
-func (s *Store) forget(id string) {
-	if _, ok := s.removed[id]; !ok {
-		return
-	}
-	delete(s.removed, id)
-	s.removedOrder = slices.DeleteFunc(s.removedOrder, func(other string) bool { return other == id })
 }
 
 // statList is how the list looks on disk, without reading it.

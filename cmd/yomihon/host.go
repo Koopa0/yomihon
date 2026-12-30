@@ -629,7 +629,7 @@ func (h *host) unlistIfNew(err error, entry *vaults.Entry, added bool) error {
 	if !ok || !added {
 		return err
 	}
-	if _, rmErr := h.store.Remove(entry.ID); rmErr != nil {
+	if rmErr := h.store.Remove(entry.ID); rmErr != nil {
 		h.log.Warn("could not take the folder out of the list again", "folder", entry.Path, "error", rmErr)
 		return err
 	}
@@ -705,7 +705,7 @@ func (h *host) giveFolder(ctx context.Context, cfg *config, running vaults.Insta
 		return err
 	}
 	if added {
-		if _, rmErr := h.store.Remove(entry.ID); rmErr != nil {
+		if rmErr := h.store.Remove(entry.ID); rmErr != nil {
 			h.log.Warn("could not take the folder out of the list again", "folder", entry.Path, "error", rmErr)
 		}
 	}

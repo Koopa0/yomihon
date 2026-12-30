@@ -322,7 +322,7 @@ func TestARemovedVaultIsServedUntilExitAndKeepsItsPortWhenAddedAgain(t *testing.
 	}
 	eventually(t, "the second vault to be served", func() bool { return r.mountOf(entry.ID) != nil })
 
-	if _, err = cli.Remove(entry.ID); err != nil {
+	if err = cli.Remove(entry.ID); err != nil {
 		t.Fatalf("Remove: %v", err)
 	}
 	// Gone from the list at once, and still answering.

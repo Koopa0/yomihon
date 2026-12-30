@@ -426,116 +426,6 @@ func TestAVaultWhoseLongTitleIsCutAtASpaceStaysInTheList(t *testing.T) {
 	}
 }
 
-func TestARemovedVaultComesBackWithTheSameIDAndPort(t *testing.T) {
-	t.Parallel()
-	s, _ := storeIn(t, t.TempDir(), nil)
-	mustAdd(t, s, folder(t, "a"))
-	b := mustAdd(t, s, folder(t, "b"))
-
-	gone, err := s.Remove(b.ID)
-	if err != nil || gone.ID != b.ID {
-		t.Fatalf("Remove = %+v, %v", gone, err)
-	}
-	if list, _ := s.List(); len(list) != 1 { //nolint:errcheck // asserted on the length
-		t.Fatalf("after Remove the list holds %d vaults, want 1", len(list))
-	}
-	back, err := s.Restore(b.ID)
-	if err != nil {
-		t.Fatalf("Restore: %v", err)
-	}
-	if back.ID != b.ID || back.Port != b.Port || back.Path != b.Path || back.Name != b.Name {
-		t.Fatalf("Restore = %+v, want %+v back as it was", back, b)
-	}
-	if list, _ := s.List(); len(list) != 2 { //nolint:errcheck // asserted on the length
-		t.Fatalf("after Restore the list holds %d vaults, want 2", len(list))
-	}
-}
-
-func TestRestoreOnlyBringsBackAVaultThisStoreRemovedAndStillRemembers(t *testing.T) {
-	t.Parallel()
-	config := t.TempDir()
-	s, _ := storeIn(t, config, nil)
-	kept := mustAdd(t, s, folder(t, "kept"))
-	removedElsewhere := mustAdd(t, s, folder(t, "elsewhere"))
-
-	other, _ := storeIn(t, config, nil)
-	if _, err := other.Remove(removedElsewhere.ID); err != nil {
-		t.Fatal(err)
-	}
-	before := readFile(t, filepath.Join(config, "yomihon", listFile))
-
-	for name, id := range map[string]string{
-		"a path":                          "/Users/someone/notes",
-		"a path that is a folder here":    folder(t, "never-added"),
-		"an id it never held":             confdir.VaultID("/never/seen"),
-		"an id one still in the list has": kept.ID,
-		"an id another process removed":   removedElsewhere.ID,
-		"nothing":                         "",
-	} {
-		if got, err := s.Restore(id); !errors.Is(err, ErrNotRemoved) {
-			t.Errorf("Restore(%s) = %+v, %v; want ErrNotRemoved", name, got, err)
-		}
-	}
-	after := readFile(t, filepath.Join(config, "yomihon", listFile))
-	if !bytes.Equal(before, after) {
-		t.Errorf("a refused Restore changed the list:\nbefore %s\nafter  %s", before, after)
-	}
-}
-
-func TestOnlyTheRecentRemovalsAreRemembered(t *testing.T) {
-	t.Parallel()
-	s, _ := storeIn(t, t.TempDir(), nil)
-	var ids []string
-	for i := range rememberRemoved + 1 {
-		e := mustAdd(t, s, folder(t, "v"+strconv.Itoa(i)))
-		ids = append(ids, e.ID)
-		if _, err := s.Remove(e.ID); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := s.Restore(ids[0]); !errors.Is(err, ErrNotRemoved) {
-		t.Errorf("the oldest removal is still remembered after %d more: %v", rememberRemoved, err)
-	}
-	if _, err := s.Restore(ids[len(ids)-1]); err != nil {
-		t.Errorf("the latest removal was forgotten: %v", err)
-	}
-}
-
-func TestARestoredVaultWhosePortWasGivenAwayTakesTheNextFreeOne(t *testing.T) {
-	t.Parallel()
-	s, _ := storeIn(t, t.TempDir(), nil)
-	mustAdd(t, s, folder(t, "a"))
-	b := mustAdd(t, s, folder(t, "b"))
-	if _, err := s.Remove(b.ID); err != nil {
-		t.Fatal(err)
-	}
-	c := mustAdd(t, s, folder(t, "c"))
-	if c.Port != b.Port {
-		t.Fatalf("the new vault took %d, want the port the removed one left, %d", c.Port, b.Port)
-	}
-	back, err := s.Restore(b.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if back.Port != c.Port+1 {
-		t.Fatalf("the restored vault is on %d, want the next port after the one given away, %d", back.Port, c.Port+1)
-	}
-}
-
-func TestAVaultAddedAgainIsNoLongerRememberedAsRemoved(t *testing.T) {
-	t.Parallel()
-	s, _ := storeIn(t, t.TempDir(), nil)
-	dir := folder(t, "a")
-	e := mustAdd(t, s, dir)
-	if _, err := s.Remove(e.ID); err != nil {
-		t.Fatal(err)
-	}
-	mustAdd(t, s, dir)
-	if _, err := s.Restore(e.ID); !errors.Is(err, ErrNotRemoved) {
-		t.Fatalf("Restore of a vault the reader added again = %v, want ErrNotRemoved", err)
-	}
-}
-
 func TestADamagedListIsSavedNotDeletedAndReadAsEmpty(t *testing.T) {
 	t.Parallel()
 	config := t.TempDir()
@@ -737,10 +627,7 @@ func TestTheListWritesNothingOutsideItsOwnDirectoryUnderTheConfigurationDirector
 	if _, err := s.Touch(e.ID, "Notes", *clock); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Remove(other.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Restore(other.ID); err != nil {
+	if err := s.Remove(other.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.WriteInstance(Instance{PID: os.Getpid(), Port: startPort, Started: *clock}); err != nil {
