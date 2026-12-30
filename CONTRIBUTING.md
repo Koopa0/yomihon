@@ -125,7 +125,7 @@ vaults, every one on a port of its own that it keeps; while a yomihon is
 running, `yomihon <dir>` hands it the folder and prints the address, and
 `yomihon vaults` lists them.
 
-The command line has eight commands. `yomihon --help` lists them, and
+The command line has nine commands. `yomihon --help` lists them, and
 `yomihon check --help` documents the flags, the output shapes, and the exit
 codes:
 
@@ -184,8 +184,8 @@ than reporting the gap.
 ## File an issue
 
 Use the bug form for anything that is broken. It asks what happened, what you
-expected, how to reproduce it from a clean start, and which build you ran, which
-is what `yomihon --version` prints.
+expected, how to reproduce it from a clean start, and which build you ran:
+give what `yomihon --version` prints.
 
 Four of its fields are optional. Three of them decide whether a
 report about vault behavior can be reproduced at all:

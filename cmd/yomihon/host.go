@@ -144,7 +144,7 @@ func (h *host) mount(ctx context.Context, entry *vaults.Entry, listener net.List
 	h.mounts[entry.ID] = m
 	h.serving.Go(func() { h.serve(ctx, m, srv) })
 	h.mu.Unlock()
-	h.log.Info("yomihon serving", "addr", listener.Addr().String(), "vault", entry.Path)
+	h.log.Info("yomihon serving", "addr", listener.Addr().String(), "vault", entry.Path, "version", buildVersion())
 	return nil
 }
 

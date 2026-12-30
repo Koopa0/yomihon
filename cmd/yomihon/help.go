@@ -2,26 +2,29 @@ package main
 
 import (
 	"fmt"
-	"slices"
+	"strings"
 )
 
 const topLevelHelp = `Usage:
-  yomihon [<dir>]                       read a folder (default: this one)
-  yomihon serve [<dir>]                 read a folder (or --root <dir>)
+  yomihon [<dir>]                    read a folder
+  yomihon serve [<dir>]              the same, for a folder named like a command
 
 About the vault:
-  yomihon check [options] [path...]      check a vault (--root <dir>; path narrows)
-  yomihon coverage [options]
-  yomihon exists [options] <name>
+  yomihon check [<path>...]          report broken links and frontmatter problems
+  yomihon coverage                   count the concepts an index lists, and those none does
+  yomihon exists <name>              say whether a note already has this name
 
 About the reader:
-  yomihon ` + openCommand + ` [options]
-  yomihon ` + vaultsCommand + ` [--format json|human]    the vaults you have opened
-  yomihon ` + vaultsCommand + ` ` + removeVerb + ` <name|path>       take one out of that list
-  yomihon ` + approveFigureCommand + ` [--root <dir>] <path>   let a figure's scripts run
-  yomihon ` + revokeFigureCommand + ` [--root <dir>] <path>    withdraw that
+  yomihon ` + openCommand + `                      list your questions and draft thoughts; --export prints your words
+  yomihon ` + vaultsCommand + `                     list the vaults you have opened
+  yomihon ` + vaultsCommand + ` ` + removeVerb + ` <name|path>  take one out of that list
+  yomihon ` + approveFigureCommand + ` <path>      let a figure's scripts run
+  yomihon ` + revokeFigureCommand + ` <path>       stop them again
 
-Use "yomihon <command> --help" for command help.
+  yomihon ` + versionCommand + `                    print which yomihon this is
+
+A command that reads a folder reads the one you are in, or the one --root <dir> names.
+Use "yomihon <command> --help" for the rest of what a command takes.
 `
 
 var commandHelp = map[string]string{
@@ -51,6 +54,10 @@ var commandHelp = map[string]string{
 		"when the folder is read again. A folder is added by reading it: yomihon <dir>.\n" +
 		"\n" +
 		"Both work with or without a running yomihon.\n",
+	versionCommand: "Usage: yomihon " + versionCommand + "\n" +
+		"\n" +
+		"Prints the version of this yomihon and the system it was built for, as\n" +
+		"yomihon --version does. A build made between two releases gives its commit.\n",
 	"check": "Usage: yomihon check [--root <dir>] [--format json|human|md] [--all] [--deny <severity|rule-id>]... [--baseline <file>] [path...]\n" +
 		"\n" +
 		"--root is the vault to judge; without it, the folder you are standing in is\n" +
@@ -203,59 +210,41 @@ var commandHelp = map[string]string{
 		"Exits 0, and 2 when the command itself could not run.\n",
 }
 
+// helpRequest answers a request for help: --help or -h anywhere before a --, or
+// the word help before a command. A command answers with its own help, whichever
+// of its names asked, and a folder with that of reading one.
 func helpRequest(args []string) (text string, handled bool, err error) {
-	// The old name answers as the current one, as a command and as a help topic.
-	args = slices.Clone(args)
-	for i := range min(len(args), 2) {
-		if args[i] == retiredOpenCommand {
-			args[i] = openCommand
-		}
-	}
-	topic, handled := helpTopic(args)
-	if !handled {
+	if len(args) == 0 {
 		return "", false, nil
 	}
-	if topic == "" {
+	topic, byWord := args, args[0] == "help"
+	switch {
+	case byWord:
+		topic = args[1:]
+	case !asksForHelp(args):
+		return "", false, nil
+	}
+	if len(topic) == 0 || strings.HasPrefix(topic[0], "-") {
 		return topLevelHelp, true, nil
 	}
-	text, ok := commandHelp[topic]
-	if !ok {
-		return "", true, fmt.Errorf("unknown help topic %q", topic)
+	command, _ := dispatch(topic)
+	if text, ok := commandHelp[command]; ok {
+		return text, true, nil
 	}
-	return text, true, nil
+	if byWord {
+		return "", true, fmt.Errorf("unknown help topic %q", topic[0])
+	}
+	return "", false, nil
 }
 
-func helpTopic(args []string) (string, bool) {
-	switch len(args) {
-	case 1:
-		return rootHelpTopic(args[0])
-	case 2:
-		return commandHelpTopic(args[0], args[1])
-	default:
-		return "", false
+func asksForHelp(args []string) bool {
+	for _, arg := range args {
+		switch arg {
+		case "--":
+			return false
+		case "--help", "-h":
+			return true
+		}
 	}
-}
-
-func rootHelpTopic(arg string) (string, bool) {
-	switch arg {
-	case "--help", "-h", "help":
-		return "", true
-	default:
-		return "", false
-	}
-}
-
-func commandHelpTopic(first, second string) (string, bool) {
-	if first == "help" {
-		return second, true
-	}
-	if !isHelpFlag(second) {
-		return "", false
-	}
-	_, known := commandHelp[first]
-	return first, known
-}
-
-func isHelpFlag(arg string) bool {
-	return arg == "--help" || arg == "-h"
+	return false
 }

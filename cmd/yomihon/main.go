@@ -91,9 +91,11 @@ func main() {
 		}, userConfig().configDir, time.Now)
 		stop()
 		os.Exit(exit)
+	case versionCommand:
+		os.Exit(runVersion(args, os.Stdout, os.Stderr))
 	default:
-		fmt.Fprintf(os.Stderr, "yomihon: %q is neither a command nor a folder; commands are serve, check, coverage, exists, %s, %s, %s, and %s\n",
-			command, openCommand, vaultsCommand, approveFigureCommand, revokeFigureCommand)
+		fmt.Fprintf(os.Stderr, "yomihon: %q is neither a command nor a folder; commands are serve, check, coverage, exists, %s, %s, %s, %s, and %s\n",
+			command, openCommand, vaultsCommand, approveFigureCommand, revokeFigureCommand, versionCommand)
 		os.Exit(2)
 	}
 }
@@ -118,10 +120,13 @@ func dispatch(argv []string) (command string, args []string) {
 		return "serve", nil
 	}
 	switch argv[0] {
-	case "serve", "check", "coverage", "exists", openCommand, vaultsCommand, approveFigureCommand, revokeFigureCommand:
-		return argv[0], argv[1:]
 	case retiredOpenCommand:
 		return openCommand, argv[1:]
+	case "--" + versionCommand:
+		return versionCommand, argv[1:]
+	}
+	if _, known := commandHelp[argv[0]]; known {
+		return argv[0], argv[1:]
 	}
 	// #nosec G703 -- the operator's own shell argument, asked only whether it
 	// names a directory so a typo can be told from a folder. Nothing is opened

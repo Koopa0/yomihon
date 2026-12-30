@@ -7,6 +7,7 @@ package main_test
 import (
 	"bytes"
 	"crypto/sha256"
+	"debug/buildinfo"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -44,7 +46,7 @@ func TestHelpIsSideEffectFree(t *testing.T) {
 
 	// Every command the first argument can name has a help page of its own,
 	// and asking for it opens nothing: no folder, no port, no configuration.
-	commands := []string{"serve", "check", "coverage", "exists", "marks", "vaults", "approve-figure", "revoke-figure"}
+	commands := []string{"serve", "check", "coverage", "exists", "marks", "vaults", "approve-figure", "revoke-figure", "version"}
 	for _, args := range [][]string{{"--help"}, {"-h"}, {"help"}} {
 		exit, stdout, stderr := runYomihonBinary(t, binary, args, env)
 		if exit != 0 || !strings.HasPrefix(stdout, "Usage:") || stderr != "" {
@@ -62,6 +64,25 @@ func TestHelpIsSideEffectFree(t *testing.T) {
 			if exit != 0 || !strings.HasPrefix(stdout, "Usage:") || stderr != "" {
 				t.Errorf("yomihon %v = exit %d, stdout %q, stderr %q; want 0, a usage, empty", args, exit, stdout, stderr)
 			}
+		}
+	}
+	assertHomeUntouched(t, home)
+}
+
+// The version a binary answers with is the one the go command stamped into it,
+// which is what "go version -m" reads and most readers have no go to run.
+func TestABuiltYomihonSaysWhichVersionItIs(t *testing.T) {
+	t.Parallel()
+	binary := buildYomihonBinary(t)
+	info, err := buildinfo.ReadFile(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf("yomihon %s %s/%s\n", info.Main.Version, runtime.GOOS, runtime.GOARCH)
+	home := t.TempDir()
+	for _, asked := range []string{"--version", "version"} {
+		if exit, stdout, stderr := runYomihonBinary(t, binary, []string{asked}, isolatedUserEnv(home)); exit != 0 || stdout != want || stderr != "" {
+			t.Errorf("yomihon %s = exit %d, stdout %q, stderr %q; want 0, %q, empty", asked, exit, stdout, stderr, want)
 		}
 	}
 	assertHomeUntouched(t, home)
@@ -94,9 +115,8 @@ func TestServeRejectsNonDirectoryVaultRoot(t *testing.T) {
 	exit, stdout, stderr := runYomihonBinary(t, binary, []string{"serve", root}, append(isolatedUserEnv(t.TempDir()),
 		"YOMIHON_PORT=not-a-port",
 	))
-	if exit != 1 || stdout != "" || !strings.Contains(stderr, root) ||
-		!strings.Contains(stderr, "is not a directory") || strings.Contains(stderr, "listen") {
-		t.Errorf("yomihon serve with file root = exit %d, stdout %q, stderr %q; want 1, empty, root and directory error before listen", exit, stdout, stderr)
+	if want := fmt.Sprintf("yomihon: %q is not a folder\n", root); exit != 2 || stdout != "" || stderr != want {
+		t.Errorf("yomihon serve with file root = exit %d, stdout %q, stderr %q; want 2, empty, %q before the port is looked at", exit, stdout, stderr, want)
 	}
 }
 

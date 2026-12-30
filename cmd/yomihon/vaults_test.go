@@ -108,8 +108,8 @@ func TestVaultsOfAnEmptyListIsAnEmptyAnswerNotAnError(t *testing.T) {
 		t.Errorf("exit %d, stdout %q, stderr %q; want 0, [], empty", exit, stdout, stderr)
 	}
 	exit, stdout, _ = runVaultsCommand(t, t.TempDir(), true)
-	if exit != 0 || stdout != "" {
-		t.Errorf("a terminal's empty list = exit %d, %q; want 0 and nothing", exit, stdout)
+	if exit != 0 || !strings.Contains(stdout, "yomihon <dir>") {
+		t.Errorf("a terminal's empty list = exit %d, %q; want 0 and how a vault is added", exit, stdout)
 	}
 }
 
@@ -192,6 +192,10 @@ func TestVaultsRemoveRefusesWhatItCannotChooseBetween(t *testing.T) {
 func TestVaultsRefusesWhatItDoesNotTake(t *testing.T) {
 	t.Parallel()
 	configDir := t.TempDir()
+	// Listed, so that a removal which ignored a flag would take it out.
+	if _, _, err := listOf(t, configDir).Add(folderNamed(t, t.TempDir(), "a"), someFreePort(t), time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	for _, args := range [][]string{
 		{"remove"},
 		{"remove", "a", "b"},
@@ -200,6 +204,10 @@ func TestVaultsRefusesWhatItDoesNotTake(t *testing.T) {
 		{"--root", "x"},
 		{"--format", "xml"},
 		{"--all"},
+		{"--adopt", "/x"},
+		{"--export"},
+		{"remove", "--adopt", "/x", "a"},
+		{"remove", "--export", "a"},
 	} {
 		if exit, stdout, stderr := runVaultsCommand(t, configDir, true, args...); exit != 2 || stdout != "" || stderr == "" {
 			t.Errorf("yomihon vaults %v = exit %d, stdout %q, stderr %q; want 2, nothing, a usage", args, exit, stdout, stderr)

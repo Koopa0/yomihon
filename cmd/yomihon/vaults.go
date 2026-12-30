@@ -60,7 +60,7 @@ func runVaults(_ context.Context, args []string, cfg config, stdout, stderr io.W
 
 func checkVaultsArgs(parsed *commandArgs, removing bool) error {
 	switch {
-	case parsed.all, len(parsed.deny) > 0, parsed.baseline != "", parsed.rootCount > 0:
+	case parsed.all, len(parsed.deny) > 0, parsed.baseline != "", parsed.rootCount > 0, parsed.adopt != "", parsed.export:
 		return errors.New("usage: yomihon vaults [--format json|human] — or yomihon vaults remove <name|path>")
 	case removing && (parsed.format != nil || len(parsed.positionals) != 1):
 		return errors.New("usage: yomihon vaults remove <name|path>")
@@ -85,6 +85,12 @@ func listVaults(store *vaults.Store, format outputFormat, stdout, stderr io.Writ
 			return commandError(stderr, fmt.Errorf("encode the list of vaults: %w", marshalErr))
 		}
 		if _, err = fmt.Fprintf(stdout, "%s\n", payload); err != nil {
+			return commandError(stderr, fmt.Errorf("write output: %w", err))
+		}
+		return 0
+	}
+	if len(lines) == 0 {
+		if _, err = fmt.Fprintln(stdout, "No vaults yet. Read a folder to add it: yomihon <dir>"); err != nil {
 			return commandError(stderr, fmt.Errorf("write output: %w", err))
 		}
 		return 0

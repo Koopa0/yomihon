@@ -92,7 +92,7 @@ func TestACommandRefusesWhatItDoesNotOwn(t *testing.T) {
 		{name: "exists all", command: "exists", args: []string{"--all", "candidate"}, want: "yomihon: exists does not accept --all\n"},
 		{name: "exists deny", command: "exists", args: []string{"--deny", "warn", "candidate"}, want: "yomihon: exists does not accept --deny\n"},
 		{name: "exists baseline", command: "exists", args: []string{"--baseline", "old.jsonl", "candidate"}, want: "yomihon: exists does not accept --baseline\n"},
-		{name: "unknown flag", command: "check", args: []string{"--mystery"}, want: "yomihon: unknown flag \"--mystery\"\n"},
+		{name: "unknown flag", command: "check", args: []string{"--mystery"}, want: "yomihon: unknown flag \"--mystery\"; see \"yomihon <command> --help\"\n"},
 		{name: "flag with no value", command: "check", args: []string{"--root"}, want: "yomihon: flag --root needs a value\n"},
 		{name: "flag with an empty value", command: "check", args: []string{"--root="}, want: "yomihon: flag --root needs a non-empty value\n"},
 		{name: "valueless flag given a value", command: "check", args: []string{"--all=yes"}, want: "yomihon: flag --all takes no value\n"},

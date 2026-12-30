@@ -33,8 +33,8 @@ command, `marks`, reads the marked locations, and only to list them. Do not run
 `git stash`, `git clean` or `git reset --hard` over `reader-notes/` without
 committing it first: they remove marks, and the marks are the reader's words.
 
-Everything below assumes a `yomihon` on your `PATH`. `yomihon --version` names
-it; this page's probe is how you find out what it can see.
+Everything below assumes a `yomihon` on your `PATH`. `yomihon --version` says
+which one it is; this page's probe is how you find out what it can see.
 `yomihon serve` runs until you stop it, so the recipes that use it are two
 things to do, not one line to paste.
 

@@ -71,9 +71,10 @@ body:
     attributes:
       label: Which build
       description: >-
-        What `yomihon --version` prints. A release before v0.4.0 has no such
-        flag: give the name of the file you downloaded.
-      placeholder: yomihon v0.4.0
+        What `yomihon --version` prints. v0.3.0 and earlier do not have it: give
+        the name of the release file you downloaded, or the commit you built
+        from.
+      placeholder: yomihon v0.4.0 darwin/arm64
 
   - type: textarea
     id: contract

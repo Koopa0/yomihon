@@ -201,7 +201,7 @@ func parseCommandArgs(args []string) (commandArgs, error) {
 			}
 		default:
 			if strings.HasPrefix(arg, "-") {
-				return parsed, fmt.Errorf("unknown flag %q", arg)
+				return parsed, fmt.Errorf("unknown flag %q; see \"yomihon <command> --help\"", arg)
 			}
 			parsed.positionals = append(parsed.positionals, arg)
 		}

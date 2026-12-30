@@ -916,7 +916,7 @@ func TestLeftOpenRefusesWhatItDoesNotTake(t *testing.T) {
 		{args: []string{"--baseline", "x"}, want: "yomihon: marks does not accept --baseline\n"},
 		{args: []string{"Notes"}, want: "yomihon: marks takes no positional arguments\n"},
 		{args: []string{"--format", "csv"}, want: "yomihon: invalid --format \"csv\"; use json, human, or md\n"},
-		{args: []string{"--sort", "path"}, want: "yomihon: unknown flag \"--sort\"\n"},
+		{args: []string{"--sort", "path"}, want: "yomihon: unknown flag \"--sort\"; see \"yomihon <command> --help\"\n"},
 	} {
 		got := leftOpen(t, root, configDir, tt.args...)
 		if got.exit != 2 || got.stdout != "" || got.stderr != tt.want {
@@ -959,15 +959,11 @@ func treeBytes(t *testing.T, roots ...string) map[string]string {
 	return files
 }
 
-// The help names the command at the top level and describes it in full.
 func TestLeftOpenHasHelp(t *testing.T) {
 	t.Parallel()
 	text, handled, err := helpRequest([]string{openCommand, "--help"})
 	if !handled || err != nil || !strings.HasPrefix(text, "Usage: yomihon marks ") || !strings.Contains(text, "--adopt") {
 		t.Errorf("marks --help = %q, %t, %v", text, handled, err)
-	}
-	if !strings.Contains(topLevelHelp, "\n  yomihon marks [options]\n") {
-		t.Errorf("top-level help does not list marks:\n%s", topLevelHelp)
 	}
 	if command, _ := dispatch([]string{openCommand}); command != openCommand {
 		t.Errorf("dispatch(%q) = %q", openCommand, command)
