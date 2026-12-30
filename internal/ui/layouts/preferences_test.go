@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/a-h/templ"
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/koopa0/yomihon/internal/wording"
@@ -289,48 +291,67 @@ func TestPreferencesHrefCarriesWhereTheReaderIs(t *testing.T) {
 	}
 }
 
-// TestKeyboardKeysNamesTheFiveKeysTheInterfaceAnswers holds the list to the
-// keys that actually do something, written as the literals a reader sees. It
-// then holds the help panel to that same rendering: the panel showing its own
-// copy of the list is how a key comes to be promised in one place after it has
-// moved in the other.
-func TestKeyboardKeysNamesTheFiveKeysTheInterfaceAnswers(t *testing.T) {
+// TestTheSettingsPageListsEveryKeyANoteAnswers holds the two lists of keys to
+// each other: the settings page names every key the panel on a note page does,
+// under the heading of the setting that turns off the ones pressed on their
+// own, and the panel of a page that keeps no marks promises none of their keys.
+func TestTheSettingsPageListsEveryKeyANoteAnswers(t *testing.T) {
 	t.Parallel()
-	for _, lang := range []wording.Lang{wording.ZhHant, wording.En} {
-		t.Run(string(lang), func(t *testing.T) {
-			t.Parallel()
-			var keys bytes.Buffer
-			if err := KeyboardKeys(lang).Render(t.Context(), &keys); err != nil {
-				t.Fatalf("render keyboard keys: %v", err)
-			}
-			list := keys.String()
-			if !strings.HasPrefix(list, `<dl class="y-kbdhelp__list">`) {
-				t.Errorf("the key list is not a description list; list = %q", list)
-			}
-			if got := strings.Count(list, "<dt>"); got != 5 {
-				t.Errorf("the key list names %d keys, want the five the interface answers; list = %q", got, list)
-			}
-			for _, key := range []string{
-				`<span class="ui-kbd">⌘K</span>`,
-				`<span class="ui-kbd">Ctrl K</span>`,
-				`<span class="ui-kbd">Esc</span>`,
-				`<span class="ui-kbd">/</span>`,
-				`<span class="ui-kbd">[</span>`,
-				`<span class="ui-kbd">?</span>`,
-			} {
-				if !strings.Contains(list, key) {
-					t.Errorf("the key list is missing %q; list = %q", key, list)
-				}
-			}
+	keysIn := func(component templ.Component) (always, single []string) {
+		var buf bytes.Buffer
+		if err := component.Render(t.Context(), &buf); err != nil {
+			t.Fatalf("render the keys: %v", err)
+		}
+		caps := regexp.MustCompile(`<span class="ui-kbd">([^<]+)</span>`)
+		held, alone, found := strings.Cut(buf.String(), wording.PrefShortcuts.In(wording.En)+"</h3>")
+		if !found {
+			t.Fatalf("the keys pressed on their own are not under the name of their setting: %q", buf.String())
+		}
+		for _, m := range caps.FindAllStringSubmatch(held, -1) {
+			always = append(always, m[1])
+		}
+		for _, m := range caps.FindAllStringSubmatch(alone, -1) {
+			single = append(single, m[1])
+		}
+		return always, single
+	}
+	note := Chrome{Lang: wording.En, MarkKeys: true, CopyKey: true}
+	wantAlways := []string{"Ctrl K", "Esc", "Ctrl ↵", "Ctrl Z"}
+	wantSingle := []string{"/", "[", "?", "h", "q", "c", "Enter", "Delete", "r", "{", "}", "m"}
+	for name, component := range map[string]templ.Component{"settings": KeyboardKeys(Chrome{Lang: wording.En}), "note": keyboardHelp(note)} {
+		always, single := keysIn(component)
+		if diff := cmp.Diff(wantAlways, always); diff != "" {
+			t.Errorf("%s: keys that always answer (-want +got):\n%s", name, diff)
+		}
+		if diff := cmp.Diff(wantSingle, single); diff != "" {
+			t.Errorf("%s: single keys (-want +got):\n%s", name, diff)
+		}
+	}
+	always, single := keysIn(keyboardHelp(Chrome{Lang: wording.En}))
+	if diff := cmp.Diff([]string{"Ctrl K", "Esc", "/", "[", "?"}, append(always, single...)); diff != "" {
+		t.Errorf("a page with no marks (-want +got):\n%s", diff)
+	}
+}
 
-			var head bytes.Buffer
-			if err := keyboardHelp(Chrome{Lang: lang}).Render(t.Context(), &head); err != nil {
-				t.Fatalf("render keyboard help: %v", err)
+// A key is named as it is on the reader's own keyboard, wherever one is drawn.
+func TestKeysAreNamedForTheReadersComputer(t *testing.T) {
+	t.Parallel()
+	for agent, want := range map[string]string{
+		"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36": "⌘",
+		"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36":                 "Ctrl ",
+		"Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0":                                      "Ctrl ",
+	} {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)
+		r.Header.Set("User-Agent", agent)
+		var buf bytes.Buffer
+		if err := Base(ChromeFromRequest(r, "")).Render(t.Context(), &buf); err != nil {
+			t.Fatalf("render a page: %v", err)
+		}
+		page := buf.String()
+		for _, key := range []string{`data-modifier="` + want + `"`, `<span class="ui-kbd" aria-hidden="true">` + want + "K</span>", `<span class="ui-kbd">` + want + "K</span>"} {
+			if !strings.Contains(page, key) {
+				t.Errorf("a page for %q does not carry %q", agent, key)
 			}
-			panel := elementSubtree(t, head.String(), `id="_y-kbd-help"`)
-			if !strings.Contains(panel, list) {
-				t.Errorf("the help panel does not show this key list; panel = %q", panel)
-			}
-		})
+		}
 	}
 }

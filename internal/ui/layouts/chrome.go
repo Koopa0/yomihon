@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/a-h/templ"
 
@@ -70,6 +71,9 @@ type Chrome struct {
 	// or "hover". The root carries it, so a stylesheet answering it needs no
 	// script and the first paint is already as the reader left it.
 	SectionButtons string
+	// Apple is whether the reader's computer is one whose shortcuts are held
+	// with ⌘ rather than Ctrl, so that a key is named as it is on their keyboard.
+	Apple bool
 	// MarkKeys is whether the keys of the reader's own marks are listed in the
 	// keyboard help: only a page that can keep a mark answers them.
 	MarkKeys bool
@@ -292,7 +296,18 @@ func ChromeFromRequest(r *http.Request, title string) Chrome {
 		// afterwards.
 		ReturnTo: returnableAddress(r),
 		Path:     r.URL.Path,
+		// Every browser of a Mac, an iPad or an iPhone says so in these words.
+		Apple: strings.Contains(r.Header.Get("User-Agent"), "Mac OS X"),
 	}
+}
+
+// modifier is the key a shortcut is held with, written as it stands before the
+// key it is held for.
+func (c *Chrome) modifier() string {
+	if c.Apple {
+		return "⌘"
+	}
+	return "Ctrl "
 }
 
 // destinationAttrs marks a header link to one of the interface's own pages,

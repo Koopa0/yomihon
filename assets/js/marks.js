@@ -735,7 +735,7 @@ export function initMarks() {
     done.append(strings.done, ' ');
     const kbd = document.createElement('kbd');
     kbd.className = 'ui-kbd';
-    kbd.textContent = '⌘↵';
+    kbd.textContent = `${root.dataset.modifier}↵`;
     done.append(kbd);
     const cancel = document.createElement('button');
     cancel.type = 'button';

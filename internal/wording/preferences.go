@@ -140,14 +140,14 @@ var (
 	)
 )
 
-// Whether a bare key does anything, and which keys the answer covers. Naming
-// the two that keep working is the whole value of the sentence: "off" reads as
-// "no keyboard" without it.
+// Whether a key pressed on its own does anything. Naming the ones that keep
+// working is the whole value of the sentence: "off" reads as "no keyboard"
+// without it. The same words head those keys in the list of shortcuts.
 var (
 	PrefShortcuts     = both("單鍵快捷鍵", "Single-key shortcuts")
 	PrefShortcutsNote = both(
-		"關掉的是 /、[ 與 ?；⌘K 與 Esc 不受影響。",
-		"Turns off /, [ and ?; ⌘K and Esc keep working.",
+		"關掉所有單獨按下的鍵；組合鍵與 Esc 不受影響。",
+		"Turns off every key pressed on its own; key combinations and Esc keep working.",
 	)
 )
 

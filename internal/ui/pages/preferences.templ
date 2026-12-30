@@ -138,7 +138,7 @@ templ Preferences(v PreferencesView, c layouts.Chrome) {
 					@preferenceReset(v.ReturnTo, c.Lang)
 					<section class="y-prefs__shortcuts">
 						<h2>{ wording.PrefKeyboardShortcutsTitle.In(c.Lang) }</h2>
-						@layouts.KeyboardKeys(c.Lang)
+						@layouts.KeyboardKeys(c)
 					</section>
 					<footer class="y-prefs__storage">
 						<h2>{ wording.PrefStorageTitle.In(c.Lang) }</h2>

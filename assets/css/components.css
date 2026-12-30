@@ -423,6 +423,19 @@ samp {
   line-height: 1;
 }
 
+/* A key is drawn where pressing it would do something: not on the toolbar over a
+   selection while its keys are switched off, and not beside a control a finger
+   presses. */
+:root[data-single-key-shortcuts='off'] .y-mbar .ui-kbd {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  :is(.y-mbar, .y-mfield, .y-searchfield) .ui-kbd {
+    display: none;
+  }
+}
+
 /* ---- Dialog (⌘K) ---- */
 
 .ui-dialog {
@@ -7893,12 +7906,21 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
 .y-kbdhelp__list {
   display: grid;
   gap: var(--sp-2) var(--sp-3);
-  grid-template-columns: auto 1fr;
+  grid-template-columns: minmax(3.5rem, auto) 1fr;
   margin: 0;
 }
 
 .y-kbdhelp__list dt {
   white-space: nowrap;
+}
+
+.y-kbdhelp__group {
+  color: var(--fg-muted);
+  font-family: var(--font-sans);
+  font-size: var(--fs-12);
+  font-weight: var(--fw-semibold);
+  line-height: 1.25rem;
+  margin: var(--sp-4) 0 var(--sp-2);
 }
 
 .y-kbdhelp .ui-kbd {

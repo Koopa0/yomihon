@@ -37,7 +37,7 @@ const SEARCH = '[data-search]';
 const SEARCH_FIELD = '.y-searchfield [data-live-search-input]';
 // The search is the glass at this width and below, the field above it.
 const PHONE = 720;
-const KEYS_EXPLAINED = '.y-prefs__shortcuts .y-kbdhelp__list';
+const KEYS_EXPLAINED = '.y-prefs__shortcuts';
 const SHEET = '[data-concept-sheet]';
 const SHEET_CLOSE = '[data-concept-sheet] .y-conceptsheet__head button';
 const CONCEPT = '[data-concept]';

@@ -38,9 +38,9 @@ var KeyboardHelp = both("鍵盤快捷鍵", "Keyboard shortcuts")
 var (
 	ShortcutSearch              = both("搜尋", "Search")
 	ShortcutCloseSearchOrFilter = both("關閉搜尋或篩選", "Close search or the filter")
-	ShortcutJumpToFilter        = both("跳到導覽篩選（單鍵開啟時）", "Jump to the navigation filter (when single keys are on)")
-	ShortcutToggleSidebar       = both("收合或展開側欄（單鍵開啟時）", "Collapse or expand the sidebar (when single keys are on)")
-	ShortcutOpenHelp            = both("開啟這份說明（單鍵開啟時）", "Open this help (when single keys are on)")
+	ShortcutJumpToFilter        = both("跳到篩選，沒有就跳到搜尋", "Jump to the filter, or to search")
+	ShortcutToggleSidebar       = both("收合或展開側欄", "Collapse or expand the sidebar")
+	ShortcutOpenHelp            = both("開啟這份說明", "Open this help")
 )
 
 // The strip under a listing that runs past one page. It names itself, because

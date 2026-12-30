@@ -29,7 +29,7 @@ var (
 	MarksCancel = both("取消", "Cancel")
 	// MarksComposing is said when the reader presses the finish key while a
 	// word is still being chosen.
-	MarksComposing = both("還在選字：先按 Enter 選定，再按 ⌘↵", "Still choosing characters: press Enter to confirm, then ⌘↵")
+	MarksComposing = both("還在選字：先按 Enter 選定，再按完成", "Still choosing characters: press Enter to confirm, then Done")
 	// MarksEditing labels the field above the words while it is open.
 	MarksEditing = both("編輯中", "Editing")
 	// MarksSectionNeedsWords is said when a thought on a whole section, a drill
