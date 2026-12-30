@@ -3064,7 +3064,8 @@ button.y-freshness__action {
    and not the callout's accent. The glyph is a mask so the ink follows the
    title, and the renderer's markup is left as it is. */
 /* stylelint-disable-next-line selector-no-qualifying-type -- as above. */
-.y-prose details.callout > .callout-title::after {
+.y-prose details.callout > .callout-title::after,
+.y-prose .y-fold__name::after {
   align-self: center;
   background-color: currentcolor;
   content: '';
@@ -3081,12 +3082,14 @@ button.y-freshness__action {
 }
 
 /* stylelint-disable-next-line selector-no-qualifying-type -- as above. */
-.y-prose details.callout:not([open]) > .callout-title::after {
+.y-prose details.callout:not([open]) > .callout-title::after,
+.y-prose .y-fold:not([open]) > .y-fold__name::after {
   transform: rotate(-90deg);
 }
 
 /* stylelint-disable-next-line selector-no-qualifying-type -- as above. */
-.y-prose details.callout:not([open]) > .callout-title:dir(rtl)::after {
+.y-prose details.callout:not([open]) > .callout-title:dir(rtl)::after,
+.y-prose .y-fold:not([open]) > .y-fold__name:dir(rtl)::after {
   transform: rotate(90deg);
 }
 
@@ -3095,6 +3098,45 @@ button.y-freshness__action {
    as either a details or a div; only the details can be closed. */
 .y-prose details.callout:not([open]) > .callout-title {
   margin-bottom: 0;
+}
+
+/* A passage the author folds with details and summary: the row that names it
+   between two hairlines, and the passage above the second one when it is open. */
+.y-prose .y-fold {
+  border-block: 1px solid var(--line);
+  margin: var(--sp-block) 0 0;
+}
+
+.y-prose .y-fold + .y-fold {
+  border-top: 0;
+  margin-top: 0;
+}
+
+.y-prose .y-fold__name {
+  color: var(--fg);
+  font-family: var(--font-sans);
+  font-size: var(--fs-ed-14);
+  font-weight: var(--fw-semibold);
+  line-height: round(1.5em, 1px);
+  padding-block: var(--sp-3);
+  padding-inline-end: var(--sp-6);
+  position: relative;
+}
+
+/* The name is the author's running text, links and keys among it, so it is not
+   a row of boxes and the chevron stands beside its first line. */
+.y-prose .y-fold__name::after {
+  inset-block-start: calc(var(--sp-3) + (1.5em - 11px) / 2);
+  inset-inline-end: 0;
+  position: absolute;
+}
+
+.y-prose .y-fold[open] {
+  padding-bottom: var(--sp-block);
+}
+
+.y-prose .y-fold[open] > .y-fold__name + * {
+  margin-top: 0;
 }
 
 .y-prose .callout-body {
@@ -7449,7 +7491,8 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
      keeps it drawn. */
   /* stylelint-disable-next-line selector-no-qualifying-type -- a callout
      renders as either a details or a div; only the details folds. */
-  .y-prose details.callout > .callout-title::after {
+  .y-prose details.callout > .callout-title::after,
+  .y-prose .y-fold__name::after {
     background-color: CanvasText;
     forced-color-adjust: none;
   }
@@ -7584,7 +7627,8 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
      says the title can be opened marks nothing. */
   /* stylelint-disable-next-line selector-no-qualifying-type -- a callout
      renders as either a details or a div; only the details folds. */
-  .y-prose details.callout > .callout-title::after {
+  .y-prose details.callout > .callout-title::after,
+  .y-prose .y-fold__name::after {
     display: none;
   }
 

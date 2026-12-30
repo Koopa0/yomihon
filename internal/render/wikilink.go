@@ -530,6 +530,10 @@ type markers struct {
 
 	// blockAnchors binds an opening-line id to the shell marker that emits it.
 	blockAnchors map[int]string
+
+	// shells holds the markers of each callout's own markup: true for the one
+	// that opens it and false for the one that closes it.
+	shells map[int]bool
 }
 
 // plantBlock files markup that stands on its own line and answers with the
@@ -537,6 +541,16 @@ type markers struct {
 func (m *markers) plantBlock(markup string) int {
 	m.blocks = append(m.blocks, markup)
 	return len(m.blocks) - 1
+}
+
+// plantShell is plantBlock for one half of a callout's markup.
+func (m *markers) plantShell(markup string, opens bool) int {
+	at := m.plantBlock(markup)
+	if m.shells == nil {
+		m.shells = make(map[int]bool)
+	}
+	m.shells[at] = opens
+	return at
 }
 
 // preprocessState carries one scan's running state so the per-construct
@@ -765,7 +779,7 @@ func (r *Pipeline) tryConsumeCallout(st *preprocessState, allowEmbed embedPolicy
 	// indented code block shows as written, and its own diagnostic budget; the
 	// two scans plant into one marker table.
 	open, closing := calloutShell(bucket, typ, fold, calloutOpening(typ, bucket, col.page.lang), titleHTML)
-	openMark := st.marks.plantBlock(open)
+	openMark := st.marks.plantShell(open, true)
 	if openingID != "" {
 		if st.marks.blockAnchors == nil {
 			st.marks.blockAnchors = make(map[int]string)
@@ -787,7 +801,7 @@ func (r *Pipeline) tryConsumeCallout(st *preprocessState, allowEmbed embedPolicy
 		body.owned = st.owned[opened:st.i]
 	}
 	r.scan(body, allowEmbed, col)
-	closeMark := st.marks.plantBlock(closing)
+	closeMark := st.marks.plantShell(closing, false)
 
 	st.kept = append(st.kept, "", blockPlaceholder(openMark), "", body.source(), "", blockPlaceholder(closeMark), "")
 	return true

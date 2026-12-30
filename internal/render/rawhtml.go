@@ -69,6 +69,22 @@ func renderSafeHTMLBlock(w util.BufWriter, source []byte, node ast.Node, enterin
 	if !entering {
 		return ast.WalkContinue, nil
 	}
+	chunks := htmlBlockChunks(n, source)
+	gate := pairFormatting(chunks...)
+	if attribute, ok := n.AttributeString(foldsAttribute); ok {
+		if folds, ok := attribute.([]bool); ok {
+			gate.folds = folds
+		}
+	}
+	for _, chunk := range chunks {
+		if err := writeSafeMarkup(w, chunk, gate); err != nil {
+			return ast.WalkStop, err
+		}
+	}
+	return ast.WalkContinue, nil
+}
+
+func htmlBlockChunks(n *ast.HTMLBlock, source []byte) [][]byte {
 	chunks := make([][]byte, 0, n.Lines().Len()+1)
 	for i := range n.Lines().Len() {
 		line := n.Lines().At(i)
@@ -77,13 +93,7 @@ func renderSafeHTMLBlock(w util.BufWriter, source []byte, node ast.Node, enterin
 	if n.HasClosure() {
 		chunks = append(chunks, n.ClosureLine.Value(source))
 	}
-	gate := pairFormatting(chunks...)
-	for _, chunk := range chunks {
-		if err := writeSafeMarkup(w, chunk, gate); err != nil {
-			return ast.WalkStop, err
-		}
-	}
-	return ast.WalkContinue, nil
+	return chunks
 }
 
 func renderSafeRawHTML(w util.BufWriter, source []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
@@ -180,6 +190,11 @@ func visitMarkupToken(token markupToken, gate *formattingGate, keep, escape func
 		return escape(token.raw)
 	case isAllowlistedMarkup(token.raw) || gate.admits(token.raw):
 		return keep(token.raw)
+	}
+	if markup, ok := gate.admitsFold(token.raw); ok {
+		return keep([]byte(markup))
+	}
+	switch {
 	case bytes.HasPrefix(token.raw, []byte("<!--")):
 		drop(token.raw)
 		return nil

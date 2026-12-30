@@ -22,6 +22,11 @@ type formattingGate struct {
 	next     int
 	all      bool
 	everyTag bool
+
+	// folds holds a decision for each fold tag still to come; see pairFolds,
+	// which reads the tags through foldSeen before there is any.
+	folds    []bool
+	foldSeen func(foldTag)
 }
 
 // admitAllFormatting is the gate for an inline tag the parse already paired:
