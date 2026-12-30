@@ -1,5 +1,0 @@
----
-type: lesson
----
-# Unlisted
-body

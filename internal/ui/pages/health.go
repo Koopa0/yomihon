@@ -124,12 +124,6 @@ const (
 	healthCollision
 )
 
-// healthKinds is every kind, in that order.
-var healthKinds = []healthKind{
-	healthBlocked, healthSkipped, healthNavigationFault, healthUnwritten, healthTitleOnly, healthIsland,
-	healthUnreadableFrontmatter, healthSchemaFault, healthCollision,
-}
-
 // title is what the finding column calls this kind, and what the guide lists it
 // under.
 func (k healthKind) title(lang wording.Lang) string {

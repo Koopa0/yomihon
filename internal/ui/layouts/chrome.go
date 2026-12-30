@@ -10,7 +10,6 @@ import (
 
 	"github.com/a-h/templ"
 
-	"github.com/koopa0/yomihon/internal/asset"
 	"github.com/koopa0/yomihon/internal/origin"
 	"github.com/koopa0/yomihon/internal/wording"
 )
@@ -38,9 +37,6 @@ type Chrome struct {
 	// before a vault can be asked what it is called.
 	TitleAlone bool
 	Nonce      string // per-response nonce for application-owned scripts
-	// Assets selects the version values in static resource addresses. Its
-	// zero value binds them to the real registered bytes.
-	Assets asset.Versions
 	// Theme is the reader's stored choice: "light", "dark", or "" when they
 	// never made one. A choice is stamped on the root so the first paint is
 	// already right; no choice leaves the root unstamped and the stylesheet's

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -92,21 +91,6 @@ const (
 	// arrives afterwards is a file on the shelf and no authority at all.
 	ContractUnloaded
 )
-
-// String names a contract state for a diagnostic or a log line. A state
-// outside the three constants is a programming error and panics.
-func (s ContractState) String() string {
-	switch s {
-	case ContractGoverning:
-		return "governing"
-	case ContractAbsent:
-		return "absent"
-	case ContractUnloaded:
-		return "unloaded"
-	default:
-		panic("pages: unknown ContractState: " + strconv.Itoa(int(s)))
-	}
-}
 
 // ContractStateFrom names that state from what one request already holds:
 // whether anything claimed authority over the folder, and whether the

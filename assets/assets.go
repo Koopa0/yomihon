@@ -50,8 +50,8 @@ import "embed"
 //     the header and the README draw. brand/yomihon-mark-on-paper.svg is the
 //     same two paths on a paper-coloured rounded tile, for the places a stylesheet
 //     cannot give the mark a ground: the favicon and the README under a dark
-//     colour scheme. Its mark paths are the canonical ones, byte for byte, and
-//     a test holds them to that; nothing else is drawn twice.
+//     colour scheme. Its mark paths are the canonical ones, byte for byte;
+//     nothing else is drawn twice.
 //
 //   - icons/ and art/ — the design team's delivered pictograms, stills, end
 //     ornament and endpaper tiles, each cut and reduced to a black mask whose

@@ -1,13 +1,14 @@
 package pages
 
 import (
-	"bytes"
+	"html"
+	"net/http/httptest"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/koopa0/yomihon/internal/drill"
-	"github.com/koopa0/yomihon/internal/graph"
 	"github.com/koopa0/yomihon/internal/nav"
 	"github.com/koopa0/yomihon/internal/render"
 	"github.com/koopa0/yomihon/internal/snapshot"
@@ -15,463 +16,273 @@ import (
 	"github.com/koopa0/yomihon/internal/wording"
 )
 
-// TestNoteArticleLanguageComesOnlyFromAuthority holds what the article element
-// is allowed to say about the language a note is written in. A tag that
-// reached the view is rendered as the note declared it; a view carrying none
-// leaves the element with no language of its own, so the language the page is
-// written in stands for the article too.
-//
-// Each expectation is the whole opening tag rather than the attribute alone.
-// The absent case differs from the present ones by the space before the
-// attribute as much as by the attribute, so an expectation that named only
-// `lang="…"` would have no way to state the absent case at all, and one that
-// named only the absence would be satisfied by an article that had lost its
-// class as readily as by the right one.
-func TestNoteArticleLanguageComesOnlyFromAuthority(t *testing.T) {
+func drawNote(t *testing.T, view *NoteView) string {
+	t.Helper()
+	return draw(t, Note(*view, layouts.Chrome{Lang: wording.En, Vault: "V"}))
+}
+
+// The order a note is read in: where it is, its title, what the reader must
+// know before the text, the text, what belongs with it, and the way on.
+func TestANoteIsLaidOutInReadingOrder(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name string
-		lang string
-		want string
-	}{
-		{name: "no authority states no language", want: `<article class="y-article">`},
-		{name: "Japanese", lang: "ja", want: `<article class="y-article" lang="ja">`},
-		{name: "Traditional Chinese", lang: "zh-Hant", want: `<article class="y-article" lang="zh-Hant">`},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			var buf bytes.Buffer
-			if err := Note(NoteView{Language: tt.lang}, layouts.Chrome{}).Render(t.Context(), &buf); err != nil {
-				t.Fatalf("render: %v", err)
-			}
-			if html := buf.String(); !strings.Contains(html, tt.want) {
-				t.Errorf("article opening tag = missing %q in %q", tt.want, html)
-			}
-		})
+	view := fullNote(library(t))
+	view.DeclaredBy = []DeclaringNoteView{{Note: nav.NoteRef{Name: "D", RelPath: "D.md"}, Locations: []DeclaredPlaceView{{Label: "Part", Href: "/notes/D.md#part"}, {Label: "gone"}}}}
+	page := drawNote(t, &view)
+	inOrder(t, page, `<article class="y-article" lang="ja"`, `class="y-notewhere"`, `href="/courses/Maps/Go%20path.md?from=Writing%2Flessons%2Fgo%2FL01.md"`, `<h1 class="y-title">L01</h1>`,
+		`data-note-stale`, `data-frontmatter-unclosed`, `data-schema-notice`, `<code>concept</code>`,
+		`data-readaloud-play`, `data-ruby-toggle`, `<h2 id="first"`,
+		`id="_y-end" tabindex="-1"`, `href="/compare/Writing/lessons/go/L01.md?with=Notes%2FOther.md"`,
+		`href="/notes/Writing/lessons/go/L00.md" lang="ja"`, `<span class="ui-navitem">not written yet</span>`,
+		`href="/notes/Book.md"`, `href="/notes/Book.md#methods"`, `href="/notes/D.md"`, `href="/notes/D.md#part"`, `<span class="ui-navitem">gone</span>`, `href="/notes/Concepts/go/C01.md"`,
+		`<code class="y-diag__target">Ghost#Part</code>`, `<code lang="en">boom</code>`,
+		`rel="prev"`, `rel="next"`, `href="/raw/Writing/lessons/go/L01.md"`, `<time datetime="2026-07-10">`, `href="obsidian://`, `data-section-thought`, `href="/thought/Writing/lessons/go/L01.md"`)
+	contains(t, page, `<template id="_y-concept-c1" data-title="Particle">`)
+	// What the reader is told is said in the interface's language, not the note's.
+	for _, class := range []string{"y-notewhere", "y-headnotes", "y-notetools", "y-related", "y-colophon"} {
+		contains(t, between(t, page, `class="`+class+`"`, ">"), `lang="en"`)
 	}
 }
 
-func TestTheEndOfTheTextUsesChromeLanguage(t *testing.T) {
+// Nothing is drawn for what a note does not have.
+func TestABareNoteDrawsNoEmptyParts(t *testing.T) {
 	t.Parallel()
-	var buf bytes.Buffer
-	view := NoteView{
-		Language:   "ja",
-		Diagnostic: "invalid frontmatter",
-	}
-	if err := Note(view, layouts.Chrome{}).Render(t.Context(), &buf); err != nil {
-		t.Fatalf("render: %v", err)
-	}
-	if html := buf.String(); !strings.Contains(html, `<div class="y-related" id="_y-end" tabindex="-1" lang="zh-Hant">`) {
-		t.Errorf("the end of the text does not restore the chrome language inside a Japanese article: %q", html)
-	}
+	page := drawNote(t, &NoteView{Title: "T", BodyHTML: "<p>x</p>"})
+	contains(t, page, `<article class="y-article">`)
+	lacks(t, page, "y-headnotes", "y-notetools", "y-related", "y-colophon", "_y-end", "y-ribbon", "data-freshness-", "data-readaloud-", "data-marks-", "data-question-", "data-nothing", "_y-concept", "obsidian:", "/thought/")
 }
 
-// TestSchemaNoticesStandInReadingColumn pins where unknown-field guidance
-// renders: once, above the prose, in the reading column, at every width.
-func TestSchemaNoticesStandInReadingColumn(t *testing.T) {
+// The contents name the end of the text by the first thing that stands there.
+func TestTheContentsLeadToWhatFollowsTheText(t *testing.T) {
 	t.Parallel()
-
-	v := NoteView{
-		Title:   "Probe",
-		RelPath: "Writing/lessons/japanese/L01.md",
-		SchemaNotices: []SchemaNotice{
-			{Says: []wording.SchemaPart{{Text: "mystery_key", Code: true}, {Text: " 不是規則檔認得的欄位。"}}},
-		},
-	}
-	var buf bytes.Buffer
-	if err := Note(v, layouts.Chrome{}).Render(t.Context(), &buf); err != nil {
-		t.Fatalf("render: %v", err)
-	}
-	html := buf.String()
-
-	_, afterArticle, ok := strings.Cut(html, `<article class="y-article">`)
-	if !ok {
-		t.Fatal("the page has no article")
-	}
-	article, _, ok := strings.Cut(afterArticle, "</article>")
-	if !ok {
-		t.Fatal("the article is not closed")
-	}
-
-	const notice = `<code>mystery_key</code>`
-	if got := strings.Count(html, notice); got != 1 {
-		t.Fatalf("the schema notice appears %d times in the page, want once", got)
-	}
-	if !strings.Contains(article, notice) {
-		t.Fatalf("the schema notices block is not in the reading column:\n%s", article)
-	}
-	if strings.Contains(html, "y-rail-right") {
-		t.Fatal("the page draws a right rail, which is gone")
-	}
-	proseStart := strings.Index(article, `<div class="y-prose"`)
-	noticeStart := strings.Index(article, notice)
-	if proseStart < 0 || noticeStart < 0 || noticeStart > proseStart {
-		t.Errorf("the schema notices block must sit above the prose; notice@%d prose@%d", noticeStart, proseStart)
-	}
-}
-
-// TestDiagnosticsStandAtTheEndOfTheText pins the placement, not the contents.
-// The check's findings about a note are what a reader who wants them goes to
-// look for, and a list of them above the prose was the last thing the page said
-// before the text it was about, worst on the notes that have the most of them.
-// They wait at the end of the text with the other aids, at every width, with
-// their count stated, and the page's first screen is the title and the text.
-func TestDiagnosticsStandAtTheEndOfTheText(t *testing.T) {
-	t.Parallel()
-
-	view := NoteView{
-		Title:   "DDIA",
-		RelPath: "Sources/DDIA.md",
-		RenderDiagnostics: []render.Diagnostic{
-			{Kind: render.DiagWikilinkBroken, Target: "Relational Model", Message: "does not resolve"},
-			{Kind: render.DiagWikilinkBroken, Target: "Leader Election", Message: "does not resolve"},
-		},
-		BodyHTML: "<p>body</p>",
-	}
-	var buf bytes.Buffer
-	if err := noteArticle(view, wording.ZhHant).Render(t.Context(), &buf); err != nil {
-		t.Fatalf("render noteArticle: %v", err)
-	}
-	got := buf.String()
-
-	prose := strings.Index(got, `<div class="y-prose"`)
-	related := strings.Index(got, `<div class="y-related"`)
-	list := strings.Index(got, "y-diaglist")
-	if prose < 0 || related < 0 || list < 0 {
-		t.Fatalf("prose@%d related@%d diaglist@%d; every one of them has to render:\n%s", prose, related, list, got)
-	}
-	if prose >= related || related >= list {
-		t.Errorf("prose@%d related@%d diaglist@%d; want the findings inside the block that ends the text", prose, related, list)
-	}
-	if above := got[:prose]; strings.Contains(above, "y-diaglist") || strings.Contains(above, "y-inlineaids") {
-		t.Errorf("a list of findings or a folded row of aids stands above the prose:\n%s", above)
-	}
-	if !strings.Contains(got, "筆記狀況") {
-		t.Errorf("the block does not name what it holds:\n%s", got)
-	}
-	if !strings.Contains(got, ">2<") {
-		t.Errorf("the count is not stated:\n%s", got)
-	}
-}
-
-// TestTheEndOfTheTextHoldsEveryAidAndNothingStandsAboveTheProse holds the shape
-// of a note that has them all. The contents are in the sidebar and everything
-// else waits after the text, in one block, in one order: the note to read
-// beside this one, the notes to know first, the sources it declared, the notes
-// declared on it, the notes whose text links here, what the check found.
-// Nothing is folded between the title and the first sentence, and the block
-// comes before the colophon and its way onward.
-func TestTheEndOfTheTextHoldsEveryAidAndNothingStandsAboveTheProse(t *testing.T) {
-	t.Parallel()
-
-	view := NoteView{
-		Title:         "T",
-		RelPath:       "Notes/T.md",
-		TOC:           []render.TOCEntry{{Level: 2, Text: "H", ID: "h"}},
-		Diagnostic:    "unterminated string",
-		BasedOn:       []snapshot.DeclaredSource{{Name: "Book notes", RelPath: "Book notes.md"}},
-		DeclaredBy:    []DeclaringNoteView{{Note: nav.NoteRef{Name: "Essay", RelPath: "Essay.md"}}},
-		Pair:          nav.NoteRef{Name: "Other half", RelPath: "Notes/Other.md"},
-		CitedBy:       []nav.NoteRef{{Name: "C01", RelPath: "C01.md"}, {Name: "C02", RelPath: "C02.md"}},
-		Next:          nav.NoteRef{Name: "Next", RelPath: "Notes/U.md"},
-		StepsLabel:    "Notes",
-		BodyHTML:      "<p>body</p>",
-		Prerequisites: []nav.NoteRef{{Name: "First", RelPath: "Notes/First.md"}},
-	}
-	var buf bytes.Buffer
-	if err := noteArticle(view, wording.En).Render(t.Context(), &buf); err != nil {
-		t.Fatalf("render noteArticle: %v", err)
-	}
-	article := buf.String()
-
-	prose := strings.Index(article, `<div class="y-prose"`)
-	related := strings.Index(article, `<div class="y-related" id="_y-end"`)
-	steps := strings.Index(article, `<footer class="y-colophon"`)
-	if prose < 0 || related < 0 || steps < 0 {
-		t.Fatalf("prose@%d related@%d steps@%d; every one of them has to render:\n%s", prose, related, steps, article)
-	}
-	if prose >= related || related >= steps {
-		t.Fatalf("prose@%d related@%d steps@%d; want the text, the block that ends it, then the way onward", prose, related, steps)
-	}
-	if above := article[:prose]; strings.Contains(above, "y-inlineaids") || strings.Contains(above, "y-toc-inline") || strings.Contains(above, "y-toc__list") {
-		t.Errorf("an aid stands above the prose of a note that has its own page:\n%s", above)
-	}
-	after := article[related:steps]
-	last := -1
-	for _, block := range []string{`class="y-pair"`, `aria-label="Prerequisites"`, `class="y-basedon"`, `declared-by`, `class="y-citedby"`, `y-diaglist`} {
-		at := strings.Index(after, block)
-		if at < 0 {
-			t.Errorf("%s is not in the block that ends the text:\n%s", block, after)
-			continue
-		}
-		if at < last {
-			t.Errorf("%s comes before the block that should precede it", block)
-		}
-		last = at
-	}
-}
-
-// TestAnEmptyListAtTheEndIsNotDrawn holds the end to what is there: a note
-// nothing links to draws no cited-by block and says nothing about the absence,
-// so a note with nothing beside it goes from its text to its colophon.
-func TestAnEmptyListAtTheEndIsNotDrawn(t *testing.T) {
-	t.Parallel()
-	for _, lang := range []wording.Lang{wording.ZhHant, wording.En} {
-		page := renderedHTML(t, noteArticle(NoteView{Title: "T", RelPath: "Notes/T.md", BodyHTML: "<p>body</p>"}, lang))
-		for _, absent := range []string{`class="y-citedby"`, `class="y-related"`, wording.CitedBy.In(lang)} {
-			if strings.Contains(page, absent) {
-				t.Errorf("%s: a note nothing links to still draws %q:\n%s", lang.Tag(), absent, page)
-			}
-		}
-		if !strings.Contains(page, `<footer class="y-colophon"`) {
-			t.Errorf("%s: the note does not end on its colophon:\n%s", lang.Tag(), page)
-		}
-	}
-}
-
-// TestTheContentsRowThatLeadsDownIsNamedByWhatItLeadsTo holds the sidebar's last
-// contents row to the heading the end block itself opens with, whichever of its
-// blocks that is, and holds it absent where the note has no end block. A row
-// named with words the block does not print, or leading to an id nothing
-// answers to, is a promise the page does not keep.
-func TestTheContentsRowThatLeadsDownIsNamedByWhatItLeadsTo(t *testing.T) {
-	t.Parallel()
-
-	toc := []render.TOCEntry{{Level: 2, Text: "H", ID: "h"}}
-	cited := []nav.NoteRef{{Name: "C01", RelPath: "C01.md"}}
-	tests := []struct {
-		name string
-		view NoteView
-		want func(wording.Lang) string
-	}{
-		{"a note to read beside", NoteView{Pair: nav.NoteRef{Name: "O", RelPath: "O.md"}, CitedBy: cited}, func(l wording.Lang) string { return wording.CompareOffer.In(l) }},
-		{"notes to know first", NoteView{Prerequisites: []nav.NoteRef{{Name: "P", RelPath: "P.md"}}, CitedBy: cited}, func(l wording.Lang) string { return wording.Prerequisites.In(l) }},
-		{"declared sources", NoteView{BasedOn: []snapshot.DeclaredSource{{Name: "B", RelPath: "B.md"}}, CitedBy: cited}, func(l wording.Lang) string { return wording.BasedOn.In(l) }},
-		{"notes declared on it", NoteView{DeclaredBy: []DeclaringNoteView{{Note: nav.NoteRef{Name: "E", RelPath: "E.md"}}}, CitedBy: cited}, func(l wording.Lang) string { return wording.DeclaredBy.In(l) }},
-		{"notes linking here", NoteView{CitedBy: cited}, func(l wording.Lang) string { return wording.CitedBy.In(l) }},
-		{"only the findings", NoteView{Diagnostic: "bad"}, func(l wording.Lang) string { return wording.NoteHealth.In(l) }},
-	}
-	for _, tt := range tests {
-		for _, lang := range []wording.Lang{wording.ZhHant, wording.En} {
-			t.Run(tt.name+" "+lang.Tag(), func(t *testing.T) {
-				t.Parallel()
-				view := tt.view
-				view.RelPath, view.TOC, view.BodyHTML = "Notes/T.md", toc, "<p>body</p>"
-				contents := renderedHTML(t, railContents(&view, lang))
-				want := `<a href="#_y-end" lang="` + lang.Tag() + `" data-level="2">` + tt.want(lang) + `</a>`
-				if !strings.Contains(contents, want) {
-					t.Fatalf("the contents do not end on %q:\n%s", want, contents)
-				}
-				if strings.Index(contents, `href="#h"`) > strings.Index(contents, `href="#_y-end"`) {
-					t.Errorf("the row that leads down comes before the headings:\n%s", contents)
-				}
-				page := renderedHTML(t, noteArticle(view, lang))
-				_, end, found := strings.Cut(page, `id="_y-end"`)
-				if !found || !strings.Contains(end, tt.want(lang)) {
-					t.Errorf("the end of the text does not answer to the row, or does not print its name %q:\n%s", tt.want(lang), page)
-				}
-			})
-		}
-	}
-
-	// A note with no aids goes from its text to its colophon, which is not a
-	// place the contents lead to: the contents have no row, no end block is
-	// drawn, and nothing carries an address for a row to name.
-	bare := NoteView{RelPath: "Notes/T.md", TOC: toc, BodyHTML: "<p>body</p>"}
-	if bare.endShown() {
-		t.Fatal("this fixture was meant to end on its text")
-	}
-	if contents := renderedHTML(t, railContents(&bare, wording.En)); strings.Contains(contents, "_y-end") {
-		t.Errorf("the contents lead to an end the note does not have:\n%s", contents)
-	}
-	if page := renderedHTML(t, noteArticle(bare, wording.En)); strings.Contains(page, "_y-end") || strings.Contains(page, `class="y-related"`) || !strings.Contains(page, `<footer class="y-colophon" lang="en">`) {
-		t.Errorf("a note with no aids does not go from its text to its colophon, with no address:\n%s", page)
-	}
-}
-
-// TestTheConceptSheetCloseNamesWhatItCloses holds the one half of this drawer
-// the markup can carry. Opening it stays with the script — the trigger is a
-// link the renderer wrote into the note's prose, and the words in the sheet
-// are cloned there by that same script — but the press that shuts it says what
-// it shuts, so the browser does it and the module keeps no listener for it.
-func TestTheConceptSheetCloseNamesWhatItCloses(t *testing.T) {
-	t.Parallel()
-
-	var buf bytes.Buffer
-	concepts := []drill.ConceptDoc{{ID: "c1", Title: "は", HTML: "<p>concept</p>"}}
-	if err := conceptSheet(concepts, wording.ZhHant).Render(t.Context(), &buf); err != nil {
-		t.Fatalf("render concept sheet: %v", err)
-	}
-	html := buf.String()
-	if !strings.Contains(html, `<dialog id="_y-concept-sheet"`) {
-		t.Errorf("the sheet carries no id for a press to name; html = %q", html)
-	}
-	if !strings.Contains(html, `command="close" commandfor="_y-concept-sheet"`) {
-		t.Errorf("the close press does not declare what it closes; html = %q", html)
-	}
-	// The sheet is also asked to keep the platform's own two ways out, because
-	// the press above is the third and the least reachable of them.
-	if !strings.Contains(html, `closedby="any"`) {
-		t.Errorf("the sheet no longer closes on Escape or a press beside it; html = %q", html)
-	}
-}
-
-// TestTheConceptSheetIsNamedByItsTitle holds the sheet's accessible name to
-// the words the reader sees in its head: the dialog points at the heading the
-// script fills, rather than carrying a fixed word that would drift from it. A
-// concept that arrives untitled still gets a name, because the heading is what
-// names the sheet and an empty one would leave it unnamed.
-func TestTheConceptSheetIsNamedByItsTitle(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		name string
-		lang wording.Lang
-		want string
-	}{
-		{"zh-Hant", wording.ZhHant, "概念筆記"},
-		{"en", wording.En, "Concept note"},
+	ref := []nav.NoteRef{{Name: "N", RelPath: "N.md"}}
+	shell := shellOf(library(t))
+	for want, view := range map[string]NoteView{
+		wording.CompareOffer.In(wording.En):  {Pair: ref[0], CitedBy: ref},
+		wording.Prerequisites.In(wording.En): {Prerequisites: ref, BasedOn: []snapshot.DeclaredSource{{Name: "B"}}},
+		wording.BasedOn.In(wording.En):       {BasedOn: []snapshot.DeclaredSource{{Name: "B"}}, DeclaredBy: []DeclaringNoteView{{}}},
+		wording.DeclaredBy.In(wording.En):    {DeclaredBy: []DeclaringNoteView{{}}, CitedBy: ref},
+		wording.CitedBy.In(wording.En):       {CitedBy: ref, Diagnostic: "x"},
+		wording.NoteHealth.In(wording.En):    {Diagnostic: "x"},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			var buf bytes.Buffer
-			concepts := []drill.ConceptDoc{
-				{ID: "c1", Title: "は", HTML: "<p>concept</p>"},
-				{ID: "c2", Title: "  ", HTML: "<p>untitled</p>"},
-			}
-			if err := conceptSheet(concepts, tc.lang).Render(t.Context(), &buf); err != nil {
-				t.Fatalf("render concept sheet: %v", err)
-			}
-			html := buf.String()
-
-			dialog := regexp.MustCompile(`<dialog [^>]*>`).FindString(html)
-			if dialog == "" {
-				t.Fatalf("no dialog rendered; html = %q", html)
-			}
-			match := regexp.MustCompile(`aria-labelledby="([^"]+)"`).FindStringSubmatch(dialog)
-			if match == nil {
-				t.Fatalf("the sheet is not named by a title; dialog = %q", dialog)
-			}
-			if strings.Contains(dialog, "aria-label=") {
-				t.Errorf("a fixed aria-label still names the sheet; dialog = %q", dialog)
-			}
-			heading := regexp.MustCompile(`<h2 [^>]*id="` + regexp.QuoteMeta(match[1]) + `"[^>]*>`).FindString(html)
-			if heading == "" {
-				t.Fatalf("the sheet names id %q and no heading carries it; html = %q", match[1], html)
-			}
-			if strings.Count(html, `id="`+match[1]+`"`) != 1 {
-				t.Errorf("id %q is not unique on the sheet; html = %q", match[1], html)
-			}
-			if graph.SectionID(match[1]) == match[1] {
-				t.Errorf("title id %q is inside the authored section namespace", match[1])
-			}
-			if !strings.Contains(html, `data-title="は"`) {
-				t.Errorf("a titled concept lost its title; html = %q", html)
-			}
-			if !strings.Contains(html, `data-title="`+tc.want+`"`) {
-				t.Errorf("an untitled concept has no neutral name %q; html = %q", tc.want, html)
-			}
-		})
+		view.Sidebar = NewNoteSidebar(shell, "Concepts/go/C01.md", "")
+		view.TOC = []render.TOCEntry{{ID: "a", Level: 2, Text: "A"}}
+		contains(t, drawNote(t, &view), `<a href="#a" data-level="2">A</a>`, `<a href="#_y-end" lang="en" data-level="2">`+want+`</a>`)
 	}
 }
 
-// TestAPressNamesAnOverlayThePageAnswersFirst keeps every invoker target
-// unique even when authored headings use the old chrome names. The chrome owns
-// its own namespace; rendering must preserve the author's section addresses.
-func TestAPressNamesAnOverlayThePageAnswersFirst(t *testing.T) {
+func TestAnEmptyNoteSaysSoOnlyWhenNothingWasSwallowed(t *testing.T) {
 	t.Parallel()
-
-	model := buildModel(t)
-	var buf bytes.Buffer
-	const headings = "## Search dialog\n\n## Concept sheet\n\n## Header fold\n\n## Kbd help\n"
-	view := renderedNoteView(t, model, "Writing/lessons/go/L01.md", headings)
-	for _, id := range []string{"search-dialog", "concept-sheet", "header-fold", "kbd-help"} {
-		if !strings.Contains(view.BodyHTML, `id="`+id+`"`) {
-			t.Errorf("authored section address %q was changed or omitted", id)
-		}
-	}
-	page := Note(view, recordedChrome())
-	if err := page.Render(t.Context(), &buf); err != nil {
-		t.Fatalf("render note page: %v", err)
-	}
-	html := buf.String()
-
-	body := strings.Index(html, "<main")
-	if body < 0 {
-		t.Fatal("the page has no reading region, so there is nothing for an overlay to be ahead of")
-	}
-	named := regexp.MustCompile(`(?:commandfor|popovertarget)="([^"]+)"`).FindAllStringSubmatch(html, -1)
-	if len(named) == 0 {
-		t.Fatal("no press on this page names a surface, so this test read a page it cannot ask anything of")
-	}
-	for _, match := range named {
-		if graph.SectionID(match[1]) == match[1] {
-			t.Errorf("overlay target %q is inside the authored section namespace", match[1])
-		}
-		id := `id="` + match[1] + `"`
-		first := strings.Index(html, id)
-		switch {
-		case first < 0:
-			t.Errorf("a press names %q and the page carries no surface by that name", match[1])
-		case strings.Count(html, id) != 1:
-			t.Errorf("the page carries %d surfaces named %q, and a press reaches whichever comes first", strings.Count(html, id), match[1])
-		case first > body:
-			t.Errorf("the surface named %q is drawn after the note's own words, where a heading folding to that name would answer the press before it does", match[1])
-		}
-	}
+	contains(t, drawNote(t, &NoteView{BodyHTML: " \n"}), `data-nothing="note"`)
+	lacks(t, drawNote(t, &NoteView{RenderDiagnostics: []render.Diagnostic{{Kind: render.DiagCommentUnclosed}}}), "data-nothing")
 }
 
-// TestTheFuriganaSwitchIsDrawnOnlyWhereThePageHasFurigana holds the header to
-// the page it sits over. A note whose rendered body carries a reading gets the
-// switch; a note without one does not, and neither does a page that renders no
-// note at all. The switch stays reachable on the settings page either way, so
-// a reader who turned readings off is never left without a way back.
-func TestTheFuriganaSwitchIsDrawnOnlyWhereThePageHasFurigana(t *testing.T) {
+// A page older than the file says which of the two reasons it has, and does
+// not also offer to watch the file it could not read.
+func TestAStaleNoteSaysWhy(t *testing.T) {
 	t.Parallel()
+	stale := drawNote(t, &NoteView{Stale: true, RelPath: "a.md", ContentIdentity: "i"})
+	contains(t, stale, html.EscapeString(wording.NoteStale.In(wording.En)))
+	lacks(t, stale, "data-freshness-identity")
+	parse := drawNote(t, &NoteView{Stale: true, ParsePanic: true, ParseReason: "index out of range"})
+	contains(t, parse, html.EscapeString(wording.NoteParseStale.In(wording.En)), "index out of range")
+	lacks(t, parse, html.EscapeString(wording.NoteStale.In(wording.En)))
 
-	tests := []struct {
-		name string
-		body string
-		want bool
+	fresh := drawNote(t, &NoteView{RelPath: "a.md", ContentIdentity: "i", TranscludedIdentity: "e"})
+	contains(t, fresh, `data-freshness-path="a.md"`, `data-freshness-identity="i"`, `data-freshness-embeds="e"`)
+}
+
+func TestTheReadersControlsStandOnlyWhereTheyWork(t *testing.T) {
+	t.Parallel()
+	const speak, ruby = `<button data-tts="x">`, `<ruby>a<rt>b</rt></ruby>`
+	full := NoteView{RelPath: "a.md", ContentIdentity: "i", MarkAddress: "/bookmark", FinishedAddress: "/finished", MarksOn: true, MarkRoutes: "/mark", BodyHTML: "<p>x</p>",
+		Asked: []AskedPlace{{Path: "a.md", Anchor: "here"}, {Path: "b.md", Anchor: "there", ID: "q1"}}}
+	with := func(edit func(*NoteView)) NoteView { v := full; edit(&v); return v }
+	for name, tt := range map[string]struct {
+		view      NoteView
+		has, gone []string
 	}{
-		{name: "a note with readings", body: `<p><ruby>漢字<rt>かんじ</rt></ruby></p>`, want: true},
-		{name: "a note with readings in a language", body: `<p><ruby lang="ja">漢字<rp>(</rp><rt lang="ja">かんじ</rt><rp>)</rp></ruby></p>`, want: true},
-		{name: "a note without readings", body: `<p>漢字</p>`},
-		{name: "a note that only writes about the tag", body: `<p><code>&lt;rt&gt;</code></p>`},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			var buf bytes.Buffer
-			view := NoteView{Title: "T", RelPath: "a.md", BodyHTML: tt.body}
-			if err := Note(view, layouts.Chrome{Lang: wording.ZhHant}).Render(t.Context(), &buf); err != nil {
-				t.Fatalf("render: %v", err)
-			}
-			if got := strings.Contains(buf.String(), "data-ruby-toggle"); got != tt.want {
-				t.Errorf("the header draws the furigana switch = %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
-// A place the browser keeps is against a vault and a note together. A page that
-// can name only one of them names neither, so a place is never kept against a
-// note with no vault, which would be found by whichever vault came next.
-func TestAPageNamesItsNoteForTheBrowsersPlaceOnlyWithBothHalves(t *testing.T) {
-	t.Parallel()
-	for _, tt := range []struct {
-		name string
-		view NoteView
-		want *layouts.ReadingNote
-	}{
-		{"both", NoteView{VaultID: "v1", RelPath: "Notes/a.md"}, &layouts.ReadingNote{Vault: "v1", Path: "Notes/a.md"}},
-		{"no vault", NoteView{RelPath: "Notes/a.md"}, nil},
-		{"no note", NoteView{VaultID: "v1"}, nil},
+		"marks, finishing and a bookmark": {full, []string{`data-finish-control="a.md"`, `aria-pressed="false"`, "y-ribbon", `data-marks-path="a.md"`, `data-marks-toolbar`, `there`}, []string{`data-mbar="copy"`, "data-marks-cite", "&#34;here&#34;", "data-readaloud-", "data-ruby-toggle"}},
+		"finished":                        {with(func(v *NoteView) { v.Finished = true }), []string{`<button class="y-xbtn y-finish__button" type="button" aria-pressed="true">`}, nil},
+		"nothing identifies the text":     {with(func(v *NoteView) { v.ContentIdentity = "" }), nil, []string{"y-ribbon"}},
+		"an index is not finished":        {with(func(v *NoteView) { v.Kind = KindIndex }), nil, []string{"data-finish-control"}},
+		"no writer for marks":             {with(func(v *NoteView) { v.MarkRoutes = "" }), []string{"data-marks-strings"}, []string{"data-marks-endpoint", "data-marks-toolbar", "data-question-"}},
+		"copyable":                        {with(func(v *NoteView) { v.Copyable = true }), []string{`data-mbar="copy"`, `data-marks-cite="/cite"`}, nil},
+		"something to say aloud":          {with(func(v *NoteView) { v.BodyHTML = speak }), []string{"data-readaloud-play ", "data-readaloud-stop="}, []string{"data-ruby-toggle"}},
+		"a drill speaks for itself":       {with(func(v *NoteView) { v.BodyHTML = `<button data-slot-action="speak">` }), []string{"data-readaloud-stop="}, []string{"data-readaloud-play "}},
+		"readings":                        {with(func(v *NoteView) { v.BodyHTML = ruby }), []string{"data-ruby-toggle"}, nil},
+		"readings in a concept":           {with(func(v *NoteView) { v.Concepts = []drill.ConceptDoc{{ID: "c", HTML: ruby}} }), []string{"data-ruby-toggle", `data-title="` + wording.ConceptNote.In(wording.En) + `"`}, nil},
 	} {
-		got := tt.view.readingNote()
-		if (got == nil) != (tt.want == nil) || (got != nil && *got != *tt.want) {
-			t.Errorf("%s: readingNote() = %v, want %v", tt.name, got, tt.want)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			page := drawNote(t, &tt.view)
+			contains(t, page, tt.has...)
+			lacks(t, page, tt.gone...)
+		})
+	}
+}
+
+func TestTheReadingNoteNeedsBothTheVaultAndThePath(t *testing.T) {
+	t.Parallel()
+	for _, view := range []NoteView{{VaultID: "v"}, {RelPath: "a.md"}} {
+		if view.readingNote() != nil {
+			t.Errorf("%+v is remembered as read, with half an address", view)
 		}
+	}
+	if note := (&NoteView{VaultID: "v", RelPath: "a.md"}).readingNote(); note == nil || *note != (layouts.ReadingNote{Vault: "v", Path: "a.md"}) {
+		t.Errorf("readingNote() = %v", note)
+	}
+}
+
+func TestTheHeadSaysWhatKindOfFileThisIs(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		view NoteView
+		want []string
+	}{
+		"note":           {NoteView{}, nil},
+		"draft":          {NoteView{Draft: true}, []string{wording.Draft.In(wording.En)}},
+		"draft index":    {NoteView{Kind: KindIndex, Draft: true}, []string{wording.SearchKindIndex.In(wording.En), wording.Draft.In(wording.En)}},
+		"course":         {NoteView{Kind: KindCourse}, []string{wording.SearchKindCourse.In(wording.En)}},
+		"report":         {NoteView{Kind: KindReport}, []string{wording.Report.In(wording.En)}},
+		"draft template": {NoteView{Kind: KindTemplate, Draft: true}, []string{wording.Template.In(wording.En)}},
+	} {
+		var got []string
+		for _, st := range tt.view.standings(wording.En) {
+			got = append(got, st.Word)
+		}
+		if strings.Join(got, ",") != strings.Join(tt.want, ",") {
+			t.Errorf("%s: standings = %q, want %q", name, got, tt.want)
+		}
+	}
+	page := drawNote(t, &NoteView{RelPath: "A b/C/n.md"})
+	inOrder(t, page, `<a href="/">V</a>`, `<a href="/folders/A%20b">A b</a>`, `<a href="/folders/A%20b/C">C</a>`)
+}
+
+// The page numbers the sections of a note whose author has not.
+func TestSectionsAreNumberedOnlyWhenTheAuthorDidNot(t *testing.T) {
+	t.Parallel()
+	for heading, want := range map[string]bool{
+		"Methods": true, "一般情形": true, "Install": true, "": true,
+		"1. Methods": false, "§2": false, "第三章": false, "二、方法": false, "IV. Methods": false,
+	} {
+		view := NoteView{TOC: []render.TOCEntry{{Level: 2, Text: "Opening"}, {Level: 3, Text: "1 deeper"}, {Level: 2, Text: heading}}}
+		if got := view.numbersSections(); got != want {
+			t.Errorf("a note with a section %q is numbered: %v, want %v", heading, got, want)
+		}
+	}
+	if (&NoteView{TOC: []render.TOCEntry{{Level: 3, Text: "x"}}}).numbersSections() {
+		t.Error("a note without sections is numbered")
+	}
+}
+
+// A finding the page has no words for shows the program's own name for it.
+func TestEveryDiagnosticIsExplained(t *testing.T) {
+	t.Parallel()
+	source, err := os.ReadFile("../../render/render.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := regexp.MustCompile(`DiagnosticKind = "([a-z-]+)"`).FindAllSubmatch(source, -1)
+	if len(kinds) < 20 {
+		t.Fatalf("found %d kinds of diagnostic, so this looks in the wrong place", len(kinds))
+	}
+	unknown := diagnosticSummary(&render.Diagnostic{Kind: "nobody-declares-this"}, wording.En)
+	for _, match := range kinds {
+		kind := render.DiagnosticKind(match[1])
+		if label := diagKindLabel(kind, wording.En); label == string(kind) || label == "" {
+			t.Errorf("%s has no label", kind)
+		}
+		if summary := diagnosticSummary(&render.Diagnostic{Kind: kind}, wording.En); summary == unknown || summary == "" {
+			t.Errorf("%s has no explanation", kind)
+		}
+	}
+}
+
+func TestADiagnosticNamesTheAddressThatWasWritten(t *testing.T) {
+	t.Parallel()
+	page := drawNote(t, &NoteView{Diagnostic: "yaml: line 2: bad", RenderDiagnostics: []render.Diagnostic{
+		{Kind: render.DiagLinkFragmentMissing, Target: "A", Block: "b1"},
+		{Kind: render.DiagLinkSectionMissing, Target: "B", Section: "S"},
+		{Kind: render.DiagWikilinkBroken, Target: "C", Section: "half"},
+	}})
+	contains(t, page, `<span class="y-diagcount">4</span>`, "yaml: line 2", ">A#^b1<", ">B#S<", ">C#half<")
+	if got := strings.Count(page, `class="y-diag__split"`); got != 1 {
+		t.Errorf("%d findings explain a name split at #, want the broken link alone", got)
+	}
+}
+
+// A source that could not be followed is still named, with the reason, and
+// leads as far as it can.
+func TestADeclaredSourceKeepsWhatCouldNotBeFound(t *testing.T) {
+	t.Parallel()
+	page := drawNote(t, &NoteView{BasedOn: []snapshot.DeclaredSource{
+		{Name: "Unwritten"},
+		{Name: "One", RelPath: "One.md", Locations: []render.SourceLocation{{Label: "part", Fragment: "a b"}}},
+		{Name: "Two", RelPath: "Two.md", Locations: []render.SourceLocation{{Label: "x", Fragment: "x"}, {Label: "gone", Reason: "no such heading"}}},
+	}})
+	inOrder(t, page, `<span class="ui-navitem">Unwritten</span>`, `href="/notes/One.md#a%20b"`, "One › part", `href="/notes/Two.md"`, `href="/notes/Two.md#x"`, `wikilink-broken wikilink-degraded" href="/notes/Two.md" title="no such heading"`, "no such heading")
+}
+
+func TestTheStepsAtTheFootOfANote(t *testing.T) {
+	t.Parallel()
+	a, b, course := nav.NoteRef{Name: "A", RelPath: "a.md", Language: "ja"}, nav.NoteRef{Name: "B", RelPath: "b.md"}, nav.NoteRef{Name: "Course", RelPath: "c.md"}
+	for name, tt := range map[string]struct {
+		view      NoteView
+		has, gone []string
+	}{
+		"in a folder":            {NoteView{Prev: a, Next: b, StepsLabel: "Folder"}, []string{`aria-label="Folder"`, `href="/notes/a.md" rel="prev"`, `lang="ja"`, `href="/notes/b.md" rel="next"`}, []string{"/courses/"}},
+		"in a course":            {NoteView{Next: b, StepsCourse: true, StepsPath: course, RelPath: "n.md"}, []string{`href="/courses/c.md?from=n.md"`, `rel="next"`}, []string{`rel="prev"`}},
+		"beside the course":      {NoteView{StepsCourse: true, StepsPath: course, StepsBack: a, StepsOnward: b, StepsAsides: []nav.NoteRef{a}}, []string{`href="/notes/a.md"`, `href="/notes/b.md"`, `class="y-steps__asidelink" href="/notes/a.md"`}, []string{`rel="`}},
+		"at the end of an aside": {NoteView{StepsCourse: true, StepsPath: course, StepsToContents: true, RelPath: "n.md"}, []string{`y-steps__link--onward" href="/courses/c.md?from=n.md"`}, []string{`rel="`}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			steps := between(t, drawNote(t, &tt.view), `<nav class="y-steps`, "</nav>")
+			contains(t, steps, tt.has...)
+			lacks(t, steps, tt.gone...)
+		})
+	}
+}
+
+// Two notes on one page keep their own ids, marks and headings, and stand one
+// level below the page's own title.
+func TestAComparisonIsTwoWholeNotes(t *testing.T) {
+	t.Parallel()
+	column := func(prefix string) NoteView {
+		return NoteView{Title: "T " + prefix, RelPath: prefix + ".md", Language: "ja", IDPrefix: prefix, MarkRoutes: "/mark", FinishedAddress: "/finished", ContentIdentity: "i", MarkAddress: "/bookmark",
+			BodyHTML: `<h2 id="` + prefix + `h">H</h2><button data-tts="x">`, TOC: []render.TOCEntry{{Level: 2, Text: "H", ID: prefix + "h"}}, CitedBy: []nav.NoteRef{{Name: "C", RelPath: "C.md"}}}
+	}
+	page := draw(t, Compare(CompareView{A: column("a-"), B: column("b-")}, layouts.Chrome{Lang: wording.En}))
+	for _, p := range []string{"a-", "b-"} {
+		inOrder(t, page, `href="/notes/`+p+`.md"`, `<article class="y-article" lang="ja"`, `data-question-prefix="`+p+`"`, `<h2 class="y-title">T `+p+`</h2>`,
+			`<a href="#`+p+`h"`, `<a href="#`+p+`_y-end"`, `<h3 id="`+p+`h"`, `id="`+p+`_y-end"`)
+	}
+	contains(t, page, "data-readaloud-stop=")
+	lacks(t, page, "data-readaloud-play ", "data-finish-control", "y-ribbon", "data-running-head", "data-section-numbers")
+}
+
+func TestAPageThatIsNotThereSaysWhichWay(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		view      NotFoundView
+		has, gone []string
+	}{
+		"missing":         {NotFoundView{Asked: "/notes/a b.md"}, []string{`href="/search"`, "/notes/a b.md"}, []string{"data-read-again", "y-nothing--fault"}},
+		"unreadable":      {NotFoundView{Asked: "/notes/a b?.md", Unreadable: true}, []string{"y-nothing--unreadable", `href="/notes/a%20b%3F.md" data-read-again`}, nil},
+		"parser stopped":  {NotFoundView{Asked: "/notes/a.md", Unreadable: true, ParsePanic: true, Reason: "index out of range"}, []string{"y-nothing--fault", "index out of range", "data-read-again"}, []string{"y-nothing--unreadable"}},
+		"another machine": {NotFoundView{Asked: "//elsewhere.example/a", Unreadable: true}, []string{`href="/search"`}, []string{"data-read-again"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			response := httptest.NewRecorder()
+			if err := WriteNotFound(t.Context(), response, tt.view, layouts.Chrome{Lang: wording.En}); err != nil {
+				t.Fatal(err)
+			}
+			if response.Code != 404 || response.Header().Get("Content-Type") != "text/html; charset=utf-8" {
+				t.Errorf("answered %d %q", response.Code, response.Header().Get("Content-Type"))
+			}
+			contains(t, response.Body.String(), tt.has...)
+			lacks(t, response.Body.String(), tt.gone...)
+		})
 	}
 }

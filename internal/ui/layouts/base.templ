@@ -3,6 +3,7 @@ package layouts
 import (
 	"strconv"
 
+	"github.com/koopa0/yomihon/internal/asset"
 	"github.com/koopa0/yomihon/internal/wording"
 )
 
@@ -147,13 +148,13 @@ templ Base(c Chrome) {
 			// not know the relation ignores it and paints as it always did.
 			<link rel="expect" href="#_y-main" blocking="render"/>
 			<title>{ documentTitle(c.Title, c.Vault, c.TitleAlone) }</title>
-			<link rel="icon" type="image/svg+xml" href={ templ.URL(c.Assets.URL("yomihon-mark-on-paper.svg")) }/>
-			<link rel="preload" as="font" type="font/woff2" href={ templ.URL(c.Assets.URL("fonts/Geist-Variable.woff2")) } crossorigin/>
-			<link rel="preload" as="font" type="font/woff2" href={ templ.URL(c.Assets.URL("fonts/GeistMono-Variable.woff2")) } crossorigin/>
-			<link rel="preload" as="font" type="font/woff2" href={ templ.URL(c.Assets.URL("fonts/Newsreader-Latin-Variable.woff2")) } crossorigin/>
-			<link rel="stylesheet" href={ templ.URL(c.Assets.URL("app.css")) }/>
-			<link rel="stylesheet" href={ templ.URL(c.Assets.URL("chroma.css")) }/>
-			@importMapScript(c.Nonce, c.Assets)
+			<link rel="icon" type="image/svg+xml" href={ templ.URL(asset.URL("yomihon-mark-on-paper.svg")) }/>
+			<link rel="preload" as="font" type="font/woff2" href={ templ.URL(asset.URL("fonts/Geist-Variable.woff2")) } crossorigin/>
+			<link rel="preload" as="font" type="font/woff2" href={ templ.URL(asset.URL("fonts/GeistMono-Variable.woff2")) } crossorigin/>
+			<link rel="preload" as="font" type="font/woff2" href={ templ.URL(asset.URL("fonts/Newsreader-Latin-Variable.woff2")) } crossorigin/>
+			<link rel="stylesheet" href={ templ.URL(asset.URL("app.css")) }/>
+			<link rel="stylesheet" href={ templ.URL(asset.URL("chroma.css")) }/>
+			@importMapScript(c.Nonce)
 		</head>
 		<body>
 			<a class="y-skiplink" href="#_y-main">{ wording.SkipToContent.In(c.Lang) }</a>
@@ -164,7 +165,7 @@ templ Base(c Chrome) {
 				@keyboardHelp(c)
 				{ children... }
 			</div>
-			<script nonce={ c.Nonce } type="module" src={ templ.URL(c.Assets.URL("yomihon.js")) }></script>
+			<script nonce={ c.Nonce } type="module" src={ templ.URL(asset.URL("yomihon.js")) }></script>
 		</body>
 	</html>
 }
@@ -223,7 +224,7 @@ templ header(c Chrome) {
 		// depend on the width. The folder's name leads to the reading desk until
 		// there is a card for the folder to open instead.
 		<div class="y-brand">
-			<a class="y-brand__name" href="/" aria-labelledby="_y-brand-word"><img class="y-brand__mark" src={ templ.URL(c.Assets.URL("yomihon-mark.svg")) } width="20" height="20" alt="" aria-hidden="true"/><span class="y-brand__word" id="_y-brand-word">yomihon</span></a>
+			<a class="y-brand__name" href="/" aria-labelledby="_y-brand-word"><img class="y-brand__mark" src={ templ.URL(asset.URL("yomihon-mark.svg")) } width="20" height="20" alt="" aria-hidden="true"/><span class="y-brand__word" id="_y-brand-word">yomihon</span></a>
 			if c.Vault != "" {
 				<span class="y-brand__rule" aria-hidden="true"></span>
 				<a class="y-brand__vault" href="/">{ c.Vault }</a>

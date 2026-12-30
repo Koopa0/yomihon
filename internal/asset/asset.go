@@ -190,7 +190,7 @@ func rewriteStaticURLs(reg map[string]entry, source []byte) []byte {
 		if !known {
 			panic("asset: unknown stylesheet URL name: " + urlName(name).String())
 		}
-		return bytes.Replace(reference, address, []byte((Versions{}).versionedURL(name, e)), 1)
+		return bytes.Replace(reference, address, []byte(versionedURL(name, e)), 1)
 	})
 }
 

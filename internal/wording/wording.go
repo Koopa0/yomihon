@@ -81,17 +81,6 @@ func Known(value string) (Lang, bool) {
 	return ZhHant, false
 }
 
-// Other is the language this one is not. The interface speaks two, so the
-// complement is a fact about the type rather than something each surface works
-// out for itself — and a surface that worked it out would be a second place to
-// change on the day there is a third.
-func (l Lang) Other() Lang {
-	if l == En {
-		return ZhHant
-	}
-	return En
-}
-
 // Tag is the language tag a document declares. It answers for the zero value
 // too, which is what a chrome assembled without a language carries: the
 // interface has a default, and a document that declared none at all would be
