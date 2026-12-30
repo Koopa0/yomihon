@@ -85,6 +85,11 @@ func TestACommandRefusesWhatItDoesNotOwn(t *testing.T) {
 			args:    []string{"first", "second"},
 			want:    "yomihon: exists takes exactly one name argument\n",
 		},
+		// A program gates a write on "none does", so a name nothing can be called
+		// is not answered with it.
+		{name: "exists with an empty name", command: "exists", args: []string{""}, want: "yomihon: exists needs a name, and the one given is empty\n"},
+		{name: "exists with a blank name", command: "exists", args: []string{" \t"}, want: "yomihon: exists needs a name, and the one given is empty\n"},
+		{name: "exists with a wikilink", command: "exists", args: []string{"[[Start]]"}, want: "yomihon: exists takes a name without its brackets, such as Start\n"},
 		{name: "coverage positional", command: "coverage", args: []string{"unexpected"}, want: "yomihon: coverage takes no positional arguments\n"},
 		{name: "coverage all", command: "coverage", args: []string{"--all"}, want: "yomihon: coverage does not accept --all\n"},
 		{name: "coverage deny", command: "coverage", args: []string{"--deny", "warn"}, want: "yomihon: coverage does not accept --deny\n"},

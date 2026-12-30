@@ -127,9 +127,25 @@ func validateCommandArgs(command string, args *commandArgs) error {
 		if len(args.positionals) != 1 {
 			return errors.New("exists takes exactly one name argument")
 		}
-		return nil
+		return refuseNoName(args.positionals[0])
 	default:
 		return fmt.Errorf("unknown command %q", command)
+	}
+}
+
+// refuseNoName refuses what no note can be called: an empty name, which a shell
+// variable never set writes, and a wikilink, which names a note inside brackets.
+// Answering either with "none does" would let a write through that is gated on
+// that answer.
+func refuseNoName(name string) error {
+	name = strings.TrimSpace(name)
+	switch {
+	case name == "":
+		return errors.New("exists needs a name, and the one given is empty")
+	case strings.HasPrefix(name, "[[") && strings.HasSuffix(name, "]]"):
+		return errors.New("exists takes a name without its brackets, such as Start")
+	default:
+		return nil
 	}
 }
 

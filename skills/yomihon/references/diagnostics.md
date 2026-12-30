@@ -263,7 +263,8 @@ filed outside that layer does not count towards it.
 
 `yomihon exists [--root <vault>] [--format json|human] <name>` exits 0 when a
 note for the name exists and 1 when none does, so a write-if-absent can gate on the exit code — but on **0 against 1**,
-not on zero against everything else. `exists` refuses like the other two, and a
+not on zero against everything else. `exists` refuses like the other two, and it
+refuses an empty name and one still in its `[[…]]`, which no note is called; a
 refusal exits **2**:
 
 ```sh

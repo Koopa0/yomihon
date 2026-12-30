@@ -115,9 +115,14 @@ var commandHelp = map[string]string{
 		"Writes a compact JSON object when the output is not a terminal, and a\n" +
 		"human answer when it is; --format decides instead of the terminal.\n" +
 		"\n" +
+		"A name is compared with each note's file name, path, title and aliases, in\n" +
+		"any letter case; near_matches lists the notes whose name is the same but\n" +
+		"for its width, such as fullwidth letters, and is not an answer.\n" +
+		"\n" +
 		"Exits 0 when a note for the name exists and 1 when none does, so a\n" +
 		"caller can gate a write-if-absent on the exit code alone; 2 when the\n" +
-		"command itself could not run.\n" +
+		"command itself could not run, an empty name or one written as [[Start]]\n" +
+		"included.\n" +
 		"\n" +
 		"A note that answers still answers when some other file could not be read.\n" +
 		"\"None does\" is the answer that needs the whole vault, so where a read\n" +
