@@ -6407,6 +6407,7 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
   color: var(--fg);
   inset: auto;
   margin: 0;
+  max-height: calc(100dvh - 80px);
   max-width: 340px;
   padding: var(--sp-4) var(--sp-4);
   position: fixed;

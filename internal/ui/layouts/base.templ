@@ -393,9 +393,10 @@ templ headerPath(path string, lang wording.Lang) {
 // to, and the way to the page where the single keys are switched on and off.
 // It is a popover of its own rather than a part of the header, because what
 // opens it is a key and not a control in the row, and a key works on every
-// page wherever the reader's focus is.
+// page wherever the reader's focus is. Opening it puts the keyboard in it, so
+// that it is read out and scrolls, and closing it puts the keyboard back.
 templ keyboardHelp(c Chrome) {
-	<div id="_y-kbd-help" popover class="y-kbdhelp" aria-label={ wording.KeyboardHelp.In(c.Lang) }>
+	<div id="_y-kbd-help" popover autofocus tabindex="-1" role="dialog" class="y-kbdhelp" aria-label={ wording.KeyboardHelp.In(c.Lang) }>
 		<h2 class="y-kbdhelp__title">{ wording.KeyboardHelp.In(c.Lang) }</h2>
 		@keyboardKeys(c, c.MarkKeys, c.CopyKey)
 		// A reader who opened this panel came looking for how the interface
