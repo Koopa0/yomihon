@@ -102,7 +102,7 @@ const MODES = {
   // A write that is twice as long as the page allows is told as not kept for no reason.
   'too-long-is-twice-too-long': script('const TOO_LONG = 32 * 1024;', 'const TOO_LONG = 64 * 1024;', 'a-too-long-write-says-so'),
   // A reason that names where the words would have gone.
-  'reason-names-the-storage': { site: 'no-storage-words', doc: { needle: '書庫現在不能寫入', replacement: '無法同步到其他電腦的檔案' } },
+  'reason-names-the-storage': { site: 'no-storage-words', doc: { needle: '寫入磁碟失敗', replacement: '無法同步到其他電腦的檔案' } },
 };
 
 const probe = defineProbe('marks-make', SITES, MODES);

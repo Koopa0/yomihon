@@ -104,7 +104,7 @@ var (
 var (
 	MarksReasonTooLong  = both("這一則太長", "it is too long")
 	MarksReasonLimit    = both("標記已達上限（5,000 則）", "marks have reached the limit (5,000)")
-	MarksReasonNotWrite = both("書庫現在不能寫入", "the vault cannot be written to right now")
+	MarksReasonNotWrite = both("寫入磁碟失敗", "writing it to disk failed")
 	MarksReasonNoAnswer = both("yomihon 沒有回應", "yomihon did not answer")
 )
 

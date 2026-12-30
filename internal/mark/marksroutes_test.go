@@ -553,7 +553,7 @@ func TestEveryRefusalHasItsReason(t *testing.T) {
 }
 
 // A page that is refused because as many marks are kept as can be says that and
-// not that the vault cannot be written to: the reader can make room.
+// not that the write failed: the reader can make room.
 func TestAMarkPastTheLimitIsRefusedWithItsReason(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
