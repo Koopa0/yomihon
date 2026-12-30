@@ -334,7 +334,7 @@ func markdownReport(findings []Finding, roots domainRoots) string {
 	if len(p.leverage) > 0 {
 		s.WriteString("## Most leveraged (create one, resolve many)\n\n")
 		for _, l := range p.leverage[:min(5, len(p.leverage))] {
-			fmt.Fprintf(&s, "- **×%d** `[[%s]]` (%s) — %s\n", l.count, l.target, leverageTag(l.planned), escapeMd(strings.Join(l.domains, ", ")))
+			fmt.Fprintf(&s, "- **×%d** %s (%s) — %s\n", l.count, codeSpan("[["+l.target+"]]"), leverageTag(l.planned), escapeMd(strings.Join(l.domains, ", ")))
 		}
 		s.WriteByte('\n')
 	}
@@ -395,6 +395,18 @@ func blastPrefix(blast int) string {
 		return fmt.Sprintf("×%d ", blast)
 	}
 	return ""
+}
+
+// codeSpan writes text as a Markdown code span that no run of backticks inside
+// it closes: the fence is one longer than any the text holds. A span whose text
+// begins or ends with a backtick would need padding; a bracketed target never
+// does.
+func codeSpan(text string) string {
+	fence := "`"
+	for strings.Contains(text, fence) {
+		fence += "`"
+	}
+	return fence + text + fence
 }
 
 // escapeMd neutralizes the characters that would break a markdown table (a
