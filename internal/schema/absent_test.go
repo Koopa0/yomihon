@@ -186,8 +186,8 @@ func TestAFolderAWalkEntersThatHoldsARulesFileWithdrawsAnAbsentPolicy(t *testing
 		if got.Available() || got.EgressAllowed("Later/Diary/secret.md") {
 			t.Errorf("Available() = %t, EgressAllowed() = %t, want the output withdrawn: a walk read notes from a folder that holds a rules file", got.Available(), got.EgressAllowed("Later/Diary/secret.md"))
 		}
-		if !got.RulesFileNearby() {
-			t.Error("RulesFileNearby() = false, want true: the withdrawal is the one a command may name")
+		if want := filepath.Join(reader.Name(), "Later"); got.RulesFileNearby() != want {
+			t.Errorf("RulesFileNearby() = %q, want %q: the withdrawal is the one a command may name", got.RulesFileNearby(), want)
 		}
 	})
 
@@ -199,8 +199,8 @@ func TestAFolderAWalkEntersThatHoldsARulesFileWithdrawsAnAbsentPolicy(t *testing
 			t.Fatalf("LoadForAgents() error = %v", err)
 		}
 		appear(t, root)
-		if got := policy.ValidateSource(); !got.Available() || got.RulesFileNearby() {
-			t.Errorf("Available() = %t, RulesFileNearby() = %t, want the policy to stand: nothing has been read from the new folder", got.Available(), got.RulesFileNearby())
+		if got := policy.ValidateSource(); !got.Available() || got.RulesFileNearby() != "" {
+			t.Errorf("Available() = %t, RulesFileNearby() = %q, want the policy to stand: nothing has been read from the new folder", got.Available(), got.RulesFileNearby())
 		}
 	})
 }
@@ -332,8 +332,8 @@ func TestLoadForAgentsRefusesAFolderThatIsInsideOrAboveAVault(t *testing.T) {
 			t.Cleanup(func() { _ = reader.Close() }) //nolint:errcheck // closing a read-only test reader
 
 			contract, policy, err := LoadForAgents(t.Context(), reader)
-			if !errors.Is(err, ErrRulesFileNearby) {
-				t.Fatalf("LoadForAgents() error = %v, want ErrRulesFileNearby", err)
+			if _, nearby := errors.AsType[*RulesFileNearbyError](err); !nearby {
+				t.Fatalf("LoadForAgents() error = %v, want a *RulesFileNearbyError", err)
 			}
 			if contract != nil || policy.Available() || policy.WithoutRules() || policy.EgressAllowed("Diary/Plan.md") {
 				t.Errorf("a refused folder left a contract or a policy that says a path may go out")
@@ -352,7 +352,7 @@ func TestARulesPathAtAnotherLetterCaseIsNeverTakenForNoRulesFile(t *testing.T) {
 	if err == nil {
 		return // read as the rules file, which is what a disk that ignores case does
 	}
-	if !errors.Is(err, ErrRulesFileNearby) || policy.WithoutRules() {
+	if _, nearby := errors.AsType[*RulesFileNearbyError](err); !nearby || policy.WithoutRules() {
 		t.Errorf("LoadForAgents() = %v, WithoutRules() = %t, want the folder refused", err, policy.WithoutRules())
 	}
 }

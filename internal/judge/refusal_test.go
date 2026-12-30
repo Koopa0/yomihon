@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -300,8 +301,16 @@ func TestAFolderInsideOrAboveAVaultIsRefusedByEveryCommand(t *testing.T) {
 				if len(stdout) != 0 {
 					t.Errorf("%s wrote %d bytes before refusing a folder inside or above a vault: %q", command, len(stdout), stdout)
 				}
-				if err != nil && strings.Contains(err.Error(), root) {
-					t.Errorf("%s refusal names a path: %q", command, err.Error())
+				resolved, linkErr := filepath.EvalSymlinks(root)
+				if linkErr != nil {
+					t.Fatal(linkErr)
+				}
+				governed := filepath.Join(resolved, "v")
+				if filepath.Base(resolved) == "Diary" {
+					governed = filepath.Dir(resolved)
+				}
+				if err != nil && !strings.Contains(err.Error(), strconv.Quote(governed)) {
+					t.Errorf("%s refusal = %q, want it to name the vault's folder, %q, and nothing under it", command, err.Error(), governed)
 				}
 			})
 		}

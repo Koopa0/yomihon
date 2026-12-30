@@ -309,10 +309,18 @@ var (
 // not be listed is the vault's own to name.
 var ErrRulesFileUnknown = errors.New("could not tell whether a rules file lies above or inside this folder")
 
-// ErrRulesFileNearby is a folder with no rules file of its own that sits inside
-// a vault, or holds one. It carries no path: what that rules file withholds is
-// the whole reason it may not be read past.
-var ErrRulesFileNearby = errors.New("a rules file lies above or inside this folder")
+// RulesFileNearbyError is a folder with no rules file of its own that sits inside
+// a vault, or holds one.
+type RulesFileNearbyError struct {
+	// Folder is the folder the rules file governs, as an absolute path. It is the
+	// first one met, above the folder or on the way down from it, so no rules file
+	// withholds its name.
+	Folder string
+}
+
+func (e *RulesFileNearbyError) Error() string {
+	return "a rules file lies above or inside this folder"
+}
 
 // rulesFileNearby looks where the lookup at this folder's own rules path did
 // not: above it, where a command started inside a vault's folder is governed by
@@ -327,8 +335,8 @@ func rulesFileNearby(ctx context.Context, reader *vault.Reader) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrRulesFileUnknown, err)
 	}
-	if above {
-		return ErrRulesFileNearby
+	if above != "" {
+		return &RulesFileNearbyError{Folder: above}
 	}
 	below, err := reader.HoldsBelow(ctx, ContractRelPath)
 	if ctxErr := ctx.Err(); ctxErr != nil {
@@ -337,8 +345,8 @@ func rulesFileNearby(ctx context.Context, reader *vault.Reader) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrRulesFileUnknown, err)
 	}
-	if below {
-		return ErrRulesFileNearby
+	if below != "" {
+		return &RulesFileNearbyError{Folder: below}
 	}
 	return nil
 }

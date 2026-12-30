@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -507,17 +508,27 @@ func TestLeftOpenRefusesAFolderInsideOrAboveAVault(t *testing.T) {
 				if exit != 2 || stdout.Len() != 0 {
 					t.Errorf("caught: marks listed from a folder inside or above a vault: exit %d, stdout %q", exit, stdout.String())
 				}
-				want := egress.ErrRulesFileNearby
 				if shape.unknown {
-					want = egress.ErrRulesFileUnknown
-				}
-				if !strings.Contains(stderr.String(), want.Error()) {
-					t.Errorf("stderr = %q, want %q", stderr.String(), want)
-				}
-				for _, named := range []string{root, "Vu", "Vs", "Vf", "System"} {
-					if strings.Contains(strings.ReplaceAll(stderr.String(), want.Error(), ""), named) {
-						t.Errorf("stderr names a path (%q): %q", named, stderr.String())
+					if want := "yomihon: " + egress.ErrRulesFileUnknown.Error() + "\n"; stderr.String() != want {
+						t.Errorf("stderr = %q, want %q and no path: which folder holds the rules is not known", stderr.String(), want)
 					}
+					return
+				}
+				// The one path said is the vault's own folder, which its rules
+				// cannot withhold.
+				said := regexp.MustCompile(`the vault at ("[^"]+")`).FindStringSubmatch(stderr.String())
+				if said == nil {
+					t.Fatalf("stderr = %q, want it to name the folder of the vault", stderr.String())
+				}
+				folder, err := strconv.Unquote(said[1])
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := os.Lstat(filepath.Join(folder, "System")); err != nil {
+					t.Errorf("%q is said to be the vault and holds no rules file: %v", folder, err)
+				}
+				if strings.Contains(stderr.String(), "Private") {
+					t.Errorf("stderr names what the rules withhold: %q", stderr.String())
 				}
 			})
 		}
@@ -568,8 +579,12 @@ func TestLeftOpenRefusesAVaultMovedInAfterTheFirstLook(t *testing.T) {
 			if exit != 2 || stdout.Len() != 0 {
 				t.Errorf("caught: marks listed a note read from a folder that holds a rules file: exit %d, stdout %q", exit, stdout.String())
 			}
-			if !strings.Contains(stderr.String(), egress.ErrRulesFileNearby.Error()) {
-				t.Errorf("stderr = %q, want the refusal that names a rules file above or inside", stderr.String())
+			resolved, err := filepath.EvalSymlinks(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(stderr.String(), strconv.Quote(filepath.Join(resolved, "Later"))) {
+				t.Errorf("stderr = %q, want the refusal that names the vault moved in", stderr.String())
 			}
 		})
 	}

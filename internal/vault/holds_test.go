@@ -38,6 +38,15 @@ func openBelow(t *testing.T, dir, rel string) *Reader {
 	return reader
 }
 
+func realPath(t *testing.T, path string) string {
+	t.Helper()
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resolved
+}
+
 func TestAncestorHoldsFindsWhatGovernsAFolderFromAbove(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -65,8 +74,12 @@ func TestAncestorHoldsFindsWhatGovernsAFolderFromAbove(t *testing.T) {
 			if err != nil {
 				t.Fatalf("AncestorHolds() error = %v", err)
 			}
-			if got != tt.want {
-				t.Errorf("AncestorHolds() = %t, want %t", got, tt.want)
+			want := ""
+			if tt.want {
+				want = realPath(t, filepath.Join(dir, "v"))
+			}
+			if got != want {
+				t.Errorf("AncestorHolds() = %q, want %q", got, want)
 			}
 		})
 	}
@@ -83,8 +96,8 @@ func TestAncestorHoldsFollowsASymlinkedSystemFolder(t *testing.T) {
 		t.Skipf("symlinks are not available here: %v", err)
 	}
 	got, err := openBelow(t, dir, "v/Diary").AncestorHolds(rulesPath)
-	if err != nil || !got {
-		t.Errorf("AncestorHolds() = %t, %v, want true: a rules file reached through a symlink still governs", got, err)
+	if want := realPath(t, filepath.Join(dir, "v")); err != nil || got != want {
+		t.Errorf("AncestorHolds() = %q, %v, want the folder that holds it: a rules file reached through a symlink still governs", got, err)
 	}
 }
 
@@ -103,7 +116,7 @@ func TestAncestorHoldsRefusesAParentItCannotList(t *testing.T) {
 		reader := openBelow(t, dir, "v/Diary")
 		restoreAfter(t, filepath.Join(dir, "v"), 0o111)
 		if got, err := reader.AncestorHolds(rulesPath); err == nil {
-			t.Errorf("exact spelling present=%t: AncestorHolds() = %t, nil, want an error: an unlistable parent is not a \"no\"", exact, got)
+			t.Errorf("exact spelling present=%t: AncestorHolds() = %q, nil, want an error: an unlistable parent is not a \"no\"", exact, got)
 		}
 	}
 }
@@ -158,21 +171,22 @@ func TestHoldsBelowFindsARulesFileTheScanDoesNotList(t *testing.T) {
 		files, shared []string
 		links         [][2]string
 		ignore        string
-		want          bool
+		want          string
 	}{
-		{name: "a rules file in a nested vault", files: []string{"v/" + rulesPath}, want: true},
-		{name: "at other letter cases", files: []string{"v/system/Schemas/VAULT-SCHEMA.TOML"}, want: true},
-		{name: "the rules file is a symlink", shared: []string{"vault-schema.toml"}, links: [][2]string{{"vault-schema.toml", "v/" + rulesPath}}, want: true},
-		{name: "the schemas folder is a symlink", shared: []string{"vault-schema.toml"}, links: [][2]string{{"", "v/System/schemas"}}, want: true},
-		{name: "the System folder is a symlink", shared: []string{"schemas/vault-schema.toml"}, links: [][2]string{{"", "v/System"}}, want: true},
-		{name: "an ignore rule hides the schemas folder from the scan", files: []string{"v/" + rulesPath, "v/Diary/a.md"}, ignore: "schemas/\n", want: true},
-		{name: "a folder deep in the tree", files: []string{"a/b/c/" + rulesPath}, want: true},
-		{name: "a file where the System folder would be", files: []string{"v/System"}, want: true},
-		{name: "a file where the schemas folder would be", files: []string{"v/System/schemas"}, want: true},
-		{name: "no rules file anywhere", files: []string{"v/Notes/a.md"}, want: false},
-		{name: "an unrelated System folder", files: []string{"v/System/notes.md"}, want: false},
-		{name: "a dot-directory is not entered, so it is not looked in", files: []string{".hidden/" + rulesPath}, want: false},
-		{name: "an ignored directory is not entered, so it is not looked in", files: []string{"Skipped/" + rulesPath}, ignore: "Skipped/\n", want: false},
+		{name: "a rules file in a nested vault", files: []string{"v/" + rulesPath}, want: "v"},
+		{name: "at other letter cases", files: []string{"v/system/Schemas/VAULT-SCHEMA.TOML"}, want: "v"},
+		{name: "the rules file is a symlink", shared: []string{"vault-schema.toml"}, links: [][2]string{{"vault-schema.toml", "v/" + rulesPath}}, want: "v"},
+		{name: "the schemas folder is a symlink", shared: []string{"vault-schema.toml"}, links: [][2]string{{"", "v/System/schemas"}}, want: "v"},
+		{name: "the System folder is a symlink", shared: []string{"schemas/vault-schema.toml"}, links: [][2]string{{"", "v/System"}}, want: "v"},
+		{name: "an ignore rule hides the schemas folder from the scan", files: []string{"v/" + rulesPath, "v/Diary/a.md"}, ignore: "schemas/\n", want: "v"},
+		{name: "a vault inside a vault, whose name the outer rules may withhold", files: []string{"v/" + rulesPath, "v/Diary/inner/" + rulesPath}, want: "v"},
+		{name: "a folder deep in the tree", files: []string{"a/b/c/" + rulesPath}, want: "a/b/c"},
+		{name: "a file where the System folder would be", files: []string{"v/System"}, want: "v"},
+		{name: "a file where the schemas folder would be", files: []string{"v/System/schemas"}, want: "v"},
+		{name: "no rules file anywhere", files: []string{"v/Notes/a.md"}},
+		{name: "an unrelated System folder", files: []string{"v/System/notes.md"}},
+		{name: "a dot-directory is not entered, so it is not looked in", files: []string{".hidden/" + rulesPath}},
+		{name: "an ignored directory is not entered, so it is not looked in", files: []string{"Skipped/" + rulesPath}, ignore: "Skipped/\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -196,8 +210,12 @@ func TestHoldsBelowFindsARulesFileTheScanDoesNotList(t *testing.T) {
 			if err != nil {
 				t.Fatalf("HoldsBelow() error = %v", err)
 			}
-			if got != tt.want {
-				t.Errorf("HoldsBelow() = %t, want %t", got, tt.want)
+			want := ""
+			if tt.want != "" {
+				want = filepath.Join(realPath(t, dir), filepath.FromSlash(tt.want))
+			}
+			if got != want {
+				t.Errorf("HoldsBelow() = %q, want %q", got, want)
 			}
 		})
 	}
@@ -219,7 +237,7 @@ func TestHoldsBelowRefusesAFolderItCannotList(t *testing.T) {
 			restoreAfter(t, filepath.Join(dir, filepath.FromSlash(unlistable)), 0o000)
 			got, err := reader.HoldsBelow(t.Context(), rulesPath)
 			if err == nil {
-				t.Fatalf("HoldsBelow() = %t, nil, want an error: a folder that cannot be listed is not a \"no\"", got)
+				t.Fatalf("HoldsBelow() = %q, nil, want an error: a folder that cannot be listed is not a \"no\"", got)
 			}
 		})
 	}
@@ -237,19 +255,19 @@ func TestAWatchingReaderNotesWhatALaterWalkEnters(t *testing.T) {
 		dir := t.TempDir()
 		touch(t, dir, "Notes/a.md")
 		reader := openVault(t, dir)
-		if held, err := reader.HoldsBelow(t.Context(), rulesPath); err != nil || held {
-			t.Fatalf("HoldsBelow() = %t, %v, want false, nil", held, err)
+		if held, err := reader.HoldsBelow(t.Context(), rulesPath); err != nil || held != "" {
+			t.Fatalf("HoldsBelow() = %q, %v, want none, nil", held, err)
 		}
 		touch(t, dir, "Later/"+rulesPath)
 		touch(t, dir, "Later/Diary/secret.md")
-		if held, err := reader.Watched(); err != nil || held {
-			t.Fatalf("Watched() before another walk = %t, %v, want false, nil: nothing has entered the new folder yet", held, err)
+		if held, err := reader.Watched(); err != nil || held != "" {
+			t.Fatalf("Watched() before another walk = %q, %v, want none, nil: nothing has entered the new folder yet", held, err)
 		}
 		if _, err := reader.ScanComplete(t.Context()); err != nil {
 			t.Fatalf("ScanComplete() error = %v", err)
 		}
-		if held, err := reader.Watched(); err != nil || !held {
-			t.Errorf("Watched() after the walk = %t, %v, want true: the walk entered a folder that holds a rules file", held, err)
+		if held, err := reader.Watched(); err != nil || held == "" {
+			t.Errorf("Watched() after the walk = %q, %v, want it: the walk entered a folder that holds a rules file", held, err)
 		}
 	})
 
@@ -258,8 +276,8 @@ func TestAWatchingReaderNotesWhatALaterWalkEnters(t *testing.T) {
 		dir := t.TempDir()
 		touch(t, dir, "v/"+rulesPath)
 		reader := openVault(t, dir)
-		if held, err := reader.HoldsBelow(t.Context(), rulesPath); err != nil || !held {
-			t.Fatalf("HoldsBelow() = %t, %v, want true", held, err)
+		if held, err := reader.HoldsBelow(t.Context(), rulesPath); err != nil || held == "" {
+			t.Fatalf("HoldsBelow() = %q, %v, want the vault", held, err)
 		}
 		if err := os.RemoveAll(filepath.Join(dir, "v")); err != nil {
 			t.Fatal(err)
@@ -267,8 +285,8 @@ func TestAWatchingReaderNotesWhatALaterWalkEnters(t *testing.T) {
 		if _, err := reader.ScanComplete(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if held, err := reader.Watched(); err != nil || !held {
-			t.Errorf("Watched() = %t, %v after the folder left, want true: a rules file seen is a rules file seen", held, err)
+		if held, err := reader.Watched(); err != nil || held == "" {
+			t.Errorf("Watched() = %q, %v after the folder left, want it still: a rules file seen is a rules file seen", held, err)
 		}
 	})
 
@@ -300,8 +318,8 @@ func TestAWatchingReaderNotesWhatALaterWalkEnters(t *testing.T) {
 		if _, err := reader.ScanComplete(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if held, err := reader.Watched(); held || err != nil {
-			t.Errorf("Watched() = %t, %v, want false, nil", held, err)
+		if held, err := reader.Watched(); held != "" || err != nil {
+			t.Errorf("Watched() = %q, %v, want none, nil", held, err)
 		}
 	})
 }

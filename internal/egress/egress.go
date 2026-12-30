@@ -14,6 +14,8 @@ package egress
 import (
 	"context"
 	"errors"
+	"fmt"
+	"path/filepath"
 
 	"github.com/koopa0/yomihon/internal/schema"
 	"github.com/koopa0/yomihon/internal/vault"
@@ -39,8 +41,31 @@ func (undeclared) Is(target error) bool { return target == ErrUnavailable }
 
 // ErrRulesFileNearby reports a folder with no rules file of its own that sits
 // inside a vault or holds one. What that rules file withholds is not known to
-// this run, so nothing is read; the repair names no vault content.
-var ErrRulesFileNearby = errors.New("a rules file lies above or inside this folder; run yomihon from that vault's own folder, or pass it as --root")
+// this run, so nothing is read. The refusal a command gives is a case of it that
+// says which folder the vault is: that name is not one its rules can withhold,
+// and it is the word the person has to type.
+var ErrRulesFileNearby = errors.New("a rules file lies above or inside this folder")
+
+type nearby struct{ sentence string }
+
+func (e nearby) Error() string { return e.sentence }
+
+func (nearby) Is(target error) bool { return target == ErrRulesFileNearby }
+
+// rulesNearby is the refusal of root, whose rules are those of the vault at folder.
+func rulesNearby(root, folder string) error {
+	const repair = "run yomihon from that folder, or pass it as --root"
+	switch rel, err := filepath.Rel(root, folder); {
+	case err == nil && rel == ".":
+		// Found where this folder's own rules file goes, and not read as one: a
+		// different letter case, or something other than a file on the way to it.
+		return nearby{"this folder's rules file could not be used; it has to be an ordinary file at " + schema.ContractRelPath + ", in that letter case"}
+	case err == nil && filepath.IsLocal(rel):
+		return nearby{fmt.Sprintf("this folder holds the vault at %q, which has rules of its own; %s", folder, repair)}
+	default:
+		return nearby{fmt.Sprintf("this folder is inside the vault at %q, whose rules govern it; %s", folder, repair)}
+	}
+}
 
 // ErrRulesFileUnknown reports a folder whose surroundings could not be looked at
 // to see whether a rules file governs it. It names no path.
@@ -79,6 +104,8 @@ type LinkTargets func(text string) []Link
 // Gate is the privacy authority one agent-facing output is made under: the
 // rules file as it stood when the command began, and the means to ask it again.
 type Gate struct {
+	// root is the folder the command was asked about.
+	root    string
 	rules   *schema.Contract
 	privacy schema.PrivacyPolicy
 	links   LinkTargets
@@ -97,14 +124,15 @@ func Open(ctx context.Context, reader *vault.Reader, links LinkTargets) (*Gate, 
 		panic("egress: Open needs the link extractor")
 	}
 	rules, privacy, err := schema.LoadForAgents(ctx, reader)
+	near, found := errors.AsType[*schema.RulesFileNearbyError](err)
 	switch {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		// A stopped command is not a fault in the rules file, and a reader who
 		// interrupted it is owed their own words rather than the privacy
 		// refusal.
 		return nil, err
-	case errors.Is(err, schema.ErrRulesFileNearby):
-		return nil, ErrRulesFileNearby
+	case found:
+		return nil, rulesNearby(reader.Name(), near.Folder)
 	case errors.Is(err, schema.ErrRulesFileUnknown):
 		return nil, ErrRulesFileUnknown
 	case err != nil:
@@ -116,7 +144,7 @@ func Open(ctx context.Context, reader *vault.Reader, links LinkTargets) (*Gate, 
 		// the page and logs it at startup.
 		return nil, ErrUnavailable
 	}
-	gate := &Gate{rules: rules, privacy: privacy, links: links, withheld: privacy.WithheldDirs()}
+	gate := &Gate{root: reader.Name(), rules: rules, privacy: privacy, links: links, withheld: privacy.WithheldDirs()}
 	if err := gate.Check(); err != nil {
 		return nil, err
 	}
@@ -183,8 +211,8 @@ func (g *Gate) WithoutRules() bool {
 func (g *Gate) Check() error {
 	privacy := g.privacy.ValidateSource()
 	switch {
-	case privacy.RulesFileNearby():
-		return ErrRulesFileNearby
+	case privacy.RulesFileNearby() != "":
+		return rulesNearby(g.root, privacy.RulesFileNearby())
 	case privacy.Available():
 		return nil
 	case privacy.Undeclared():

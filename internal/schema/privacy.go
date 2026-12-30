@@ -50,9 +50,9 @@ type privacyPolicyState struct {
 	// of a folder that carries none. It is what ValidateSource asks again.
 	absence *vault.Reader
 	stale   atomic.Bool
-	// nearby is set with stale when the policy was withdrawn because a walk of
-	// the folder entered one that holds a rules file.
-	nearby atomic.Bool
+	// nearby is set before stale when the policy was withdrawn because a walk of
+	// the folder entered one that holds a rules file: the folder it entered.
+	nearby atomic.Pointer[string]
 }
 
 // Claim reports how far the privacy declaration got.
@@ -78,12 +78,19 @@ func (p PrivacyPolicy) Undeclared() bool {
 	return p.state != nil && p.state.undeclared && !p.state.stale.Load()
 }
 
-// RulesFileNearby reports whether the policy was withdrawn because a folder the
-// command read holds a rules file, which the policy was taken without knowing:
-// the withheld ground it names is in the output already. It is the one
-// withdrawal a command may name, since it quotes nothing the vault wrote.
-func (p PrivacyPolicy) RulesFileNearby() bool {
-	return p.state != nil && p.state.nearby.Load()
+// RulesFileNearby is the folder the command read that holds a rules file, which
+// the policy was taken without knowing and was withdrawn for: the withheld ground
+// it names is in the output already. It is the one withdrawal a command may name,
+// since it quotes nothing the vault wrote. Any other policy answers "".
+func (p PrivacyPolicy) RulesFileNearby() string {
+	if p.state == nil {
+		return ""
+	}
+	folder := p.state.nearby.Load()
+	if folder == nil {
+		return ""
+	}
+	return *folder
 }
 
 // Trustworthy reports whether the never-egress set may be reasoned over.
@@ -186,8 +193,8 @@ func (p PrivacyPolicy) revalidateAbsence() PrivacyPolicy {
 	}
 	held, watchErr := p.state.absence.Watched()
 	switch {
-	case held:
-		p.state.nearby.Store(true)
+	case held != "":
+		p.state.nearby.Store(&held)
 		p.state.stale.Store(true)
 	case watchErr != nil:
 		return PrivacyPolicy{state: &privacyPolicyState{claim: unreadableClaim(watchErr)}}

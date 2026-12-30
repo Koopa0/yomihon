@@ -19,45 +19,51 @@ import (
 // chose to list: a scan leaves out symlinks, ignored folders and ones it could
 // not open, which are exactly the shapes a rules file hides behind.
 
-// AncestorHolds reports whether any directory above the folder this Reader was
-// opened on holds rel, with each part of it spelled at any letter case.
+// AncestorHolds is the nearest directory above the folder this Reader was opened
+// on that holds rel, with each part of it spelled at any letter case, or "" when
+// none does.
 //
 // Both the path the Reader was given and the one it resolved are walked, since
 // a symlinked working directory has a different set of parents under each. A
 // parent that cannot be listed answers with an error, never with "no": silence
 // about a place that could hold the rules is not a verdict.
-func (r *Reader) AncestorHolds(rel string) (bool, error) {
+func (r *Reader) AncestorHolds(rel string) (string, error) {
 	if r == nil {
-		return false, errors.New("no vault root")
+		return "", errors.New("no vault root")
 	}
 	parts := strings.Split(rel, "/")
 	seen := map[string]bool{}
 	for _, start := range []string{r.name, r.selectedPath} {
 		for dir := filepath.Dir(start); !seen[dir]; dir = filepath.Dir(dir) {
 			seen[dir] = true
-			if held, err := holdsFolded(os.DirFS(dir), ".", parts); err != nil || held {
-				return held, err
+			held, err := holdsFolded(os.DirFS(dir), ".", parts)
+			if err != nil {
+				return "", err
+			}
+			if held {
+				return dir, nil
 			}
 			if filepath.Dir(dir) == dir {
 				break
 			}
 		}
 	}
-	return false, nil
+	return "", nil
 }
 
-// HoldsBelow reports whether the root, or any directory a scan of it enters,
-// holds rel with each part spelled at any letter case. A directory the scan
+// HoldsBelow is the first directory a scan of the root enters, the root itself
+// first of all, that holds rel with each part spelled at any letter case, or ""
+// when none does. A directory the scan
 // does not enter at all (dot-named, ignored, or kept out by the boundary) is not
 // looked in: none of its notes is read, so none can reach an output. A directory
 // that is entered and cannot be listed answers with an error.
 //
 // It also leaves the reader watching for rel, so this is the first look and not
 // the only one: see WatchFor.
-func (r *Reader) HoldsBelow(ctx context.Context, rel string) (bool, error) {
+func (r *Reader) HoldsBelow(ctx context.Context, rel string) (string, error) {
 	r.WatchFor(rel)
 	if _, err := r.scan(ctx, scanAvailable); err != nil {
-		return false, err
+		return "", err
 	}
 	return r.Watched()
 }
@@ -72,18 +78,22 @@ func (r *Reader) WatchFor(rel string) {
 	r.watch.Store(&rulesWatch{parts: strings.Split(rel, "/")})
 }
 
-// Watched reports whether any walk since WatchFor entered a folder that holds the
-// watched path, or entered one it could not list. Both answers stay once given.
-// A Reader that was never asked to watch answers no.
-func (r *Reader) Watched() (held bool, err error) {
+// Watched is the first folder any walk since WatchFor entered that holds the
+// watched path, or an error when one could not be listed. Both answers stay once
+// given. A Reader that was never asked to watch answers "".
+func (r *Reader) Watched() (string, error) {
 	if r == nil {
-		return false, errors.New("no vault root")
+		return "", errors.New("no vault root")
 	}
 	watch := r.watch.Load()
 	if watch == nil {
-		return false, nil
+		return "", nil
 	}
-	return watch.result()
+	found, err := watch.result()
+	if found == "" {
+		return "", err
+	}
+	return filepath.Join(r.name, filepath.FromSlash(found)), nil
 }
 
 // rulesWatch is what a Reader's walks have found of the one path they were asked
@@ -91,7 +101,8 @@ func (r *Reader) Watched() (held bool, err error) {
 type rulesWatch struct {
 	parts []string
 	mu    sync.Mutex
-	found bool
+	// found is the folder that holds it, from the root.
+	found string
 	err   error
 }
 
@@ -99,14 +110,17 @@ type rulesWatch struct {
 func (w *rulesWatch) lookIn(fsys fs.FS, dir string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.found || w.err != nil {
+	if w.found != "" || w.err != nil {
 		return
 	}
 	held, err := holdsFolded(fsys, dir, w.parts)
-	w.found, w.err = held, err
+	w.err = err
+	if held {
+		w.found = dir
+	}
 }
 
-func (w *rulesWatch) result() (held bool, err error) {
+func (w *rulesWatch) result() (found string, err error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.found, w.err
