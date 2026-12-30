@@ -38,7 +38,8 @@ export async function installSpeechVoices(page, { voices = LOCAL_VOICES } = {}) 
       const { text, lang, rate, voice } = utterance;
       fixture.receipts.push({ text, lang, rate, voice: voice && { ...voice } });
       fixture.pending = utterance;
-      setTimeout(() => utterance.dispatchEvent(new Event('start')));
+      // One that has already failed or been stopped does not start.
+      setTimeout(() => { if (fixture.pending === utterance) utterance.dispatchEvent(new Event('start')); });
     };
     // A browser ends what it was speaking when it is told to stop.
     speechSynthesis.cancel = () => {
