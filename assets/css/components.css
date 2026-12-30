@@ -7223,6 +7223,7 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
   inset: 0;
   margin: 0;
   position: absolute;
+  scroll-margin-block: 50vh;
   width: 100%;
 }
 

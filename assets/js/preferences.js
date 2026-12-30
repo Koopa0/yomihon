@@ -226,6 +226,8 @@ export function initPreferences() {
       // so far is waiting on this, so nothing is lost by leaving.
       const next = settingsForm.querySelector('input[name="next"]');
       if (next) next.value = settingsForm.dataset.prefsSettings;
+      // The new page opens with the keyboard on the choice just made.
+      settingsForm.action += `#pref-${name}`;
       settingsForm.requestSubmit();
       return;
     }

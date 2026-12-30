@@ -175,6 +175,9 @@ templ preferenceField(f PreferenceField) {
 						checked?={ option.Checked }
 						data-pref-stores?={ option.Stores }
 						data-pref-unset?={ option.Unset }
+						if option.Checked {
+							id={ "pref-" + f.Name }
+						}
 						if f.Note != "" {
 							aria-describedby={ "pref-note-" + f.Name }
 						}
