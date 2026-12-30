@@ -9628,6 +9628,7 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
 }
 
 .y-colophon__doors {
+  align-items: baseline;
   display: flex;
   flex-wrap: wrap;
   gap: 0 var(--sp-4);
