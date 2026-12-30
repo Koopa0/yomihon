@@ -585,7 +585,7 @@ func (r *Pipeline) renderBody(input *bodyInput, allowEmbed embedPolicy, page *co
 		return Result{HTML: codeFigure("", body, "<pre>"+html.EscapeString(body)+"</pre>"), Diagnostics: col.diags}
 	}
 
-	named := nameTaskLabels(buf.String(), marks.inline, page.lang)
+	named := nameTaskLabels(wordsInAttributes(buf.String(), marks.inline), marks.inline, page.lang)
 	htmlOut, blocks := substituteMarkedBlocks(named, marks)
 	return Result{HTML: htmlOut, Blocks: blocks, Diagnostics: col.diags}
 }

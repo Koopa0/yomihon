@@ -182,6 +182,31 @@ const inlinePlaceholderRunes = "\ue000\ue001\ue002\ue003"
 // occurrence is the renderer's own.
 var blockMarkupMarker = regexp.MustCompile("\ue002\\d+\ue003")
 
+// A tag that holds a planted marker, and a marker of either pair. Text and
+// attributes are escaped, so a bare < or > only ever bounds a tag.
+var (
+	tagWithMarker = regexp.MustCompile("<[^<>\ue000\ue002]*[\ue000\ue002][^<>]*>")
+	inlineMarker  = regexp.MustCompile("[\ue000\ue002](\\d+)[\ue001\ue003]")
+)
+
+// wordsInAttributes redeems the markers that stand inside a tag, as a link
+// among a picture's words does. An attribute holds text, and markup spliced into
+// it would end it and open attributes of the author's writing.
+func wordsInAttributes(htmlOut string, inline []string) string {
+	if len(inline) == 0 {
+		return htmlOut
+	}
+	return tagWithMarker.ReplaceAllStringFunc(htmlOut, func(tag string) string {
+		return inlineMarker.ReplaceAllStringFunc(tag, func(marker string) string {
+			i, err := strconv.Atoi(inlineMarker.FindStringSubmatch(marker)[1])
+			if err != nil || i >= len(inline) {
+				return marker
+			}
+			return html.EscapeString(TextContent(inline[i]))
+		})
+	})
+}
+
 // substituteBlocks redeems every marker the preprocessing passes planted, in one
 // walk over the rendered document, which prices a page at its length rather than
 // at its length times its citation count. Each planted index is redeemed once, at

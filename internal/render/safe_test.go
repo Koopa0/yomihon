@@ -51,10 +51,7 @@ func unsafe(fragment string) string {
 }
 
 var (
-	raster = regexp.MustCompile(`^data:image/(png|gif|jpeg|webp);`)
-	// planted is this program's own markup standing inside an attribute, a known
-	// fault that hides whatever else such a page gets wrong.
-	planted = regexp.MustCompile(`(?:alt|data-text)="[^"<]*<(?:a|div|figure|img|p|span) [a-z-]+="`)
+	raster  = regexp.MustCompile(`^data:image/(png|gif|jpeg|webp);`)
 	running = regexp.MustCompile(`^[\x00-\x20]*(javascript|vbscript|data|file):`)
 )
 
@@ -108,9 +105,6 @@ func FuzzHTML(f *testing.F) {
 		}
 		out := r.HTML("Notes/Page.md", "Page", body, wording.En).HTML
 		spoken := render.InjectTTS(out, wording.En)
-		if planted.MatchString(out) {
-			t.Skip("a link inside a picture's words or a fence's language breaks the attribute it is drawn in")
-		}
 		if found := unsafe(spoken); found != "" {
 			t.Fatalf("a note put this on the page: %s", found)
 		}
