@@ -517,7 +517,7 @@ Three filter keys:
 | Repeated key | **AND.** Two `type:` filters both have to hold, so they are jointly unsatisfiable rather than last-wins |
 | Values | folded the same way matching folds text (NFC, fullwidth ASCII narrowed, Unicode simple case folding without multi-rune expansion). Values are not validated against the rules file. `folder:` matches at a `/` boundary after that fold |
 | Unknown prefix | the term is searched as text rather than dropped |
-| Quoting | `"…"`, `「…」`, `『…』` — at the start of a field, or straight after a recognised key and its colon |
+| Quoting | `"…"`, `“…”`, `「…」`, `『…』` — at the start of a field, or straight after a recognised key and its colon. An opening quote with no partner is dropped |
 | Indexed | title, aliases, frontmatter tags, the words the page shows, the names its links and embeds point at, and the vault-relative path are free-text searchable; a type is reachable only through its own filter, and `draft:true` or `draft:false` selects by the draft flag. An alias hit is filed with the title hits |
 | Tag shorthand | Frontmatter tags also answer bare words and one leading `#` as tag shorthand. Every token must match the same declared tag. The answering tag is shown in its original spelling; queries against other fields keep their literal hashes. There is no `tag:` filter or note-head tag display |
 | CJK | no segmenter: a folded literal substring, and a newline between two Han or Kana runes is dropped |
