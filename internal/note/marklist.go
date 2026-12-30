@@ -198,6 +198,9 @@ func (h *Handler) markList(snap *snapshot.Generation, authority schema.Authority
 		if listed[i].mark != nil {
 			// The heading over the group has said which note this is.
 			item.Title = ""
+			if item.Quote == "" && item.Place.Text == "" {
+				item.Place = pages.RowPlace{Text: wording.WholeSource.In(lang), Language: lang.Tag()}
+			}
 		}
 		group := &list.Groups[len(list.Groups)-1]
 		group.Items = append(group.Items, item)
