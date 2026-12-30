@@ -1,13 +1,10 @@
 package vaults
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
 	"slices"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -24,8 +21,6 @@ type Store struct {
 	configDir confdir.ConfigDir
 	dir       confdir.Dir
 	free      func(port int) bool
-	now       func() time.Time
-	wait      time.Duration
 
 	// own is the ports this process holds itself. They are free for the vault
 	// this process is about to give one to, which a probe of them cannot say,
@@ -36,12 +31,9 @@ type Store struct {
 	// about it. Nil says nothing.
 	say func(line string)
 
-	mu           sync.Mutex
-	stamp        stamp
-	told         stamp
-	touched      map[string]touch
-	removed      map[string]Entry
-	removedOrder []string
+	mu      sync.Mutex
+	stamp   stamp
+	touched map[string]touch
 }
 
 // stamp is how the list looked the last time it was read.
@@ -63,37 +55,24 @@ type touch struct {
 
 // Open is the Store of the reader's directory under configDir. free says
 // whether a port can be bound right now; it is how a new vault is kept off a
-// port something else holds, and nil says every port is free. Nothing is read or
-// written until the Store is used.
-func Open(configDir confdir.ConfigDir, free func(port int) bool, options ...Option) (*Store, error) {
+// port something else holds, and nil says every port is free. say is sent each
+// line the Store has to say about a list it could not use whole: which entries
+// were left out and why, and where a list it replaced is kept; the Store prints
+// nothing itself, and nil says nothing. Nothing is read or written until the
+// Store is used.
+func Open(configDir confdir.ConfigDir, free func(port int) bool, say func(line string)) (*Store, error) {
 	dir, err := confdir.Home(configDir)
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{
+	return &Store{
 		configDir: configDir,
 		dir:       dir,
 		free:      free,
-		now:       time.Now,
-		wait:      confdir.LockWait,
+		say:       say,
 		touched:   map[string]touch{},
-		removed:   map[string]Entry{},
 		own:       map[int]bool{},
-	}
-	for _, option := range options {
-		option(s)
-	}
-	return s, nil
-}
-
-// Option is a way a Store is set up beyond where it is kept.
-type Option func(*Store)
-
-// Report sends each line the Store has to say about a list it could not use
-// whole to say: which entries were left out and why, and where a list it
-// replaced is kept. The Store prints nothing itself.
-func Report(say func(line string)) Option {
-	return func(s *Store) { s.say = say }
+	}, nil
 }
 
 // Hold says that this process has bound port, so that a new vault can be given
@@ -111,9 +90,8 @@ func (s *Store) Hold(port int) {
 func (s *Store) InstanceFile() string { return s.dir.Join(instanceFile) }
 
 // List is every vault, the one read most recently first. A list that cannot be
-// read answers ErrDamaged and no vaults; the next change sets it aside. An
-// entry that cannot be used is left out of the answer, and said once for each
-// state of the file.
+// read answers ErrDamaged and no vaults; the next change saves it as damaged. An
+// entry that cannot be used is left out of the answer, and said.
 func (s *Store) List() ([]Entry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -121,7 +99,9 @@ func (s *Store) List() ([]Entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.sayLeftOut(skipped)
+	if len(skipped) > 0 && s.say != nil {
+		s.say(describeLeftOut(skipped))
+	}
 	return recentFirst(list), nil
 }
 
@@ -138,13 +118,13 @@ func (s *Store) Changed() (bool, error) {
 	return !s.stamp.equal(now), nil
 }
 
-// Add puts the folder root in the list if it is not there, and answers its
-// entry and whether it was new. A new vault is given the first port from start
-// up that no other vault holds and that free allows, and the port is written
-// down: it is the vault's from then on, and no later start moves it. A vault
-// already listed keeps its port. Adding is the command line's: it is given a
-// path because the reader typed one.
-func (s *Store) Add(root string, start int) (entry Entry, added bool, err error) {
+// Add puts the folder root in the list if it is not there, read at at, and
+// answers its entry and whether it was new. A new vault is given the first port
+// from start up that no other vault holds and that free allows, and the port is
+// written down: it is the vault's from then on, and no later start moves it. A
+// vault already listed keeps its port. Adding is the command line's: it is
+// given a path because the reader typed one.
+func (s *Store) Add(root string, start int, at time.Time) (entry Entry, added bool, err error) {
 	if start < MinPort || start > maxPort {
 		return Entry{}, false, ErrStartPort
 	}
@@ -156,14 +136,16 @@ func (s *Store) Add(root string, start int) (entry Entry, added bool, err error)
 	// configuration directory: one that overlaps it is not one yomihon reads,
 	// and one that cannot be compared with it is not added on the chance. One
 	// listed before this was refused stays listed, and is not served.
-	if relation, notApart := s.configDir.Classify(root); relation != confdir.Apart {
+	if notApart := s.configDir.Classify(root); notApart != nil {
 		return Entry{}, false, notApart
+	}
+	if pathErr := validPath(resolved); pathErr != nil {
+		return Entry{}, false, pathErr
 	}
 	id := confdir.VaultID(resolved)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	at := s.now()
 	err = s.update(func(list []Entry) ([]Entry, bool, error) {
 		if i := indexOf(list, id); i >= 0 {
 			// Typed again: the reader is about to read it, which is a read.
@@ -175,21 +157,17 @@ func (s *Store) Add(root string, start int) (entry Entry, added bool, err error)
 			entry = list[i]
 			return list, false, nil
 		}
-		if len(list) >= maxVaults {
-			return nil, false, ErrFull
-		}
 		port, portErr := s.choosePort(list, start)
 		if portErr != nil {
 			return nil, false, portErr
 		}
-		entry = Entry{ID: id, Path: resolved, Name: cleanName("", resolved), LastRead: at, Port: port}
+		entry = Entry{ID: id, Path: resolved, Name: folderName(resolved), LastRead: at, Port: port}
 		added = true
 		return append(list, entry), true, nil
 	})
 	if err != nil {
 		return Entry{}, false, err
 	}
-	s.forget(id)
 	// The page the reader is about to open counts as read now, so it is not a
 	// second write.
 	s.touched[id] = touch{at: entry.LastRead, name: entry.Name}
@@ -202,13 +180,14 @@ func (s *Store) Add(root string, start int) (entry Entry, added bool, err error)
 // less than a minute ago, so a page load costs no file access. An empty name
 // leaves the name as it is. It reports whether anything was written.
 func (s *Store) Touch(id, name string, at time.Time) (written bool, err error) {
-	name = cleanName(name, "")
+	name = cleanName(name)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if last, ok := s.touched[id]; ok && at.Sub(last.at) < touchEvery && (name == "" || name == last.name) {
 		return false, nil
 	}
+	var now touch
 	err = s.update(func(list []Entry) ([]Entry, bool, error) {
 		i := indexOf(list, id)
 		if i < 0 {
@@ -222,74 +201,37 @@ func (s *Store) Touch(id, name string, at time.Time) (written bool, err error) {
 		if renamed {
 			list[i].Name = name
 		}
-		s.touched[id] = touch{at: list[i].LastRead, name: list[i].Name}
+		now = touch{at: list[i].LastRead, name: list[i].Name}
 		written = stale || renamed
 		return list, written, nil
 	})
-	return written, err
+	if err != nil {
+		return false, err
+	}
+	// Only what is in the file is answered from memory: a write that failed is
+	// made again by the next page.
+	s.touched[id] = now
+	return written, nil
 }
 
-// Remove takes the vault out of the list and remembers it so that Restore can
-// put it back. Only the list entry goes: the vault's marks, bookmarks and
-// progress are in directories this does not touch, and they are there when the
-// folder is added again.
-func (s *Store) Remove(id string) (Entry, error) {
+// Remove takes the vault out of the list. Only the list entry goes: the vault's
+// marks, bookmark and finished notes are in directories this does not touch, and
+// they are there when the folder is added again.
+func (s *Store) Remove(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var gone Entry
 	err := s.update(func(list []Entry) ([]Entry, bool, error) {
 		i := indexOf(list, id)
 		if i < 0 {
 			return nil, false, ErrUnknown
 		}
-		gone = list[i]
 		return slices.Delete(list, i, i+1), true, nil
 	})
 	if err != nil {
-		return Entry{}, err
+		return err
 	}
 	delete(s.touched, id)
-	s.remember(&gone)
-	return gone, nil
-}
-
-// Restore puts back a vault this Store removed and still remembers, with the
-// id and port it had. It takes an id and nothing else, and only one that
-// Remove answered: a path, an id it never held or one removed by another
-// process is ErrNotRemoved, so a page cannot use it to add a folder. If the
-// port was given to another vault in the meantime the vault takes the next free
-// one.
-func (s *Store) Restore(id string) (Entry, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	was, ok := s.removed[id]
-	if !ok {
-		return Entry{}, ErrNotRemoved
-	}
-	var back Entry
-	err := s.update(func(list []Entry) ([]Entry, bool, error) {
-		if i := indexOf(list, id); i >= 0 {
-			back = list[i]
-			return list, false, nil
-		}
-		if len(list) >= maxVaults {
-			return nil, false, ErrFull
-		}
-		if slices.ContainsFunc(list, func(e Entry) bool { return e.Port == was.Port }) {
-			port, portErr := s.choosePort(list, was.Port)
-			if portErr != nil {
-				return nil, false, portErr
-			}
-			was.Port = port
-		}
-		back = was
-		return append(list, was), true, nil
-	})
-	if err != nil {
-		return Entry{}, err
-	}
-	s.forget(id)
-	return back, nil
+	return nil
 }
 
 // SetPort says that the vault is served on port. The process that serves a
@@ -333,38 +275,20 @@ func (s *Store) choosePort(list []Entry, from int) (int, error) {
 	return 0, ErrNoPort
 }
 
-func (s *Store) remember(e *Entry) {
-	s.forget(e.ID)
-	s.removed[e.ID] = *e
-	s.removedOrder = append(s.removedOrder, e.ID)
-	if len(s.removedOrder) > rememberRemoved {
-		delete(s.removed, s.removedOrder[0])
-		s.removedOrder = s.removedOrder[1:]
-	}
-}
-
-func (s *Store) forget(id string) {
-	if _, ok := s.removed[id]; !ok {
-		return
-	}
-	delete(s.removed, id)
-	s.removedOrder = slices.DeleteFunc(s.removedOrder, func(other string) bool { return other == id })
-}
-
 // statList is how the list looks on disk, without reading it.
 func (s *Store) statList() (stamp, error) {
-	size, modified, err := confdir.Stat(s.dir, listFile)
+	info, err := confdir.Stat(s.dir, listFile)
 	if errors.Is(err, os.ErrNotExist) {
 		return stamp{}, nil
 	}
 	if err != nil {
 		return stamp{}, fmt.Errorf("look at the list of vaults: %w", err)
 	}
-	return stamp{present: true, size: size, modified: modified}, nil
+	return stamp{present: true, size: info.Size(), modified: info.ModTime()}, nil
 }
 
 // read is the list as it is on disk. The raw bytes come back with the list
-// whenever there are any, and with ErrDamaged, so a change can set them aside;
+// whenever there are any, and with ErrDamaged, so a change can save them;
 // skipped names the entries that were left out. A list that is not there is an
 // empty one.
 func (s *Store) read() (list []Entry, raw []byte, skipped []string, err error) {
@@ -392,11 +316,10 @@ func (s *Store) read() (list []Entry, raw []byte, skipped []string, err error) {
 // update is every change to the list: under the lock, from the list as it is
 // now, so that a vault another process added a moment ago is in it. change
 // answers the list to write and whether it differs; a list that cannot be read
-// is set aside first and the change is made to an empty one, which keeps what
-// the reader had in a file they can open and never deletes it. The store's
-// methods take no context, so the wait for the lock is bounded by s.wait alone.
+// is saved as damaged first and the change is made to an empty one, which keeps
+// what the reader had in a file they can open.
 func (s *Store) update(change func(list []Entry) ([]Entry, bool, error)) error {
-	return confdir.Exclusive(context.Background(), s.dir, lockFile, s.wait, func() error { return s.updateHeld(change) })
+	return confdir.Exclusive(s.dir, lockFile, func() error { return s.updateHeld(change) })
 }
 
 // updateHeld is update with the lock already taken.
@@ -414,7 +337,6 @@ func (s *Store) updateHeld(change func(list []Entry) ([]Entry, bool, error)) err
 		return err
 	}
 	if !changed {
-		s.sayLeftOut(skipped)
 		return nil
 	}
 	data, err := encode(next)
@@ -424,7 +346,7 @@ func (s *Store) updateHeld(change func(list []Entry) ([]Entry, bool, error)) err
 	// The list is about to be replaced, so what it was is kept first: a list that
 	// could not be read, or one with entries that could not be used.
 	if damaged || len(skipped) > 0 {
-		if err := s.keepAside(raw, damaged, skipped); err != nil {
+		if err := s.saveDamaged(raw, damaged, skipped); err != nil {
 			return err
 		}
 	}
@@ -439,24 +361,21 @@ func (s *Store) updateHeld(change func(list []Entry) ([]Entry, bool, error)) err
 	return nil
 }
 
-// keepAside keeps the list as it is before it is replaced, for the reader to
+// saveDamaged keeps the list as it is before it is replaced, for the reader to
 // open: the bytes it had, or, when it was never read (raw is nil), the file
-// itself, renamed. It says what was wrong and where the list is kept.
-func (s *Store) keepAside(raw []byte, damaged bool, skipped []string) error {
-	name, err := s.freeAsideName()
-	if err != nil {
-		return fmt.Errorf("set the list of vaults aside: %w", err)
-	}
+// itself, renamed. It takes the place of one kept before, and says where it is.
+func (s *Store) saveDamaged(raw []byte, damaged bool, skipped []string) error {
+	var err error
 	if raw == nil {
-		err = confdir.SetAside(s.dir, listFile, name)
+		err = confdir.Rename(s.dir, listFile, damagedFile)
 	} else {
-		err = confdir.Replace(s.dir, name, raw)
+		err = confdir.Replace(s.dir, damagedFile, raw)
 	}
 	if err != nil {
-		return fmt.Errorf("set the list of vaults aside: %w", err)
+		return fmt.Errorf("save the damaged list of vaults: %w", err)
 	}
 	if s.say != nil {
-		where := s.dir.Join(name)
+		where := s.dir.Join(damagedFile)
 		if damaged {
 			s.say("the list of vaults could not be read and is kept as " + where + "; a new list was started")
 		} else {
@@ -466,50 +385,11 @@ func (s *Store) keepAside(raw []byte, damaged bool, skipped []string) error {
 	return nil
 }
 
-// freeAsideName is the first name for a set-aside list that is not taken. The
-// first name is never given again, so an earlier list is not written over; when
-// every name is taken, the last is.
-func (s *Store) freeAsideName() (string, error) {
-	name := asideFile(keptAside)
-	for n := 1; n <= keptAside; n++ {
-		_, _, err := confdir.Stat(s.dir, asideFile(n))
-		if errors.Is(err, os.ErrNotExist) {
-			return asideFile(n), nil
-		}
-		if err != nil {
-			return "", err
-		}
-	}
-	return name, nil
-}
-
-// asideFile is the nth name a set-aside list is kept under.
-func asideFile(n int) string {
-	if n <= 1 {
-		return damagedFile
-	}
-	return strings.TrimSuffix(damagedFile, ".json") + "-" + strconv.Itoa(n) + ".json"
-}
-
-// sayLeftOut says what was left out of the list, once for each state the file is
-// in, so that a poll of it does not say it again.
-func (s *Store) sayLeftOut(skipped []string) {
-	if len(skipped) == 0 || s.say == nil || s.told.present && s.told.equal(s.stamp) {
-		return
-	}
-	s.told = s.stamp
-	s.say(describeLeftOut(skipped))
-}
-
-// describeLeftOut is a line naming the entries that could not be used.
+// describeLeftOut is a line naming the first of the entries that could not be
+// used.
 func describeLeftOut(skipped []string) string {
-	const shown = 3
-	line := "the list of vaults has " + strconv.Itoa(len(skipped)) + " entries that could not be used and are left out"
 	if len(skipped) == 1 {
-		line = "the list of vaults has 1 entry that could not be used and is left out"
+		return "the list of vaults has 1 entry that could not be used and is left out (" + skipped[0] + ")"
 	}
-	if len(skipped) > shown {
-		return line + " (" + strings.Join(skipped[:shown], "; ") + "; and " + strconv.Itoa(len(skipped)-shown) + " more)"
-	}
-	return line + " (" + strings.Join(skipped, "; ") + ")"
+	return fmt.Sprintf("the list of vaults has %d entries that could not be used and are left out, the first %s", len(skipped), skipped[0])
 }

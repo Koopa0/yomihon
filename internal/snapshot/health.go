@@ -15,24 +15,26 @@ import (
 
 // Health is what the whole folder looks like at once rather than one note at a
 // time, gathered from facts the single pages already compute. It reports and
-// never repairs. Every link answer comes from the one extractor, which reads
-// [[…]] citations and nothing else, so an ordinary markdown link to a missing
-// file is outside this picture and the page says which links it read.
+// never repairs. Every link answer comes from the check's own extractor, which
+// reads [[…]] citations and Markdown links to notes.
 type Health struct {
 	// NavigationFaults are readable notes whose navigation trees could not be built.
 	NavigationFaults []nav.CoreFault
 
 	// InstanceScopeUnknown is why the citation and island lists could not be
-	// worked out, and empty when they could: the artifact policy this
+	// worked out, and trustworthy when they could: the artifact policy this
 	// generation was handed was declared and could not be honoured.
-	InstanceScopeUnknown string
+	InstanceScopeUnknown schema.Claim
 
-	// Unwritten are citations to names no file carries and no ledger declared.
-	// A name the vault has planned is owed rather than wrong, and is not here.
+	// Unwritten are citations to names no file carries and nothing tracks as
+	// owed. A name the vault has planned, or a link under a gap heading, is
+	// owed rather than wrong, and is not here. A path a Markdown link writes is
+	// here whenever no file is at it, since nothing plans a path.
 	Unwritten []HealthLink
-	// TitleOnly are citations naming a note's title. The note exists; the link
-	// fails because a title is never a name this vault resolves by. It is kept
-	// apart from the unwritten because the two need opposite repairs.
+	// TitleOnly are citations naming a note's title, one row for each note
+	// carrying it. The note exists; the link fails because a title is never a
+	// name this vault resolves by. It is kept apart from the unwritten because
+	// the two need opposite repairs.
 	TitleOnly []HealthTitleLink
 	// Islands are notes nothing cites in the body, grouped by the folder they
 	// live in so the shape of the number is visible before the rows are read. A
@@ -53,12 +55,12 @@ type Health struct {
 	FrontmatterUnreadable []HealthNoteFindings
 	SchemaFaults          []HealthNoteFindings
 
-	// UnmappedConcepts are the notes of the contract's concept type that no
-	// note of a map type links to in its text, so that no map reaches them. They
-	// are how the folder's maps cover its concepts, said for the author to see,
-	// and not findings: a concept waiting for its map is not a fault, and the
-	// page holds no weight for it. Empty where the contract declares no concept
-	// type.
+	// UnmappedConcepts are the notes of the rules file's concept type that no
+	// index reaches, counted the way the coverage command counts a concept as
+	// mounted. They are how the folder's indexes cover its concepts, said for
+	// the author to see, and not findings: a concept waiting for its index is
+	// not a fault, and the page holds no weight for it. Empty where the rules
+	// file declares no concept type.
 	UnmappedConcepts []nav.NoteRef
 	// EmptyBranches are the headings of the folder's maps that no note stands
 	// under, which a map's own tree leaves out. They are said here for the same
@@ -70,40 +72,28 @@ type Health struct {
 type HealthEmptyBranch struct {
 	Map     nav.NoteRef
 	Heading string
-	Level   int
 }
 
 // HealthNoteFindings is one note the schema had something to say about: how
-// many things it said and how heavy the heaviest of them was. What it said
-// stays on that note's own page, because one file described twice in two places
-// is how two accounts of it start to disagree. What travels is the number and
-// the weight, which the note's own page never states and which are the only way
-// a table can tell a note that drew one complaint from one that drew nine.
+// many things it said and how heavy the heaviest of them was. What it said is
+// asked with [Generation.SchemaFindings].
 type HealthNoteFindings struct {
 	Note     nav.NoteRef
 	Severity judge.Severity
 	Count    int
 }
 
-// schemaFaultRows splits what the schema said about the whole folder into the
-// two things somebody does differently about them: frontmatter that cannot be
-// read at all, which has to be repaired before anything else about the note can
-// be judged, and frontmatter that reads and carries something the schema does
-// not accept, which has a named field to change.
-//
-// The split is on the rule that fired rather than on a guess about the note,
-// because one of these findings is the judge's own statement that it could read
-// nothing. Both lists arrive in the order the folder was read, which is the
-// order every other list here is in.
+// schemaFaultRows splits what the schema said about the whole folder into
+// frontmatter that cannot be read at all, which has to be repaired before
+// anything else about the note can be judged, and frontmatter that reads and
+// carries something the schema does not accept. Both are in the natural order
+// of their paths.
 func schemaFaultRows(
 	notes []*vault.Note,
 	findings map[string][]judge.Finding,
 	readings map[string]Reading,
 ) (unreadable, faults []HealthNoteFindings) {
 	for _, n := range notes {
-		if n == nil {
-			continue
-		}
 		found := findings[n.RelPath]
 		if len(found) == 0 {
 			continue
@@ -117,19 +107,19 @@ func schemaFaultRows(
 			Severity: heaviestFinding(found),
 			Count:    len(found),
 		}
-		if slices.ContainsFunc(found, func(f judge.Finding) bool { return f.RuleID == "schema.frontmatter" }) {
+		if slices.ContainsFunc(found, func(f judge.Finding) bool { return f.RuleID == judge.RuleSchemaFrontmatter }) {
 			unreadable = append(unreadable, row)
 			continue
 		}
 		faults = append(faults, row)
 	}
+	for _, rows := range [][]HealthNoteFindings{unreadable, faults} {
+		slices.SortFunc(rows, func(a, b HealthNoteFindings) int { return vault.ComparePaths(a.Note.RelPath, b.Note.RelPath) })
+	}
 	return unreadable, faults
 }
 
-// heaviestFinding is the weight of the worst thing said about one note, which
-// is what somebody sorting by weight is choosing between. A lighter finding
-// beside a heavier one does not make the note lighter, so the row carries the
-// heaviest rather than the first or an average of them.
+// heaviestFinding is the weight of the worst thing said about one note.
 func heaviestFinding(found []judge.Finding) judge.Severity {
 	worst := found[0].Severity
 	for i := 1; i < len(found); i++ {
@@ -164,60 +154,42 @@ type HealthCollision struct {
 	Candidates []string
 }
 
-// Empty reports whether the folder has nothing to answer for.
-func (h *Health) Empty() bool {
-	return len(h.NavigationFaults) == 0 && len(h.Unwritten) == 0 && len(h.TitleOnly) == 0 && len(h.Islands) == 0 && len(h.Collisions) == 0
-}
-
 // newHealth gathers the whole-folder view from projections this generation
-// already built, through the same extractor as every other link answer here.
-// links is what each note cites, by path, as it was read when the note was.
-func newHealth(notes []*vault.Note, links map[string][]string, idx *graph.Index, planned judge.Planned, back *Backlinks, policy schema.ArtifactPolicy, titles map[string][]nav.NoteRef, roles schema.NavigationRoles, coverage *mapCoverage) Health {
+// already built. cited is what each note cites, by path, as it was read when
+// the note was, and every citation is weighed by judge.Standing, the verdict
+// the check's link rules give it, so the page and the command list the same
+// links. Three differences are the page's own: the page reads every note,
+// where the check leaves out what the rules file withholds; a template's
+// citations are its slots; and a course's rows and an embed naming a file are
+// listed here as unwritten where the check reports them under the course and
+// image rules. A Markdown link's dead path is one the check lists too; a path
+// it reads inside code is not a link on any page, and is not here.
+func newHealth(notes []*vault.Note, links map[string]cited, idx *graph.Index, planned judge.Planned, citedBy map[string][]nav.NoteRef, policy schema.ArtifactPolicy, titles map[string][]nav.NoteRef, roles schema.NavigationRoles, coverage *mapCoverage) Health {
 	var h Health
 	h.EmptyBranches = emptyBranchRows(coverage.maps)
 	var uncited []nav.NoteRef
-	titleReferenced := make(map[string]bool)
-	if idx == nil {
-		return h
-	}
 	// Which files are instances decides which citations are anyone's to answer
 	// for, so a policy that was declared and could not be honoured leaves the
 	// three lists depending on it uncomputed: an answer built from an unknown
 	// scope looks exactly like a real one. A vault that declared nothing is a
 	// different case and keeps its answers.
 	if !policy.Trustworthy() {
-		h.InstanceScopeUnknown = policy.Diagnostic()
+		h.InstanceScopeUnknown = policy.Claim()
 		h.Collisions = collisions(idx, links)
 		sortHealth(&h)
 		return h
 	}
 	for _, n := range notes {
-		if n == nil {
-			continue
-		}
 		// A template's citations name its own slots, not notes anyone owes.
 		if policy.IsNonInstance(n.RelPath) {
 			continue
 		}
 		from := nav.NoteRef{Name: graph.TitleOf(n), RelPath: n.RelPath}
-		seen := make(map[string]bool)
-		for _, target := range links[n.RelPath] {
-			switch {
-			case idx.Names(target) || planned.Has(target) || seen[target]:
-				// Resolved, owed, or already reported for this note.
-			// One holder only: naming a note out of several would be a guess.
-			case len(titles[graph.NormalizeKey(target)]) == 1:
-				seen[target] = true
-				titleReferenced[titles[graph.NormalizeKey(target)][0].RelPath] = true
-				h.TitleOnly = append(h.TitleOnly, HealthTitleLink{
-					From: from, Target: target, Note: titles[graph.NormalizeKey(target)][0],
-				})
-			default:
-				seen[target] = true
-				h.Unwritten = append(h.Unwritten, HealthLink{From: from, Target: target})
-			}
-		}
-		if back.Citing(n.RelPath) == 0 && !roles.IsPathType(n.Type()) && !roles.IsMapType(n.Type()) {
+		h.addCitations(from, links[n.RelPath], func(c judge.Citation) ([]nav.NoteRef, judge.LinkStanding) {
+			holders := titles[graph.NormalizeKey(c.Target)]
+			return holders, judge.Standing(c, idx, planned, len(holders) > 0)
+		})
+		if len(citedBy[n.RelPath]) == 0 && !roles.IsPathType(n.Type()) && !roles.IsMapType(n.Type()) {
 			uncited = append(uncited, from)
 		}
 	}
@@ -227,12 +199,46 @@ func newHealth(notes []*vault.Note, links map[string][]string, idx *graph.Index,
 	// pass rather than inside it: asked inside, a note was spared only when the
 	// note naming it sorted ahead of it, and renaming either file changed the
 	// answer for a folder nobody had edited.
+	titleReferenced := make(map[string]bool, len(h.TitleOnly))
+	for _, link := range h.TitleOnly {
+		titleReferenced[link.Note.RelPath] = true
+	}
 	islands := slices.DeleteFunc(uncited, func(n nav.NoteRef) bool { return titleReferenced[n.RelPath] })
 	h.Collisions = collisions(idx, links)
 	h.Islands = groupByFolder(islands)
-	h.UnmappedConcepts = unmappedConcepts(notes, back, policy, roles, coverage)
+	h.UnmappedConcepts = unmappedConcepts(notes, links, idx, policy, roles, coverage)
 	sortHealth(&h)
 	return h
+}
+
+// addCitations files one note's citations that land nowhere: once per name,
+// under the reason weigh gives, and a title once for every note it belongs to,
+// since picking one of several would be a guess.
+func (h *Health) addCitations(from nav.NoteRef, links cited, weigh func(judge.Citation) ([]nav.NoteRef, judge.LinkStanding)) {
+	seen := make(map[string]bool)
+	for _, c := range links.names {
+		if seen[c.Target] {
+			continue
+		}
+		holders, standing := weigh(c)
+		switch standing {
+		case judge.LinkResolves, judge.LinkOwed:
+			continue
+		case judge.LinkUnwritten:
+			h.Unwritten = append(h.Unwritten, HealthLink{From: from, Target: c.Target})
+		case judge.LinkTitleOnly:
+			for _, holder := range holders {
+				h.TitleOnly = append(h.TitleOnly, HealthTitleLink{From: from, Target: c.Target, Note: holder})
+			}
+		}
+		seen[c.Target] = true
+	}
+	for _, path := range links.dead {
+		if !seen[path] {
+			seen[path] = true
+			h.Unwritten = append(h.Unwritten, HealthLink{From: from, Target: path})
+		}
+	}
 }
 
 // mapCoverage is what the two coverage groups are worked out from: the
@@ -249,38 +255,45 @@ type mapCoverage struct {
 func emptyBranchRows(maps []nav.Map) []HealthEmptyBranch {
 	var rows []HealthEmptyBranch
 	for i := range maps {
-		for _, branch := range maps[i].Empty {
+		for _, heading := range maps[i].Empty {
 			rows = append(rows, HealthEmptyBranch{
 				Map:     nav.NoteRef{Name: maps[i].Title, RelPath: maps[i].RelPath},
-				Heading: branch.Heading,
-				Level:   branch.Level,
+				Heading: heading,
 			})
 		}
 	}
 	return rows
 }
 
-// unmappedConcepts lists the concept notes no map links to in its text, in path
-// order. A concept is reached by a map when a note of a map type cites it; one
-// cited only by other notes is still waiting to be placed on one. Notes outside
-// the knowledge layer and declared non-instances are no concepts of this vault.
-func unmappedConcepts(notes []*vault.Note, back *Backlinks, policy schema.ArtifactPolicy, roles schema.NavigationRoles, coverage *mapCoverage) []nav.NoteRef {
+// unmappedConcepts lists the concept notes no index reaches, in path order. An
+// index reaches a note the way the coverage command counts it, through
+// judge.Reaches over its body links and its frontmatter references; a concept
+// reached only by other notes is still waiting to be placed on one. Notes
+// outside the knowledge layer and declared non-instances are no concepts of
+// this vault, and no index either.
+func unmappedConcepts(notes []*vault.Note, links map[string]cited, idx *graph.Index, policy schema.ArtifactPolicy, roles schema.NavigationRoles, coverage *mapCoverage) []nav.NoteRef {
 	if coverage.conceptType == "" {
 		return nil
 	}
-	types := make(map[string]string, len(notes))
+	inLayer := func(n *vault.Note) bool {
+		return !policy.IsNonInstance(n.RelPath) && coverage.knowledge.Includes(n.RelPath)
+	}
+	mapped := make(map[string]bool)
 	for _, n := range notes {
-		if n != nil {
-			types[n.RelPath] = n.Type()
+		if !inLayer(n) || !roles.IsMapType(n.Type()) {
+			continue
+		}
+		names := slices.Concat(n.ListOrText(schema.FieldBasedOn), n.ListOrText("related"))
+		for _, c := range links[n.RelPath].names {
+			names = append(names, c.Target)
+		}
+		for _, path := range judge.Reaches(idx, names) {
+			mapped[path] = true
 		}
 	}
 	var out []nav.NoteRef
 	for _, n := range notes {
-		if n == nil || schema.NormalizeWord(n.Type()) != coverage.conceptType ||
-			policy.IsNonInstance(n.RelPath) || !coverage.knowledge.Includes(n.RelPath) {
-			continue
-		}
-		if slices.ContainsFunc(back.To(n.RelPath), func(citer nav.NoteRef) bool { return roles.IsMapType(types[citer.RelPath]) }) {
+		if !inLayer(n) || schema.NormalizeWord(n.Type()) != coverage.conceptType || mapped[n.RelPath] {
 			continue
 		}
 		out = append(out, nav.NoteRef{Name: graph.TitleOf(n), RelPath: n.RelPath})
@@ -295,17 +308,17 @@ func unmappedConcepts(notes []*vault.Note, back *Backlinks, policy schema.Artifa
 // page and the gate count the same names: two files sharing a name nobody
 // writes a link against break nothing, and a course vault repeats main.go in
 // every lab. Which of them count is the resolver's own answer.
-func collisions(idx *graph.Index, links map[string][]string) []HealthCollision {
-	cited := func(yield func(string) bool) {
-		for _, targets := range links {
-			for _, target := range targets {
-				if !yield(target) {
+func collisions(idx *graph.Index, links map[string]cited) []HealthCollision {
+	targets := func(yield func(string) bool) {
+		for _, citations := range links {
+			for _, c := range citations.names {
+				if !yield(c.Target) {
 					return
 				}
 			}
 		}
 	}
-	byName := graph.WithoutRestatedNames(graph.LinkedNames(idx.Collisions(), cited))
+	byName := graph.WithoutRestatedNames(graph.LinkedNames(idx.Collisions(), targets))
 	out := make([]HealthCollision, 0, len(byName))
 	for name, members := range byName {
 		out = append(out, HealthCollision{Name: name, Candidates: members})
@@ -339,7 +352,8 @@ func sortHealth(h *Health) {
 		return cmp.Or(vault.ComparePaths(a.From.RelPath, b.From.RelPath), vault.ComparePaths(a.Target, b.Target))
 	})
 	slices.SortFunc(h.TitleOnly, func(a, b HealthTitleLink) int {
-		return cmp.Or(vault.ComparePaths(a.From.RelPath, b.From.RelPath), vault.ComparePaths(a.Target, b.Target))
+		return cmp.Or(vault.ComparePaths(a.From.RelPath, b.From.RelPath), vault.ComparePaths(a.Target, b.Target),
+			vault.ComparePaths(a.Note.RelPath, b.Note.RelPath))
 	})
 	slices.SortFunc(h.Collisions, func(a, b HealthCollision) int {
 		return vault.ComparePaths(a.Name, b.Name)

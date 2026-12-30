@@ -13,8 +13,8 @@ var SyllabusKicker = both("課程", "Course")
 // page whose whole job is showing the course as it is written, and the reader
 // would be looking at a list quietly missing an item.
 var PathItemUnreadable = both(
-	"這個課程列了一項無法判讀的內容，這一頁沒有把它讀成單元或分部。",
-	"This course lists something that could not be read as either a unit or a branch.")
+	"這個課程列了一項讀不出來的內容，它既不是單元，也不是分部。",
+	"This course lists something that could not be read as either a unit or a part.")
 
 // PartLabelFmt is a part's heading label, over its name on the cover. It takes
 // the part's number in the language's own numerals: hanzi in Chinese, roman in
@@ -33,9 +33,8 @@ var ReadTheGuide = both("整篇筆記 ", "The whole note ")
 
 // The one verb a course offers: open the first unit, or go back to the
 // unit the reader added a bookmark in. They are the same act said two ways, and
-// which is true is decided by the place, never by anything the course knows
-// about what the reader has finished — a course has no such reading and says
-// no word about completion.
+// which is true is decided by the place, never by which units the reader has
+// finished: a unit can be finished and gone back to.
 //
 // The desk's own heading over the way back is ContinueReading, and this is
 // deliberately not it: that titles a row, this is pressed.
@@ -52,7 +51,7 @@ var (
 // since the contents offer the way here only where something is marked.
 var (
 	ListenTitleFmt      = both("朗讀《%s》", "Listen to %s")
-	ListenThisPath      = both("聆聽 ", "Listen ")
+	ListenThisPath      = both("朗讀 ", "Listen ")
 	ListenNothingMarked = both(
 		"這個課程沒有標記朗讀的段落。",
 		"No passage in this course is marked to be read aloud.")
@@ -84,16 +83,16 @@ var (
 		"No course structure could be read from this course. Parts and units are declared by a ",
 	)
 	NoCourseNoMarkerTail = both(
-		" 標記宣告的；沒有標記的標題不會被讀成分部，底下的連結也不會被讀成單元。yomihon 只陳述，不修復；請直接編輯這篇筆記。",
-		" marker at the end of a heading, or of the row that opens a list. A heading without one is not read as a part, and the links under it are not read as units. yomihon reports and never repairs; edit this note directly.",
+		" 標記宣告的；沒有標記的標題不會被讀成分部，底下的連結也不會被讀成單元。請直接編輯這篇筆記。",
+		" marker at the end of a heading, or of the row that opens a list. A heading without one is not read as a part, and the links under it are not read as units. Edit this note directly.",
 	)
 	NoCourseMarkerFaultIntro = both(
 		"這個課程寫了 sequence 標記，但沒有一個分部能讀成課程結構。標記的值只能是 ",
-		"This course writes sequence markers, but none of its branches could be read as course structure. A marker takes exactly one of ",
+		"This course writes sequence markers, but none of its parts could be read as course structure. A marker takes exactly one of ",
 	)
 	NoCourseMarkerFaultTail = both(
-		" 三者之一，寫在標題或開啟清單那一行的行尾。yomihon 只陳述，不修復；請直接編輯這篇筆記。",
-		", at the end of a heading or of the row that opens a list. yomihon reports and never repairs; edit this note directly.",
+		" 三者之一，寫在標題或開啟清單那一行的行尾。請直接編輯這篇筆記。",
+		", at the end of a heading or of the row that opens a list. Edit this note directly.",
 	)
 	// What the page says when the grammar reported a structural problem the
 	// page has no explanation for. It claims nothing about what the author
@@ -101,8 +100,8 @@ var (
 	// sentences above are both claims about somebody else's file, and one
 	// of them would be false.
 	NoCourseUnexplained = both(
-		"這個課程有一個結構問題，這個頁面沒有可以說明的話。檢查結果會指出是哪一個。yomihon 只陳述，不修復；請直接編輯這篇筆記。",
-		"This course has a structural problem this page has no words for. The check result names which one. yomihon reports and never repairs; edit this note directly.",
+		"這個課程的結構有問題，但這一頁還沒有它的說法；檢查結果會指出是哪一個。請直接編輯這篇筆記。",
+		"This course has a structural problem this page has no words for yet; the check result names it. Edit this note directly.",
 	)
 	// The joiners between the three spelled values. The two languages use
 	// different marks and different words, so they are phrases, not markup.
@@ -113,7 +112,7 @@ var (
 // How far an entry's link got. The label is the short word beside the entry;
 // the title is what a reader gets on hover, and says what went wrong.
 var (
-	EntryUnresolved       = both("未解析", "Unresolved")
+	EntryUnresolved       = both("找不到", "Not found")
 	EntryAmbiguous        = both("有歧義", "Ambiguous")
 	EntryNonInstance      = both("非單元", "Not a unit")
 	EntryUnresolvedTitle  = both("找不到目標", "The target was not found")
@@ -129,10 +128,10 @@ var (
 	ParenClose = both("）", ")")
 )
 
-// AssetNotFound and CourseNotFound are what the two address-shaped routes say
-// when they answer with nothing. Each names what was looked for, because the
-// address alone does not say which route refused it.
-var (
-	AssetNotFound  = both("找不到指定的資產", "That asset was not found")
-	CourseNotFound = both("找不到指定的課程", "That course was not found")
-)
+// CoursesClosedTitle is for the page a course's address answers with while the
+// rules that name the courses cannot be used.
+var CoursesClosedTitle = both("課程目前打不開", "Courses cannot be opened right now")
+
+// CourseNotFound is the title of the page a course's address answers with when
+// it names none.
+var CourseNotFound = both("找不到指定的課程", "That course was not found")

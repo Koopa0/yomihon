@@ -21,16 +21,19 @@ templ sidebar(s Sidebar, c layouts.Chrome) {
 		if s.FilterShown(c.Lang) {
 			@railHead(c)
 		}
-		<p class="y-filter-empty" data-filter-empty hidden>{ wording.FilterNoMatch.In(c.Lang) }</p>
-		<p class="y-filter-partial" data-filter-partial data-filter-partial-one={ wording.FilterPartialOne.In(c.Lang) } data-filter-partial-many={ wording.FilterPartialMany.In(c.Lang) } data-filter-searchall={ wording.FilterSearchAll.In(c.Lang) } hidden></p>
+		<div role="status">
+			<p class="y-filter-empty" data-filter-empty hidden>{ wording.FilterNoMatch.In(c.Lang) }</p>
+			<p class="y-filter-partial" data-filter-partial data-filter-partial-one={ wording.FilterPartialOne.In(c.Lang) } data-filter-partial-many={ wording.FilterPartialMany.In(c.Lang) } data-filter-searchall={ wording.FilterSearchAll.In(c.Lang) } hidden></p>
+		</div>
 		if s.Model != nil {
 			if faults := s.CapabilityFaults(c.Lang); len(faults) > 0 {
 				<div class="y-railsep" aria-hidden="true"></div>
 				<section class="y-navdiag" data-sidebar-group="navigation-diagnostics" aria-labelledby="_y-sidebar-navigation-diagnostics-title">
 					<h2 class="y-railsummary y-railsummary--label" id="_y-sidebar-navigation-diagnostics-title">{ wording.CoursesAndMaps.In(c.Lang) }</h2>
 					for _, fault := range faults {
+						<p>{ fault.Summary }</p>
 						<p>
-							@browserDiagnostic(fault.Summary, fault.Detail)
+							@faultWords(fault.Fault)
 						</p>
 					}
 				</section>
@@ -48,7 +51,7 @@ templ sidebar(s Sidebar, c layouts.Chrome) {
 			case SidebarIndex:
 				@indexBody(s, c.Lang)
 		}
-		@railFoot(s.Vault, c.Lang)
+		@railFoot(s.VaultName, c.Lang)
 	</aside>
 	@settleRail(c, s.FilterShown(c.Lang))
 }
@@ -77,9 +80,14 @@ templ libraryBody(s Sidebar, lang wording.Lang) {
 	if s.Model != nil && !s.FaultsStated && s.Model.JournalClosure().Closed() {
 		<section class="y-navdiag" data-sidebar-group="journal-diagnostics" aria-labelledby="_y-sidebar-journal-diagnostics-title">
 			<h2 class="y-railsummary y-railsummary--label" id="_y-sidebar-journal-diagnostics-title">{ wording.Journal.In(lang) }</h2>
-			<p>
-				@browserDiagnostic(wording.JournalUnavailable.In(lang), s.Model.JournalClosure().Diagnostic())
-			</p>
+			<p>{ wording.JournalUnavailable.In(lang) }</p>
+			// One refused rules file closes the journal and everything above it,
+			// and its reason stands above already.
+			if fault := FaultOf(lang, s.Model.JournalClosure().Claim()); fault != FaultOf(lang, s.Model.NavigationClosure().Claim()) {
+				<p>
+					@faultWords(fault)
+				</p>
+			}
 		</section>
 	}
 }
@@ -158,8 +166,9 @@ templ bookRailItems(rr Sidebar, c layouts.Chrome, pathRel string, chain []string
 // reads the answer rather than working it out a second time from the address.
 // The row the reader is on does not show its draft chip, which the page states
 // itself, but where it would print one it still draws the chip hidden so its
-// name wraps where it does on the rows beside it. A finished lesson prints
-// none, and the bookmark marks the one lesson the reader left off in.
+// name wraps where it does on the rows beside it. A lesson its author has
+// finished prints none, the bookmark marks the one lesson the reader left off
+// in, and the finished sign the ones they said they have read.
 //
 // The row that is the note carries the note's contents beneath it, as the list
 // the row opens into.
@@ -171,6 +180,7 @@ templ bookRailEntry(c layouts.Chrome, entry PathEntryView, note *NoteView) {
 			{ currentAttr(entry.Here)... }
 		>
 			<span { authoredLanguageAttrs(entry.Language)... }>{ entry.Name }</span>
+			@finishedSign(entry.RelPath, entry.Finished, c.Lang)
 			if entry.Kept {
 				@keptPlace(c.Lang)
 			}
@@ -184,7 +194,6 @@ templ bookRailEntry(c layouts.Chrome, entry PathEntryView, note *NoteView) {
 	} else {
 		<span
 			class="ui-navitem y-navitem--broken"
-			data-resolution={ entryResolutionCode(entry.Kind) }
 			title={ entryResolutionTitle(entry.Kind, c.Lang) }
 		>
 			<span class="y-navmark y-navmark--warn" aria-hidden="true">!</span>

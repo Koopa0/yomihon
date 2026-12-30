@@ -1,32 +1,29 @@
 package wording
 
-// BookmarkSetControl names the control a reader presses to keep the place they
-// stopped at. It is a verb about what the press does, not a noun for the thing
-// it leaves behind: a reader looking for a way to stop is looking for an
-// action.
-var BookmarkSetControl = both("加書籤", "Add bookmark")
-
-// BookmarkSaved is what the page says once the place has been kept. The control
-// stays where it is and this sentence appears beside it, because a control
-// that renamed itself would leave nothing to press a second time.
-var BookmarkSaved = both("已加書籤。", "Bookmark added.")
-
-// BookmarkPerDevice is the sentence that says where the place is kept. A mark
-// lives in a file on this machine, so one left on a laptop is not on a phone
-// and nothing syncs. It is said in words rather than left for a reader to
-// discover on the second machine.
-var BookmarkPerDevice = both(
-	"書籤只留在這台裝置上，不會同步。",
-	"Your bookmark stays on this device only, and nothing syncs.",
+// BookmarkSetControl and BookmarkMoveControl name the control that keeps the
+// place the reader stopped at. There is one bookmark, so a press adds it while
+// there is none and moves it once there is, and the control says which.
+var (
+	BookmarkSetControl  = both("加書籤", "Add bookmark")
+	BookmarkMoveControl = both("移動書籤", "Move bookmark")
 )
 
-// MarkFormUnreadable is what the mark route answers a submission it cannot
-// parse at all.
-var MarkFormUnreadable = both("表單無法解讀。", "The form could not be read.")
+// BookmarkSaved and BookmarkMoved are what the page says beside the control
+// once a press has added the bookmark or moved it. BookmarkRestored and
+// BookmarkRemoved are what it says once either was undone.
+var (
+	BookmarkSaved    = both("已加書籤。", "Bookmark added.")
+	BookmarkMoved    = both("書籤移到這裡了。", "Bookmark moved here.")
+	BookmarkRestored = both("已復原書籤。", "Bookmark put back.")
+	BookmarkRemoved  = both("已移除書籤。", "Bookmark removed.")
+)
 
-// BookmarkRefused is what it answers a submission whose shape it will not store.
-// The reader is not told which field, because they wrote none of them: the
-// page did, and a reader cannot act on the difference.
+// BookmarkRemoveControl is on the desk, beside the way back to the bookmark.
+var BookmarkRemoveControl = both("移除書籤", "Remove bookmark")
+
+// BookmarkRefused is what the bookmark route answers a submission whose shape it
+// will not store. The reader is not told which field, because they wrote none of
+// them: the page did, and a reader cannot act on the difference.
 var BookmarkRefused = both("這個書籤無法保留。", "That bookmark could not be kept.")
 
 // BookmarkNotStored is what it answers when the shape was fine and the file could
@@ -48,10 +45,10 @@ var MarkNotFound = both("找不到這則標記。", "That mark is not here.")
 
 // RequestUnreadable is what a route answers a request it cannot read as the
 // one thing it takes.
-var RequestUnreadable = both("請求無法解讀。", "The request could not be read.")
+var RequestUnreadable = both("請求讀不出來。", "The request could not be read.")
 
 // BookmarkNotFound is what a route answers a request to clear a bookmark when
-// the course or the vault has none.
+// none is kept.
 var BookmarkNotFound = both("這裡沒有書籤。", "There is no bookmark here.")
 
 // BookmarkMovedElsewhere is what a route answers a request to put a bookmark
@@ -59,13 +56,22 @@ var BookmarkNotFound = both("這裡沒有書籤。", "There is no bookmark here.
 // the undo is not applied.
 var BookmarkMovedElsewhere = both("書籤已在別處改過，沒有復原。", "The bookmark was changed elsewhere, so it was not put back.")
 
+// FinishedControl names the control at the end of a note that says the reader
+// has read it to the end. It keeps its name while it is pressed: whether the
+// note is finished is the pressed state, and pressing again takes it back.
+var FinishedControl = both("讀完", "Mark finished")
+
+// FinishedSign is said, to a reader who cannot see the sign drawn beside it, of
+// a unit the reader has finished. It follows the title it belongs to in a link.
+var FinishedSign = both("已讀完", "Finished")
+
 // FinishedRefused is what a route answers when it will not say a note is
-// finished: a course that does not walk it, or more finished notes than the
-// file holds. The page wrote every field, and a reader cannot act on which.
+// finished: a path no note could carry, or more finished notes than the file
+// holds. The page wrote every field, and a reader cannot act on which.
 var FinishedRefused = both("這篇筆記無法標成讀完。", "That note could not be marked finished.")
 
 // FinishedUndoRefused is what a route answers when it will not say a note is
-// not finished: a course that does not walk it.
+// not finished: a path no note could carry.
 var FinishedUndoRefused = both("這篇筆記無法取消讀完。", "That note could not be marked unfinished.")
 
 // FinishedNotStored is what it answers when the shape was fine and the file

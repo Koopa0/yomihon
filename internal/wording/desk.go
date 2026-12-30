@@ -51,17 +51,15 @@ var (
 		"請重新啟動 yomihon。",
 		"Restart yomihon.",
 	)
-	ReportIndexLede = both(
-		"寫下的報告。",
-		"Written reports.",
+	// RestartOnceMended is the step for a rules file refused at start: it has to
+	// be mended first, and a mended one is read only by starting again.
+	RestartOnceMended = both(
+		"修好之後，請重新啟動 yomihon。",
+		"Once it is mended, restart yomihon.",
 	)
 	ReportIndexEmpty = both(
 		"這個書庫裡沒有報告。",
 		"There are no reports in this vault.",
-	)
-	FolderIndexLede = both(
-		"依檔案的存放位置瀏覽。",
-		"Browse files by where they are stored.",
 	)
 	FolderIndexEmpty = both(
 		"這裡沒有列出檔案。",

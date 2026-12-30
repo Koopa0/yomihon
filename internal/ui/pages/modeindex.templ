@@ -11,23 +11,17 @@ import (
 templ ListIndex(v ListIndexView, c layouts.Chrome) {
 	@layouts.Base(c) {
 		<div class="y-nav-scrim" data-nav-close></div>
-		<div class="y-shell2">
+		<div class="y-shell">
 			@sidebar(v.Sidebar, c)
-			<main id="_y-main" tabindex="-1" class="y-main y-deskmain" data-index={ v.Mode }>
+			<main id="_y-main" tabindex="-1" class="y-main" data-index={ v.Mode }>
 				<div class="y-home">
-					@indexHead(v.Count, v.Shelf.Title, v.Shelf.Lede, c.Lang)
-					@shelfOrder(v.Order, indexHref(v.Mode))
-					if v.Notice != "" {
-						@nothingToShow(nothingNotice{Kind: v.Mode, Fault: true}) {
-							<p>{ v.Notice }</p>
-						}
-					}
-					if v.Fault != "" || v.Restart != "" {
-						@indexFault(v.Fault, v.Restart, c)
+					@indexHead(v.Count, v.Shelf.Title, "")
+					if v.Fault.Stated() {
+						@indexFault(v.Fault, c)
 					} else if len(v.Shelf.Rows) == 0 && v.Shelf.Empty != "" {
 						<p class="y-homeempty" data-index-empty>{ v.Shelf.Empty }</p>
 					}
-					@ShelfPage(v.Shelf, c.Lang)
+					@ShelfPage(v.Shelf)
 					{ children... }
 				</div>
 			</main>
@@ -40,15 +34,15 @@ templ ListIndex(v ListIndexView, c layouts.Chrome) {
 templ FolderIndex(v FolderIndexView, c layouts.Chrome) {
 	@layouts.Base(c) {
 		<div class="y-nav-scrim" data-nav-close></div>
-		<div class="y-shell2">
+		<div class="y-shell">
 			@sidebar(v.Sidebar, c)
-			<main id="_y-main" tabindex="-1" class="y-main y-deskmain" data-index={ folderMode }>
+			<main id="_y-main" tabindex="-1" class="y-main" data-index={ folderMode }>
 				<div class="y-home">
 					<header class="y-home__head">
 						<h1 class="y-title">{ v.Title }</h1>
 					</header>
-					if v.Fault != "" || v.Restart != "" {
-						@indexFault(v.Fault, v.Restart, c)
+					if v.Fault.Stated() {
+						@indexFault(v.Fault, c)
 					}
 					@ListView(v.List, c.Lang)
 				</div>
@@ -57,41 +51,31 @@ templ FolderIndex(v FolderIndexView, c layouts.Chrome) {
 	}
 }
 
-// indexHead is the head every mode index carries: the mode's name, then — when
-// the listing needs one — the sentence saying what a reader is looking at, then
-// one quiet line with how much of it there is and the way back to the desk at
-// its far end. The head is a threshold, so it closes on the double rule. A
-// withheld page has no count to print, and an empty count is not written.
-templ indexHead(count, title, lede string, lang wording.Lang) {
+// indexHead is the head every mode index carries: the mode's name, a sentence
+// where the name leaves something to say, and how much of it there is. The head
+// is a threshold, so it closes on the double rule. A withheld page has no count
+// to print.
+templ indexHead(count, title, lede string) {
 	<header class="y-home__head y-home__head--index">
 		<h1 class="y-title">{ title }</h1>
 		if lede != "" {
 			<p>{ lede }</p>
 		}
-		<div class="y-countline">
-			if count != "" {
+		if count != "" {
+			<div class="y-countline">
 				<p class="y-indexcount">{ count }</p>
-			}
-			<a class="y-back" href="/">{ wording.BackHome.In(lang) }</a>
-		</div>
+			</div>
+		}
 	</header>
 }
 
-// indexFault states, in the one shape every surface uses for it, why a
-// projection this page would have listed is unavailable. The fault is the
-// contract's own sentence, quoted; the restart is the dictionary's sentence for
-// a cause with words of its own, and takes the place of a quotation rather than
-// sitting beside one.
-templ indexFault(fault, restart string, c layouts.Chrome) {
+// indexFault states, in the one shape the desk and every index use for it, why
+// something this page would have listed is unavailable.
+templ indexFault(fault Fault, c layouts.Chrome) {
 	<section class="y-homeblock y-homeblock--faults" data-home-block="faults" aria-labelledby="index-faults-title">
 		@homeBlockHead("index-faults-title", wording.HomeFaultsTitle.In(c.Lang), wording.HomeFaultsLede.In(c.Lang))
 		<p class="y-homeempty" data-home-fault>
-			if restart != "" {
-				@browserDiagnostic(restart, "")
-			}
-			if fault != "" {
-				@browserDiagnostic(wording.HomeFaultsBrowser.In(c.Lang), fault)
-			}
+			@faultWords(fault)
 		</p>
 	</section>
 }

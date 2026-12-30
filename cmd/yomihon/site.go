@@ -14,6 +14,7 @@ import (
 	"github.com/koopa0/yomihon/internal/mark"
 	"github.com/koopa0/yomihon/internal/mark/approval"
 	"github.com/koopa0/yomihon/internal/mark/confdir"
+	"github.com/koopa0/yomihon/internal/mark/machinemarks"
 	"github.com/koopa0/yomihon/internal/nav"
 	"github.com/koopa0/yomihon/internal/note"
 	"github.com/koopa0/yomihon/internal/origin"
@@ -22,7 +23,6 @@ import (
 	"github.com/koopa0/yomihon/internal/report"
 	"github.com/koopa0/yomihon/internal/schema"
 	"github.com/koopa0/yomihon/internal/search"
-	"github.com/koopa0/yomihon/internal/shell"
 	"github.com/koopa0/yomihon/internal/snapshot"
 	"github.com/koopa0/yomihon/internal/ui/layouts"
 	"github.com/koopa0/yomihon/internal/vault"
@@ -43,9 +43,6 @@ type readingSite struct {
 	// nothing here and is wrong.
 	snapshots *snapshot.Store
 	source    *vault.Reader
-	// kept holds the reader folder open for the marks; it is let go before the
-	// vault is, and is nil where the process has nowhere to keep marks.
-	kept      *mark.Kept
 	cancel    context.CancelFunc
 	watchers  sync.WaitGroup
 	requestMu sync.Mutex
@@ -76,26 +73,14 @@ func logPolicyFaults(log *slog.Logger, contract *schema.Contract) {
 	}
 }
 
-// newReadingSite composes the reading server. configDir is where this
-// platform keeps a program's own files: the marks a reader leaves and the
-// figures the owner approved live under it, in a directory of this vault's
-// own, and nowhere in the vault itself. Only serving builds one. The
-// adjudication commands answer about the vault, never about the reader, and
-// never open this; marks answers about the reader without it, reading the
-// question marks through mark.Store, and the two figure commands open it to
-// approve and revoke.
-func newReadingSite(ctx context.Context, root string, configDir confdir.ConfigDir, log *slog.Logger) (*readingSite, error) {
-	source, err := vault.Open(root)
-	if err != nil {
-		return nil, fmt.Errorf("open vault source: %w", err)
-	}
-	return composeReadingSite(ctx, source, configDir, log, nil)
-}
-
 // composeReadingSite builds the site over a vault already opened, and owns it
 // from here: a failure closes it. The first read is reported into progress,
 // which a nil value leaves unwatched. The serving command opens the vault
 // itself so that it can say which folder it is before the read has finished.
+//
+// configDir is where this platform keeps a program's own files: the reader's
+// place and the figures the owner approved live under it, in a directory of this
+// vault's own.
 func composeReadingSite(ctx context.Context, source *vault.Reader, configDir confdir.ConfigDir, log *slog.Logger, progress *snapshot.Progress) (_ *readingSite, resultErr error) {
 	defer func() {
 		if resultErr != nil {
@@ -132,7 +117,7 @@ func composeReadingSite(ctx context.Context, source *vault.Reader, configDir con
 	}
 
 	authority := func() schema.Authority { return schema.CaptureAuthority(contract, governance) }
-	store, err := snapshot.New(ctx, source, log, contract, governance, snapshot.WithProgress(progress))
+	store, err := snapshot.New(ctx, source, log, contract, governance, progress)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +127,7 @@ func composeReadingSite(ctx context.Context, source *vault.Reader, configDir con
 	// things about a vault that never existed at once.
 	// The opened object and its startup name stay fixed even when the selecting
 	// path changes. The scanner reports that divergence separately.
-	vaultName := shell.VaultName(source.Name())
+	vaultName := vault.FolderName(source.Name())
 	// The marks a reader leaves are kept for the root the vault capability was
 	// actually taken on, which is the resolved absolute path rather than the
 	// one typed on the line: two spellings of one folder are one vault and
@@ -155,11 +140,11 @@ func composeReadingSite(ctx context.Context, source *vault.Reader, configDir con
 	// ask.
 	keptPlace := func() (mark.Bookmark, bool) { return mark.Bookmark{}, false }
 	markAddress := ""
-	questionAddress := ""
-	var questions func() ([]mark.Mark, error)
+	var allMarks func() ([]machinemarks.Mark, error)
+	var finished func() map[string]bool
 	var figureApproved func(string, [sha256.Size]byte) (render.Approval, error)
 	var marks *mark.Store
-	var kept *mark.Kept
+	var kept *mark.VaultMarks
 	// The folder was compared with the configuration directory when it was
 	// mounted, and may have been put back, or a link to it changed, since. It
 	// is compared again, and its site is built only when the two are apart: a
@@ -167,7 +152,7 @@ func composeReadingSite(ctx context.Context, source *vault.Reader, configDir con
 	// it or cannot be told apart from it. A folder that could not be compared at
 	// the start reaches here with no configuration directory, which is apart
 	// from every folder.
-	if relation, notApart := configDir.Classify(source.Name()); relation != confdir.Apart {
+	if notApart := configDir.Classify(source.Name()); notApart != nil {
 		return nil, notApart
 	}
 	if !configDir.IsZero() {
@@ -178,11 +163,11 @@ func composeReadingSite(ctx context.Context, source *vault.Reader, configDir con
 		if approvalsErr != nil {
 			return nil, fmt.Errorf("name the figure approvals: %w", approvalsErr)
 		}
-		kept = mark.OpenKept(marks, source, log, mark.AllMarks)
+		kept = mark.OpenVaultMarks(marks, source, log)
 		keptPlace = bookmarkFrom(marks, log)
-		markAddress = mark.Paths.Bookmark
-		questionAddress = mark.Paths.Question
-		questions = kept.Questions
+		markAddress = mark.BookmarkPath
+		allMarks = kept.All
+		finished = finishedFrom(marks, log)
 		// Approvals are read, never written, by the reading server: only the
 		// approval command at a terminal writes them. A page and a frame ask
 		// on every request, so an approval or a revocation needs no restart.
@@ -193,12 +178,12 @@ func composeReadingSite(ctx context.Context, source *vault.Reader, configDir con
 			"reason", "the environment named no configuration directory")
 	}
 
-	// Every page that draws the library states how many things the reader left
-	// open, which only the marks can say, so the shell it draws from is
+	// Every page that draws the library states how many marks the reader has,
+	// which only the marks can say, so the shell it draws from is
 	// projected here with that count.
 	libraryShell := func(captured schema.Authority, snap *snapshot.Generation) nav.Shell {
-		projected := shell.Project(vaultName, captured, snap)
-		projected.Marks = note.OpenCount(snap, questions)
+		projected := snap.Shell(vaultName, captured)
+		projected.Marks = note.MarkCount(snap, allMarks)
 		return projected
 	}
 	searchProvider := func() search.RequestSnapshot {
@@ -213,35 +198,40 @@ func composeReadingSite(ctx context.Context, source *vault.Reader, configDir con
 		snap := store.Current().Capture()
 		captured := authority()
 		kept, marked := keptPlace()
+		var done map[string]bool
+		if finished != nil {
+			done = finished()
+		}
 		return course.RequestSnapshot{
 			Shell:      libraryShell(captured, snap),
 			Generation: snap,
 			Authority:  captured,
 			Kept:       kept,
 			Marked:     marked,
+			Finished:   done,
 		}
 	}
 
 	mux := http.NewServeMux()
 	readers := note.New(&note.Sources{
-		Source:          source,
-		Contract:        contract,
-		VaultName:       vaultName,
-		Authority:       authority,
-		Snapshot:        store.Current,
-		Bookmark:        keptPlace,
-		MarkAddress:     markAddress,
-		QuestionAddress: questionAddress,
-		Questions:       questions,
-		Kept:            kept,
-		FigureApproved:  figureApproved,
-		Log:             log,
+		Source:         source,
+		Contract:       contract,
+		VaultName:      vaultName,
+		Authority:      authority,
+		Snapshot:       store.Current,
+		Bookmark:       keptPlace,
+		MarkAddress:    markAddress,
+		Marks:          allMarks,
+		Finished:       finished,
+		Kept:           kept,
+		FigureApproved: figureApproved,
+		Log:            log,
 	})
 	readers.Register(mux)
 	if marks != nil {
 		mark.NewHandler(marks, kept, readers, log).Register(mux)
 	}
-	preference.New(&preference.Dependencies{Log: log}).Register(mux)
+	preference.New(log).Register(mux)
 	search.NewHandler(searchProvider, log).Register(mux)
 	course.New(pathProvider, log).Register(mux)
 	report.New(func() report.Request {
@@ -260,24 +250,39 @@ func composeReadingSite(ctx context.Context, source *vault.Reader, configDir con
 		handler:   origin.LoopbackOnly(handler),
 		snapshots: store,
 		source:    source,
-		kept:      kept,
 		cancel:    cancel,
 	}
 	site.watchers.Go(func() { site.snapshots.Run(watchCtx) })
 	return site, nil
 }
 
-// bookmarkFrom reads the bookmark kept for reading outside any course. A file
-// that cannot be read is logged and answers no bookmark: the page asks on the
-// reader's behalf, and there is nowhere to continue from.
+// bookmarkFrom reads the bookmark. A file that cannot be read is logged and
+// answers no bookmark: the page asks on the reader's behalf, and there is
+// nowhere to continue from.
 func bookmarkFrom(marks *mark.Store, log *slog.Logger) func() (mark.Bookmark, bool) {
 	return func() (mark.Bookmark, bool) {
-		kept, found, err := marks.Bookmark(mark.NoCourse)
+		kept, found, err := marks.Bookmark()
 		if err != nil {
 			log.Warn("read the bookmark", "directory", marks.Dir(), "error", err)
 			return mark.Bookmark{}, false
 		}
 		return kept, found
+	}
+}
+
+// finishedFrom reads the notes the reader has finished. A file that cannot be
+// read is logged and answers none, as the bookmark's does.
+func finishedFrom(marks *mark.Store, log *slog.Logger) func() map[string]bool {
+	return func() map[string]bool {
+		held, err := marks.FinishedNotes()
+		if err != nil {
+			log.Warn("read the finished notes", "directory", marks.Dir(), "error", err)
+		}
+		finished := make(map[string]bool, len(held))
+		for i := range held {
+			finished[held[i].RelPath] = true
+		}
+		return finished
 	}
 }
 
@@ -335,9 +340,6 @@ func (site *readingSite) close() error {
 		}
 		site.watchers.Wait()
 		site.requests.Wait()
-		if site.kept != nil {
-			site.closeErr = errors.Join(site.closeErr, site.kept.Close())
-		}
 		if site.source != nil {
 			site.closeErr = errors.Join(site.closeErr, site.source.Close())
 		}

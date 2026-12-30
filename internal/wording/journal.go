@@ -5,10 +5,6 @@ package wording
 
 // What the journal page says around its calendar.
 var (
-	JournalIndexLede = both(
-		"依月份閱讀日記。",
-		"Read the journal a month at a time.",
-	)
 	// JournalIndexEmpty is for a vault with no journal at all, which is a
 	// different thing from a month nobody wrote in.
 	JournalIndexEmpty = both(
@@ -21,7 +17,7 @@ var (
 	)
 )
 
-// How many entries a month holds. Chinese counts writings with its own measure
+// How many entries the journal holds. Chinese counts writings with its own measure
 // word and English inflects the noun, so the count is a pair like every other.
 var (
 	JournalCountOne  = both("%d 篇", "%d entry")

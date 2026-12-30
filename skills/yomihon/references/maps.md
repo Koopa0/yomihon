@@ -1,12 +1,12 @@
 # Maps: grouping notes without putting them in order
 
 **The question this answers:** what is a map in a yomihon vault, what does
-writing one and listing a note on one actually change, and why does nothing
-ever complain about a map?
+writing one and listing a note on one actually change, and where do its faults
+show?
 
-A study path says what to read *next*. A map says what belongs *together*. The
+A course says what to read *next*. A map says what belongs *together*. The
 two are different note types, declared separately, and a map reads none of the
-study-path grammar.
+course grammar.
 
 The commands below are run against `examples/vault`, the small vault the
 yomihon repository ships, because its numbers can then be quoted exactly. If
@@ -19,7 +19,7 @@ quoted ones as the shape of the answer.
 
 A note becomes a map when its `type` holds the `map` role in the rules file
 (`[types.<name>] role = "map"`). This is the same silent gate that stands in
-front of study paths: a note whose type holds no such role is read, linked and
+front of courses: a note whose type holds no such role is read, linked and
 searched like any other note, and is not a map, however map-shaped its body is.
 Nothing reports it, because nothing is wrong with it.
 
@@ -40,11 +40,11 @@ yomihon serve --root examples/vault
 ```
 
 The first lines it logs name the counts, and the maps are listed at
-<http://127.0.0.1:9610/maps>:
+`/indexes` at the address it prints:
 
 ```
-level=INFO msg="vault snapshot built" files=53 ... paths=4 maps=3 ...
 level=INFO msg="yomihon serving" addr=127.0.0.1:9610 vault=…
+level=INFO msg="vault snapshot built" files=53 ... paths=4 maps=3 ...
 ```
 
 Take both `role` lines out and the same command logs `paths=0 maps=0`: with no
@@ -56,12 +56,12 @@ A map usually spans subjects, and it needs no domain. A note's domain is the
 folder it sits in below a `[folders] domain_from` root, and `Maps/` is not one,
 so `Maps/yomihon.md` has none and `check` has nothing to say about it.
 
-## A map is not a study path
+## A map is not a course
 
 - **No order, no count, no prev/next.** A map has branches; it has no main
   line. Nothing in it is a lesson.
 - **The `{sequence=…}` marker declares nothing here** — and does not show up
-  either. [`study-paths.md`](study-paths.md) owns exactly which headings and
+  either. [`courses.md`](courses.md) owns exactly which headings and
   rows it is stripped from, and the one place it survives.
 - **Both are gated by a type's role, and a type holds one role.** A type cannot
   be a course and a map at once, and a role that is none of the four closes
@@ -79,10 +79,10 @@ A map's tree is read out of the body alone:
 | Dropped from the tree | a name that resolves to nothing, a name two files answer to, and a target inside a directory `[folders] templates` names |
 | Dropped from the page | a heading with no entry of its own and no descendant carrying one — a heading of pure prose never appears |
 
-Two of those differ from a study path and are worth holding on to. A checkbox
-row (`- [ ] [[Note]]`) is a perfectly good map entry, while a study path never
+Two of those differ from a course and are worth holding on to. A checkbox
+row (`- [ ] [[Note]]`) is a perfectly good map entry, while a course never
 counts one as a lesson. And a link sitting loose in a paragraph is an entry
-here, while a study path only reads a list row that opens with its link.
+here, while a course only reads a list row that opens with its link.
 
 Each line of that table is one small map away from being checked: write a map
 whose only heading holds the shape you are unsure of, and read its count on the
@@ -123,7 +123,7 @@ The index reads **2 branches** for that map: the unresolved name leaves its
 heading empty and prunes it, the prose heading never had an entry, and the
 parent survives only because its child carries one.
 
-## Nothing reports a map's shape
+## `check` does not report a map's shape
 
 A map has no rule of its own. A map's links
 are judged like any other note's — a dead `[[link]]` is an ordinary
@@ -135,9 +135,10 @@ resolves to nothing, and a heading with no entry of its own, and
 yomihon check --root "$maplab" --format json "Maps/Map counting.md"
 ```
 
-prints one line about none of them: the broken link. **So a map that projects
-nothing is silent.** The way you find out is the index, where such a map reads
-*0 branches*, and not a report.
+prints one line about none of them: the broken link. **So `check` is quiet
+about a map that projects nothing.** The Health page at `/health` lists the
+first two headings under "Index branches with no notes", and the Indexes page
+at `/indexes` shows a map with no entry at all as *0 branches*.
 
 ## What listing a note on a map does change
 
@@ -151,17 +152,14 @@ every `concept` note by what reaches it:
 | orphan | nothing at all — the only real problem | `orphan` |
 
 The report's own keys use underscores where this prose uses a hyphen, which is
-worth knowing before you write a script against it. `unrouted`, the last key in
-the object, lists notes of a routable type that are not on the index they
-belong to; it is offered only to a vault that declares a `research-brief` type,
-so in most vaults it is permanently `[]`.
+worth knowing before you write a script against it.
 
 ```sh
 yomihon coverage --root examples/vault --format json
 ```
 
 ```
-{"total_concepts":5,"domains":[{"domain":"go","concepts":3,"mounted":3,"pending_mount":0,"orphan":0},{"domain":"japanese","concepts":1,"mounted":1,"pending_mount":0,"orphan":0},{"domain":"yomihon","concepts":1,"mounted":1,"pending_mount":0,"orphan":0}],"pending_mount":[],"orphans":[],"unrouted":[]}
+{"total_concepts":5,"domains":[{"domain":"go","concepts":3,"mounted":3,"pending_mount":0,"orphan":0},{"domain":"japanese","concepts":1,"mounted":1,"pending_mount":0,"orphan":0},{"domain":"yomihon","concepts":1,"mounted":1,"pending_mount":0,"orphan":0}],"pending_mount":[],"orphans":[]}
 ```
 
 Add an unlinked concept under `Concepts/yomihon/` in a copy of the vault and it
@@ -200,7 +198,7 @@ could not run.
 ## Before calling a map done
 
 1. The note's `type` is one the rules file gives the `map` role.
-2. The map appears at `/maps`, with the branch count you expected. A heading
+2. The map appears at `/indexes`, with the branch count you expected. A heading
    you meant to be a branch and cannot find there carries no resolved entry.
 3. `yomihon check --root <vault> --format json <the map>` is quiet — which
    tells you about its links, and nothing about its shape.

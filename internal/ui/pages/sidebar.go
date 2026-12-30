@@ -52,8 +52,8 @@ const MarksAddress = "/marks"
 type Sidebar struct {
 	Mode  SidebarMode
 	Model *nav.Model
-	// Vault is the folder this sidebar is of, which its foot states.
-	Vault nav.Vault
+	// VaultName is the folder this sidebar is of, which its foot states.
+	VaultName string
 	// DrawerOnly is a page with no column of its own: the sidebar is a drawer
 	// at every width, opened by the header's button, and never stands beside
 	// the page.
@@ -67,6 +67,9 @@ type Sidebar struct {
 	// where they kept none. The course marks the row of that unit, and a place
 	// kept in a note the course does not teach marks nothing.
 	KeptNote string
+	// Finished is the notes the reader has finished, by path, whose rows in the
+	// course carry the sign for it.
+	Finished map[string]bool
 
 	// note is the page this sidebar is drawn beside, which the row that is the
 	// note opens into the contents of. It is nil beside no note.
@@ -75,8 +78,8 @@ type Sidebar struct {
 	// Library: the row the page stands on, and the top-level folder it is in.
 	selected LibraryItem
 	inFolder string
-	// marks is how many things the reader left open, which the library's row
-	// for them states.
+	// marks is how many marks the reader has, which the library's row for them
+	// states.
 	marks int
 	// Course.
 	book      *nav.Course
@@ -97,7 +100,7 @@ type Sidebar struct {
 // rather than one note: the desk, the lists, a search. selected is the row it
 // stands on, and inFolder the top-level folder it is in, either of them empty.
 func NewLibrarySidebar(shell nav.Shell, selected LibraryItem, inFolder string) Sidebar {
-	return Sidebar{Mode: SidebarLibrary, Model: shell.Nav, Vault: shell.Vault, selected: selected, inFolder: inFolder, marks: shell.Marks}
+	return Sidebar{Mode: SidebarLibrary, Model: shell.Nav, VaultName: shell.VaultName, selected: selected, inFolder: inFolder, marks: shell.Marks}
 }
 
 // NewDrawerSidebar is the sidebar of a page that has no column: the library,
@@ -112,14 +115,14 @@ func NewDrawerSidebar(shell nav.Shell, selected LibraryItem) Sidebar {
 // NewIndexSidebar is the sidebar of the page listing the indexes: the indexes
 // themselves, none of them being read.
 func NewIndexSidebar(shell nav.Shell) Sidebar {
-	return Sidebar{Mode: SidebarIndex, Model: shell.Nav, Vault: shell.Vault}
+	return Sidebar{Mode: SidebarIndex, Model: shell.Nav, VaultName: shell.VaultName}
 }
 
 // NewFolderSidebar is the sidebar of a page about one file that no course or
 // index teaches: the folder it is in and the files beside it.
 func NewFolderSidebar(shell nav.Shell, currentPath string) Sidebar {
 	currentPath = vault.NormalizeNFC(currentPath)
-	s := Sidebar{Mode: SidebarFolder, Model: shell.Nav, Vault: shell.Vault, CurrentPath: currentPath}
+	s := Sidebar{Mode: SidebarFolder, Model: shell.Nav, VaultName: shell.VaultName, CurrentPath: currentPath}
 	if s.Model != nil && currentPath != "" {
 		s.hereDir, s.here = s.Model.Siblings(currentPath)
 	}
@@ -133,7 +136,7 @@ func NewFolderSidebar(shell nav.Shell, currentPath string) Sidebar {
 func NewNoteSidebar(shell nav.Shell, currentPath, noteDomain string) Sidebar {
 	model := shell.Nav
 	currentPath = vault.NormalizeNFC(currentPath)
-	s := Sidebar{Mode: SidebarFolder, Model: model, Vault: shell.Vault, CurrentPath: currentPath}
+	s := Sidebar{Mode: SidebarFolder, Model: model, VaultName: shell.VaultName, CurrentPath: currentPath}
 	if model == nil || currentPath == "" {
 		return s
 	}
@@ -249,11 +252,11 @@ func (s *Sidebar) libraryLinks(lang wording.Lang) []sidebarLink {
 		href  string
 		count int
 	}{
-		{LibraryCourses, wording.Courses, indexHref(courseMode), s.Model.PathCount()},
-		{LibraryIndexes, wording.Maps, indexHref(mapMode), s.Model.MapCount()},
-		{LibraryJournal, wording.Journal, indexHref(journalMode), s.Model.JournalCount()},
+		{LibraryCourses, wording.Courses, indexHref(courseMode), len(s.Model.Paths())},
+		{LibraryIndexes, wording.Maps, indexHref(mapMode), len(s.Model.Maps())},
+		{LibraryJournal, wording.Journal, indexHref(journalMode), len(s.Model.Journal())},
 		{LibraryReports, wording.Reports, indexHref(reportMode), len(s.Model.Reports())},
-		{LibraryMarks, wording.OpenThoughtsTitle, MarksAddress, s.marks},
+		{LibraryMarks, wording.MarksTitle, MarksAddress, s.marks},
 	} {
 		if item.count > 0 || s.selected == item.id {
 			links = append(links, sidebarLink{Text: item.text.In(lang), Href: item.href, Count: item.count, Current: s.selected == item.id})
@@ -309,15 +312,10 @@ func (s *Sidebar) indexLinks() []sidebarLink {
 }
 
 // indexNotes is how many notes an index's branches name that it could reach.
-func indexNotes(branches []nav.Branch) int {
+func indexNotes(branches []*nav.Branch) int {
 	total := 0
-	for i := range branches {
-		for _, entry := range branches[i].Entries {
-			if entry.Kind == nav.EntryResolved {
-				total++
-			}
-		}
-		total += indexNotes(branches[i].Subbranches)
+	for _, b := range branches {
+		total += len(b.Notes) + indexNotes(b.Subbranches)
 	}
 	return total
 }
@@ -405,14 +403,14 @@ func (r *PathRunView) railRows() []railRow {
 // course page both learn which row that is from the one comparison, and neither
 // keeps a second answer that could disagree with the other.
 //
-// Nothing else of the cover reaches here beyond the reader's kept place: the
+// Nothing else of the cover reaches here beyond what the reader left: the
 // sidebar is the course beside the note being read, and the opening and the verb
 // that opens a course belong to the page that is the course.
 func (s *Sidebar) bookView() PathView {
 	if s.book == nil {
 		return PathView{}
 	}
-	return BuildPathView(s.book, &CourseCover{Here: s.CurrentPath, KeptNote: s.KeptNote})
+	return BuildPathView(s.book, &CourseCover{Here: s.CurrentPath, KeptNote: s.KeptNote, Finished: s.Finished})
 }
 
 // currentAttr marks the entry the reader is on with aria-current="page" and
@@ -481,11 +479,10 @@ func branchKey(mapRelPath string, headings []string) string {
 }
 
 // CapabilityFault is one closed navigation projection stated in the rail: what
-// is unavailable, in the reader's language, and the detail written by whoever
-// refused. Detail is empty where the refusal has no sentence of its own.
+// is unavailable, and why.
 type CapabilityFault struct {
 	Summary string
-	Detail  string
+	Fault   Fault
 }
 
 // ModelCapabilityFaults is the shared closure logic for any rail that carries
@@ -494,23 +491,19 @@ func ModelCapabilityFaults(model *nav.Model, lang wording.Lang) []CapabilityFaul
 	if model == nil {
 		return nil
 	}
-	navigation := model.NavigationClosure()
-	artifact := model.ArtifactClosure()
-	switch {
-	case navigation.Closed() && artifact.Closed() && navigation.Diagnostic() == artifact.Diagnostic():
-		return []CapabilityFault{{Summary: wording.CoursesMapsAndArtifactsUnavailable.In(lang), Detail: navigation.Diagnostic()}}
-	case navigation.Closed() && artifact.Closed():
-		return []CapabilityFault{
-			{Summary: wording.CoursesAndMapsUnavailable.In(lang), Detail: navigation.Diagnostic()},
-			{Summary: wording.ArtifactsUnavailable.In(lang), Detail: artifact.Diagnostic()},
-		}
-	case navigation.Closed():
-		return []CapabilityFault{{Summary: wording.CoursesAndMapsUnavailable.In(lang), Detail: navigation.Diagnostic()}}
-	case artifact.Closed():
-		return []CapabilityFault{{Summary: wording.ArtifactsUnavailable.In(lang), Detail: artifact.Diagnostic()}}
-	default:
-		return nil
+	navigation := FaultOf(lang, model.NavigationClosure().Claim())
+	artifact := FaultOf(lang, model.ArtifactClosure().Claim())
+	if navigation == artifact && navigation.Stated() {
+		return []CapabilityFault{{Summary: wording.CoursesMapsAndArtifactsUnavailable.In(lang), Fault: navigation}}
 	}
+	var faults []CapabilityFault
+	if navigation.Stated() {
+		faults = append(faults, CapabilityFault{Summary: wording.CoursesAndMapsUnavailable.In(lang), Fault: navigation})
+	}
+	if artifact.Stated() {
+		faults = append(faults, CapabilityFault{Summary: wording.ArtifactsUnavailable.In(lang), Fault: artifact})
+	}
+	return faults
 }
 
 // Foot is the way onward the foot of an article offers: the notes either side

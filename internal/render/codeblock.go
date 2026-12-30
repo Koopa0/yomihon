@@ -9,14 +9,11 @@ package render
 import (
 	"bytes"
 	"iter"
-	"runtime"
 	"strings"
-	"sync"
 
 	"github.com/alecthomas/chroma/v3"
 	chromahtml "github.com/alecthomas/chroma/v3/formatters/html"
 	"github.com/alecthomas/chroma/v3/lexers"
-	"github.com/alecthomas/chroma/v3/styles"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/renderer"
@@ -24,146 +21,12 @@ import (
 	"github.com/yuin/goldmark/util"
 )
 
-// The two highlighting palettes, one per reading theme, a matched pair from the
-// same family so switching theme does not switch colour scheme.
-const (
-	chromaLightStyleName = "github"
-	chromaDarkStyleName  = "github-dark"
-)
-
-// codeLayerName is the cascade layer the whole highlighting sheet lives in. The
-// reading surface owns the code block's ground and plain ink and these rules only
-// colour the syntax inside it, so the layer states once that every unlayered
-// product rule outranks anything here, whatever selector the theme scope needs.
-const codeLayerName = "yomihon-code"
-
-// chromaFormatter emits class-based HTML rather than inline styles, so one
-// stylesheet controls every code block's colours.
-var chromaFormatter = chromahtml.New(chromahtml.WithClasses(true))
-
-// chromaStyle resolves a palette by name; styles.Get returns nil for an
-// unknown name, in which case chroma's own plain fallback style is used
-// rather than passing a nil *chroma.Style into the formatter.
-func chromaStyle(name string) *chroma.Style {
-	if s := styles.Get(name); s != nil {
-		return s
-	}
-	return styles.Fallback
-}
-
-// markupStyle is the palette handed to the formatter while it writes a code
-// block's markup. Which one it is cannot reach the page: class-based output names
-// every span from chroma's token table, so the same bytes serve both themes.
-func markupStyle() *chroma.Style { return chromaStyle(chromaLightStyleName) }
-
-// paletteCSS is one palette's class-based rules, exactly as chroma writes them.
-// The failure branch is unreachable in practice; an empty stylesheet is the right
-// degraded behaviour if that changes, rather than a panic over missing colour.
-func paletteCSS(styleName string) string {
-	var buf strings.Builder
-	if err := chromaFormatter.WriteCSS(&buf, chromaStyle(styleName)); err != nil {
-		return ""
-	}
-	return buf.String()
-}
-
-// ChromaCSS is the highlighting stylesheet, computed once and cached. It carries
-// both palettes, light as the base and dark as a scoped override, because the
-// markup is theme-independent. The dark override has the same two entrances as
-// the stylesheet's colour tokens: the root attribute a reader's stored choice
-// stamps, and the system's dark preference for a root carrying no light choice.
-// Both scopes are written from one string, so the entrances cannot disagree.
-// Each scope opens by returning every token to the surrounding ink, since the
-// palettes name different token sets, and both sit behind a print guard, so
-// printing in dark mode gives light rules on paper.
-var ChromaCSS = sync.OnceValue(func() string {
-	light, dark := paletteCSS(chromaLightStyleName), paletteCSS(chromaDarkStyleName)
-	if light == "" || dark == "" {
-		return ""
-	}
-	// Colour and background only: weight, slant and spacing say what kind of
-	// token this is, which does not change with the light in the room.
-	darkRules := ".chroma span { color: inherit; background-color: transparent; }\n" + dark
-
-	var b strings.Builder
-	b.WriteString("@layer " + codeLayerName + " {\n")
-	b.WriteString(light)
-	b.WriteString("@media not print {\n:root[data-theme=\"dark\"] {\n")
-	b.WriteString(darkRules)
-	b.WriteString("}\n")
-	// An explicit light choice escapes through the :not() guard, so a stored
-	// choice keeps beating the system in both directions. The guard sits in a
-	// nested media query: "not print and (prefers-color-scheme: dark)" would
-	// negate the whole condition and dress every light screen in dark colours.
-	b.WriteString("@media (prefers-color-scheme: dark) {\n:root:not([data-theme=\"light\"]) {\n")
-	b.WriteString(darkRules)
-	b.WriteString("}\n}\n}\n}\n")
-	return b.String()
-})
-
-// lexerCacheBound is how many distinct names or filenames one lookup will
-// remember. Past it, a new key is answered and forgotten, so a note full of
-// invented info-strings cannot grow the maps without limit. The vault's own
-// languages and file kinds sit well under this; the bound is for the ones
-// that are not.
-const lexerCacheBound = 1024
-
-// lexerNames remembers lexers.Get; lexerFiles remembers lexers.Match. They
-// are separate because the keys are different questions — an info string
-// and a filename — and a miss on either is the expensive answer, including
-// when the answer is nil.
+// chromaFormatter writes each token's class and no style: the stylesheet colours
+// them. Format asks for a style all the same.
 var (
-	lexerNames = newLexerCache(lexerCacheBound)
-	lexerFiles = newLexerCache(lexerCacheBound)
+	chromaFormatter = chromahtml.New(chromahtml.WithClasses(true))
+	noStyle         = chroma.MustNewStyle("none", chroma.StyleEntries{})
 )
-
-// lexerCache is one bounded map in front of one chroma registry lookup.
-// nil is stored as a real answer: the miss is what costs milliseconds.
-type lexerCache struct {
-	mu    sync.Mutex
-	bound int
-	m     map[string]chroma.Lexer
-}
-
-func newLexerCache(bound int) *lexerCache {
-	return &lexerCache{
-		bound: bound,
-		m:     make(map[string]chroma.Lexer, bound),
-	}
-}
-
-// lookup is the seam: get stands in for chroma, so a test can count how
-// often a name actually reaches the registry. A hit, including a cached
-// nil, never calls get. A key that arrives after the map is full is
-// answered and forgotten, so the names that already fit stay.
-func (c *lexerCache) lookup(key string, get func(string) chroma.Lexer) chroma.Lexer {
-	c.mu.Lock()
-	if l, ok := c.m[key]; ok {
-		c.mu.Unlock()
-		return l
-	}
-	c.mu.Unlock()
-
-	l := get(key)
-
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if existing, ok := c.m[key]; ok {
-		return existing
-	}
-	if len(c.m) < c.bound {
-		c.m[key] = l
-	}
-	return l
-}
-
-func namedLexer(name string) chroma.Lexer {
-	return lexerNames.lookup(name, lexers.Get)
-}
-
-func matchedLexer(filename string) chroma.Lexer {
-	return lexerFiles.lookup(filename, lexers.Match)
-}
 
 // codeCopySlot is the place a code block's copy control will take. The control
 // is script's to give, and a script that inserted it beside the block would add
@@ -201,7 +64,7 @@ func (r codeBlockRenderer) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer
 
 func (r codeBlockRenderer) renderIndentedCodeBlock(w util.BufWriter, source []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
 	if entering {
-		if err := writeStrings(w, codeFigureOpen("", wideMeasures(blockSource(n, source)))); err != nil {
+		if err := writeStrings(w, codeFigureOpen("")); err != nil {
 			return ast.WalkStop, err
 		}
 		return r.indented(w, source, n, entering)
@@ -240,7 +103,7 @@ func renderCodeBlock(w util.BufWriter, source []byte, n ast.Node, entering bool)
 
 	src := blockSource(node, source)
 	lang := string(node.Language(source))
-	if err := writeStrings(w, codeFigureOpen(lang, wideMeasures(src))); err != nil {
+	if err := writeStrings(w, codeFigureOpen(lang)); err != nil {
 		return ast.WalkStop, err
 	}
 	if err := writeStrings(w, fencedPre(n, lang, src), codeFigureClose); err != nil {
@@ -257,11 +120,11 @@ func renderCodeBlock(w util.BufWriter, source []byte, n ast.Node, entering bool)
 func fencedPre(n ast.Node, lang, src string) string {
 	lexer := lexers.Fallback
 	if lang != "" {
-		if l := namedLexer(lang); l != nil {
+		if l := lexers.Get(lang); l != nil {
 			lexer = l
 		}
 	}
-	iterator, err := chroma.Coalesce(lexer).Tokenise(nil, src)
+	iterator, err := chroma.Coalesce(lexer).Tokenise(src)
 	if err != nil {
 		return plainSource(src)
 	}
@@ -282,46 +145,16 @@ const (
 	highlightFailedReason  = "highlighter failed; code shown unhighlighted"
 )
 
-// highlightCode buffers one highlighting attempt. Chroma's HTML formatter
-// collects iterator tokens without the recover its own Formatter contract
-// promises, and a match timeout panics with the code input in the text. A
-// handled failure returns a bounded reason and no HTML, so the caller can
-// write the plain fence; a destination writer is not involved here. Runtime
-// panics are re-raised.
+// highlightCode buffers one highlighting attempt, so that a lexer that fails
+// part way leaves no HTML behind and the caller can write the plain fence.
+// Chroma's formatter turns an iterator's panic, a match timeout among them, into
+// the error.
 func highlightCode(iterator iter.Seq[chroma.Token]) (out []byte, reason string) {
-	defer func() {
-		if rec := recover(); rec != nil {
-			handled := recoveredHighlighterFailure(rec)
-			if handled == "" {
-				panic(rec)
-			}
-			out = nil
-			reason = handled
-		}
-	}()
 	var buf bytes.Buffer
-	if err := chromaFormatter.Format(&buf, markupStyle(), iterator); err != nil {
+	if err := chromaFormatter.Format(&buf, noStyle, iterator); err != nil {
 		return nil, reshapeHighlighterFailure(err)
 	}
 	return buf.Bytes(), ""
-}
-
-// recoveredHighlighterFailure returns a page-safe reason for a chroma iterator
-// panic, or empty if the panic is not a highlighter failure and must still
-// escape. Chroma's timeout wraps an error whose text includes the input.
-func recoveredHighlighterFailure(rec any) string {
-	switch err := rec.(type) {
-	case runtime.Error:
-		return ""
-	case error:
-		return reshapeHighlighterFailure(err)
-	default:
-		// chroma regexp.go:210 panics with the string "unknown state "+name
-		// when a lexer rule names a state the lexer does not have. That is a
-		// broken lexer, not a match timeout, so this guard does not cover it:
-		// recovering it would dress a programming error as a plain code block.
-		return ""
-	}
 }
 
 // reshapeHighlighterFailure names the failure without chroma's input-bearing

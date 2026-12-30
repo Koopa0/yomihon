@@ -18,7 +18,7 @@ The rules file carries no version line: it starts at its first table. A key
 this yomihon does not read, `schema_version` included, refuses the whole file,
 and so does a rules file written for an earlier format. `check` says only that
 it could not use the rules file, and `yomihon serve` states the cause on the
-desk and logs it:
+reading desk and logs it:
 
 ```
 level=WARN msg="rules file unavailable"
@@ -40,8 +40,8 @@ when nothing would have read it, and there is no harmless extra key.
 | `created` | the day the note was made, such as `2026-11-12`. It dates a report and orders the thoughts `marks` lists |
 | `slug` | a lesson's stable key. The type that holds the `lesson` role has to write it; the type's `slug_pattern`, if it states one, shapes it |
 | `level` | how much a lesson assumes. When `[enums] level` lists values, it is one of them |
-| `prerequisites` | allowed in the list; no page shows it and no command checks it yet |
-| `verified_on` | the author's own date of checking the note; allowed, and read by nothing yet |
+| `prerequisites` | the notes to read first, quoted as in `based_on`. The end of the note lists them as links; no command checks it yet |
+| `verified_on` | the day the author checked the note. The end of the note shows it; no command checks it |
 | `verified_with` | what the note was checked against; allowed, and read by nothing yet |
 
 Obsidian's `tags` and `cssclasses` are let through and never judged, and
@@ -60,13 +60,18 @@ level=WARN msg="rules file unavailable"
   error="decode rules file: fields.common: \"nosuchkey\" is not a field yomihon defines (the fields are \"type\", \"aliases\", \"draft\", \"based_on\", \"lang\", \"created\", \"slug\", \"level\", \"prerequisites\", \"verified_on\", \"verified_with\"; title and domain are derived)"
 ```
 
+The fields are YAML between two `---` lines. A block of TOML between `+++`
+lines is left out of the note's text and none of it is read; the note's page
+says so under Note health.
+
 ### Two things a note does not write
 
 A note writes no `title` and no `domain`; writing either is
 `schema.unknown_key`.
 
-- **The title** is the note's first `#` heading, or its file name without the
-  extension when it has none. A `#` line inside a code fence, a comment
+- **The title** is the note's first `#` heading, else the `title` its
+  frontmatter writes all the same, else its file name without the extension. A
+  `#` line inside a code fence, a comment
   (`%% … %%`, `<!-- … -->`) or a `$$` math block is not a heading.
 - **The domain** is the first folder below a root that `[folders] domain_from`
   names: `Concepts/go/Channel.md` is in `go` when `Concepts` is a root. A note
@@ -102,7 +107,7 @@ it back, is done in an editor. Nothing else records how far along a note is.
 | `checked` | the directories that hold knowledge rather than machinery, the **knowledge layer**, a phrase the diagnostics and the `--all` flag both use. The frontmatter rules judge only files inside it, and `check` drops findings that touch nothing inside it unless you pass `--all`. An omitted or empty list is not the empty set: it means every file is inside. Each entry is one top-level directory name |
 | `ignored` | directories the scan does not enter at all, as vault-relative patterns in `path.Match` syntax: `["courses/*/lab"]` excludes every course's `lab` directory, and a `*` never crosses a `/`. An ignored directory is treated like a dot-directory such as `.git`; see below |
 | `templates` | directories of shapes to copy rather than notes. A note there is rendered like any other and is never a lesson, a course, a map or a reader's thought |
-| `journal` | one directory whose files fill the sidebar's journal rail. It reads no frontmatter, so an untyped file below it is eligible |
+| `journal` | one directory whose files are the journal, which has a page that lists them by date. It reads no frontmatter, so an untyped file below it is eligible |
 | `domain_from` | the roots a note's domain is read below. The roots may not overlap |
 | `skipped_files` | file names that are never read as notes, such as `README.md` |
 | `frontmatter_optional` | whether a note with no frontmatter block is legal |
@@ -129,9 +134,9 @@ fail to load.
 
 A template directory changes what the server projects for the notes in it: no
 lesson affordance, such as read-aloud, is added; they stay out of the courses,
-maps and My marks page; the `type:`, `draft:`, `domain:`
-and `slug:` search filters skip them, though their words are searched; and a map
-entry pointing into one is dropped from the map.
+maps and My marks page; the `type:` and `draft:` search filters skip them,
+though their words are searched; and a map entry pointing into one is dropped
+from the map.
 
 `frontmatter_optional` has a third state that matters. Omitted, a note without
 frontmatter is fine. Written `true`, fine. Only writing it `false` makes a
@@ -184,15 +189,15 @@ needs only its name.
 | Key | What it does |
 |---|---|
 | `role` | what the type does in the reader: `lesson`, `course`, `map` or `thought`. A type with no role is a plain note |
-| `fields` | the further fields only this type may carry. This is permission, not obligation. While a non-empty scalar `type` is undeclared, these keys are left unjudged and reported once as `schema.type_dependent` until the type is valid |
+| `fields` | the further fields only this type may carry. This is permission, not obligation. While a non-empty `type` is undeclared, these keys are left unjudged and reported once as `schema.type_dependent` until the type is valid |
 | `required` | the fields every note of this type must carry, beside the vault-wide `required`. Each must be one the type may carry |
 | `slug_pattern` | a regular expression a slug must match, for a type that lists `slug`. Optional; a note that breaks it is `schema.slug` |
 
 The roles:
 
-- `course` — the type's notes are study paths, read with the `{sequence=…}`
+- `course` — the type's notes are courses, read with the `{sequence=…}`
   grammar. This is the declaration behind the first silent gate in front of the
-  grammar, which [`study-paths.md`](study-paths.md) explains: a note whose type
+  grammar, which [`courses.md`](courses.md) explains: a note whose type
   holds no `course` role projects no course and reports nothing.
 - `map` — the type's notes are maps, which [`maps.md`](maps.md) explains. The
   same silent gate stands in front of them.
@@ -214,14 +219,13 @@ is called.
 
 | Key | What it checks |
 |---|---|
-| `concept_requires_provenance` | the fields a note of the `concept` type — an idea distilled from somewhere else — must have at least one of, so it says where it came from. A concept may write these fields without listing them, and the list may not be empty when a `concept` type exists. The finding's message is a frozen sentence naming two particular fields; the list actually demanded is whichever your rules file wrote here |
+| `concept_requires_provenance` | the fields a note of the `concept` type — an idea distilled from somewhere else — must have at least one of, so it says where it came from. A concept may write these fields without listing them, and the list may not be empty when a `concept` type exists. The finding's message names them |
 | `planned_gap_marks` | the heading words that mark a section as owed rather than missing; a word must begin the heading or follow a space or punctuation mark, and what comes after it does not matter (`## 缺口帳` matches, `## 產品化缺口與事故` does not) |
 | `planned_inline_marks` | the same for a single line |
 
 The list under `concept_requires_provenance` may name fields beside the ones
 yomihon defines, but not one that is built in or derived (`type`, `draft`,
-`tags`, `aliases`, `cssclasses`, `title`, `domain`) or that yomihon no longer
-defines: the rules file is refused at load, because a concept would be let write
+`tags`, `aliases`, `cssclasses`, `title`, `domain`): the rules file is refused at load, because a concept would be let write
 it with no finding.
 
 The last two keys are worth knowing exist, because a rules file that omits them is
@@ -242,11 +246,10 @@ way they open any other.
 
 The behaviour to know before you debug anything: **this section is fail-closed
 and it is not optional in practice.** A rules file with no `[privacy]` section has
-granted no permission, so `check`, `coverage` and `exists` all refuse to run at
-all, and exit 2. If your commands are refusing on a vault that otherwise looks
-healthy, look here first — and then at the rest of the rules file, because every
-other way a rules file can fail to load prints the same line. The startup log
-names this one outright:
+granted no permission, so `check`, `coverage`, `exists` and `marks` all refuse to
+run at all, and exit 2, naming the table to add. Every other way a rules file can fail
+to load prints that it could not be used and not why. The startup log names
+this one too:
 
 ```
 level=WARN msg="rules file policy unavailable" capability=privacy
@@ -256,8 +259,6 @@ level=WARN msg="rules file policy unavailable" capability=privacy
 ## Keys the example never shows
 
 A rules file carrying a key outside these tables is refused whole, `[privacy]`
-excepted: an unknown key there leaves only the privacy policy unusable. Several
-optional keys are not in the example rules file, and they are the ones a reader of
-it would never learn exist: `[folders] ignored`, `skipped_files`,
-`frontmatter_optional` and `journal`; a type's `slug_pattern`; and the two
+excepted: an unknown key there leaves only the privacy policy unusable. Three
+optional keys are not in the example rules file: `[folders] ignored`, and the two
 `planned_*_marks` keys above, which change behaviour even when omitted.

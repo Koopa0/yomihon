@@ -100,7 +100,7 @@ func BuildFromNotes(notes []NoteInput, resources []string) *Index {
 	idx := &Index{names: make(map[string][]string), located: make(map[string]bool)}
 	paths := make(map[string]pathName, len(notes)+len(resources))
 	for _, n := range notes {
-		paths[n.RelPath] = pathName{relPath: n.RelPath, full: NormalizeKey(n.RelPath), stem: NormalizeKey(pathStem(n.RelPath))}
+		paths[n.RelPath] = pathName{relPath: n.RelPath, full: NormalizeKey(n.RelPath), stem: NormalizeKey(vault.Stem(n.RelPath))}
 		for _, key := range noteKeys(n.RelPath) {
 			idx.add(key, n.RelPath)
 			idx.located[NormalizeKey(key)] = true
@@ -224,7 +224,7 @@ func LinkedNames(byName map[string][]string, targets iter.Seq[string]) map[strin
 func WithoutRestatedNames(byName map[string][]string) map[string][]string {
 	out := make(map[string][]string, len(byName))
 	for name, members := range byName {
-		if stem, ok := strings.CutSuffix(name, ".md"); ok && slices.Equal(byName[stem], members) {
+		if stem := vault.Stem(name); stem != name && slices.Equal(byName[stem], members) {
 			continue
 		}
 		out[name] = members
@@ -246,7 +246,7 @@ func (idx *Index) add(key, path string) {
 
 // noteKeys are the names Obsidian resolves a markdown note by, title excluded.
 func noteKeys(path string) []string {
-	return []string{FileStem(path), filename(path), pathStem(path), path}
+	return []string{FileStem(path), filename(path), vault.Stem(path), path}
 }
 
 // resourceKeys are the names Obsidian resolves a non-markdown file by; both
@@ -260,8 +260,4 @@ func filename(path string) string {
 		return after
 	}
 	return path
-}
-
-func pathStem(path string) string {
-	return strings.TrimSuffix(path, ".md")
 }

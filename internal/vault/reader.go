@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"maps"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 )
 
 // ErrSourceChanged means the filesystem object a vault entry selected is no
@@ -38,36 +40,6 @@ var ErrNotDirectory = errors.New("vault path component is not a directory")
 // named separately so a log can show the refusal happening.
 var ErrSymbolicLink = errors.New("vault path is a symbolic link")
 
-// errUnobservedParent means a walk reached a nested file whose parent directory
-// it never observed, leaving the file's containment chain unestablished. It
-// stays unexported because no decision outside this package turns on it.
-var errUnobservedParent = errors.New("vault parent directory was not observed in this scan")
-
-// ErrCanonicalCollision means two filesystem names normalize to the same
-// vault-relative NFC path. Such a tree cannot be projected without guessing.
-// A scan reports it as a [*CollisionError], which carries the two names.
-var ErrCanonicalCollision = errors.New("vault contains canonically colliding paths")
-
-// CollisionError is [ErrCanonicalCollision] with the two names that caused it.
-// The scan refuses the whole tree rather than guess, and the repair is to
-// delete or rename one of the two, which nobody can do without knowing which
-// two they are.
-type CollisionError struct {
-	// Paths are the two filesystem spellings as the directory lists them,
-	// slash-separated and relative to the vault root, in byte order. They are
-	// distinct strings that normalize to one path, so a listing prints them
-	// alike; [Spelled] is how a message tells them apart.
-	Paths [2]string
-}
-
-// Error names both paths, each written so that the pair can be told apart.
-func (e *CollisionError) Error() string {
-	return ErrCanonicalCollision.Error() + ": " + Spelled(e.Paths[0]) + " and " + Spelled(e.Paths[1])
-}
-
-// Unwrap lets errors.Is find [ErrCanonicalCollision] under the names.
-func (e *CollisionError) Unwrap() error { return ErrCanonicalCollision }
-
 // Spelled writes a vault path for a person who has to tell it from its twin.
 // Two names that differ only in normalization print identically — a composed
 // が and a decomposed か + U+3099 are the same glyph on every screen — so a
@@ -81,17 +53,6 @@ func Spelled(raw string) string {
 	return quoted
 }
 
-// readerToken is the identity one Reader hands to every Entry it produces, so
-// owns can tell its own Entry from another Reader's by comparing the two
-// pointers. The single byte is what makes that comparison mean anything: a
-// zero-size value gives the allocator nothing to distinguish: every one of them
-// escaping to the heap is handed the same address, so two Readers would carry
-// tokens that compare equal every time, and owns would accept any Reader's
-// Entry rather than sometimes. Narrowing this to struct{} compiles and saves
-// nothing; what it costs is Refresh's promise that an Entry from another Reader
-// fails closed, and two tests in this package say so out loud.
-type readerToken [1]byte
-
 // Reader pins one selected vault directory for the lifetime of an action.
 // Paths exposed to callers are NFC-normalized; filesystem lookup retains the
 // original directory-entry spelling in Entry.
@@ -99,77 +60,30 @@ type Reader struct {
 	name         string
 	selectedPath string
 	root         *os.Root
-	token        *readerToken
 	// boundary is what the vault's contract keeps out of the scan. The contract
 	// is itself read through this Reader, so the boundary cannot be known when
 	// the Reader opens and is installed once the contract has been read.
 	boundary atomic.Pointer[Boundary]
-	// watch is the path every walk of this Reader notes the folders it enters
-	// for, once WatchFor has been asked.
-	watch atomic.Pointer[rulesWatch]
 }
 
-// File is an opened regular file selected through a Reader. Its descriptor
-// keeps referring to the selected object if the path is renamed or atomically
-// replaced, and like os.File it does not freeze bytes another descriptor
-// writes. It wraps the *os.File rather than returning it so a caller reaches
-// Read, Seek and Close and nothing else: a write to the vault is then a
-// compile error rather than a slip.
-type File struct {
-	file *os.File
-}
-
-// Read reads from f.
-func (f *File) Read(p []byte) (int, error) {
-	if f == nil || f.file == nil {
-		return 0, fs.ErrClosed
-	}
-	return f.file.Read(p)
-}
-
-// Seek sets the offset for the next read from f.
-func (f *File) Seek(offset int64, whence int) (int64, error) {
-	if f == nil || f.file == nil {
-		return 0, fs.ErrClosed
-	}
-	return f.file.Seek(offset, whence)
-}
-
-// Close releases f.
-func (f *File) Close() error {
-	if f == nil || f.file == nil {
-		return nil
-	}
-	return f.file.Close()
-}
-
-// Entry is an opaque reference to one regular file and its parent chain as
-// they were observed by a Reader. Path is the canonical path used by policy
-// and output; rawPath and observed are used only for descriptor-relative,
-// fail-closed lookup through the Reader that created it.
+// Entry is an opaque reference to one regular file as a Reader observed it.
+// Path is the canonical path used by policy and output; raw is the spelling the
+// filesystem holds, which the file is looked up by.
 type Entry struct {
-	token    *readerToken
-	rawPath  string
-	path     string
-	observed []sourceObservation
+	reader *Reader
+	raw    string
+	path   string
+	info   fs.FileInfo
 }
 
-// Size returns the observed size of e. An invalid Entry has size zero.
-func (e Entry) Size() int64 {
-	if len(e.observed) == 0 || e.observed[len(e.observed)-1].info == nil {
-		return 0
-	}
-	return e.observed[len(e.observed)-1].info.Size()
-}
+// Path returns the NFC, slash-form vault-relative identity of e.
+func (e Entry) Path() string { return e.path }
 
-// ModTime returns the observed modification time of e. An invalid Entry has
-// the zero time.
-func (e Entry) ModTime() time.Time {
-	if len(e.observed) == 0 || e.observed[len(e.observed)-1].info == nil {
-		return time.Time{}
-	}
-	return e.observed[len(e.observed)-1].info.ModTime()
-}
+// Size returns the observed size of e.
+func (e Entry) Size() int64 { return e.info.Size() }
+
+// ModTime returns the observed modification time of e.
+func (e Entry) ModTime() time.Time { return e.info.ModTime() }
 
 // Diagnostic records one nested path that an available scan could not observe.
 type Diagnostic struct {
@@ -194,6 +108,8 @@ func (d Diagnostic) Err() error { return d.err }
 type SkipDiagnostic struct {
 	path string
 	kind SkipKind
+	// spelled and kept are set for SkipSameName alone.
+	spelled, kept string
 }
 
 // SkipKind is why a path the scan saw is not one of the vault's files. It is a
@@ -213,43 +129,40 @@ const (
 	// SkipNotRegular is anything else a note cannot be read out of: a socket,
 	// a device file, a named pipe.
 	SkipNotRegular
-	// skipKindEnd is one past the last member, so a walk over the set has a
-	// bound that does not depend on String() answering. A terminator that
-	// asked String() would stop at exactly the member somebody forgot to give
-	// a phrase to, which is the member a walk exists to catch.
-	skipKindEnd
+	// SkipNotUTF8 is a file or folder whose name is not UTF-8, which no address
+	// and no link can write.
+	SkipNotUTF8
+	// SkipSameName is a file or folder whose name differs from that of one
+	// beside it only in Unicode normalization, so both would answer to one
+	// path. The first in byte order is the one read.
+	SkipSameName
 )
 
-// SkipKinds returns every member of the set, in declared order. A consumer
-// that must cover all of them asks for the set rather than keeping a list
-// beside it, the way the study-path grammar hands out its rules: a list written
-// by hand agrees with itself and with nothing else.
-func SkipKinds() []SkipKind {
-	kinds := make([]SkipKind, 0, int(skipKindEnd)-int(SkipSymlink))
-	for kind := SkipSymlink; kind < skipKindEnd; kind++ {
-		kinds = append(kinds, kind)
-	}
-	return kinds
-}
-
 // String is the phrase the scan reports this kind by. It is part of what the
-// judging commands emit, so these two strings are frozen.
+// judging commands emit, so these strings are frozen.
 func (k SkipKind) String() string {
 	switch k {
 	case SkipSymlink:
 		return "symbolic link"
 	case SkipNotRegular:
 		return "not a regular file"
-	case skipKindEnd:
-		// Not a member of the set: the bound a walk over it stops at, named
-		// here so the compiler's own exhaustiveness answer covers the whole
-		// type rather than the part a reader remembered.
+	case SkipNotUTF8:
+		return "name is not UTF-8"
+	case SkipSameName:
+		return "name differs from another only in Unicode normalization"
 	}
 	return "unknown"
 }
 
-// Path returns the canonical vault-relative path that was not indexed.
+// Path returns the canonical vault-relative path that was not indexed. A name
+// that is not UTF-8 is given with the bytes that are not text, and % and \, as
+// percent escapes, so the path is text wherever it is shown.
 func (s SkipDiagnostic) Path() string { return s.path }
+
+// SameName returns the two names of a [SkipSameName] as the filesystem spells
+// them: the one passed over and the one read in its place. They print alike;
+// [Spelled] is how a message tells them apart. Both are empty for other kinds.
+func (s SkipDiagnostic) SameName() (spelled, kept string) { return s.spelled, s.kept }
 
 // Kind returns why the path is not one of the vault's files.
 func (s SkipDiagnostic) Kind() SkipKind { return s.kind }
@@ -278,9 +191,6 @@ type scanState struct {
 // leaves reports whether canonicalPath is a path the walk left out by rule,
 // or lies beneath a folder it did.
 func (s *scanState) leaves(canonicalPath string) bool {
-	if len(s.leftOut) == 0 {
-		return false
-	}
 	for i := range canonicalPath {
 		if canonicalPath[i] != '/' {
 			continue
@@ -295,27 +205,14 @@ func (s *scanState) leaves(canonicalPath string) bool {
 
 // Files returns the observed regular files in canonical path order.
 func (s Scan) Files() []Entry {
-	if s.state == nil {
-		return nil
-	}
-	files := make([]Entry, len(s.state.files))
-	for i := range s.state.files {
-		files[i] = cloneEntry(s.state.files[i])
-	}
-	return files
+	return slices.Clone(s.state.files)
 }
 
 // Entry returns the regular file with canonicalPath. Non-canonical paths do
 // not match.
 func (s Scan) Entry(canonicalPath string) (Entry, bool) {
-	if !validCanonicalPath(canonicalPath) {
-		return Entry{}, false
-	}
-	if s.state == nil {
-		return Entry{}, false
-	}
 	entry, ok := s.state.entries[canonicalPath]
-	return cloneEntry(entry), ok
+	return entry, ok
 }
 
 // OutsideScan reports whether relPath lies beyond what this scan looked at:
@@ -334,12 +231,6 @@ func (s Scan) OutsideScan(relPath string) bool {
 // Contains reports whether canonicalPath was observed as a directory or a
 // regular file. Non-canonical paths do not match.
 func (s Scan) Contains(canonicalPath string) bool {
-	if !validCanonicalPath(canonicalPath) {
-		return false
-	}
-	if s.state == nil {
-		return false
-	}
 	_, ok := s.state.contains[canonicalPath]
 	return ok
 }
@@ -348,9 +239,6 @@ func (s Scan) Contains(canonicalPath string) bool {
 // sorted by path and then by the observation error's text, so two scans of
 // the same trouble report it in the same order.
 func (s Scan) Problems() []Diagnostic {
-	if s.state == nil {
-		return nil
-	}
 	return slices.Clone(s.state.problems)
 }
 
@@ -359,81 +247,23 @@ func (s Scan) Problems() []Diagnostic {
 // same order. Both scan kinds record these: a skipped path is a fact about the
 // folder, not a failure of the reading.
 func (s Scan) Skipped() []SkipDiagnostic {
-	if s.state == nil {
-		return nil
-	}
 	return slices.Clone(s.state.skipped)
 }
 
-// SameFiles reports whether s and other observed the same rooted file domain.
-// It compares every regular file's canonical and raw path, metadata, object
-// identity, and parent-chain identity, and the paths the walk left out by rule:
-// an edit to the vault's .gitignore can change those while every file stays
-// the same, and a scan that answers from them has then changed.
+// SameFiles reports whether s and other observed the same rooted file domain:
+// every regular file's path, spelling and [sameFile], the paths passed over, and
+// the paths the walk left out by rule. An edit to the vault's .gitignore can
+// change the last while every file stays the same, and a scan that answers from
+// them has then changed.
 func (s Scan) SameFiles(other Scan) bool {
-	if s.state == nil || other.state == nil ||
-		s.state.rootName != other.state.rootName || !sameObject(s.state.rootInfo, other.state.rootInfo) ||
-		len(s.state.files) != len(other.state.files) ||
-		!maps.Equal(s.state.leftOut, other.state.leftOut) {
-		return false
-	}
-	left := slices.Clone(s.state.files)
-	right := slices.Clone(other.state.files)
-	slices.SortFunc(left, compareEntryPath)
-	slices.SortFunc(right, compareEntryPath)
-	for i := range left {
-		if !sameEntryObservation(left[i], right[i]) {
-			return false
-		}
-	}
-	return true
+	return s.state != nil && other.state != nil &&
+		s.state.rootName == other.state.rootName && sameObject(s.state.rootInfo, other.state.rootInfo) &&
+		slices.Equal(s.state.skipped, other.state.skipped) &&
+		maps.Equal(s.state.leftOut, other.state.leftOut) &&
+		slices.EqualFunc(s.state.files, other.state.files, func(a, b Entry) bool {
+			return a.raw == b.raw && sameFile(a.info, b.info)
+		})
 }
-
-func compareEntryPath(a, b Entry) int {
-	if byCanonical := strings.Compare(a.path, b.path); byCanonical != 0 {
-		return byCanonical
-	}
-	return strings.Compare(a.rawPath, b.rawPath)
-}
-
-func sameEntryObservation(a, b Entry) bool {
-	if a.path != b.path || a.rawPath != b.rawPath || len(a.observed) == 0 ||
-		len(a.observed) != len(b.observed) {
-		return false
-	}
-	for i := range a.observed {
-		if a.observed[i].rawPath != b.observed[i].rawPath {
-			return false
-		}
-		if i == len(a.observed)-1 {
-			if !sameObservation(a.observed[i].info, b.observed[i].info) {
-				return false
-			}
-			continue
-		}
-		if !sameObject(a.observed[i].info, b.observed[i].info) {
-			return false
-		}
-	}
-	return true
-}
-
-func cloneEntry(entry Entry) Entry {
-	entry.observed = slices.Clone(entry.observed)
-	return entry
-}
-
-func validCanonicalPath(relPath string) bool {
-	return fs.ValidPath(relPath) && relPath == NormalizeNFC(relPath)
-}
-
-type sourceObservation struct {
-	rawPath string
-	info    fs.FileInfo
-}
-
-// Path returns the NFC, slash-form vault-relative identity of e.
-func (e Entry) Path() string { return e.path }
 
 // ResolveRoot is the one spelling of a vault's folder: absolute, cleaned and
 // followed through every symlink. selected is the path before the symlinks are
@@ -462,7 +292,7 @@ func Open(root string) (*Reader, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open vault root: %w", err)
 	}
-	return &Reader{name: absolute, selectedPath: selected, root: opened, token: &readerToken{}}, nil
+	return &Reader{name: absolute, selectedPath: selected, root: opened}, nil
 }
 
 // SetBoundary installs the directories the vault's contract keeps out of every
@@ -490,9 +320,6 @@ type RootIdentity struct {
 // ObserveRoot checks whether the selected path still names the pinned directory.
 // OpenedName remains the startup name; it does not discover a renamed pathname.
 func (r *Reader) ObserveRoot() (RootIdentity, error) {
-	if r == nil || r.root == nil {
-		return RootIdentity{}, fmt.Errorf("observe vault root: reader is closed: %w", fs.ErrClosed)
-	}
 	identity := RootIdentity{SelectedPath: r.selectedPath, OpenedName: r.name}
 	opened, err := r.root.Stat(".")
 	if err != nil {
@@ -508,30 +335,16 @@ func (r *Reader) ObserveRoot() (RootIdentity, error) {
 
 // Name returns the clean, resolved path selected when the Reader was opened.
 func (r *Reader) Name() string {
-	if r == nil {
-		return ""
-	}
 	return r.name
 }
 
 // HasObsidianFolder reports whether the vault root holds an .obsidian
 // directory, the mark of a vault Obsidian has opened. The folder is read
-// through the pinned root, never by joining the selected path again.
+// through the pinned root, never by joining the selected path again. A browser
+// cannot tell whether a URL scheme has a handler, so the folder is the only
+// evidence that a link into Obsidian can be answered at all.
 func (r *Reader) HasObsidianFolder() bool {
-	if r == nil || r.root == nil {
-		return false
-	}
-	return HasObsidianFolder(r.root)
-}
-
-// HasObsidianFolder reports whether root holds an .obsidian directory. A
-// browser cannot tell whether a URL scheme has a handler, so the folder is the
-// only evidence that a link into Obsidian can be answered at all.
-func HasObsidianFolder(root *os.Root) bool {
-	if root == nil {
-		return false
-	}
-	info, err := root.Stat(".obsidian")
+	info, err := r.root.Stat(".obsidian")
 	return err == nil && info.IsDir()
 }
 
@@ -539,12 +352,6 @@ func HasObsidianFolder(root *os.Root) bool {
 // identities come from the already-open directory objects; the pathname that
 // originally selected either object is not consulted.
 func (r *Reader) SameRoot(other *os.Root) (bool, error) {
-	if r == nil || r.root == nil {
-		return false, fmt.Errorf("compare vault root: reader is closed: %w", fs.ErrClosed)
-	}
-	if other == nil {
-		return false, errors.New("compare vault root: other root is nil")
-	}
 	selected, err := r.root.Stat(".")
 	if err != nil {
 		return false, fmt.Errorf("compare vault root: stat reader root: %w", err)
@@ -558,9 +365,6 @@ func (r *Reader) SameRoot(other *os.Root) (bool, error) {
 
 // Close releases the pinned vault directory.
 func (r *Reader) Close() error {
-	if r == nil || r.root == nil {
-		return nil
-	}
 	return r.root.Close()
 }
 
@@ -568,10 +372,9 @@ func (r *Reader) Close() error {
 // nor under a directory the boundary excludes, nor left out by the vault's
 // .gitignore or the built-in folder names. Nested paths that cannot be
 // observed are recorded as problems while usable neighbors remain available.
-// Root errors, cancellation, and canonical collisions fail the scan without
-// returning a partial value.
+// Root errors and cancellation fail the scan without returning a partial value.
 func (r *Reader) ScanAvailable(ctx context.Context) (Scan, error) {
-	return r.scan(ctx, scanAvailable)
+	return r.scan(ctx, false, nil)
 }
 
 // ScanComplete observes every regular entry that is neither dot-named, nor
@@ -579,13 +382,13 @@ func (r *Reader) ScanAvailable(ctx context.Context) (Scan, error) {
 // .gitignore or the built-in folder names. Any observation error fails the scan
 // without returning a partial value.
 func (r *Reader) ScanComplete(ctx context.Context) (Scan, error) {
-	return r.scan(ctx, scanComplete)
+	return r.scan(ctx, true, nil)
 }
 
-func (r *Reader) scan(ctx context.Context, completeness scanCompleteness) (Scan, error) {
-	if r == nil || r.root == nil {
-		return Scan{}, fmt.Errorf("vault reader is closed: %w", fs.ErrClosed)
-	}
+// scan walks the vault. A complete scan ends at the first path it cannot
+// observe. entered, when it is given, is asked of every directory the walk
+// enters, and an error from it ends the walk, fs.SkipAll without failing it.
+func (r *Reader) scan(ctx context.Context, complete bool, entered func(dir string) error) (Scan, error) {
 	if err := ctx.Err(); err != nil {
 		return Scan{}, err
 	}
@@ -595,30 +398,25 @@ func (r *Reader) scan(ctx context.Context, completeness scanCompleteness) (Scan,
 	}
 	boundary := r.currentBoundary()
 	walk := sourceWalk{
-		token:        r.token,
-		root:         r.root,
-		boundary:     boundary,
-		completeness: completeness,
-		watch:        r.watch.Load(),
-		seen:         make(map[string]string),
-		directories:  make(map[string]fs.FileInfo),
-		contains:     map[string]struct{}{".": {}},
-		leftOut:      make(map[string]struct{}),
+		reader:   r,
+		boundary: boundary,
+		complete: complete,
+		entered:  entered,
+		seen:     make(map[string]string),
+		contains: map[string]struct{}{".": {}},
+		leftOut:  make(map[string]struct{}),
 	}
 	rules, err := r.readIgnoreRules(ctx)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return Scan{}, ctxErr
 		}
-		if problem := walk.problem(ignoreFile, nil, err); problem != nil {
+		if problem := walk.problem(ignoreFile, err); problem != nil {
 			return Scan{}, fmt.Errorf("read vault ignore rules: %w", problem)
 		}
 	}
 	walk.ignore = rules
-	err = fs.WalkDir(r.root.FS(), ".", func(raw string, d fs.DirEntry, walkErr error) error {
-		return walk.visit(ctx, raw, d, walkErr)
-	})
-	if err != nil {
+	if err := walk.list(ctx, r.root, "."); err != nil && !errors.Is(err, fs.SkipAll) {
 		return Scan{}, fmt.Errorf("list pinned vault: %w", err)
 	}
 	slices.SortFunc(walk.entries, func(a, b Entry) int {
@@ -634,7 +432,10 @@ func (r *Reader) scan(ctx context.Context, completeness scanCompleteness) (Scan,
 		if byPath := strings.Compare(a.path, b.path); byPath != 0 {
 			return byPath
 		}
-		return int(a.kind) - int(b.kind)
+		if byKind := int(a.kind) - int(b.kind); byKind != 0 {
+			return byKind
+		}
+		return strings.Compare(a.spelled, b.spelled)
 	})
 	entries := make(map[string]Entry, len(walk.entries))
 	for _, entry := range walk.entries {
@@ -653,85 +454,113 @@ func (r *Reader) scan(ctx context.Context, completeness scanCompleteness) (Scan,
 	}}, nil
 }
 
-type scanCompleteness uint8
-
-const (
-	scanComplete scanCompleteness = iota
-	scanAvailable
-)
-
 type sourceWalk struct {
-	token        *readerToken
-	root         *os.Root
-	boundary     Boundary
-	ignore       ignoreRules
-	completeness scanCompleteness
-	watch        *rulesWatch
-	seen         map[string]string
-	directories  map[string]fs.FileInfo
-	contains     map[string]struct{}
-	leftOut      map[string]struct{}
-	entries      []Entry
-	problems     []Diagnostic
-	skipped      []SkipDiagnostic
+	reader   *Reader
+	boundary Boundary
+	ignore   ignoreRules
+	complete bool
+	entered  func(dir string) error
+	seen     map[string]string // the raw name each canonical path is read under
+	contains map[string]struct{}
+	leftOut  map[string]struct{}
+	entries  []Entry
+	problems []Diagnostic
+	skipped  []SkipDiagnostic
 }
 
-func (w *sourceWalk) visit(ctx context.Context, raw string, d fs.DirEntry, walkErr error) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if walkErr != nil {
-		return w.problem(raw, d, walkErr)
-	}
-	if raw == "." {
-		w.lookIn(".")
-		return nil
-	}
-	if hiddenName(d.Name()) {
-		if d.IsDir() {
-			return fs.SkipDir
+// list reads the directory raw, held open as dir, and every one inside it. A
+// directory is listed through the one that holds it and never by its path, on
+// which something may since have become a link to another place in the vault.
+func (w *sourceWalk) list(ctx context.Context, dir *os.Root, raw string) error {
+	if w.entered != nil {
+		if err := w.entered(raw); err != nil {
+			return err
 		}
-		return nil
 	}
-	canonical := NormalizeNFC(filepath.ToSlash(raw))
-	if w.passesOver(raw, canonical, d) {
-		if d.IsDir() {
-			return fs.SkipDir
+	names, err := fs.ReadDir(dir.FS(), ".")
+	if err != nil {
+		return w.problem(raw, pathErrorAt(raw, err))
+	}
+	for _, d := range names {
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-		return nil
+		if err := w.visit(ctx, dir, path.Join(raw, d.Name()), d); err != nil {
+			return err
+		}
 	}
-	if err := recordCanonicalPath(w.seen, raw, canonical); err != nil {
-		return err
-	}
-	info, err := d.Info()
-	if err != nil {
-		return w.problem(raw, d, err)
-	}
-	if d.IsDir() {
-		w.directories[raw] = info
-		w.contains[canonical] = struct{}{}
-		w.lookIn(raw)
-		return nil
-	}
-	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-		w.skipped = append(w.skipped, SkipDiagnostic{path: canonical, kind: skipKind(info.Mode())})
-		return nil
-	}
-	observed, err := observedSource(raw, w.directories, info)
-	if err != nil {
-		return w.problem(raw, d, err)
-	}
-	w.entries = append(w.entries, Entry{token: w.token, rawPath: raw, path: canonical, observed: observed})
-	w.contains[canonical] = struct{}{}
 	return nil
 }
 
-// lookIn has the reader's watch, if it has one, ask a directory this walk has
-// entered.
-func (w *sourceWalk) lookIn(dir string) {
-	if w.watch != nil {
-		w.watch.lookIn(w.root.FS(), dir)
+func (w *sourceWalk) visit(ctx context.Context, dir *os.Root, raw string, d fs.DirEntry) error {
+	if hiddenName(d.Name()) {
+		return nil
 	}
+	canonical := NormalizeNFC(raw)
+	if w.passesOver(raw, canonical, d) {
+		return nil
+	}
+	if !utf8.ValidString(raw) {
+		w.skipped = append(w.skipped, SkipDiagnostic{path: escapedPath(raw), kind: SkipNotUTF8})
+		return nil
+	}
+	info, err := dir.Lstat(d.Name())
+	if err != nil {
+		return w.problem(raw, pathErrorAt(raw, err))
+	}
+	if skipped, ok := w.unusable(raw, canonical, info); ok {
+		w.skipped = append(w.skipped, skipped)
+		return nil
+	}
+	w.seen[canonical] = raw
+	w.contains[canonical] = struct{}{}
+	if !info.IsDir() {
+		w.entries = append(w.entries, Entry{reader: w.reader, raw: raw, path: canonical, info: info})
+		return nil
+	}
+	child, err := openSeen(dir, raw, info)
+	switch {
+	case err == nil:
+		return errors.Join(w.list(ctx, child, raw), child.Close())
+	case w.entered != nil:
+		// What is asked of every directory has no answer for this one.
+		return err
+	default:
+		return w.problem(raw, err)
+	}
+}
+
+// unusable reports the path as passed over when no note can be read out of it
+// or another entry was already read under its name. The walk meets the names of
+// a directory in byte order, so which of two is read does not turn on the
+// filesystem's own order.
+func (w *sourceWalk) unusable(raw, canonical string, info fs.FileInfo) (SkipDiagnostic, bool) {
+	if !info.IsDir() && !info.Mode().IsRegular() {
+		return SkipDiagnostic{path: canonical, kind: skipKind(info.Mode())}, true
+	}
+	if kept, taken := w.seen[canonical]; taken {
+		return SkipDiagnostic{path: canonical, kind: SkipSameName, spelled: raw, kept: kept}, true
+	}
+	return SkipDiagnostic{}, false
+}
+
+// escapedPath is raw, whose last name is not UTF-8, as text: the bytes of that
+// name that are not, and the two characters an escape would be mistaken for,
+// are written as percent escapes. The folders above it are known to be text,
+// since a folder that is not is never entered.
+func escapedPath(raw string) string {
+	dir, name := path.Split(raw)
+	var b strings.Builder
+	for i := 0; i < len(name); {
+		c, size := utf8.DecodeRuneInString(name[i:])
+		if (c == utf8.RuneError && size == 1) || c == '%' || c == '\\' {
+			fmt.Fprintf(&b, "%%%02X", name[i])
+		} else {
+			b.WriteString(name[i : i+size])
+		}
+		i += size
+	}
+	return NormalizeNFC(dir + b.String())
 }
 
 // skipKind says which member of the closed set a directory entry falls in.
@@ -742,465 +571,228 @@ func skipKind(mode fs.FileMode) SkipKind {
 	return SkipNotRegular
 }
 
-func (w *sourceWalk) problem(raw string, d fs.DirEntry, err error) error {
-	if raw == "." || w.completeness == scanComplete {
+func (w *sourceWalk) problem(raw string, err error) error {
+	if raw == "." || w.complete {
 		return err
 	}
-	canonical := NormalizeNFC(filepath.ToSlash(raw))
-	if collisionErr := recordCanonicalPath(w.seen, raw, canonical); collisionErr != nil {
-		return collisionErr
-	}
-	w.problems = append(w.problems, Diagnostic{path: canonical, err: err})
-	if d != nil && d.IsDir() {
-		return fs.SkipDir
-	}
-	return nil
-}
-
-func observedSource(rawPath string, directories map[string]fs.FileInfo, leaf fs.FileInfo) ([]sourceObservation, error) {
-	components := strings.Split(rawPath, "/")
-	observed := make([]sourceObservation, 0, len(components))
-	for i := range components {
-		name := path.Join(components[:i+1]...)
-		info := leaf
-		if i < len(components)-1 {
-			info = directories[name]
-		}
-		if info == nil {
-			return nil, errUnobservedParent
-		}
-		observed = append(observed, sourceObservation{rawPath: name, info: info})
-	}
-	return observed, nil
-}
-
-func recordCanonicalPath(seen map[string]string, raw, canonical string) error {
-	if previous, ok := seen[canonical]; ok && previous != raw {
-		// Byte order rather than discovery order, so the same pair is reported
-		// the same way however the walk happened to reach it.
-		pair := [2]string{previous, raw}
-		slices.Sort(pair[:])
-		return &CollisionError{Paths: pair}
-	}
-	seen[canonical] = raw
+	w.problems = append(w.problems, Diagnostic{path: NormalizeNFC(raw), err: err})
 	return nil
 }
 
 // Lookup resolves one canonical vault-relative path without reading its bytes.
 func (r *Reader) Lookup(relPath string) (Entry, error) {
-	if r == nil || r.root == nil || relPath == "." || !fs.ValidPath(relPath) || relPath != NormalizeNFC(relPath) {
+	if relPath == "." || !fs.ValidPath(relPath) || relPath != NormalizeNFC(relPath) {
 		return Entry{}, errors.New("invalid vault entry path")
 	}
 	return r.observe(relPath)
 }
 
-// Refresh selects the current regular file at e's original filesystem spelling
+// Refresh observes what e's path names now, at its original filesystem spelling
 // under this Reader's pinned root, so a live surface sees an atomic local edit
-// without reopening the root. A symlink, a non-regular component, a changed
-// canonical identity, or an Entry from another Reader fails closed.
+// without reopening the root. A link, a path that is no regular file, or an
+// Entry from another Reader fails closed.
 func (r *Reader) Refresh(e Entry) (Entry, error) {
-	if !r.owns(e) {
-		return Entry{}, errors.New("entry does not belong to vault reader")
+	if e.reader != r {
+		return Entry{}, errNotOwned
 	}
-	return r.observe(e.rawPath)
+	return r.observe(e.raw)
 }
 
-func (r *Reader) observe(relPath string) (entry Entry, resultErr error) {
-	components := strings.Split(relPath, "/")
-	current := r.root
-	openedRoots := make([]*os.Root, 0, len(components)-1)
-	defer func() {
-		if closeErr := closeRoots(openedRoots); closeErr != nil {
-			resultErr = errors.Join(resultErr, closeErr)
-			entry = Entry{}
-		}
-	}()
+var errNotOwned = errors.New("entry does not belong to vault reader")
 
-	observed := make([]sourceObservation, 0, len(components))
-	for i, name := range components[:len(components)-1] {
-		observedName := path.Join(components[:i+1]...)
-		before, err := current.Lstat(name)
-		if err != nil {
-			// An absent component means the caller's whole path is absent, so
-			// the error names what the caller asked for. A refusal below is the
-			// opposite case: one specific thing is in the way and naming which
-			// component it is, is the actionable half.
-			return Entry{}, pathErrorAt(relPath, err)
-		}
-		if !before.IsDir() {
-			return Entry{}, refuse("lookup", observedName, before.Mode(), true)
-		}
-		// The Lstat above is this walk's own observation of the component, so a
-		// failure to open what it just saw is a change under the walk, not a
-		// path that was never there.
-		child, err := current.OpenRoot(name)
-		if err != nil {
-			return Entry{}, revalidated(pathErrorAt(relPath, err))
-		}
-		if descentErr := confirmDescent(current, child, name, before); descentErr != nil {
-			return Entry{}, descentErr
-		}
-		openedRoots = append(openedRoots, child)
-		current = child
-		observed = append(observed, sourceObservation{rawPath: observedName, info: before})
-	}
-
-	leafName := components[len(components)-1]
-	leaf, err := current.Lstat(leafName)
+// observe is the entry of the regular file raw as it stands now.
+func (r *Reader) observe(raw string) (Entry, error) {
+	dir, info, err := r.at(raw)
 	if err != nil {
-		return Entry{}, pathErrorAt(relPath, err)
+		return Entry{}, err
 	}
-	if !leaf.Mode().IsRegular() {
-		return Entry{}, refuse("lookup", relPath, leaf.Mode(), false)
+	if err := dir.Close(); err != nil {
+		return Entry{}, err
 	}
-	observed = append(observed, sourceObservation{rawPath: relPath, info: leaf})
-	return Entry{
-		token:    r.token,
-		rawPath:  relPath,
-		path:     NormalizeNFC(filepath.ToSlash(relPath)),
-		observed: observed,
-	}, nil
+	return Entry{reader: r, raw: raw, path: NormalizeNFC(raw), info: info}, nil
 }
 
-type readStage uint8
+// at looks at the regular file raw and returns it with the directory that holds
+// it, open, for the caller to close.
+func (r *Reader) at(raw string) (*os.Root, fs.FileInfo, error) {
+	dir, err := r.root.OpenRoot(".")
+	if err != nil {
+		return nil, nil, err
+	}
+	for end := range len(raw) {
+		if raw[end] != '/' {
+			continue
+		}
+		child, enterErr := enter(dir, raw[:end])
+		if err = errors.Join(enterErr, dir.Close()); err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				// An absent folder means the caller's whole path is absent, so
+				// the error names what the caller asked for.
+				err = pathErrorAt(raw, err)
+			}
+			return nil, nil, err
+		}
+		dir = child
+	}
+	info, err := dir.Lstat(path.Base(raw))
+	switch {
+	case err != nil:
+		err = pathErrorAt(raw, err)
+	case !info.Mode().IsRegular():
+		err = refuse(raw, info.Mode(), false)
+	default:
+		return dir, info, nil
+	}
+	return nil, nil, errors.Join(err, dir.Close())
+}
 
-const (
-	readAfterParentCheck readStage = iota + 1
-	readAfterLeafCheck
-	readAfterLeafOpen
-	readAfterLeafRead
-)
+// enter opens the directory raw, which stands in dir, and refuses a link there.
+func enter(dir *os.Root, raw string) (*os.Root, error) {
+	info, err := dir.Lstat(path.Base(raw))
+	if err != nil {
+		return nil, pathErrorAt(raw, err)
+	}
+	if !info.IsDir() {
+		return nil, refuse(raw, info.Mode(), true)
+	}
+	return openSeen(dir, raw, info)
+}
 
-type readHook func(readStage, string) error
+// openSeen opens the directory raw, which was seen in dir as info. Opening
+// follows a link that stays inside the vault, so what was opened is compared.
+func openSeen(dir *os.Root, raw string, info fs.FileInfo) (*os.Root, error) {
+	child, err := dir.OpenRoot(path.Base(raw))
+	if err != nil {
+		return nil, sinceObserved(pathErrorAt(raw, err))
+	}
+	opened, err := child.Stat(".")
+	if err == nil && !sameObject(info, opened) {
+		err = ErrSourceChanged
+	}
+	if err != nil {
+		return nil, errors.Join(err, child.Close())
+	}
+	return child, nil
+}
 
 // ReadFile reads e through this Reader.
 func (r *Reader) ReadFile(ctx context.Context, e Entry) ([]byte, error) {
-	return r.readFile(ctx, e, nil)
-}
-
-// readFile accepts a checkpoint callback so an identity change can be staged
-// between filesystem operations. Production reads pass nil.
-func (r *Reader) readFile(ctx context.Context, e Entry, hook readHook) (data []byte, resultErr error) {
-	return r.readEntry(ctx, e, readExtent{}, hook)
+	return r.read(ctx, e, math.MaxInt64)
 }
 
 // ReadPrefix reads at most n bytes from the beginning of e through this
 // Reader. A negative n is invalid.
 func (r *Reader) ReadPrefix(ctx context.Context, e Entry, n int64) ([]byte, error) {
-	return r.readPrefix(ctx, e, n, nil)
-}
-
-func (r *Reader) readPrefix(ctx context.Context, e Entry, n int64, hook readHook) ([]byte, error) {
 	if n < 0 {
 		return nil, fmt.Errorf("read vault entry prefix: %w", fs.ErrInvalid)
 	}
-	return r.readEntry(ctx, e, readExtent{prefix: true, limit: n}, hook)
+	return r.read(ctx, e, n)
 }
 
-// OpenFile opens e through this Reader and returns a stable handle to the
-// selected regular file. Parent and leaf identity are established before the
-// handle is returned; later path replacement does not retarget the handle.
-func (r *Reader) OpenFile(ctx context.Context, e Entry) (*File, error) {
-	return r.openFile(ctx, e, nil)
-}
-
-func (r *Reader) openFile(ctx context.Context, e Entry, hook readHook) (*File, error) {
-	if !r.owns(e) {
-		return nil, errors.New("entry does not belong to vault reader")
-	}
-	if _, err := r.root.Stat("."); err != nil {
-		return nil, fmt.Errorf("inspect vault root: %w", err)
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-
-	checkedHook := readHookWithContext(ctx, hook)
-	parent, openedRoots, err := r.openParent(e, checkedHook)
-	if err != nil {
-		return nil, errors.Join(err, closeRoots(openedRoots))
-	}
-	leaf, err := openLeaf(parent, e, checkedHook)
-	if err != nil {
-		return nil, errors.Join(err, closeRoots(openedRoots))
-	}
-	if closeErr := closeRoots(openedRoots); closeErr != nil {
-		fileCloseErr := leaf.file.Close()
-		if fileCloseErr != nil {
-			fileCloseErr = fmt.Errorf("close vault entry: %w", fileCloseErr)
-		}
-		return nil, errors.Join(closeErr, fileCloseErr)
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, errors.Join(err, leaf.file.Close())
-	}
-	return &File{file: leaf.file}, nil
-}
-
-type readExtent struct {
-	prefix bool
-	limit  int64
-}
-
-func (r *Reader) readEntry(
-	ctx context.Context,
-	e Entry,
-	extent readExtent,
-	hook readHook,
-) (data []byte, resultErr error) {
-	if !r.owns(e) {
-		return nil, errors.New("entry does not belong to vault reader")
-	}
-	if _, err := r.root.Stat("."); err != nil {
-		return nil, fmt.Errorf("inspect vault root: %w", err)
-	}
-	if contextErr := ctx.Err(); contextErr != nil {
-		return nil, contextErr
-	}
-
-	parent, openedRoots, err := r.openParent(e, hook)
-	defer func() {
-		if closeErr := closeRoots(openedRoots); closeErr != nil {
-			resultErr = errors.Join(resultErr, closeErr)
-			data = nil
-		}
-	}()
+func (r *Reader) read(ctx context.Context, e Entry, limit int64) ([]byte, error) {
+	file, err := r.open(ctx, e)
 	if err != nil {
 		return nil, err
 	}
-	leaf, err := openLeaf(parent, e, hook)
-	if err != nil {
-		return nil, err
-	}
-	return leaf.read(ctx, extent, hook)
-}
-
-func (r *Reader) owns(e Entry) bool {
-	if r == nil || r.root == nil || e.token != r.token || e.rawPath == "" ||
-		!fs.ValidPath(e.rawPath) || e.path != NormalizeNFC(filepath.ToSlash(e.rawPath)) {
-		return false
-	}
-	components := strings.Split(e.rawPath, "/")
-	if len(e.observed) != len(components) {
-		return false
-	}
-	for i, observation := range e.observed {
-		if observation.info == nil || observation.rawPath != path.Join(components[:i+1]...) {
-			return false
-		}
-	}
-	return true
-}
-
-func (r *Reader) openParent(entry Entry, hook readHook) (parent *os.Root, openedRoots []*os.Root, resultErr error) {
-	components := strings.Split(entry.rawPath, "/")
-	current := r.root
-	openedRoots = make([]*os.Root, 0, len(components)-1)
-
-	for i, name := range components[:len(components)-1] {
-		before, err := current.Lstat(name)
-		if err != nil {
-			return nil, openedRoots, revalidated(err)
-		}
-		// sameObject compares the mode, so a symlink or a file swapped in for the
-		// observed directory fails identity before any type test could run.
-		if !before.IsDir() || !sameObject(entry.observed[i].info, before) {
-			return nil, openedRoots, ErrSourceChanged
-		}
-		if hookErr := callReadHook(hook, readAfterParentCheck, name); hookErr != nil {
-			return nil, openedRoots, hookErr
-		}
-		child, err := current.OpenRoot(name)
-		if err != nil {
-			return nil, openedRoots, revalidated(err)
-		}
-		if descentErr := confirmDescent(current, child, name, before); descentErr != nil {
-			return nil, openedRoots, descentErr
-		}
-		openedRoots = append(openedRoots, child)
-		current = child
-	}
-	return current, openedRoots, nil
-}
-
-type openedLeaf struct {
-	parent  *os.Root
-	file    *os.File
-	before  fs.FileInfo
-	name    string
-	relPath string
-}
-
-func openLeaf(parent *os.Root, entry Entry, hook readHook) (openedLeaf, error) {
-	components := strings.Split(entry.rawPath, "/")
-	name := components[len(components)-1]
-	expected := entry.observed[len(entry.observed)-1].info
-	before, err := parent.Lstat(name)
-	if err != nil {
-		return openedLeaf{}, revalidated(err)
-	}
-	if !before.Mode().IsRegular() || !sameObservation(expected, before) {
-		return openedLeaf{}, ErrSourceChanged
-	}
-	if hookErr := callReadHook(hook, readAfterLeafCheck, entry.rawPath); hookErr != nil {
-		return openedLeaf{}, hookErr
-	}
-	file, err := parent.Open(name)
-	if err != nil {
-		return openedLeaf{}, revalidated(err)
-	}
-	opened, openErr := file.Stat()
-	afterOpen, afterOpenErr := parent.Lstat(name)
-	if openErr != nil || afterOpenErr != nil || !opened.Mode().IsRegular() ||
-		afterOpen.Mode()&os.ModeSymlink != 0 || !sameObservation(before, opened) ||
-		!sameObservation(before, afterOpen) {
-		return openedLeaf{}, closeChangedFile(file)
-	}
-	if hookErr := callReadHook(hook, readAfterLeafOpen, entry.rawPath); hookErr != nil {
-		if closeErr := file.Close(); closeErr != nil {
-			return openedLeaf{}, errors.Join(hookErr, fmt.Errorf("close vault entry: %w", closeErr))
-		}
-		return openedLeaf{}, hookErr
-	}
-	return openedLeaf{parent: parent, file: file, before: before, name: name, relPath: entry.rawPath}, nil
-}
-
-func (leaf openedLeaf) read(
-	ctx context.Context,
-	extent readExtent,
-	hook readHook,
-) (data []byte, resultErr error) {
-	defer func() {
-		if closeErr := leaf.file.Close(); closeErr != nil {
-			resultErr = errors.Join(resultErr, fmt.Errorf("close vault entry: %w", closeErr))
-			data = nil
-		}
-	}()
-	var source io.Reader = leaf.file
-	if extent.prefix {
-		source = io.LimitReader(leaf.file, extent.limit)
-	}
-	data, err := io.ReadAll(source)
-	if err != nil {
+	data, err := io.ReadAll(io.LimitReader(file, limit))
+	// A file written into while it was read gave neither the old words nor the
+	// new ones.
+	after, statErr := file.Stat()
+	if err = errors.Join(err, statErr, file.Close()); err != nil {
 		return nil, fmt.Errorf("read vault entry: %w", err)
 	}
-	if hookErr := callReadHook(hook, readAfterLeafRead, leaf.relPath); hookErr != nil {
-		return nil, hookErr
-	}
-	afterRead, readErr := leaf.parent.Lstat(leaf.name)
-	openedAfterRead, openedReadErr := leaf.file.Stat()
-	if readErr != nil || openedReadErr != nil || afterRead.Mode()&os.ModeSymlink != 0 ||
-		!sameObservation(leaf.before, afterRead) || !sameObservation(leaf.before, openedAfterRead) {
+	if !sameFile(e.info, after) {
 		return nil, ErrSourceChanged
 	}
-	if contextErr := ctx.Err(); contextErr != nil {
-		return nil, contextErr
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	return data, nil
 }
 
-func sameObservation(want, got fs.FileInfo) bool {
-	return sameObject(want, got) &&
-		want.Size() == got.Size() && want.ModTime().Equal(got.ModTime())
-}
-
-func sameObject(want, got fs.FileInfo) bool {
-	return want != nil && got != nil && os.SameFile(want, got) && want.Mode() == got.Mode()
-}
-
-// confirmDescent completes one step of a walk. child has just been opened from
-// name under current, and this answers whether it is the directory the walk
-// looked at before opening it: the same object, still a directory, and still
-// what that name resolves to now. A rename, a swap or an unlink in between
-// leaves the walk holding somewhere the caller never named, so the child is
-// closed and the step refused.
-//
-// Both walks ask it — the one that builds an entry and the one that reopens an
-// entry's parents to read it — because a chain confirmed on the way in and not
-// on the way back is not a chain.
-func confirmDescent(current, child *os.Root, name string, before fs.FileInfo) error {
-	opened, openErr := child.Stat(".")
-	after, afterErr := current.Lstat(name)
-	if openErr != nil || afterErr != nil || !opened.IsDir() || !sameObject(before, opened) ||
-		!sameObject(before, after) {
-		return closeChangedRoot(child)
+// OpenFile opens e through this Reader. The handle keeps to the file that was
+// opened when its path comes to name another, and like any open file it does
+// not freeze bytes that something else writes into it.
+func (r *Reader) OpenFile(ctx context.Context, e Entry) (io.ReadSeekCloser, error) {
+	file, err := r.open(ctx, e)
+	if err != nil {
+		return nil, err
 	}
-	return nil
+	return file, nil
 }
 
-func closeChangedRoot(root *os.Root) error {
-	if closeErr := root.Close(); closeErr != nil {
-		return errors.Join(ErrSourceChanged, fmt.Errorf("close changed vault directory: %w", closeErr))
+// open opens e if its path still names the file that was observed.
+func (r *Reader) open(ctx context.Context, e Entry) (*os.File, error) {
+	if e.reader != r {
+		return nil, errNotOwned
 	}
-	return ErrSourceChanged
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	dir, now, err := r.at(e.raw)
+	if err != nil {
+		return nil, sinceObserved(err)
+	}
+	if !sameFile(e.info, now) {
+		return nil, errors.Join(ErrSourceChanged, dir.Close())
+	}
+	file, err := dir.Open(path.Base(e.raw))
+	if err = errors.Join(err, dir.Close()); err != nil {
+		return nil, sinceObserved(pathErrorAt(e.raw, err))
+	}
+	// As with a directory, a link may have taken the place that was looked at.
+	opened, err := file.Stat()
+	if err == nil && !sameFile(e.info, opened) {
+		err = ErrSourceChanged
+	}
+	if err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
+	return file, nil
 }
 
-func closeChangedFile(file *os.File) error {
-	if closeErr := file.Close(); closeErr != nil {
-		return errors.Join(ErrSourceChanged, fmt.Errorf("close changed vault entry: %w", closeErr))
-	}
-	return ErrSourceChanged
+// sameFile reports whether two looks at a file saw one object with the same
+// mode, size and time. A write that keeps all of them goes unseen.
+func sameFile(a, b fs.FileInfo) bool {
+	return sameObject(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
 }
 
-func closeRoots(roots []*os.Root) error {
-	var result error
-	for _, root := range slices.Backward(roots) {
-		if closeErr := root.Close(); closeErr != nil {
-			result = errors.Join(result, fmt.Errorf("close vault directory: %w", closeErr))
-		}
-	}
-	return result
-}
-
-func callReadHook(hook readHook, stage readStage, relPath string) error {
-	if hook == nil {
-		return nil
-	}
-	return hook(stage, relPath)
-}
-
-func readHookWithContext(ctx context.Context, hook readHook) readHook {
-	return func(stage readStage, relPath string) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		return callReadHook(hook, stage, relPath)
-	}
+func sameObject(a, b fs.FileInfo) bool {
+	return os.SameFile(a, b) && a.Mode() == b.Mode()
 }
 
 // refuse names why a present path cannot be used at the position it occupies.
 // The symbolic-link test comes first because a link is neither a regular file
 // nor a directory, and wantDir separates the two positions so a plain file
 // standing where a directory belongs is not called "not a regular file".
-func refuse(op, relPath string, mode fs.FileMode, wantDir bool) error {
+func refuse(raw string, mode fs.FileMode, wantDir bool) error {
+	refusal := &fs.PathError{Op: "lookup", Path: raw, Err: ErrNotRegular}
 	switch {
 	case mode&fs.ModeSymlink != 0:
-		return &fs.PathError{Op: op, Path: relPath, Err: ErrSymbolicLink}
+		refusal.Err = ErrSymbolicLink
 	case wantDir:
-		return &fs.PathError{Op: op, Path: relPath, Err: ErrNotDirectory}
-	default:
-		return &fs.PathError{Op: op, Path: relPath, Err: ErrNotRegular}
+		refusal.Err = ErrNotDirectory
 	}
+	return refusal
 }
 
-// revalidated classifies a filesystem error met while re-checking an object
-// this reader already observed. Only absence proves the object is gone; a
-// refusal or an exhausted descriptor table means the machine could not answer,
-// so it is reported as itself rather than as a change.
-func revalidated(err error) error {
-	if errors.Is(err, fs.ErrNotExist) {
-		return ErrSourceChanged
+// sinceObserved is what an error says of a path a file was observed at: when
+// nothing is there now, or something a note cannot be read out of, the file
+// changed. Any other error means the machine could not answer, and stays itself.
+func sinceObserved(err error) error {
+	for _, change := range []error{fs.ErrNotExist, ErrSymbolicLink, ErrNotRegular, ErrNotDirectory} {
+		if errors.Is(err, change) {
+			return ErrSourceChanged
+		}
 	}
 	return err
 }
 
 // pathErrorAt restates a filesystem error against the vault-relative path the
-// caller named. The walk descends one component at a time, so the raw error
-// names the bare component it stood on — "System" for a caller who asked for
-// "System/schemas/vault-schema.toml", which reads as a different file missing.
-func pathErrorAt(relPath string, err error) error {
+// caller named, which an error met at a folder on the way to it does not say.
+func pathErrorAt(raw string, err error) error {
 	if pathErr, ok := errors.AsType[*fs.PathError](err); ok {
-		return &fs.PathError{Op: pathErr.Op, Path: relPath, Err: pathErr.Err}
+		return &fs.PathError{Op: pathErr.Op, Path: raw, Err: pathErr.Err}
 	}
 	return err
 }

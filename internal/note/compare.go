@@ -3,7 +3,6 @@ package note
 import (
 	"fmt"
 	"net/http"
-	"path"
 	"slices"
 	"strings"
 
@@ -196,5 +195,5 @@ func translatedSiblings(model *nav.Model, n *snapshot.Reading) []nav.NoteRef {
 // noteStem is the filename a wikilink would resolve by, folded the way every
 // reader of this vault folds a name.
 func noteStem(relPath string) string {
-	return graph.NormalizeKey(strings.TrimSuffix(path.Base(relPath), ".md"))
+	return graph.NormalizeKey(graph.FileStem(relPath))
 }

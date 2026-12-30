@@ -2,7 +2,6 @@ package nav
 
 import (
 	"fmt"
-	"slices"
 
 	"github.com/koopa0/yomihon/internal/graph"
 	"github.com/koopa0/yomihon/internal/schema"
@@ -17,17 +16,16 @@ type CoreFault struct {
 }
 
 // CoreFaults returns the omitted navigation entries in captured path order.
-// The returned slice belongs to the caller; an absent model has no faults.
 func (m *Model) CoreFaults() []CoreFault {
 	if m == nil {
 		return nil
 	}
-	return slices.Clone(m.coreFaults)
+	return m.coreFaults
 }
 
 type coreWalkers struct {
 	path    func(*vault.Note, *graph.Index, map[string]noteFacts, schema.ArtifactPolicy) Course
-	mapping func(*vault.Note, *graph.Index, map[string]noteFacts, schema.ArtifactPolicy) Map
+	mapping func(*vault.Note, *graph.Index, schema.ArtifactPolicy) Map
 }
 
 // guardCoreWalk contains one entire navigation build before its tree is published.

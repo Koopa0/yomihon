@@ -64,7 +64,6 @@ func NewRecentShelf(notes []nav.NoteSummary, now time.Time, lang wording.Lang, a
 			Text:     n.Title,
 			Href:     notesHref(n.RelPath),
 			When:     listDate(n.Modified.In(now.Location()), now),
-			ByTitle:  true,
 			Where:    strings.Join(where, " · "),
 			Language: rowLanguage(articleLang, n.RelPath),
 		})
@@ -80,11 +79,12 @@ func (v *HomeView) leads(block *DeskBlock) bool {
 	return !v.Continue.Show && block.Mode == courseMode && len(shelfRows(&block.Shelf, deskBlockItems)) > 0
 }
 
-// deskWay is one of the ways in that stand below the lead, and whether it
-// takes the desk's whole width.
+// deskWay is one of the ways in that stand below the lead, whether it takes the
+// desk's whole width, and how many of its rows the desk shows.
 type deskWay struct {
 	Block DeskBlock
 	Whole bool
+	Items int
 }
 
 // ways lays out the blocks that do not lead. They stand two to a row, as
@@ -92,9 +92,13 @@ type deskWay struct {
 // and run across the desk as one strip of their own wherever they come in the
 // order. A block that would be left alone in a row takes the row rather than
 // leave half the desk empty beside it.
+//
+// Where no other block has anything to list, the folders are the whole of the
+// way in, and show what the vault holds rather than a corner of it.
 func (v *HomeView) ways() []deskWay {
 	var ways []deskWay
 	half := 0
+	alone := !slices.ContainsFunc(v.Blocks, func(b DeskBlock) bool { return b.Mode != folderMode && len(b.Shelf.Rows) > 0 })
 	for i := range v.Blocks {
 		block := v.Blocks[i]
 		if v.leads(&block) {
@@ -104,7 +108,11 @@ func (v *HomeView) ways() []deskWay {
 		if !whole {
 			half++
 		}
-		ways = append(ways, deskWay{Block: block, Whole: whole})
+		items := deskBlockItems
+		if whole && alone {
+			items = deskFolderItemsAlone
+		}
+		ways = append(ways, deskWay{Block: block, Whole: whole, Items: items})
 	}
 	if half%2 == 1 {
 		for i := len(ways) - 1; i >= 0; i-- {

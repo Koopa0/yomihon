@@ -14,7 +14,6 @@ import (
 	"github.com/koopa0/yomihon/internal/origin"
 	"github.com/koopa0/yomihon/internal/render"
 	"github.com/koopa0/yomihon/internal/schema"
-	"github.com/koopa0/yomihon/internal/shell"
 	"github.com/koopa0/yomihon/internal/snapshot"
 	"github.com/koopa0/yomihon/internal/ui/layouts"
 	"github.com/koopa0/yomihon/internal/ui/pages"
@@ -107,7 +106,7 @@ func (h *Handler) showFile(w http.ResponseWriter, r *http.Request, rel string, a
 	}
 
 	name := path.Base(rel)
-	pageShell := shell.Project(h.sources.VaultName, authority, snap)
+	pageShell := snap.Shell(h.sources.VaultName, authority)
 	view := pages.FileView{
 		Title:   name,
 		RelPath: rel,
@@ -219,7 +218,7 @@ func (h *Handler) raw(w http.ResponseWriter, r *http.Request) {
 // Both routes come through here so that what one of them serves, the other
 // would select the same way; the handle it returns is stable against a later
 // rename of the path.
-func (h *Handler) openVaultFile(w http.ResponseWriter, r *http.Request, rel string, lang wording.Lang) (*vault.File, vault.Entry, bool) {
+func (h *Handler) openVaultFile(w http.ResponseWriter, r *http.Request, rel string, lang wording.Lang) (io.ReadSeekCloser, vault.Entry, bool) {
 	if !servable(rel) {
 		http.Error(w, wording.FileNotFound.In(lang), http.StatusNotFound)
 		return nil, vault.Entry{}, false

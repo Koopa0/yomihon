@@ -1,0 +1,219 @@
+=== scripts and handlers are shown as text
+<script>alert(1)</script>
+
+Before <img src=x onerror=alert(1)> <a href="javascript:x">b</a> <b>c</b> <ruby onclick=x>d</ruby> <kbd id=x>e</kbd> <br/ onload=x>
+
+<iframe src="https://e.test"></iframe>
+
+<div onclick="x">
+**inside**
+</div>
+
+<div title="unfinished
+<
+--->
+&lt;script&gt;alert(1)&lt;/script&gt;
+<p>Before &lt;img src=x onerror=alert(1)&gt; &lt;a href=&quot;javascript:x&quot;&gt;b&lt;/a&gt; &lt;b&gt;c&lt;/b&gt; &lt;ruby onclick=x&gt;d</ruby> &lt;kbd id=x&gt;e</kbd> &lt;br/ onload=x&gt;</p>
+&lt;iframe src=&quot;https://e.test&quot;&gt;&lt;/iframe&gt;
+&lt;div onclick=&quot;x&quot;&gt;
+**inside**
+&lt;/div&gt;
+&lt;div title=&quot;unfinished
+&lt;
+
+=== the reading tags survive
+<ruby lang="ja">漢<rp>(</rp><rt lang='ja'>かん</rt><rp>)</rp></ruby><br>next<br />last <ruby lang="ja&quot;">x</ruby>
+
+<ruby>字<rt>じ</rt></ruby>
+</ruby >
+--->
+<p><ruby lang="ja">漢<rp>(</rp><rt lang='ja'>かん</rt><rp>)</rp></ruby><br>next<br />last &lt;ruby lang=&quot;ja&amp;quot;&quot;&gt;x</ruby></p>
+<p><ruby>字<rt>じ</rt></ruby>
+</ruby ></p>
+
+=== plain formatting tags survive in pairs
+<kbd>Ctrl</kbd> H<sub>2</sub>O x<sup>2</sup> <mark>m</mark> <u >u</u >, <u>open, </kbd>stray<kbd>, <mark>a <mark>b</mark>, <u/>
+
+<u>
+a block</u>
+
+<sub>left
+
+open</sub>
+
+| <u>a | b</u> |
+|---|---|
+--->
+<p><kbd>Ctrl</kbd> H<sub>2</sub>O x<sup>2</sup> <mark>m</mark> <u >u</u >, &lt;u&gt;open, </kbd>stray&lt;kbd&gt;, &lt;mark&gt;a <mark>b</mark>, &lt;u/&gt;</p>
+<u>
+a block</u>
+<p>&lt;sub&gt;left</p>
+<p>open</sub></p>
+<div class="y-tablewrap"><table>
+<thead>
+<tr>
+<th>&lt;u&gt;a</th>
+<th>b</u></th>
+</tr>
+</thead>
+</table></div>
+
+=== an opener is parted from its closer by an embed or a picture's words
+<u>before ![[Child]] after</u>
+
+<u>a ![x</u>](photo.png)
+--->
+<p>&lt;u&gt;before </p><div class="embed"><p class="embed__source"><span class="embed__said" lang="en">From </span><a href="/notes/Notes/Child.md">Child</a></p><p class="embed__note" lang="en"><span class="embed__said">This excerpt contains an embed of its own; embeds expand one level, so it is shown as a link.</span></p><p>A child paragraph<sup id="y1-fnref:1"><a href="#y1-fn:1" class="footnote-ref" role="doc-noteref">1</a></sup>. <span></span></p>
+<h2 id="brought" data-level="2">Brought</h2>
+<p><img src="/raw/Notes/photo.png" alt=""> and <a href="/notes/Notes/Other.md" class="wikilink">Other</a>.</p>
+<div class="footnotes" role="doc-endnotes">
+<hr>
+<ol>
+<li id="y1-fn:1">
+<p>Its own note.&#160;<a href="#y1-fnref:1" class="footnote-backref" role="doc-backlink">&#x21a9;&#xfe0e;</a></p>
+</li>
+</ol>
+</div>
+</div><p> after</u></p>
+<p>&lt;u&gt;a <img src="/raw/Notes/photo.png" alt="x"></p>
+fault: embed-not-expanded "Other": embed of "Other" inside a transcluded body was rendered as a link
+
+=== comments are dropped unless they are code or a marker of ours
+Seen <!-- not seen --> on. `<!-- code -->`
+
+<!-- a
+block -->
+
+    <!-- indented -->
+
+<!-- read-aloud: ja -->
+<!-- read-aloud: <b> -->
+<!--yomihon-block:0-->
+
+- <!-- unfinished
+  hidden
+
+After.
+--->
+<p>Seen  on. <code>&lt;!-- code --&gt;</code></p>
+<div class="y-code"><div class="y-code__head"><div class="y-codecopy-slot"></div></div><pre><code>&lt;!-- indented --&gt;
+</code></pre>
+</div>
+<!-- read-aloud: ja -->
+
+<ul>
+<li></li>
+</ul>
+<p>After.</p>
+fault: comment-container-unclosed "<!--": an unclosed <!-- comment opened at line 12 of the note body hides the rest of its Markdown container
+
+=== a comment that never closes hides the rest
+Before.
+
+<!-- open
+
+After.
+--->
+<p>Before.</p>
+fault: comment-unclosed "<!--": an unclosed <!-- comment opened at line 3 of the note body hides everything after it
+
+=== destinations that run or read the machine go nowhere
+[a](javascript:alert(1)) [b](JavaScript:alert(1)) [c](vbscript:x) [d](data:text/html;base64,PHM+) [e](file:///etc/passwd) [f](&#106;avascript:x)
+
+![g](javascript:alert(1)) ![h](data:text/html,x) ![i](file:///x) ![j](\\host\x) ![k](data:image/svg+xml,x)
+
+![l](data:image/png;base64,AA) ![m "q"](https://e.test/a.png?x=1&y=2 "t") ![n](//e.test/a.png) ![n3](///e.test/a.png) ![o **p** `q`](HTTP://e.test/)
+--->
+<p><a href="">a</a> <a href="">b</a> <a href="">c</a> <a href="">d</a> <a href="">e</a> <a href="">f</a></p>
+<p>g h i j k</p>
+<p><img src="data:image/png;base64,AA" alt="l"> <a href="https://e.test/a.png?x=1&amp;y=2" rel="external noreferrer" referrerpolicy="no-referrer">m &quot;q&quot;</a> <a href="//e.test/a.png" rel="external noreferrer" referrerpolicy="no-referrer">n</a> <a href="///e.test/a.png" rel="external noreferrer" referrerpolicy="no-referrer">n3</a> <a href="HTTP://e.test/" rel="external noreferrer" referrerpolicy="no-referrer">o p q</a></p>
+
+=== a character this package plants with is dropped from what an author wrote
+0 1 [[Other]]
+--->
+<p>0 1 <a href="/notes/Notes/Other.md" class="wikilink">Other</a></p>
+
+=== links out open beside the page and carry no address with them
+[docs](https://e.test/a?x=1&y=2 "The &quot;docs") <http://e.test/> www.e.test [up](HTTPS://E.test) <a@e.test> [h](//e.test/x)
+
+## See [Go](https://go.dev)
+--->
+<p><a href="https://e.test/a?x=1&amp;y=2" title="The &quot;docs" target="_blank" rel="external noopener noreferrer" referrerpolicy="no-referrer">docs<span class="y-offscreen"> (opens in a new tab)</span></a> <a href="http://e.test/" target="_blank" rel="external noopener noreferrer" referrerpolicy="no-referrer">http://e.test/<span class="y-offscreen"> (opens in a new tab)</span></a> <a href="http://www.e.test" target="_blank" rel="external noopener noreferrer" referrerpolicy="no-referrer">www.e.test<span class="y-offscreen"> (opens in a new tab)</span></a> <a href="HTTPS://E.test" target="_blank" rel="external noopener noreferrer" referrerpolicy="no-referrer">up<span class="y-offscreen"> (opens in a new tab)</span></a> <a href="mailto:a@e.test">a@e.test</a> <a href="//e.test/x">h</a></p>
+<h2 id="see-go" data-level="2">See <a href="https://go.dev" target="_blank" rel="external noopener noreferrer" referrerpolicy="no-referrer">Go<span class="y-offscreen"> (opens in a new tab)</span></a></h2>
+contents: h2 "See Go" #see-go
+
+=== highlights
+==a **b**== =c= ===d=== ==open `==e==`
+--->
+<p><mark>a <strong>b</strong></mark> =c= =<mark>d=</mark> ==open <code>==e==</code></p>
+
+=== emphasis, strikethrough and highlights close beside fullwidth stops
+**題目：**agent *（例）*字
+
+~~撤回。~~取消 說==「甲。」==乙 if a=="x" || b=="y"
+--->
+<p><strong>題目：</strong>agent <em>（例）</em>字</p>
+<p><del>撤回。</del>取消 說<mark>「甲。」</mark>乙 if a==&quot;x&quot; || b==&quot;y&quot;</p>
+
+=== lines of Chinese or Japanese join without a space
+中文
+接續
+
+標點。
+Latin
+
+Latin
+「引」
+
+Latin
+中文
+
+中文
+Latin
+
+한
+中
+
+中文
+——續
+
+——
+Latin
+
+[[日本]]
+[[日本|本]]
+
+[[Ghost|鬼]]
+**文**
+
+![[photo.png]]
+中文
+
+`碼`
+中文
+
+## 標題
+文
+--->
+<p>中文接續</p>
+<p>標點。Latin</p>
+<p>Latin「引」</p>
+<p>Latin
+中文</p>
+<p>中文
+Latin</p>
+<p>한
+中</p>
+<p>中文——續</p>
+<p>——
+Latin</p>
+<p><a href="/notes/Notes/%E6%97%A5%E6%9C%AC.md" class="wikilink">日本</a><a href="/notes/Notes/%E6%97%A5%E6%9C%AC.md" class="wikilink">本</a></p>
+<p><span class="wikilink-broken" title="There is no note called &#34;Ghost&#34; yet">鬼<span class="y-offscreen"> (There is no note called &#34;Ghost&#34; yet)</span></span><strong>文</strong></p>
+<p><img src="/raw/Notes/photo.png" alt="photo.png">
+中文</p>
+<p><code>碼</code>
+中文</p>
+<h2 id="標題" data-level="2">標題</h2>
+<p>文</p>
+contents: h2 "標題" #標題
+fault: wikilink-broken "Ghost": wikilink "Ghost" does not resolve to any note or file

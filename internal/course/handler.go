@@ -1,15 +1,13 @@
-// Package course serves a study path as a course: the study-path tree with a
-// switcher across every study path in the vault, and the same course read
-// aloud. The tree reads paths the navigation model already parsed; the
-// listening page renders each lesson the course teaches, because a note's
-// read-aloud markers survive only into rendered HTML and the snapshot keeps
-// none.
+// Package course serves the list of courses, a course with its branches, and
+// the same course read aloud. The course page reads what the navigation model
+// already parsed; the listening page renders each unit the course teaches,
+// because a note's read-aloud markers survive only into rendered HTML and the
+// snapshot keeps none.
 package course
 
 import (
 	"log/slog"
 	"net/http"
-	"strings"
 
 	"github.com/koopa0/yomihon/internal/mark"
 	"github.com/koopa0/yomihon/internal/nav"
@@ -39,19 +37,12 @@ type RequestSnapshot struct {
 	// nothing about the page.
 	Kept   mark.Bookmark
 	Marked bool
+	// Finished is the notes the reader has finished, by path, and nil where this
+	// process has nowhere to keep them.
+	Finished map[string]bool
 
-	// Authority answers which note type this vault files its course members
-	// as. It may be absent, and the listening page then teaches nothing rather
-	// than guessing at the name.
-	Authority LessonTypes
-}
-
-// LessonTypes is the sliver of the contract authority this face needs,
-// declared at the consumer.
-type LessonTypes interface {
-	// IsLessonType reports whether noteType is the type the vault files its
-	// course members as.
-	IsLessonType(noteType string) bool
+	// Authority answers which note type this vault files its course members as.
+	Authority schema.Authority
 }
 
 // Handler serves the study-path page and the same course read aloud.
@@ -60,57 +51,23 @@ type Handler struct {
 	log     *slog.Logger
 }
 
-// New wires the course feature. Every dependency must be non-nil: a nil
-// is a wiring bug that must fail here, not on the first request.
+// New wires the course feature.
 func New(current func() RequestSnapshot, log *slog.Logger) *Handler {
-	if current == nil {
-		panic("course: New requires a non-nil current-generation provider")
-	}
-	if log == nil {
-		panic("course: New requires a non-nil Log")
-	}
 	return &Handler{current: current, log: log}
 }
 
-// The addresses a course answers at. A course used to be a study path with a
-// syllabus page, and a reader may still hold a link or a bookmark written then:
-// both old addresses answer with a permanent redirect to the same place under
-// the new one, and nothing is served at them.
+// The addresses a course answers at.
 const (
 	coursesIndex = "/courses"
 	courseRoute  = "/courses/"
-
-	retiredIndex = "/paths"
-	retiredRoute = "/syllabus/"
 )
 
 // Register mounts the course index, one course's own page, and that course read
-// aloud, and the two retired addresses that lead to the first two.
+// aloud.
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+coursesIndex, h.index)
 	mux.HandleFunc("GET "+courseRoute+"{path...}", h.show)
-	mux.HandleFunc("GET "+retiredIndex, movedTo(coursesIndex))
-	mux.HandleFunc("GET "+retiredRoute+"{path...}", movedTo(courseRoute))
 	mux.HandleFunc("GET /listen/{path...}", h.listen)
-}
-
-// movedTo answers a retired address with a permanent redirect to the address
-// that replaced it. The part of the path after the retired prefix and the whole
-// query are carried over untouched and still escaped, so a course whose name
-// needed escaping, and the "from" a note names itself with, arrive intact.
-func movedTo(target string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		where := target
-		if target == courseRoute {
-			where += strings.TrimPrefix(r.URL.EscapedPath(), retiredRoute)
-		}
-		if r.URL.RawQuery != "" {
-			where += "?" + r.URL.RawQuery
-		}
-		// The target always begins with the fixed address of the course routes,
-		// so no part of the request can make it leave this server.
-		http.Redirect(w, r, where, http.StatusMovedPermanently) // #nosec G710 -- where starts with a constant path on this server
-	}
 }
 
 // show renders the study-path whose vault path matches the request. An unknown
@@ -136,7 +93,10 @@ func (h *Handler) show(w http.ResponseWriter, r *http.Request) {
 	// is compared against the rows this course already lists, so a note the
 	// course does not teach — and a reader who arrived from the desk carrying
 	// nothing — marks no row.
-	cover := pages.CourseCover{Here: vault.NormalizeNFC(r.URL.Query().Get(pages.CourseFromParam))}
+	cover := pages.CourseCover{
+		Here:     vault.NormalizeNFC(r.URL.Query().Get(pages.CourseFromParam)),
+		Finished: request.Finished,
+	}
 	cover.OpeningHTML, cover.OpeningLanguage = h.opening(request.Generation, rel, lang)
 	// The page that plays the course is offered only where it has something to
 	// play, which is asked of the same reading of each lesson that page makes.
@@ -147,6 +107,9 @@ func (h *Handler) show(w http.ResponseWriter, r *http.Request) {
 	}
 
 	view := pages.BuildPathView(current, &cover)
+	if request.Finished != nil {
+		view.FinishedAddress = mark.FinishedPath
+	}
 	view.Sidebar = pages.NewLibrarySidebar(shell, pages.LibraryCourses, "")
 	if err := pages.Syllabus(view, layouts.ChromeFromRequest(r, current.Title)).Render(r.Context(), w); err != nil {
 		h.log.Log(r.Context(), origin.WriteFailureLevel(r, err), "write course page", "path", rel, "error", err)
@@ -154,20 +117,17 @@ func (h *Handler) show(w http.ResponseWriter, r *http.Request) {
 }
 
 // refuseCourse answers a request for a course the navigation model does not
-// hold. Two causes empty the model of a course the reader was just reading, and
-// only one of them is an address that names nothing: a contract whose bytes
-// changed after yomihon read it stops yomihon projecting any course until it is
-// started again, and a 404 that suggests a mistyped address sends the author
-// who has just edited the contract looking in the wrong place. That cause is
-// read from the closure's reason, never from its words, and says to restart.
+// hold. The model holds none while the rules that name the courses cannot be
+// used, and then the address may be right: the page says what is wrong with the
+// rules file instead of a 404 that suggests a mistyped address.
 //
 // face names the route for the log line a failed write leaves behind, and rel
 // is the course name the reader asked for, as the log has always recorded it.
 func (h *Handler) refuseCourse(w http.ResponseWriter, r *http.Request, shell *nav.Shell, lang wording.Lang, face, rel string) {
-	if shell.Nav.DeclaredClosure().Reason() == schema.ReasonContractChanged {
-		chrome := layouts.ChromeFromRequest(r, wording.ContractChangedTitle.In(lang))
-		if err := pages.WriteContractChanged(r.Context(), w, chrome); err != nil {
-			h.log.Log(r.Context(), origin.WriteFailureLevel(r, err), "write "+face+" contract-changed page", "path", rel, "error", err)
+	if closure := shell.Nav.DeclaredClosure(); closure.Closed() {
+		chrome := layouts.ChromeFromRequest(r, wording.CoursesClosedTitle.In(lang))
+		if err := pages.WriteCoursesClosed(r.Context(), w, pages.FaultOf(lang, closure.Claim()), chrome); err != nil {
+			h.log.Log(r.Context(), origin.WriteFailureLevel(r, err), "write "+face+" courses-closed page", "path", rel, "error", err)
 		}
 		return
 	}

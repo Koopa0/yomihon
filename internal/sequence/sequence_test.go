@@ -1,1267 +1,368 @@
 package sequence
 
 import (
-	goast "go/ast"
-	goparser "go/parser"
-	"go/token"
-	"iter"
-	"os"
-	"regexp"
+	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 )
 
-// authoringExample is the worked example the tracked authoring contract gives.
-// It exercises every part of the grammar at once — an ordered main line, a
-// declared side branch hanging from the third lesson, a block declared out of
-// the course, a lesson that is planned but unwritten, and a marker that must
-// not appear in a displayed name — and the contract states in prose exactly
-// what it produces.
-const authoringExample = "" +
-	"## 主線 {sequence=primary}\n" +
-	"\n" +
-	"1. [[L01 器材認識]]\n" +
-	"2. [[L02 咖啡豆基礎]]\n" +
-	"3. [[L03 研磨]]\n" +
-	"\t- 進階選修（卡住才讀） {sequence=local}\n" +
-	"\t\t1. [[磨豆機校正基礎]]\n" +
-	"\t\t2. [[粒徑分布判讀]]\n" +
-	"\t\t3. [[校正實作]]\n" +
-	"4. [[L04 水溫]]\n" +
-	"5. [[L05 注水手法]]\n" +
-	"6. [[L06 比例與時間]]\n" +
-	"7. [[L07 品飲]]\n" +
-	"8. [[L08 常見問題排除]] *(尚未撰寫)*\n" +
-	"\n" +
-	"## 日常練習 {sequence=none}\n" +
-	"\n" +
-	"- [[注水練習]]：空壺練 10 分鐘\n" +
-	"- [[沖煮記錄]]：每天沖一杯，把參數記下來\n"
-
-// TestAuthoringExampleReadsAsItsContractSays holds the parser to the one
-// document whose result is written down. Every clause below is a sentence of
-// the contract, not a shape the implementation happened to produce.
-func TestAuthoringExampleReadsAsItsContractSays(t *testing.T) {
-	t.Parallel()
-	doc := Parse(authoringExample, 1)
-
-	// A document that meets the contract has nothing to tell its author. This
-	// is the assertion that catches reading the undeclared-nesting rule too
-	// broadly: L03 carries a nested list, and that list is the declared side
-	// branch, so nothing about it is undeclared.
-	if len(doc.Diagnostics) != 0 {
-		t.Errorf("the contract's own example reports %d problems, want none: %+v", len(doc.Diagnostics), doc.Diagnostics)
-	}
-
-	if len(doc.Groups) != 2 {
-		t.Fatalf("example has %d top-level branches, want 2: %+v", len(doc.Groups), doc.Groups)
-	}
-	main, routine := doc.Groups[0], doc.Groups[1]
-
-	if main.Role != RolePrimary || routine.Role != RoleNone {
-		t.Errorf("branch roles = (%v, %v), want (primary, none)", main.Role, routine.Role)
-	}
-	// The marker is a declaration, not part of the name.
-	if main.Name != "主線" || routine.Name != "日常練習" {
-		t.Errorf("branch names = (%q, %q), want (%q, %q); a recognized marker is stripped from the displayed name",
-			main.Name, routine.Name, "主線", "日常練習")
-	}
-
-	// "Home reads 8 單元" — the main line lists eight lessons, every one
-	// canonical, and the side branch's three are not among them.
-	entries := main.entries()
-	if got := len(entries); got != 8 {
-		t.Errorf("the main line lists %d lessons, want 8: %+v", got, entries)
-	}
-	for _, e := range entries {
-		if e.State != EntryAccepted {
-			t.Errorf("lesson %q has state %v, want accepted; the contract's example is canonical throughout", e.Target, e.State)
+// outline writes a document one item to a line, indented by the branch it sits
+// in: a branch as its role, name, line and the row it hangs from, a row as its
+// state, target and line. The reports follow.
+func outline(body string) string {
+	doc := Parse(body, 1)
+	var b strings.Builder
+	var items func(items []Item, indent string)
+	items = func(list []Item, indent string) {
+		for _, item := range list {
+			if e := item.Entry; e != nil {
+				fmt.Fprintf(&b, "%s%v %s:%d\n", indent, e.State, e.Target, e.Line)
+				continue
+			}
+			g := item.Branch
+			fmt.Fprintf(&b, "%s%v %q:%d", indent, g.Role, g.Name, g.Line)
+			if g.AnchorTarget != "" || !g.AnchorSpan.Zero() {
+				fmt.Fprintf(&b, " from %s:%d", g.AnchorTarget, 1+strings.Count(body[:g.AnchorSpan.Start], "\n"))
+			}
+			if g.Projectable() {
+				b.WriteString(" listed")
+			}
+			if g.Invalid {
+				b.WriteString(" invalid")
+			}
+			b.WriteString("\n")
+			items(g.Items, indent+"\t")
 		}
 	}
-	// "The side branch shows as three, hanging under L03."
-	subgroups := main.subgroups()
-	if len(subgroups) != 1 {
-		t.Fatalf("the main line holds %d child branches, want 1: %+v", len(subgroups), subgroups)
+	for _, g := range doc.Groups {
+		items([]Item{{Branch: g}}, "")
 	}
-	side := subgroups[0]
-	if side.Role != RoleLocal || !side.Container {
-		t.Errorf("side branch = (role %v, container %t), want (local, true)", side.Role, side.Container)
+	for _, d := range doc.Diagnostics {
+		fmt.Fprintf(&b, "%s:%d\n", d.Rule, d.Line)
 	}
-	if !side.Projectable() {
-		t.Errorf("a valid declared side branch is not projectable; nothing else may decide this but the type")
-	}
-	if got := len(side.entries()); got != 3 {
-		t.Errorf("the side branch lists %d lessons, want 3: %+v", got, side.entries())
-	}
-	if side.AnchorTarget != "L03 研磨" {
-		t.Errorf("the side branch hangs from %q, want %q", side.AnchorTarget, "L03 研磨")
-	}
-	// The anchor is an identity, not just a name: it is the L03 row itself.
-	if side.AnchorSpan.Zero() {
-		t.Errorf("the side branch carries no anchor identity; a target string alone cannot say which row it hangs from")
-	}
-	if side.AnchorSpan != entries[2].Span {
-		t.Errorf("side branch anchor span = %+v, want L03's own span %+v", side.AnchorSpan, entries[2].Span)
-	}
-	if side.Name != "進階選修（卡住才讀）" {
-		t.Errorf("side branch name = %q, want the container's text without its marker", side.Name)
-	}
-
-	// The side branch sits where the author wrote it: immediately after the
-	// entry it hangs from, in the branch's own item order. A consumer reads
-	// this order; it never reconstructs it from targets or line numbers.
-	if len(main.Items) != 9 {
-		t.Fatalf("the main line holds %d items, want 9 (eight lessons and one side branch)", len(main.Items))
-	}
-	if main.Items[2].Entry == nil || main.Items[2].Entry.Target != "L03 研磨" {
-		t.Errorf("item 3 of the main line = %+v, want the L03 entry", main.Items[2])
-	}
-	if main.Items[3].Branch != side {
-		t.Errorf("item 4 of the main line = %+v, want the side branch that hangs from L03", main.Items[3])
-	}
-
-	// The routine block reads normally on the page but lists nothing for the
-	// course; its rows are still recognized, which is why the branch is `none`
-	// rather than structural — and none never projects.
-	if got := len(routine.entries()); got != 2 {
-		t.Errorf("the routine block lists %d rows, want 2: %+v", got, routine.entries())
-	}
-	if routine.Projectable() {
-		t.Errorf("a branch declared out of the course reports itself projectable")
-	}
-
-	// The main line's order is the order it was written in, ordered-list
-	// numbering included.
-	wantMain := []string{
-		"L01 器材認識", "L02 咖啡豆基礎", "L03 研磨", "L04 水溫",
-		"L05 注水手法", "L06 比例與時間", "L07 品飲", "L08 常見問題排除",
-	}
-	if diff := cmp.Diff(wantMain, targets(entries)); diff != "" {
-		t.Errorf("main line order mismatch (-want +got):\n%s", diff)
-	}
-	wantSide := []string{"磨豆機校正基礎", "粒徑分布判讀", "校正實作"}
-	if diff := cmp.Diff(wantSide, targets(side.entries())); diff != "" {
-		t.Errorf("side branch order mismatch (-want +got):\n%s", diff)
-	}
+	return b.String()
 }
 
-// TestRowsTheGrammarMustNotCollect is the reject set, one case per way a
-// bracketed name can appear in a document without being a lesson the course
-// lists. Each is a row a reader would be wrong to be sent to.
-func TestRowsTheGrammarMustNotCollect(t *testing.T) {
+func TestACourseReadsAsItsAuthorDeclaredIt(t *testing.T) {
 	t.Parallel()
+	const p = "## P {sequence=primary}\n\n"
 	tests := []struct {
 		name string
 		body string
+		want string
 	}{
-		{name: "prose naming a note", body: "This paragraph mentions [[A]] in passing.\n"},
-		{name: "block quote", body: "> - [[A]]\n"},
-		{name: "callout", body: "> [!note]\n> - [[A]]\n"},
-		{name: "fenced code", body: "```\n- [[A]]\n```\n"},
-		{name: "indented code", body: "    - [[A]]\n"},
-		{name: "inline code span", body: "- `[[A]]`\n"},
-		{name: "obsidian comment", body: "- %%[[A]]%%\n"},
-		{name: "embed", body: "- ![[A]]\n"},
-		{name: "same-file heading anchor", body: "- [[#section]]\n"},
-		{name: "same-file block anchor", body: "- [[^block]]\n"},
-		{name: "unchecked task", body: "- [ ] [[A]]\n"},
-		{name: "checked task", body: "- [x] [[A]]\n"},
-		{name: "capital checked task", body: "- [X] [[A]]\n"},
-		{name: "row with no link at all", body: "- 待建\n"},
+		{
+			name: "a main line, a side branch and a block out of the course",
+			body: "## 主線 {sequence=primary}\n\n1. [[A]]\n2. [[A]]\n\t- 進階（卡住才讀） {sequence=local}\n\t\t1. [[B]]\n\t\t2. [[C]]\n3. [[D]]\n\n## 日常 {sequence=none}\n\n- [[E]]\n",
+			want: "primary \"主線\":1 listed\n\taccepted A:3\n\taccepted A:4\n\tlocal \"進階（卡住才讀）\":5 from A:4 listed\n\t\taccepted B:6\n\t\taccepted C:7\n\taccepted D:8\nnone \"日常\":10\n\taccepted E:12\n",
+		},
+		{
+			name: "a heading that only groups others, naming something that is no marker",
+			body: "## Notes on {sequenceDiagram}\n\n### P {sequence=primary}\n\n- [[A]]\n",
+			want: "structural \"Notes on {sequenceDiagram}\":1\n\tprimary \"P\":3 listed\n\t\taccepted A:5\n",
+		},
+		{
+			name: "a branch that lists rows but declares nothing",
+			body: "## P\n\n- [[A]]\n",
+			want: "unclassified \"P\":1\n\taccepted A:3\ncourse.role_missing:1\n",
+		},
+		{
+			name: "an undeclared branch whose one row names two notes",
+			body: "## P\n\n- [[A]] and [[B]]\n",
+			want: "unclassified \"P\":1\n\tmulti-target :3\ncourse.entry_multi_target:3\ncourse.role_missing:1\n",
+		},
+		{
+			name: "an undeclared nested list, even with no link in it",
+			body: p + "- [[A]]\n\t- 還沒決定\n",
+			want: "primary \"P\":1 listed\n\taccepted A:3\n\tunclassified \"\":4 from A:3\ncourse.role_missing:4\n",
+		},
+		{
+			name: "undeclared rows before the branch declared beside them",
+			body: p + "- [[A]]\n\t- [[B]]\n\t- 旁支 {sequence=local}\n\t\t- [[C]]\n",
+			want: "primary \"P\":1 listed\n\taccepted A:3\n\tunclassified \"\":4 from A:3\n\t\taccepted B:4\n\tlocal \"旁支\":5 from A:3 listed\n\t\taccepted C:6\ncourse.role_missing:4\n",
+		},
+		{
+			name: "undeclared rows after the branch declared beside them",
+			body: p + "- [[A]]\n\t- 旁支 {sequence=local}\n\t\t- [[C]]\n\t- [[B]]\n",
+			want: "primary \"P\":1 listed\n\taccepted A:3\n\tlocal \"旁支\":4 from A:3 listed\n\t\taccepted C:5\n\tunclassified \"\":6 from A:3\n\t\taccepted B:6\ncourse.role_missing:6\n",
+		},
+		{
+			name: "two roles on one heading",
+			body: "## P {sequence=primary} {sequence=local}\n",
+			want: "structural \"P {sequence=primary} {sequence=local}\":1\ncourse.role_duplicate:1\n",
+		},
+		{
+			name: "a course branch under one declared out of the course keeps its row reports",
+			body: "## Daily {sequence=none}\n\n### P {sequence=primary}\n\n- 第一課 [[A]]\n",
+			want: "none \"Daily\":1\n\tprimary \"P\":3 invalid\n\t\tnoncanonical A:5\ncourse.entry_noncanonical:5\ncourse.role_conflict:3\n",
+		},
+		{
+			name: "row shapes out of the course are not reported, at any depth",
+			body: "## Daily {sequence=none}\n\n- see [[A]]\n- [[A]] or [[B]]\n\t- see [[C]]\n\n" + p + "- see [[D]]\n",
+			want: "none \"Daily\":1\n\tnoncanonical A:3\n\tmulti-target :4\n\tstructural \"\":5\n\t\tnoncanonical C:5\nprimary \"P\":7 listed\n\tnoncanonical D:9\ncourse.entry_noncanonical:9\n",
+		},
+		{
+			name: "a side branch with nothing above it",
+			body: p + "- 旁支 {sequence=local}\n\t- [[A]]\n",
+			want: "primary \"P\":1 listed\n\tlocal \"旁支\":3 invalid\n\t\taccepted A:4\ncourse.local_orphan:3\n",
+		},
+		{
+			name: "a side branch under a task",
+			body: p + "- [ ] [[A]]\n\t- 旁支 {sequence=local}\n\t\t- [[B]]\n",
+			want: "primary \"P\":1 listed\n\tlocal \"旁支\":4 invalid\n\t\taccepted B:5\ncourse.local_orphan:4\n",
+		},
+		{
+			name: "a side branch under a row whose link is not first",
+			body: p + "- 補充 [[A]]\n\t- 旁支 {sequence=local}\n\t\t- [[B]]\n",
+			want: "primary \"P\":1 listed\n\tnoncanonical A:3\n\tlocal \"旁支\":4 invalid\n\t\taccepted B:5\ncourse.entry_noncanonical:3\ncourse.local_orphan:4\n",
+		},
+		{
+			name: "a row that is both a unit and a branch anchors nothing",
+			body: "## P\n\n- [[A]] {sequence=primary}\n\t- 旁支 {sequence=local}\n\t\t- [[B]]\n",
+			want: "unclassified \"P\":1\n\trole-on-entry A:3\n\tprimary \"[[A]]\":3 invalid\n\t\tlocal \"旁支\":4 invalid\n\t\t\taccepted B:5\ncourse.role_on_entry:3\ncourse.local_orphan:4\ncourse.role_missing:1\n",
+		},
+		{
+			name: "a row that is a branch and names two notes resolves to neither",
+			body: p + "- [[A]] [[B]] {sequence=primary}\n\t- [[C]]\n",
+			want: "primary \"P\":1 listed\n\trole-on-entry :3\n\tprimary \"[[A]] [[B]]\":3 invalid\n\t\taccepted C:4\ncourse.role_on_entry:3\n",
+		},
+		{
+			name: "a side branch inside a side branch",
+			body: p + "- [[A]]\n\t- 旁支 {sequence=local}\n\t\t- [[B]]\n\t\t\t- 更深 {sequence=local}\n\t\t\t\t- [[C]]\n",
+			want: "primary \"P\":1 listed\n\taccepted A:3\n\tlocal \"旁支\":4 from A:3 listed\n\t\taccepted B:5\n\t\tlocal \"更深\":6 from B:5 invalid\n\t\t\taccepted C:7\ncourse.nesting_too_deep:6\n",
+		},
+		{
+			name: "a main line inside a side branch",
+			body: p + "- [[A]]\n\t- 旁支 {sequence=local}\n\t\t- 主線 {sequence=primary}\n\t\t\t- [[C]]\n",
+			want: "primary \"P\":1 listed\n\taccepted A:3\n\tlocal \"旁支\":4 from A:3 listed\n\t\tprimary \"主線\":5 invalid\n\t\t\taccepted C:6\ncourse.role_nested_primary:5\n",
+		},
+		{
+			name: "values and spellings the marker does not take",
+			body: "## P {sequence=main}\n\n## Q {sequence}\n\n## R {sequence:primary}\n",
+			want: "structural \"P {sequence=main}\":1\nstructural \"Q {sequence}\":3\nstructural \"R {sequence:primary}\":5\ncourse.role_invalid:1\ncourse.role_invalid:3\ncourse.role_invalid:5\n",
+		},
+		{
+			name: "markers written where nothing is declared",
+			body: "# T {sequence=primary}\n\n## P {sequence=primary} 主線\n\n一段 {sequence=local}\n\n> 引用 {sequence=local}\n\n- 旁支 {sequence=local}\n",
+			want: "structural \"P {sequence=primary} 主線\":3\ncourse.role_misplaced:1\ncourse.role_misplaced:3\ncourse.role_misplaced:5\ncourse.role_misplaced:7\ncourse.role_misplaced:9\n",
+		},
+		{
+			name: "a marker below a row's own line opens no branch",
+			body: p + "- [[A]]\n\t- 旁支\n\t  說明 {sequence=local}\n\t\t- [[B]]\n\n\t> [!note]\n\t> 說明 {sequence=local}\n",
+			want: "primary \"P\":1 listed\n\taccepted A:3\n\tunclassified \"\":6 from A:3\n\t\tunclassified \"\":6\n\t\t\taccepted B:6\ncourse.role_misplaced:9\ncourse.role_misplaced:5\ncourse.role_missing:6\ncourse.role_missing:6\n",
+		},
+		{
+			name: "a quoted marker declares nothing and is not reported",
+			body: "## 語法 `{sequence=local}` {sequence=primary}\n\n- [[A]]\n\n`{sequence=local}` %%{sequence=none}%%\n\n```\n## P {sequence=primary}\n```\n\n## Q %%{sequence=primary}%%\n",
+			want: "primary \"語法 `{sequence=local}`\":1 listed\n\taccepted A:3\nstructural \"Q %%{sequence=primary}%%\":11\n",
+		},
+		{
+			name: "rows and branches before the first heading",
+			body: "- [[A]]\n- 旁支 {sequence=primary}\n\t- [[B]]\n- 還沒\n\t- [[C]]\n\n" + p,
+			want: "primary \"P\":7 listed\ncourse.entry_outside_branch:1\ncourse.entry_outside_branch:2\ncourse.entry_outside_branch:5\n",
+		},
+		{
+			name: "a second link in the row's later paragraph, quoted or not, but not in its nested list",
+			body: p + "- [[A]]\n\n  也見 [[B]]。\n- [[A]]\n\n  > 也見 [[B]]。\n- [[A]]\n\n  > 說明\n  > - [[B]]\n",
+			want: "primary \"P\":1 listed\n\tmulti-target :3\n\tmulti-target :6\n\taccepted A:9\ncourse.entry_multi_target:3\ncourse.entry_multi_target:6\n",
+		},
+		{
+			name: "an unclosed comment hides the rest of the course",
+			body: p + "- [[A]]\n\n%%\n- [[B]]\n",
+			want: "primary \"P\":1 listed\n\taccepted A:3\n",
+		},
 	}
+	reported := map[Rule]bool{}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			doc := Parse("## P {sequence=primary}\n\n"+tt.body, 1)
-			if got := collected(doc.Groups); len(got) != 0 {
-				t.Errorf("Parse() collected %v from a row the course does not list; body = %q", got, tt.body)
-			}
-		})
+		if diff := cmp.Diff(tt.want, outline(tt.body)); diff != "" {
+			t.Errorf("%s: outline mismatch (-want +got):\n%s", tt.name, diff)
+		}
+		for _, d := range Parse(tt.body, 1).Diagnostics {
+			reported[d.Rule] = true
+		}
+	}
+	// The judge panics on a rule missing from the set it asks for here.
+	for _, rule := range Rules() {
+		if !reported[rule] {
+			t.Errorf("no course above draws %s", rule)
+		}
+		delete(reported, rule)
+	}
+	if len(reported) != 0 {
+		t.Errorf("Rules() leaves out %v", reported)
 	}
 }
 
-// TestAnUnclosedCommentHidesTheRestOfTheCourse holds the course to the page:
-// a closed %% parks the rows inside it, and one with no closer hides the rest
-// of the note, so both documents list only the two rows written before it.
-func TestAnUnclosedCommentHidesTheRestOfTheCourse(t *testing.T) {
+func TestRowsTheCourseDoesNotList(t *testing.T) {
 	t.Parallel()
-
-	visible := "## Course {sequence=primary}\n\n- [[A]]\n- [[B]]\n\n"
-	parked := "%%\n- [[C]]\n- [[D]]\n"
-	want := []string{"A", "B"}
-	tests := []struct {
-		name string
-		body string
-	}{
-		{name: "closed pair", body: visible + parked + "%%\n"},
-		{name: "unpaired trailing", body: visible + parked},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			doc := Parse(tt.body, 1)
-			if diff := cmp.Diff(want, collected(doc.Groups)); diff != "" {
-				t.Errorf("Parse() collected the rows a comment hid (-want +got):\n%s", diff)
-			}
-		})
+	for _, body := range []string{
+		"This paragraph mentions [[A]] in passing.\n",
+		"> - [[A]]\n",
+		"```\n- [[A]]\n```\n",
+		"    - [[A]]\n",
+		"- `[[A]]`\n",
+		"- %%[[A]]%%\n",
+		"- ![[A]]\n",
+		"- [[#section]]\n",
+		"- [[^block]]\n",
+		"- \\[[A]] 只是文字\n",
+		"- [ ] [[A]]\n",
+		"- [x] [[A]]\n",
+		"- [X] [[A]]\n",
+		"- 待建\n",
+	} {
+		if got, want := outline("## P {sequence=primary}\n\n"+body), "primary \"P\":1 listed\n"; got != want {
+			t.Errorf("outline under a heading of %q = %q, want no row and no report", body, got)
+		}
 	}
 }
 
-// A map asks the live-link scan of the whole body, not of course rows, so a
-// prose or table link is live here even though it is not a lesson, and a
-// fenced, commented, or authored-HTML copy of one is not.
-func TestLiveScanReadsTheBodyNotTheCourseGrammar(t *testing.T) {
+// A row opens with its link when the link is the first thing a reader sees.
+func TestTheFirstVisibleInlineDecidesWhetherARowIsAUnit(t *testing.T) {
 	t.Parallel()
+	for state, rows := range map[EntryState][]string{
+		EntryAccepted: {
+			"1. [[A#section]]",
+			"- **[[A]]** 進度的一半",
+			"- _[[A]]_",
+			"- **_[[A]]_**",
+			"- %%hidden%% [[A]]",
+			"- [[A]] 寫成 \\[[B]] 的表 [[1,2],[1,100]]",
+		},
+		EntryNoncanonical: {
+			"- 第一課 [[A]]",
+			"- ![[cover]] [[A]]",
+			"- [[#sec]] [[A]]",
+			"- `x` [[A]]",
+			"- **[[A]]",
+			"- __ [[A]]",
+			"- [x][[A]]",
+			"- [z] [[A]]",
+			"- 補充\n\n  [[A]]",
+		},
+	} {
+		for _, row := range rows {
+			entries := Parse("## P {sequence=primary}\n\n"+row+"\n", 1).Groups[0].entries()
+			if len(entries) != 1 || entries[0].State != state || entries[0].Target != "A" {
+				t.Errorf("row %q = %+v, want one %v row for A", row, entries, state)
+			}
+		}
+	}
+}
 
-	body := "## Authors\n" +
-		"\n" +
-		"See [[Norwegian Wood]].\n" +
-		"\n" +
-		"```\n" +
-		"[[Fenced]]\n" +
-		"```\n" +
-		"\n" +
-		"A code span `[[Backticked]]` is quoted.\n" +
-		"%%[[Commented]]%%\n" +
-		"\n" +
-		"<div>\n" +
-		"[[Blocked]]\n" +
-		"</div>\n" +
-		"\n" +
-		"| col |\n" +
-		"| --- |\n" +
-		"| [[挪威的森林\\|《挪威的森林》]] |\n"
-	got, _ := LiveScan(body)
-	names := make([]string, 0, len(got))
-	for _, link := range got {
-		names = append(names, link.Target+"|"+link.Display)
+func TestARowCarriesTheWordsAndPlaceOfItsLink(t *testing.T) {
+	t.Parallel()
+	const head = "## P {sequence=none}\n\n"
+	for _, tt := range []struct {
+		row   string
+		want  Candidate
+		taken string
+	}{
+		{"- [[a]]   ", Candidate{Text: "a"}, "[[a]]"},
+		{"- [[a|Words]] ![[b]]", Candidate{Text: "Words", Aliased: true, Gloss: "![[b]]"}, "[[a|Words]]"},
+		{"- [[a|a]]：啟動工作", Candidate{Text: "a", Aliased: true, Gloss: "：啟動工作"}, "[[a|a]]"},
+		{"- [[a|]]", Candidate{Text: ""}, "[[a|]]"},
+		{"- [[a#Part]] — 啟動\n  工作", Candidate{Text: "a#Part", Fragment: true, Gloss: "— 啟動 工作"}, "[[a#Part]]"},
+		{"- [[a#^b1|Words]] — go", Candidate{Text: "Words", Aliased: true, Fragment: true, Gloss: "— go"}, "[[a#^b1|Words]]"},
+		{"- **[[a]]** · **L1** 見 [規格](https://go.dev) 啟動 %%待改寫%% 工<br>作", Candidate{Text: "a", Gloss: "· L1 見 規格 啟動  工作"}, "[[a]]"},
+		{"- [[a]] — 等 `select` 和 `%%` 兩個\n\t- 下層的話", Candidate{Text: "a", Gloss: "— 等 select 和 %% 兩個"}, "[[a]]"},
+	} {
+		body := head + tt.row + "\n"
+		entries := Parse(body, 1).Groups[0].entries()
+		if len(entries) != 1 {
+			t.Fatalf("row %q produced %d entries, want 1", tt.row, len(entries))
+		}
+		got := *entries[0]
+		if taken := body[got.TargetSpan.Start:got.TargetSpan.Stop]; taken != tt.taken {
+			t.Errorf("row %q says its link is %q, want %q", tt.row, taken, tt.taken)
+		}
+		got.Span, got.TargetSpan = Span{}, Span{}
+		tt.want.Target, tt.want.Line, tt.want.State = "a", 3, EntryAccepted
+		if diff := cmp.Diff(tt.want, got); diff != "" {
+			t.Errorf("row %q mismatch (-want +got):\n%s", tt.row, diff)
+		}
 	}
-	want := []string{
-		"Norwegian Wood|Norwegian Wood",
-		"挪威的森林|《挪威的森林》",
+}
+
+// A map reads every live link of a body, not only course rows.
+func TestLiveScanReadsTheWholeBody(t *testing.T) {
+	t.Parallel()
+	body := "See [[A]] and [[A#Part|Words]].\n\n" +
+		"```\n    ```\n[[Fenced]]\n```\n\n" + // a marker four spaces in does not close it
+		"- item\n    ```\n    [[Fenced in an item]]\n    ```\n\n" +
+		"text\n\n    ```\n\n" + // an indented example of a fence opens nothing
+		"`[[Quoted]]` %%[[Commented]]%% ![[Embedded]]\n\n" +
+		"<div>\n[[Blocked]]\n</div>\n\n" +
+		"| col |\n| --- |\n| [[B\\|《B》]] |\n"
+	links, _ := LiveScan(body)
+	got := make([]Link, len(links))
+	for i, link := range links {
+		if written := body[link.Span.Start:link.Span.Stop]; !strings.HasPrefix(written, "[["+link.Target) {
+			t.Errorf("link to %s says it is written %q", link.Target, written)
+		}
+		link.Span = Span{}
+		got[i] = link
 	}
-	if diff := cmp.Diff(want, names); diff != "" {
+	want := []Link{
+		{Target: "A", Display: "A"},
+		{Target: "A", Display: "Words", Aliased: true, Fragment: true},
+		{Target: "B", Display: "《B》", Aliased: true},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("LiveScan() mismatch (-want +got):\n%s", diff)
 	}
 }
 
-// TestTargetScopeReadsTheWholeItem holds the target-scope ruling from both
-// sides at once. A loose item's paragraph after its child list is still the
-// item's own words — a second live link there makes the row multi-target — and
-// the child list's own rows are never the item's words, or the control case
-// would report the same thing.
-func TestTargetScopeReadsTheWholeItem(t *testing.T) {
+// A page prints a heading's name through HeadingName and a course through
+// Parse, so the two have to agree.
+func TestHeadingNameIsWhatTheCourseCallsTheBranch(t *testing.T) {
 	t.Parallel()
-	// The continuation paragraph names a second note: the row is multi-target
-	// even though the second link sits after the nested list.
-	doc := Parse("## P {sequence=primary}\n\n- [[A]]\n\t- [[B]]\n\n\t這段補充又提到 [[C]]。\n", 1)
-	d := findRule(doc, RuleEntryMultiTarget)
-	if d == nil {
-		t.Fatalf("a second live link in the item's continuation was not reported: %+v", doc.Diagnostics)
+	for heading, want := range map[string]string{
+		"基本觀念 {sequence=primary}":                  "基本觀念",
+		"基本觀念 \t {sequence = none}":                "基本觀念",
+		"沒有宣告":                                     "沒有宣告",
+		"宣告 `{sequence=primary}`":                  "宣告 `{sequence=primary}`",
+		"{sequence=primary} 開頭":                    "{sequence=primary} 開頭",
+		"基本觀念 {sequence=whatever}":                 "基本觀念 {sequence=whatever}",
+		"基本觀念 {sequence=primary} {sequence=local}": "基本觀念 {sequence=primary} {sequence=local}",
+	} {
+		if got := HeadingName(heading, 2); got != want {
+			t.Errorf("HeadingName(%q, 2) = %q, want %q", heading, got, want)
+		}
+		if got := Parse("## "+heading+"\n", 1).Groups[0].Name; got != want {
+			t.Errorf("Parse calls the branch %q %q, want %q", heading, got, want)
+		}
 	}
-	if d.Line != 3 {
-		t.Errorf("%s reported on line %d, want 3, the row it is about", RuleEntryMultiTarget, d.Line)
+	// A title declares nothing, and a heading that is only a marker would
+	// otherwise print as a blank line.
+	if got := HeadingName("T {sequence=primary}", 1); got != "T {sequence=primary}" {
+		t.Errorf("HeadingName at level 1 = %q, want the line as written", got)
 	}
-	entries := doc.Groups[0].entries()
-	if len(entries) != 1 || entries[0].State != EntryMultiTarget {
-		t.Errorf("row = %+v, want one multi-target candidate", entries)
-	}
-
-	// The control: the same shape with no link in the continuation is one
-	// canonical entry. This is what proves the child list's [[B]] was excluded
-	// from the row's scope — included, it would make this row multi-target too.
-	control := Parse("## P {sequence=primary}\n\n- [[A]]\n\t- [[B]]\n\n\t這段補充沒有連結。\n", 1)
-	if findRule(control, RuleEntryMultiTarget) != nil {
-		t.Fatalf("the nested list's own link was counted into the enclosing row's scope: %+v", control.Diagnostics)
-	}
-	got := control.Groups[0].entries()
-	if len(got) != 1 || got[0].State != EntryAccepted || got[0].Target != "A" {
-		t.Errorf("control row = %+v, want one accepted entry for A", got)
+	if got := HeadingName("　{sequence=primary}", 2); got != "　{sequence=primary}" {
+		t.Errorf("HeadingName of a bare marker = %q, want the line as written", got)
 	}
 }
 
-// TestCheckboxNeverAnchorsALocalBranch holds the checkbox ruling at its second
-// door. The row itself is never a candidate — the reject set already says so —
-// and it cannot hold a side branch either: a local container nested under a
-// checkbox has nothing to hang from, and the branch does not project.
-func TestCheckboxNeverAnchorsALocalBranch(t *testing.T) {
+func TestAMarkerThisPackageWritesIsOneItReads(t *testing.T) {
 	t.Parallel()
-	doc := Parse("## P {sequence=primary}\n\n- [ ] [[A]]\n\t- 旁支 {sequence=local}\n\t\t- [[B]]\n", 1)
-
-	if findRule(doc, RuleLocalOrphan) == nil {
-		t.Fatalf("a side branch under a checkbox row was not reported as an orphan: %+v", doc.Diagnostics)
-	}
-	subgroups := doc.Groups[0].subgroups()
-	if len(subgroups) != 1 {
-		t.Fatalf("branch holds %d subgroups, want the orphaned side branch alone: %+v", len(subgroups), subgroups)
-	}
-	side := subgroups[0]
-	if !side.Invalid || side.Projectable() {
-		t.Errorf("orphaned side branch = (invalid %t, projectable %t), want (true, false)", side.Invalid, side.Projectable())
-	}
-	if side.AnchorTarget != "" || !side.AnchorSpan.Zero() {
-		t.Errorf("orphaned side branch still carries anchor (%q, %+v); a checkbox row is not an anchor", side.AnchorTarget, side.AnchorSpan)
-	}
-	if got := len(doc.Groups[0].entries()); got != 0 {
-		t.Errorf("the checkbox row itself was counted as a row: %d entries", got)
+	for _, role := range []Role{RolePrimary, RoleLocal, RoleNone} {
+		if got := Parse("## P "+Marker(role)+"\n", 1).Groups[0].Role; got != role {
+			t.Errorf("a heading carrying %q reads as %v, want %v", Marker(role), got, role)
+		}
 	}
 }
 
-// TestRoleOnEntryKeepsTheRowAndProjectsNothing holds the both-at-once ruling.
-// A row that is a lesson and a branch heading is a contradiction the author
-// resolves — but the row is still a row its branch lists, so the branch does
-// not misread as merely structural, and neither the entry nor the branch it
-// opened projects in the meantime. Diagnosing while quietly guessing one of
-// the two meanings would be worse than either.
-func TestRoleOnEntryKeepsTheRowAndProjectsNothing(t *testing.T) {
+func TestReportsNameTheLineOfTheFile(t *testing.T) {
 	t.Parallel()
-	doc := Parse("## P\n\n- [[B]] {sequence=local}\n\t- [[C]]\n", 1)
-
-	if findRule(doc, RuleRoleOnEntry) == nil {
-		t.Fatalf("a row that is both lesson and branch was not reported: %+v", doc.Diagnostics)
-	}
-	branch := doc.Groups[0]
-	// The row keeps the branch's state honest: rows and no declaration is
-	// unclassified, never structural.
-	if branch.Role != RoleUnclassified {
-		t.Errorf("branch role = %v, want unclassified; the conflicted row is still a row it lists", branch.Role)
-	}
-	if findRule(doc, RuleRoleMissing) == nil {
-		t.Errorf("an undeclared branch whose only row is conflicted was not asked to declare itself: %+v", doc.Diagnostics)
-	}
-	entries := branch.entries()
-	if len(entries) != 1 {
-		t.Fatalf("branch lists %d rows, want 1: %+v", len(entries), entries)
-	}
-	if entries[0].State != EntryRoleOnEntry {
-		t.Errorf("conflicted row state = %v, want role-on-entry", entries[0].State)
-	}
-	if entries[0].Target != "B" {
-		t.Errorf("conflicted row target = %q, want %q kept for identity", entries[0].Target, "B")
-	}
-	subgroups := branch.subgroups()
-	if len(subgroups) != 1 {
-		t.Fatalf("branch holds %d subgroups, want the conflicted container alone", len(subgroups))
-	}
-	if !subgroups[0].Invalid || subgroups[0].Projectable() {
-		t.Errorf("conflicted container = (invalid %t, projectable %t), want (true, false)", subgroups[0].Invalid, subgroups[0].Projectable())
-	}
-}
-
-// TestCandidateIdentityDisambiguatesRepeatedTargets holds the reason a span
-// exists at all. Two rows may name the same note; the side branch under the
-// second must say it hangs from the second, and a target string alone cannot.
-func TestCandidateIdentityDisambiguatesRepeatedTargets(t *testing.T) {
-	t.Parallel()
-	doc := Parse("## P {sequence=primary}\n\n- [[A]]\n- [[A]]\n\t- 旁支 {sequence=local}\n\t\t- [[B]]\n", 1)
-
-	entries := doc.Groups[0].entries()
-	if len(entries) != 2 {
-		t.Fatalf("branch lists %d rows, want the two that both name A", len(entries))
-	}
-	if entries[0].Span == entries[1].Span {
-		t.Fatalf("two distinct rows share one span %+v; a span that cannot tell rows apart identifies nothing", entries[0].Span)
-	}
-	side := doc.Groups[0].subgroups()[0]
-	if side.AnchorSpan != entries[1].Span {
-		t.Errorf("side branch anchor span = %+v, want the second A row's span %+v", side.AnchorSpan, entries[1].Span)
-	}
-	if side.AnchorSpan == entries[0].Span {
-		t.Errorf("side branch anchors to the first A row; the enclosing row is the second")
-	}
-}
-
-// TestBranchStateComesFromCandidatesNotFromResolution holds the split the
-// contract is built on. A branch that lists a row nobody can resolve is still a
-// branch that lists rows, so it is unclassified once and stays unclassified —
-// fixing the row never produces a second round of "this branch has no role".
-func TestBranchStateComesFromCandidatesNotFromResolution(t *testing.T) {
-	t.Parallel()
-	// A row naming two notes is a candidate canonical validation refuses to
-	// turn into an entry. The branch it sits in must still count as listing
-	// rows.
-	doc := Parse("## P\n\n- [[A]] and [[B]]\n", 1)
-	if len(doc.Groups) != 1 {
-		t.Fatalf("branches = %d, want 1", len(doc.Groups))
-	}
-	if doc.Groups[0].Role != RoleUnclassified {
-		t.Errorf("branch role = %v, want unclassified; a row the grammar recognized is a row", doc.Groups[0].Role)
-	}
-	if findRule(doc, RuleRoleMissing) == nil {
-		t.Errorf("an undeclared branch that lists rows was not reported: %+v", doc.Diagnostics)
-	}
-	if findRule(doc, RuleEntryMultiTarget) == nil {
-		t.Errorf("a row naming two notes was not reported: %+v", doc.Diagnostics)
-	}
-	entries := doc.Groups[0].entries()
-	if len(entries) != 1 || entries[0].State != EntryMultiTarget || entries[0].Target != "" {
-		t.Errorf("row = %+v, want one multi-target candidate with no target; naming one of two notes would be a guess", entries)
-	}
-	// It is never turned into a lesson: guessing the first would be a guess and
-	// taking both would invent one.
-	if got := collected(doc.Groups); len(got) != 0 {
-		t.Errorf("a row naming two notes produced lesson targets %v, want none", got)
-	}
-}
-
-// TestABranchThatOnlyGroupsOtherBranchesIsSilent separates the two undeclared
-// states. Forgetting to declare is a problem; a heading whose whole job is to
-// hold other headings is not, and reporting it would train the author to ignore
-// the report. A word that only begins like the key, as a Mermaid
-// sequenceDiagram does, is not a declaration either.
-func TestABranchThatOnlyGroupsOtherBranchesIsSilent(t *testing.T) {
-	t.Parallel()
-	for _, outer := range []string{"## Part", "## Notes on {sequenceDiagram}"} {
-		t.Run(outer, func(t *testing.T) {
-			t.Parallel()
-			doc := Parse(outer+"\n\n### Module {sequence=primary}\n\n- [[A]]\n", 1)
-			if len(doc.Diagnostics) != 0 {
-				t.Errorf("a branch that lists nothing of its own was reported: %+v", doc.Diagnostics)
-			}
-			if doc.Groups[0].Role != RoleStructural {
-				t.Errorf("outer branch role = %v, want structural", doc.Groups[0].Role)
-			}
-		})
-	}
-}
-
-// TestDiagnosticsNameWhatTheAuthorHasToDecide walks the rules one at a time.
-// Each case is a document a person could plausibly write, and the assertion is
-// that the right rule fires on the right line. A structural error also marks
-// the branch it names invalid, and only that branch: navigation and the judge
-// read the verdict off the type rather than re-deriving it from the reports.
-func TestDiagnosticsNameWhatTheAuthorHasToDecide(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name     string
-		body     string
-		wantRule Rule
-		wantLine int
-		// wantInvalid is whether the branch opened on wantLine is marked
-		// invalid. No other branch in the document ever is.
-		wantInvalid bool
-	}{
-		{
-			name:     "a branch that lists lessons but declares nothing",
-			body:     "## Part\n\n- [[A]]\n",
-			wantRule: RuleRoleMissing,
-			wantLine: 1,
-		},
-		{
-			name:     "two roles on one branch",
-			body:     "## Part {sequence=primary} {sequence=local}\n\n- [[A]]\n",
-			wantRule: RuleRoleDuplicate,
-			wantLine: 1,
-		},
-		{
-			name:        "a branch in the course under a branch out of it",
-			body:        "## Part {sequence=none}\n\n### Inner {sequence=primary}\n\n- [[A]]\n",
-			wantRule:    RuleRoleConflict,
-			wantLine:    3,
-			wantInvalid: true,
-		},
-		{
-			name:        "a side branch with nothing to hang from",
-			body:        "## Part {sequence=primary}\n\n- 旁支 {sequence=local}\n\t- [[A]]\n",
-			wantRule:    RuleLocalOrphan,
-			wantLine:    3,
-			wantInvalid: true,
-		},
-		{
-			name:        "a side branch inside a side branch",
-			body:        "## Part {sequence=primary}\n\n- [[A]]\n\t- 旁支 {sequence=local}\n\t\t- [[B]]\n\t\t\t- 更深 {sequence=local}\n\t\t\t\t- [[C]]\n",
-			wantRule:    RuleNestingTooDeep,
-			wantLine:    6,
-			wantInvalid: true,
-		},
-		{
-			name:        "a main-line branch inside a side branch",
-			body:        "## Part {sequence=primary}\n\n- [[A]]\n\t- 旁支 {sequence=local}\n\t\t- [[B]]\n\t\t\t- Nested main line {sequence=primary}\n\t\t\t\t- [[C]]\n",
-			wantRule:    RuleRoleNestedPrimary,
-			wantLine:    6,
-			wantInvalid: true,
-		},
-		{
-			name:        "a row that is both a lesson and a branch heading",
-			body:        "## Part {sequence=primary}\n\n- [[A]]\n\t- [[B]] {sequence=local}\n\t\t- [[C]]\n",
-			wantRule:    RuleRoleOnEntry,
-			wantLine:    4,
-			wantInvalid: true,
-		},
-		{
-			name:     "a value outside the three",
-			body:     "## Part {sequence=main}\n\n- [[A]]\n",
-			wantRule: RuleRoleInvalid,
-			wantLine: 1,
-		},
-		{
-			name:     "a marker with no value",
-			body:     "## Part {sequence}\n\n- [[A]]\n",
-			wantRule: RuleRoleInvalid,
-			wantLine: 1,
-		},
-		{
-			name:     "a marker whose key is followed by punctuation",
-			body:     "## Part {sequence:primary}\n\n- [[A]]\n",
-			wantRule: RuleRoleInvalid,
-			wantLine: 1,
-		},
-		{
-			name:     "a marker in a paragraph",
-			body:     "## Part {sequence=primary}\n\n這一段 {sequence=local} 沒有宣告任何東西。\n\n- [[A]]\n",
-			wantRule: RuleRoleMisplaced,
-			wantLine: 3,
-		},
-		{
-			// The type's own comment names a quote among the blocks a stray
-			// marker is reported in, and the contract promises a misplaced
-			// declaration never fails silently.
-			name:     "a marker in a quote",
-			body:     "## Part {sequence=primary}\n\n> 引用裡的 {sequence=local} 宣告不了任何東西。\n\n- [[A]]\n",
-			wantRule: RuleRoleMisplaced,
-			wantLine: 3,
-		},
-		{
-			name:     "a marker on a level-1 heading",
-			body:     "# Course {sequence=primary}\n\n## Part {sequence=primary}\n\n- [[A]]\n",
-			wantRule: RuleRoleMisplaced,
-			wantLine: 1,
-		},
-		{
-			name:     "a marker on a row that opens no list",
-			body:     "## Part {sequence=primary}\n\n- 旁支 {sequence=local}\n",
-			wantRule: RuleRoleMisplaced,
-			wantLine: 3,
-		},
-		{
-			name:     "a marker that is not at the end of its line",
-			body:     "## Part {sequence=primary} 主線\n\n- [[A]]\n",
-			wantRule: RuleRoleMisplaced,
-			wantLine: 1,
-		},
-		{
-			name:     "a marker in a row's continuation paragraph",
-			body:     "## Part {sequence=primary}\n\n- [[A]]\n\t- [[B]]\n\n\t這一段的結尾 {sequence=local}\n",
-			wantRule: RuleRoleMisplaced,
-			wantLine: 6,
-		},
-		{
-			name:     "a lesson listed before the first branch",
-			body:     "- [[A]]\n\n## Part {sequence=primary}\n\n- [[B]]\n",
-			wantRule: RuleEntryOutsideBranch,
-			wantLine: 1,
-		},
-		{
-			name:     "an undeclared nested list",
-			body:     "## Part {sequence=primary}\n\n- [[A]]\n\t- [[B]]\n",
-			wantRule: RuleRoleMissing,
-			wantLine: 4,
-		},
-		{
-			name:     "a row naming more than one note",
-			body:     "## Part {sequence=primary}\n\n- [[A]] 或 [[B]]\n",
-			wantRule: RuleEntryMultiTarget,
-			wantLine: 3,
-		},
-		{
-			name:     "a row whose link is not first",
-			body:     "## Part {sequence=primary}\n\n- 第一課 [[A]]\n",
-			wantRule: RuleEntryNoncanonical,
-			wantLine: 3,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			doc := Parse(tt.body, 1)
-			found := findRule(doc, tt.wantRule)
-			if found == nil {
-				t.Fatalf("Parse() did not report %s; got %+v", tt.wantRule, doc.Diagnostics)
-			}
-			if found.Line != tt.wantLine {
-				t.Errorf("%s reported on line %d, want %d; a diagnostic an editor cannot find is not a report",
-					tt.wantRule, found.Line, tt.wantLine)
-			}
-			if found.Message == "" {
-				t.Errorf("%s carries no message", tt.wantRule)
-			}
-			var invalid []int
-			for _, item := range walk(doc.Groups) {
-				if item.Branch != nil && item.Branch.Invalid {
-					invalid = append(invalid, item.Branch.Line)
-				}
-			}
-			var wantInvalid []int
-			if tt.wantInvalid {
-				wantInvalid = []int{tt.wantLine}
-			}
-			if diff := cmp.Diff(wantInvalid, invalid); diff != "" {
-				t.Errorf("lines of the branches marked invalid (-want +got):\n%s", diff)
-			}
-		})
-	}
-}
-
-// TestAQuotedMarkerIsNotAWrittenOne keeps a note that explains this syntax from
-// being told off for explaining it. A marker inside a fence or a code span is
-// being shown, not declared, and the same zones that keep a quoted link out of
-// the course keep a quoted marker out of the report.
-func TestAQuotedMarkerIsNotAWrittenOne(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name string
-		body string
-	}{
-		{name: "fenced example", body: "```markdown\n## 主線 {sequence=primary}\n```\n"},
-		{name: "code span", body: "`{sequence=local}` 是三個值之一。\n"},
-		{name: "obsidian comment", body: "%%舊寫法 {sequence=primary}%%\n"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			doc := Parse("## Part {sequence=primary}\n\n- [[A]]\n\n"+tt.body, 1)
-			if findRule(doc, RuleRoleMisplaced) != nil {
-				t.Errorf("a quoted marker was reported as misplaced: %+v", doc.Diagnostics)
-			}
-		})
-	}
-
-	// The control: the same sentence with the marker actually written in prose
-	// is still reported, so the exemption above cannot be "report nothing".
-	doc := Parse("## Part {sequence=primary}\n\n- [[A]]\n\n這一段 {sequence=local} 沒有宣告任何東西。\n", 1)
-	if findRule(doc, RuleRoleMisplaced) == nil {
-		t.Errorf("a marker written in prose was not reported: %+v", doc.Diagnostics)
-	}
-}
-
-// TestAQuotedMarkerOnAHeadingIsAReference holds the same rule on a heading or
-// container row quoting the syntax it explains. The quotation neither declares
-// a role nor draws a report — and a real marker on the same line still does
-// both.
-func TestAQuotedMarkerOnAHeadingIsAReference(t *testing.T) {
-	t.Parallel()
-
-	t.Run("code span on a heading declares nothing and is not misplaced", func(t *testing.T) {
-		t.Parallel()
-		doc := Parse("## 語法說明 `{sequence=primary}`\n\n- [[A]]\n", 1)
-		if findRule(doc, RuleRoleMisplaced) != nil {
-			t.Errorf("a quoted marker on a heading was reported: %+v", doc.Diagnostics)
-		}
-		if got := doc.Groups[0].Role; got != RoleUnclassified {
-			t.Errorf("branch role = %v, want unclassified; a quoted marker must not become a role", got)
-		}
-		if findRule(doc, RuleRoleMissing) == nil {
-			t.Errorf("the branch under a quoted marker was not asked to declare itself: %+v", doc.Diagnostics)
-		}
-	})
-
-	t.Run("obsidian comment on a heading declares nothing", func(t *testing.T) {
-		t.Parallel()
-		doc := Parse("## 語法說明 %%{sequence=primary}%%\n\n- [[A]]\n", 1)
-		if findRule(doc, RuleRoleMisplaced) != nil {
-			t.Errorf("a commented-out marker on a heading was reported: %+v", doc.Diagnostics)
-		}
-		if got := doc.Groups[0].Role; got != RoleUnclassified {
-			t.Errorf("branch role = %v, want unclassified; a switched-off marker must not become a role", got)
-		}
-	})
-
-	t.Run("a real marker still wins on a line that also quotes one", func(t *testing.T) {
-		t.Parallel()
-		doc := Parse("## 語法說明 `{sequence=local}` {sequence=primary}\n\n- [[A]]\n", 1)
-		if len(doc.Diagnostics) != 0 {
-			t.Errorf("a heading with one real marker reported problems: %+v", doc.Diagnostics)
-		}
-		if got := doc.Groups[0].Role; got != RolePrimary {
-			t.Errorf("branch role = %v, want primary from the marker outside the code span", got)
-		}
-	})
-
-	t.Run("a quoted marker on a container row does not open a branch", func(t *testing.T) {
-		t.Parallel()
-		doc := Parse("## P {sequence=primary}\n\n- [[A]]\n\t- 旁支 `{sequence=local}`\n\t\t- [[B]]\n", 1)
-		if findRule(doc, RuleRoleMisplaced) != nil {
-			t.Errorf("a quoted marker on a row was reported: %+v", doc.Diagnostics)
-		}
-		if findRule(doc, RuleLocalOrphan) != nil || findRule(doc, RuleRoleOnEntry) != nil {
-			t.Errorf("a quoted marker opened a branch: %+v", doc.Diagnostics)
-		}
-		// The nested rows are simply undeclared nesting now, reported as such.
-		if findRule(doc, RuleRoleMissing) == nil {
-			t.Errorf("the undeclared nested list was not reported: %+v", doc.Diagnostics)
-		}
-	})
-}
-
-// TestNoneSuppressesTheMissingRoleBeneathIt holds the contract's second step.
-// Declaring a block out of the course is an answer for everything inside it;
-// asking again about each nested list would punish the author for answering.
-func TestNoneSuppressesTheMissingRoleBeneathIt(t *testing.T) {
-	t.Parallel()
-	doc := Parse("## 日常 {sequence=none}\n\n- [[A]]\n\t- [[B]]\n", 1)
-	if findRule(doc, RuleRoleMissing) != nil {
-		t.Errorf("a branch under a declared none was asked to declare itself: %+v", doc.Diagnostics)
-	}
-	if len(doc.Diagnostics) != 0 {
-		t.Errorf("a block declared out of the course reported problems: %+v", doc.Diagnostics)
-	}
-}
-
-// TestNoneDoesNotReportALessonRowShape holds the escape hatch at the row.
-// Role is settled after the row is read, so a trailing
-// wikilink or a second target still looks like a lesson-row fault while the
-// walk is in progress. Once the settled branch is out of the course — declared
-// none, or undeclared under one — those reports have no honest rewrite. A
-// primary branch in the same document still reports exactly once, so the
-// filter cannot pass by swallowing every row-shape warning. A branch that
-// declares itself into the course under a none ancestor is a contradiction,
-// not quiet prose: role_conflict and the row-shape report both stay.
-func TestNoneDoesNotReportALessonRowShape(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		body     string
-		wantRule Rule
-		wantLine int
-	}{
-		{
-			name: "a trailing link under none is not entry_noncanonical",
-			body: "## Daily routine {sequence=none}\n\n" +
-				"- **Warm up** (10m): read aloud, then see [[Frontmatter]] for the field list.\n\n" +
-				"## Lessons {sequence=primary}\n\n" +
-				"- 第一課 [[L01]]\n",
-			wantRule: RuleEntryNoncanonical,
-			wantLine: 7,
-		},
-		{
-			name: "two targets under none are not entry_multi_target",
-			body: "## Daily routine {sequence=none}\n\n" +
-				"- [[A]] 或 [[B]]\n\n" +
-				"## Lessons {sequence=primary}\n\n" +
-				"- [[L01]] 或 [[L02]]\n",
-			wantRule: RuleEntryMultiTarget,
-			wantLine: 7,
-		},
-		{
-			name: "a nested list under none inherits the hatch",
-			body: "## Daily routine {sequence=none}\n\n" +
-				"- a note\n" +
-				"\t- see [[Frontmatter]] after the warm-up\n\n" +
-				"## Lessons {sequence=primary}\n\n" +
-				"- 第一課 [[L01]]\n",
-			wantRule: RuleEntryNoncanonical,
-			wantLine: 8,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			doc := Parse(tt.body, 1)
-			if len(doc.Diagnostics) != 1 {
-				t.Fatalf("diagnostics = %+v, want exactly one %s on the primary row",
-					doc.Diagnostics, tt.wantRule)
-			}
-			d := doc.Diagnostics[0]
-			if d.Rule != tt.wantRule || d.Line != tt.wantLine {
-				t.Errorf("the remaining report is %s at line %d, want %s at line %d",
-					d.Rule, d.Line, tt.wantRule, tt.wantLine)
-			}
-		})
-	}
-
-	t.Run("a course role under none keeps its row-shape report", func(t *testing.T) {
-		t.Parallel()
-		doc := Parse("## Daily routine {sequence=none}\n\n"+
-			"### Nested primary {sequence=primary}\n\n"+
-			"- 第一課 [[L01]]\n", 1)
-		if got := countRule(doc, RuleRoleConflict); got != 1 {
-			t.Errorf("role_conflict reported %d times, want 1 on the nested branch: %+v",
-				got, doc.Diagnostics)
-		}
-		if d := findRule(doc, RuleRoleConflict); d != nil && d.Line != 3 {
-			t.Errorf("role_conflict reported on line %d, want 3", d.Line)
-		}
-		if d := findRule(doc, RuleEntryNoncanonical); d == nil {
-			t.Fatalf("the conflicted row's shape report was withdrawn: %+v", doc.Diagnostics)
-		} else if d.Line != 5 {
-			t.Errorf("entry_noncanonical reported on line %d, want 5", d.Line)
-		}
-		if len(doc.Diagnostics) != 2 {
-			t.Errorf("diagnostics = %+v, want role_conflict on the branch and entry_noncanonical on the row",
-				doc.Diagnostics)
-		}
-	})
-}
-
-// TestLineNumbersAreFileLinesNotBodyLines keeps a diagnostic findable in the
-// editor the author actually uses: a note with frontmatter reports the line the
-// file shows, not the line the body starts counting from.
-func TestLineNumbersAreFileLinesNotBodyLines(t *testing.T) {
-	t.Parallel()
-	const frontmatterLines = 6
-	doc := Parse("## Part\n\n- [[A]]\n", frontmatterLines+1)
-	if findRule(doc, RuleRoleMissing) == nil {
-		t.Fatalf("expected an undeclared branch to be reported: %+v", doc.Diagnostics)
-	}
+	doc := Parse("## P\n\n- [[A]]\n- see [[B]]\n", 7)
+	var got []int
 	for _, d := range doc.Diagnostics {
-		if d.Rule == RuleRoleMissing && d.Line != frontmatterLines+1 {
-			t.Errorf("%s reported on line %d, want %d", d.Rule, d.Line, frontmatterLines+1)
-		}
+		got = append(got, d.Line)
 	}
-}
-
-func targets(cs []*Candidate) []string {
-	out := make([]string, 0, len(cs))
-	for _, c := range cs {
-		out = append(out, c.Target)
-	}
-	return out
-}
-
-// walk yields every item the document lists, in source order and at any
-// depth, with the number of branches enclosing it. A top-level branch is
-// yielded as an item no branch encloses.
-func walk(groups []*Group) iter.Seq2[int, Item] {
-	return func(yield func(int, Item) bool) {
-		var visit func(items []Item, depth int) bool
-		visit = func(items []Item, depth int) bool {
-			for _, item := range items {
-				if !yield(depth, item) {
-					return false
-				}
-				if item.Branch != nil && !visit(item.Branch.Items, depth+1) {
-					return false
-				}
-			}
-			return true
-		}
-		for _, g := range groups {
-			if !visit([]Item{{Branch: g}}, 0) {
-				return
-			}
-		}
-	}
-}
-
-// collected is every accepted target the document lists, at any depth. Only an
-// accepted entry may become a lesson, so this is what "the course lists"
-// means everywhere below.
-func collected(groups []*Group) []string {
-	var out []string
-	for _, item := range walk(groups) {
-		if item.Entry != nil && item.Entry.State == EntryAccepted {
-			out = append(out, item.Entry.Target)
-		}
-	}
-	return out
-}
-
-func findRule(doc Document, rule Rule) *Diagnostic {
-	for i := range doc.Diagnostics {
-		if doc.Diagnostics[i].Rule == rule {
-			return &doc.Diagnostics[i]
-		}
-	}
-	return nil
-}
-
-// countRule is how many times a rule fired.
-func countRule(doc Document, rule Rule) int {
-	n := 0
-	for _, d := range doc.Diagnostics {
-		if d.Rule == rule {
-			n++
-		}
-	}
-	return n
-}
-
-// TestAnEscapedWikilinkIsNotALink locks the one reading of a backslash that
-// every reader of this vault has to share. The renderer prints the brackets and
-// the judge does not follow them; counting one here as a second target made an
-// author who escaped a link disqualify the row beside it, and the lesson left
-// the course with nothing said about it.
-func TestAnEscapedWikilinkIsNotALink(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		body string
-		// wantEntries is the target of every entry the branch holds, in order.
-		// The three shapes are distinct and each says something: a name is a
-		// row that became a lesson, an empty string is a row the grammar
-		// considered and refused, and nothing at all is a row it never saw as
-		// a candidate. Asserting the shape is what makes each case say
-		// anything; without it they pass on a parser that ignores the escape.
-		wantEntries []string
-		wantRule    Rule
-		wantFinding bool
-	}{
-		{
-			name:        "an escaped second link leaves the row an entry",
-			body:        "## Part {sequence=primary}\n\n- [[A]] 寫成 \\[[B]] 的時候只是文字\n",
-			wantEntries: []string{"A"},
-		},
-		{
-			name:        "an unescaped second link still disqualifies the row",
-			body:        "## Part {sequence=primary}\n\n- [[A]] 也提到 [[B]]\n",
-			wantRule:    RuleEntryMultiTarget,
-			wantFinding: true,
-			wantEntries: []string{""},
-		},
-		{
-			name:        "an array of numbers is not a second link",
-			body:        "## Part {sequence=primary}\n\n- [[A]] 的表 [[1,2],[1,100]]\n",
-			wantEntries: []string{"A"},
-		},
-		{
-			name:        "an escaped first link leaves the row naming nothing",
-			body:        "## Part {sequence=primary}\n\n- \\[[A]] 只是文字\n",
-			wantFinding: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			doc := Parse(tt.body, 1)
-			if tt.wantFinding && findRule(doc, tt.wantRule) == nil {
-				t.Fatalf("Parse() findings = %v, want one naming %v", doc.Diagnostics, tt.wantRule)
-			}
-			if !tt.wantFinding && findRule(doc, RuleEntryMultiTarget) != nil {
-				t.Fatalf("Parse() reported a second target for a row that names one: %v", doc.Diagnostics)
-			}
-			var got []string
-			for _, g := range doc.Groups {
-				for _, e := range g.entries() {
-					got = append(got, e.Target)
-				}
-			}
-			if !slices.Equal(got, tt.wantEntries) {
-				t.Errorf("accepted entries = %v, want %v", got, tt.wantEntries)
-			}
-		})
-	}
-}
-
-// ruleNamed matches what a rule constant is called, so a declaration the scan
-// below cannot classify is still recognised as one it was supposed to read.
-var ruleNamed = regexp.MustCompile(`^Rule[A-Z]`)
-
-// ruleText reads the rule string out of one constant's value, whichever of the
-// two spellings the author used: a typed declaration whose value is a literal,
-// or an untyped one whose value is a conversion. It answers false for a
-// constant that is neither, and stops the test for one that is a rule written
-// in a form no reader could evaluate here.
-func ruleText(t *testing.T, typed bool, name string, value goast.Expr) (string, bool) {
-	t.Helper()
-
-	if call, isCall := value.(*goast.CallExpr); isCall && len(call.Args) == 1 {
-		if fn, isIdent := call.Fun.(*goast.Ident); isIdent && fn.Name == "Rule" {
-			value, typed = call.Args[0], true
-		}
-	}
-	if !typed {
-		return "", false
-	}
-	literal, isLiteral := value.(*goast.BasicLit)
-	if !isLiteral || literal.Kind != token.STRING {
-		t.Fatalf("%s is declared a Rule but not from a string literal", name)
-	}
-	unquoted, err := strconv.Unquote(literal.Value)
-	if err != nil {
-		t.Fatalf("%s: %v", name, err)
-	}
-	return unquoted, true
-}
-
-// TestRulesListsEveryDeclaredRule holds the enumeration to the declarations.
-// Rules is what a consumer reads instead of keeping a list of its own, so a
-// rule added to the constants and forgotten there would hand every consumer a
-// set that is quietly short — and a rule the judge cannot advise on reaches
-// the author as a panic during a check run.
-//
-// The declarations are read out of the package source rather than
-// restated here, because a second hand-written list is the thing this test
-// exists to catch.
-func TestRulesListsEveryDeclaredRule(t *testing.T) {
-	t.Parallel()
-
-	fset := token.NewFileSet()
-	dir, err := os.ReadDir(".")
-	if err != nil {
-		t.Fatalf("list the package source: %v", err)
-	}
-	var files []*goast.File
-	for _, entry := range dir {
-		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		parsed, parseErr := goparser.ParseFile(fset, name, nil, 0)
-		if parseErr != nil {
-			t.Fatalf("parse %s: %v", name, parseErr)
-		}
-		files = append(files, parsed)
-	}
-	if len(files) == 0 {
-		t.Fatal("no package source was read; the scan would prove nothing")
-	}
-
-	// A rule is written either as a typed constant or as a conversion, and
-	// both spellings compile to the same thing. An enumerator that reads only
-	// one of them answers with a short list and says nothing about the half it
-	// could not see, so anything named like a rule and not classified stops the
-	// scan rather than being left out of it.
-	declared := map[string]Rule{}
-	for _, file := range files {
-		for _, decl := range file.Decls {
-			gen, isGen := decl.(*goast.GenDecl)
-			if !isGen || gen.Tok != token.CONST {
-				continue
-			}
-			for _, spec := range gen.Specs {
-				value, isValue := spec.(*goast.ValueSpec)
-				if !isValue {
-					continue
-				}
-				typed := false
-				if name, isName := value.Type.(*goast.Ident); isName && name.Name == "Rule" {
-					typed = true
-				}
-				for i, ident := range value.Names {
-					if i >= len(value.Values) {
-						continue
-					}
-					text, isRule := ruleText(t, typed, ident.Name, value.Values[i])
-					if !isRule {
-						continue
-					}
-					declared[ident.Name] = Rule(text)
-				}
-			}
-		}
-	}
-	for _, file := range files {
-		for _, decl := range file.Decls {
-			gen, isGen := decl.(*goast.GenDecl)
-			if !isGen || gen.Tok != token.CONST {
-				continue
-			}
-			for _, spec := range gen.Specs {
-				value, isValue := spec.(*goast.ValueSpec)
-				if !isValue {
-					continue
-				}
-				for _, ident := range value.Names {
-					if ruleNamed.MatchString(ident.Name) && declared[ident.Name] == "" {
-						t.Fatalf("%s is named like a rule but this scan did not classify it, so the list below is short by at least one", ident.Name)
-					}
-				}
-			}
-		}
-	}
-	if len(declared) == 0 {
-		t.Fatal("no Rule constants were found in the source; the scan proved nothing")
-	}
-
-	listed := Rules()
-	if len(listed) != len(declared) {
-		t.Errorf("Rules() lists %d rules, %d are declared: %v vs %v", len(listed), len(declared), listed, declared)
-	}
-	seen := map[Rule]bool{}
-	for _, rule := range listed {
-		if seen[rule] {
-			t.Errorf("Rules() lists %q twice", rule)
-		}
-		seen[rule] = true
-	}
-	for name, rule := range declared {
-		if !seen[rule] {
-			t.Errorf("%s (%q) is declared but Rules() does not list it", name, rule)
-		}
-	}
-}
-
-// Items promises source order, and nav and the syllabus page both walk it by
-// position rather than re-deriving it. A nested list that holds both kinds
-// breaks that promise in either direction if the rows nobody declared are filed
-// at a fixed end: they are collected while the list is read and filed once,
-// while a branch the same list declares is filed the moment it is met.
-//
-// Both orders are here because they are mirror images: filing the stray rows
-// at either fixed end puts one of them right and the other wrong.
-func TestABranchListsWhatItHoldsInSourceOrder(t *testing.T) {
-	t.Parallel()
-
-	for _, tt := range []struct {
-		name string
-		body string
-		want []int
-	}{
-		{
-			// The row nobody declared is on line 4; the branch declared under
-			// the same parent opens on line 5.
-			name: "a stray row before the branch its list declares",
-			body: "## P {sequence=primary}\n\n- [[A]]\n\t- 還沒決定怎麼歸\n\t- 旁支 {sequence=local}\n\t\t- [[C]]\n",
-			want: []int{3, 4, 5},
-		},
-		{
-			// The mirror: the declared branch opens on line 4 and the stray
-			// row is on line 6, below the branch's own child.
-			name: "a stray row after the branch its list declares",
-			body: "## P {sequence=primary}\n\n- [[A]]\n\t- 旁支 {sequence=local}\n\t\t- [[C]]\n\t- 還沒決定怎麼歸\n",
-			want: []int{3, 4, 6},
-		},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			doc := Parse(tt.body, 1)
-			if len(doc.Groups) == 0 {
-				t.Fatal("the fixture parsed to no groups, so this test reads nothing")
-			}
-			lines := make([]int, 0, len(doc.Groups[0].Items))
-			for _, item := range doc.Groups[0].Items {
-				switch {
-				case item.Entry != nil:
-					lines = append(lines, item.Entry.Line)
-				case item.Branch != nil:
-					lines = append(lines, item.Branch.Line)
-				default:
-					t.Error("an item holds neither an entry nor a branch")
-				}
-			}
-			if diff := cmp.Diff(tt.want, lines); diff != "" {
-				t.Errorf("the branch lists its items in the wrong order (-want +got):\n%s\nthe order is the source's, and a consumer walks it by position", diff)
-			}
-		})
-	}
-}
-
-// A marker written below a row's own line declares nothing — a declaration is
-// read on the row's line — and is reported so it does not fail quietly,
-// whether the continuation is a plain paragraph or a blockquote, which is how
-// an Obsidian callout is written and holds no source lines of its own.
-func TestAMarkerBelowARowIsReportedWhereverItIsWritten(t *testing.T) {
-	t.Parallel()
-
-	for _, tt := range []struct {
-		name string
-		body string
-	}{
-		{
-			// The control: this shape has always been reported.
-			name: "in a plain continuation paragraph",
-			body: "## P {sequence=primary}\n\n- [[A]]\n\n  說明 {sequence=local}\n",
-		},
-		{
-			name: "in a continuation written as a blockquote",
-			body: "## P {sequence=primary}\n\n- [[A]]\n\n  > 說明 {sequence=local}\n",
-		},
-		{
-			name: "in a callout, which is a blockquote with a label",
-			body: "## P {sequence=primary}\n\n- [[A]]\n\n  > [!note]\n  > 說明 {sequence=local}\n",
-		},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			doc := Parse(tt.body, 1)
-			reported := false
-			for _, d := range doc.Diagnostics {
-				if d.Rule == RuleRoleMisplaced {
-					reported = true
-				}
-			}
-			if !reported {
-				t.Errorf("a marker below the row's own line was neither read nor reported: %+v", doc.Diagnostics)
-			}
-		})
-	}
-}
-
-// Descending into a blockquote must not drag a list inside it along. A list is
-// another row's words wherever it is written, and collecting one here would
-// flatten rows into the row above them — the thing this grammar refuses, and
-// the risk in reaching past a block that holds no lines of its own.
-func TestAListInsideAContinuationIsStillAnotherRowsWords(t *testing.T) {
-	t.Parallel()
-
-	doc := Parse("## P {sequence=primary}\n\n- [[A]]\n\n  > 說明\n  > - [[B]]\n", 1)
-	if len(doc.Groups) == 0 {
-		t.Fatal("the fixture parsed to no groups, so this test reads nothing")
-	}
-	targets := make([]string, 0, 2)
-	for _, item := range doc.Groups[0].Items {
-		if item.Entry != nil {
-			targets = append(targets, item.Entry.Target)
-		}
-	}
-	if len(targets) != 1 || targets[0] != "A" {
-		t.Errorf("the branch lists %v, want only the row's own target; a list inside the continuation was read as this row's words", targets)
-	}
-}
-
-// A continuation written as a blockquote reads as the plain one written the
-// same way. The two are held against each other rather than against a
-// recording of either, because a narrower scope for one consumer would leave
-// the plain form alone and quietly change only the quoted one.
-func TestAQuotedContinuationReadsAsThePlainOneDoes(t *testing.T) {
-	t.Parallel()
-
-	summarise := func(body string) ([]string, []string) {
-		doc := Parse(body, 1)
-		var targets, rules []string
-		for _, g := range doc.Groups {
-			for _, item := range g.Items {
-				if item.Entry != nil {
-					targets = append(targets, item.Entry.Target)
-				}
-			}
-		}
-		for _, d := range doc.Diagnostics {
-			rules = append(rules, string(d.Rule))
-		}
-		slices.Sort(rules)
-		return targets, rules
-	}
-
-	for _, tt := range []struct {
-		name   string
-		plain  string
-		quoted string
-	}{
-		{
-			name:   "a second live link below the row",
-			plain:  "## P {sequence=primary}\n\n- [[A]]\n\n  see [[B]]\n",
-			quoted: "## P {sequence=primary}\n\n- [[A]]\n\n  > see [[B]]\n",
-		},
-		{
-			name:   "a declaration on the row itself",
-			plain:  "## P {sequence=primary}\n\n- 說明 {sequence=local}\n\t- [[A]]\n",
-			quoted: "## P {sequence=primary}\n\n- > 說明 {sequence=local}\n\t- [[A]]\n",
-		},
-		{
-			name:   "a row that is only a link",
-			plain:  "## P {sequence=primary}\n\n- [[A]]\n",
-			quoted: "## P {sequence=primary}\n\n- > [[A]]\n",
-		},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			plainTargets, plainRules := summarise(tt.plain)
-			quotedTargets, quotedRules := summarise(tt.quoted)
-			if diff := cmp.Diff(plainTargets, quotedTargets); diff != "" {
-				t.Errorf("the quoted form lists different targets (-plain +quoted):\n%s", diff)
-			}
-			if diff := cmp.Diff(plainRules, quotedRules); diff != "" {
-				t.Errorf("the quoted form reports different rules (-plain +quoted):\n%s", diff)
-			}
-		})
+	if want := []int{10, 7}; !slices.Equal(got, want) {
+		t.Errorf("a body beginning on line 7 reports on lines %v, want %v", got, want)
 	}
 }

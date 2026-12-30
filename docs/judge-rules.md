@@ -2,8 +2,7 @@
 
 Use this inventory to locate a `yomihon check` finding by its `rule_id`.
 `SourceRule` is the literal `source_rule` authority in the finding; the source
-link names the Go file that constructs it. The inventory describes existing
-rules and does not define new behavior.
+link names the Go file that constructs it.
 
 ## Judge rule inventory
 
@@ -39,7 +38,7 @@ rules and does not define new behavior.
 | `provenance.unresolved` | `yomihon` | [`internal/judge/graphrules.go`](../internal/judge/graphrules.go) |
 | `scan.skipped` | `yomihon` | [`internal/judge/skipped.go`](../internal/judge/skipped.go) |
 | `scan.unreadable` | `yomihon` | [`internal/judge/unreadable.go`](../internal/judge/unreadable.go) |
-| `schema.draft` | `vault-schema.toml` | [`internal/judge/schema.go`](../internal/judge/schema.go) |
+| `schema.draft` | `yomihon` | [`internal/judge/schema.go`](../internal/judge/schema.go) |
 | `schema.enum` | `vault-schema.toml` | [`internal/judge/schema.go`](../internal/judge/schema.go) |
 | `schema.frontmatter` | `vault-schema.toml` | [`internal/judge/schema.go`](../internal/judge/schema.go) |
 | `schema.language` | `vault-schema.toml` | [`internal/judge/schema.go`](../internal/judge/schema.go) |
@@ -52,39 +51,32 @@ rules and does not define new behavior.
 | `schema.unknown_key` | `vault-schema.toml` | [`internal/judge/schema.go`](../internal/judge/schema.go) |
 | `schema.unmatched_knowledge_dir` | `vault-schema.toml#folders` | [`internal/judge/schema.go`](../internal/judge/schema.go) |
 
-`provenance.unresolved` cites `yomihon` for `based_on` and `related`; a note
+`provenance.unresolved` reads `based_on` and `related`; a note
 that writes `related` is also `schema.unknown_key`, because the field is not
 on the closed list.
 `provenance.alias_resolved` reports a reader's thought whose `based_on` reaches
-a note only through an alias. A RuleID prefix alone does not determine
-authority.
+a note only through an alias.
 
-`schema.reference_nested_sequence` uses that same reference-field selection
-and authority. It reports once per field when an item in a reference list is
-itself a YAML list, including aliases to lists. For example, YAML reads
+`schema.reference_nested_sequence` reports once for each of those two fields
+when an item in its list is itself a YAML list. YAML reads
 `based_on: [[Note]]` as nested lists; write `based_on: ["[[Note]]"]` or
-`based_on: ["Note"]` to quote the reference. Quoted scalar references and
-ordinary flat lists retain their existing behavior. `source_locator` and
-additional provenance requirement fields do not become references through
-this rule. The reading page explains the same finding in either language;
-neither surface rewrites the note.
+`based_on: ["Note"]` to quote the reference.
 
-Study-path predicates and IDs belong to
-[`internal/sequence/sequence.go`](../internal/sequence/sequence.go).
-[`internal/judge/pathrules.go`](../internal/judge/pathrules.go) carries those
-diagnostics through `pathFinding` into the judge's finding format; it does
-not own the study-path grammar.
+The course rules that
+[`internal/judge/pathrules.go`](../internal/judge/pathrules.go) reports are
+decided in
+[`internal/sequence/sequence.go`](../internal/sequence/sequence.go), which
+names their ids.
 
 ## Maintaining the inventory
 
 When a rule, authority, or source file changes, reconcile this table with the
 finding's construction path, the registry in
-[`internal/judge/command.go`](../internal/judge/command.go), and the
+[`internal/judge/rules.go`](../internal/judge/rules.go), and the
 [`JSONL goldens`](../internal/judge/testdata/golden).
 Keep one row per distinct `(RuleID, SourceRule)` pair.
 A new rule needs a fixture under `internal/judge/testdata/` that emits it
 before its row can be added.
 
 Nothing checks this table mechanically. A reviewer follows each finding's
-construction path to confirm that the linked file owns it, including
-conditional authorities and the sequence-to-judge boundary.
+construction path to confirm that the linked file owns it.

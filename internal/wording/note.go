@@ -36,15 +36,10 @@ var (
 	Report   = both("報告", "Report")
 )
 
-// NoteLanguage labels the facts' language row: the BCP 47 tag a note declares
-// for its own authored content, distinct from PrefLanguage, which names the
-// interface's own language preference.
-var NoteLanguage = both("語言", "Language")
-
 // VerifiedOn labels the day the note's author wrote down as the one they last
 // checked it. It is their statement, said as theirs, and nothing here confirms
 // it.
-var VerifiedOn = both("作者寫的查證日", "Checked on, as the author wrote it")
+var VerifiedOn = both("作者查證於", "Author checked")
 
 // Prerequisites labels the notes the author named as ones to know before this
 // one.
@@ -58,8 +53,8 @@ var NoteEmptyBody = both("這篇筆記還沒有內容。", "This note has no con
 // reader comparing them against what they just wrote would otherwise read as a
 // lost edit.
 var NoteStale = both(
-	"這個檔案這一次讀不進來，下面是上一次讀到的內容，可能不是檔案現在的樣子。排除之後，過幾秒重新整理就會讀到新的。",
-	"This file could not be read this time. What follows is the last version that could be, and may not be what the file says now. Once that clears, reloading in a few seconds picks up the newer one.",
+	"這個檔案這一次讀不進來，下面是上一次讀到的內容，可能不是檔案現在的樣子。等它又讀得到，過幾秒重新整理就會看到新的內容。",
+	"This file could not be read this time. What follows is the last version that could be, and may not be what the file says now. Once the file can be read again, reloading in a few seconds shows it as it is now.",
 )
 
 // NoteParseStale distinguishes content a parser rejected from a failed file read.
@@ -68,18 +63,25 @@ var NoteParseStale = both(
 	"The file opened, but its current note content could not be parsed. What follows is the last readable version. Check the note's content against the parser's message, save a correction, and reload.",
 )
 
-// The contents in the sidebar and the blocks that end the text. CitedBy names
-// body wikilinks only; BasedOn is the author's based_on declaration, a
-// different claim, so the two labels stay visibly different rather than one
-// number that mixes them.
+// The contents in the sidebar and what stands after the text.
 var (
-	OnThisPage = both("本頁內容", "On this page")
-	NoteHealth = both("筆記狀況", "Note health")
-	CitedBy    = both("正文連到這篇", "Cited in the text")
-	CitedByNav = both("正文連到這篇的筆記", "Notes that cite this one in the text")
-	BasedOn    = both("出自", "Sources")
-	BasedOnNav = both("這篇出自", "Sources of this note")
+	OnThisPage   = both("本頁內容", "On this page")
+	RelatedNotes = both("相關的筆記", "Related notes")
+	NoteHealth   = both("筆記狀況", "Note health")
 )
+
+// How a note after the text relates to this one, each standing beside the note
+// it is said of. BasedOn and DeclaredBy are the two ways round of an author's
+// based_on, a different claim from CitedBy, which is a link in a text.
+var (
+	BasedOn       = both("出自", "Sources")
+	DeclaredBy    = both("出自這篇", "Based on this")
+	OtherLanguage = both("另一種語言", "In another language")
+	CitedBy       = both("連到這篇", "Links here")
+)
+
+// RelatedMoreFmt opens the rest of a long list of related notes.
+var RelatedMoreFmt = both("其餘 %d 篇", "%d more")
 
 // FrontmatterNotYAML is the summary for a frontmatter block that is not valid
 // YAML.
@@ -99,8 +101,8 @@ var FrontmatterUnsupportedYAML = both(
 // keys below were not read as keys, and with them went the type, the status,
 // the slug and the domain.
 var FrontmatterNeverCloses = both(
-	"這篇的第一行是 ---，下一行也像欄位，但後面一直沒有結尾的 ---，所以整段 frontmatter 都沒有被讀進來，type、status、slug、domain 都不算。yomihon 只陳述，不修復；請直接編輯檔案，補上結尾的 ---。",
-	"This note opens a frontmatter block on line 1, and the closing --- never comes, so none of its fields were read: not type, status, slug or domain. yomihon reports and never repairs; edit the file and add the closing ---.",
+	"這篇的第一行是 ---，下一行也像欄位，但後面一直沒有結尾的 ---，所以整段 frontmatter 都沒有被讀進來，type、status、slug、domain 都不算。請直接編輯檔案，補上結尾的 ---。",
+	"This note opens a frontmatter block on line 1, and the closing --- never comes, so none of its fields were read: not type, status, slug or domain. Edit the file and add the closing ---.",
 )
 
 // How a link that named a section was read, for a link whose base name resolved
@@ -108,21 +110,13 @@ var FrontmatterNeverCloses = both(
 // The first is split around the two marked-up halves it names; the second
 // carries the note's name as a format, since nothing there is marked up.
 var (
-	LinkSplitBefore          = both("連結被讀成兩段：筆記目標 ", "The link was read in two parts: the note ")
-	LinkSplitBetween         = both("、章節 ", ", and the section ")
+	LinkSplitBefore          = both("連結被讀成兩部分：筆記目標 ", "The link was read in two parts: the note ")
+	LinkSplitBetween         = both("、小節 ", ", and the section ")
 	LinkSplitAfter           = both("。", ".")
 	LinkMissingHalfIsTheNote = both(
-		"缺的是筆記目標「%s」，不是章節；「#」是章節的分隔符號，所以檔名裡真的帶「#」的檔案，wikilink 指不到。",
-		"What is missing is the note %q, not the section. \"#\" separates a section, so a file whose own name contains one cannot be reached by a wikilink at all.",
+		"缺的是筆記目標「%s」，不是小節；「#」後面會讀成小節，所以檔名裡真的帶「#」的檔案，wikilink 指不到。",
+		"What is missing is the note %q, not the section. What follows \"#\" is read as a section, so a file whose own name contains one cannot be reached by a wikilink.",
 	)
-)
-
-// What the page says once, on arrival, about the change the reader just made.
-// It is split around the two values, which are marked up where they appear.
-var (
-	FlipReceiptBefore  = both("狀態已從 ", "The status changed from ")
-	FlipReceiptBetween = both(" 改為 ", " to ")
-	FlipReceiptAfter   = both("。", ".")
 )
 
 // The panel's label and sentence for a citation that named a note's title.

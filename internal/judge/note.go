@@ -1,9 +1,7 @@
 package judge
 
 import (
-	"slices"
 	"strconv"
-	"strings"
 
 	"go.yaml.in/yaml/v3"
 
@@ -23,6 +21,9 @@ type note struct {
 	noFrontmatter  bool
 	badFrontmatter bool
 	frontmatter    map[string]fmValue
+	// repeatedKey is the second writing of a key a mapping already holds, set
+	// beside badFrontmatter where that is the fault.
+	repeatedKey *yaml.Node
 
 	// unclosedFrontmatter is set beside noFrontmatter for a note whose first
 	// line opens a fence and whose next line reads as a field, with no closing
@@ -30,16 +31,22 @@ type note struct {
 	// concerned, and this is the one fact that tells it from a note that never
 	// wrote one.
 	unclosedFrontmatter bool
+	// tomlFrontmatter is set beside noFrontmatter for a note whose fields are
+	// TOML, which nothing reads.
+	tomlFrontmatter bool
 
-	// body is the captured, frontmatter-free source a heading path asks the
-	// renderer to read. Frontmatter-only lint does not retain or inspect it.
+	// body is the captured, frontmatter-free source a link's address is looked
+	// up in. Frontmatter-only lint does not retain or inspect it.
 	body string
 
-	// title is the words of the body's first level-1 heading, which is the
-	// note's title; empty where the note has no such heading or its body was
-	// not read. A note writes no title in its frontmatter.
-	title    string
-	aliases  []string
+	// title is the title the page shows, the body's first level-1 heading or
+	// else the frontmatter's own; empty where the author wrote neither or the
+	// body was not read.
+	title   string
+	aliases []string
+	// noteType is the type the frontmatter writes, composed the way the
+	// contract's own type names are, so a type typed in decomposed form is
+	// still the type the contract declares.
 	noteType string
 	// domain is the first folder below a root the contract derives domains
 	// from. The parse cannot know it, so the run fills it in.
@@ -56,15 +63,6 @@ type note struct {
 	unusedDefinitions []linkDefinition
 	plannedNames      []string
 	calloutTitles     []calloutTitle
-
-	// sectionAnchors, excerptSectionAnchors, and blockAddresses are what this
-	// note's body answers a fragment with: the folded ids of every heading a
-	// link could be sent to, the ids the excerpt scan cuts a transclusion to,
-	// and the extracted, folded "^name" block addresses, collected through
-	// the same grammar and structural exclusions the reading page uses.
-	sectionAnchors        map[string]bool
-	excerptSectionAnchors map[string]bool
-	blockAddresses        []string
 
 	// sequence is the note's declared course structure, read by the one grammar
 	// navigation reads, so what a course lists is one answer rather than two
@@ -101,59 +99,41 @@ func (v fmValue) present() bool {
 	return v.scalar != ""
 }
 
-// parseNote splits a file's leading frontmatter and reads it into the note
-// model. A file with no frontmatter block is legal. A block that is present but
-// does not parse — or that a stricter reading rejects, such as a mapping with a
-// repeated key — yields a note flagged bad, reported as one fault rather than a
+// parseNote splits a file's leading frontmatter and reads it and the body into
+// the note model, the body against the heading and inline marks the rules file
+// declared. A file with no frontmatter block is legal. A block that is present
+// but does not parse, or that a stricter reading rejects, such as a mapping with
+// a repeated key, yields a note flagged bad, reported as one fault rather than a
 // cascade of "field missing" for fields sitting above it.
-func parseNote(rel string, data []byte) note {
-	return parseNoteWithMarks(rel, data, defaultPlannedMarks())
-}
-
-// parseNoteWithMarks is parseNote using the heading and inline marks the
-// contract declared, so a vault that names English marks is extracted
-// against those marks rather than the loader default.
-func parseNoteWithMarks(rel string, data []byte, marks plannedMarks) note {
-	return readNote(rel, data, &marks)
-}
-
-// parseFrontmatter is parseNote for a reader that judges the frontmatter and
-// never looks at the body. It leaves every body field empty: no wikilink, path
-// reference, planned name, callout title, sequence or anchor is extracted,
-// because that extraction is most of the cost of a parse and none of a
-// frontmatter verdict. Whatever it does fill, it fills with the code parseNote
-// runs, so the frontmatter, its flags and its typed fields cannot differ.
-func parseFrontmatter(rel string, data []byte) note {
-	return readNote(rel, data, nil)
-}
-
-// readNote is the one parse behind both. It extracts the body only when it is
-// given the marks to extract it against; nil reads the frontmatter alone.
-func readNote(rel string, data []byte, marks *plannedMarks) note {
+//
+// Without marks the frontmatter is read alone, for a caller that judges nothing
+// else: the body is most of the cost of a parse.
+func parseNote(rel string, data []byte, marks *plannedMarks) note {
 	parsed, doc := vault.ParseWithTree(rel, data)
 	n := note{path: rel}
 	if marks != nil {
 		body := parsed.Body
 		n.body = body
-		if heading, ok := graph.FirstH1(body); ok {
-			n.title = heading
-		}
+		n.title, _ = graph.WrittenTitle(parsed)
 		facts := inspectBody(body, marks.heading)
-		n.wikilinks = extractWikilinksFrom(body, parsed.BodyLine, &facts)
-		n.pathRefs, n.images, n.unusedDefinitions = extractReferencesFrom(body, parsed.BodyLine, facts.comments)
-		n.plannedNames = extractPlannedNamesFrom(body, *marks, &facts)
-		n.calloutTitles = extractCalloutTitlesFrom(body, parsed.BodyLine, facts.comments)
+		n.wikilinks = extractWikilinks(body, parsed.BodyLine, &facts)
+		n.pathRefs, n.images, n.unusedDefinitions = extractReferences(body, parsed.BodyLine, facts.comments)
+		n.plannedNames = extractPlannedNames(body, *marks, &facts)
+		n.calloutTitles = extractCalloutTitles(body, parsed.BodyLine, facts.comments)
 		n.sequence = sequence.Parse(body, parsed.BodyLine)
-		n.sectionAnchors, n.excerptSectionAnchors, n.blockAddresses = anchorSurfaceFrom(body, facts.comments)
 	}
 	if !parsed.HasFrontmatter {
 		n.noFrontmatter = true
 		n.unclosedFrontmatter = vault.OpensUnclosedFrontmatter(data)
+		n.tomlFrontmatter = parsed.TOMLFrontmatter
 		return n
 	}
 	// A block that is not YAML has no tree. A repeated key, in a nested mapping
 	// too, is refused the same way.
-	if doc == nil || hasDuplicateKey(doc) {
+	if doc != nil {
+		n.repeatedKey = repeatedKey(doc)
+	}
+	if doc == nil || n.repeatedKey != nil {
 		n.badFrontmatter = true
 		return n
 	}
@@ -177,7 +157,7 @@ func readTypedFields(n *note, doc *yaml.Node) {
 		return
 	}
 	n.aliases = listField(root, "aliases")
-	n.noteType = strField(root, "type")
+	n.noteType = schema.NormalizeWord(strField(root, "type"))
 	n.slug = strField(root, "slug")
 	n.draft = boolTrue(root, schema.DraftField)
 	n.basedOn = listField(root, "based_on")
@@ -191,12 +171,9 @@ func boolTrue(m *yaml.Node, key string) bool {
 	if !ok {
 		return false
 	}
-	v = resolveAlias(v)
-	if v.Kind != yaml.ScalarNode || v.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle|yaml.LiteralStyle|yaml.FoldedStyle) != 0 {
-		return false
-	}
-	var value bool
-	return v.Decode(&value) == nil && v.Tag == "!!bool" && value
+	value, _ := decodeScalar(v)
+	b, isBool := value.(bool)
+	return isBool && b
 }
 
 // mappingValue returns the value node for a top-level key, or false when the
@@ -250,53 +227,58 @@ func listField(m *yaml.Node, key string) []string {
 	}
 }
 
-// asString reports a scalar's text when it reads as a genuine string. A quoted
-// or block scalar is always a string; an explicitly tagged scalar is a string
-// unless its tag is one of the non-string core tags; an unquoted scalar is a
-// string unless the core schema resolves it to a number, boolean or null.
+// asString reports a scalar's text when it reads as a genuine string, which is
+// when the page's own decode of the block would make it one: a quoted or block
+// scalar, a tagged one yaml.v3 hands over as text, or a plain one it resolves to
+// no number, boolean, null or time.
 func asString(n *yaml.Node) (string, bool) {
-	n = resolveAlias(n)
-	if n.Kind != yaml.ScalarNode {
-		return "", false
-	}
-	if !isPlain(n) {
-		return n.Value, true
-	}
-	if n.Style&yaml.TaggedStyle != 0 {
-		switch n.Tag {
-		case "!!bool", "!!int", "!!float", "!!null":
-			return "", false
-		default:
-			return n.Value, true
-		}
-	}
-	if plainIsString(n.Value) {
-		return n.Value, true
-	}
-	return "", false
+	value, _ := decodeScalar(n)
+	s, ok := value.(string)
+	return s, ok
 }
 
-// hasDuplicateKey reports whether any mapping anywhere in the document repeats
-// a key. It is treated as a parse fault rather than resolved to the last value,
-// and every mapping is checked, not only the top level.
-func hasDuplicateKey(n *yaml.Node) bool {
+// decodeScalar is what yaml.v3 makes of one scalar, the decode the page reads
+// the whole block with, so the check and the page cannot read one value two
+// ways. ok is false for a node that is not a scalar and for a value its tag
+// cannot hold.
+func decodeScalar(n *yaml.Node) (value any, ok bool) {
+	n = resolveAlias(n)
+	if n.Kind != yaml.ScalarNode {
+		return nil, false
+	}
+	if err := n.Decode(&value); err != nil {
+		return nil, false
+	}
+	return value, true
+}
+
+// repeatedKey is the first key any mapping anywhere in the document writes a
+// second time, or nil. It is treated as a parse fault rather than resolved to
+// the last value, and every mapping is checked, not only the top level.
+func repeatedKey(n *yaml.Node) *yaml.Node {
 	if n.Kind == yaml.MappingNode {
 		seen := make(map[string]bool, len(n.Content)/2)
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			if key := n.Content[i]; key.Kind == yaml.ScalarNode {
 				if seen[key.Value] {
-					return true
+					return key
 				}
 				seen[key.Value] = true
 			}
 		}
 	}
-	return slices.ContainsFunc(n.Content, hasDuplicateKey)
+	for _, child := range n.Content {
+		if key := repeatedKey(child); key != nil {
+			return key
+		}
+	}
+	return nil
 }
 
 // buildFrontmatter reads a parsed frontmatter document into the flat key/value
-// map the checks consume. Only keys that read as strings are kept; a bare
-// scalar or list at the top contributes no keys.
+// map the checks consume. A key is a name, so every scalar key is kept as the
+// author wrote it, whatever its value would read as; a bare scalar or list at
+// the top contributes no keys.
 func buildFrontmatter(doc *yaml.Node) map[string]fmValue {
 	m := make(map[string]fmValue)
 	root := doc
@@ -310,64 +292,11 @@ func buildFrontmatter(doc *yaml.Node) map[string]fmValue {
 		return m
 	}
 	for i := 0; i+1 < len(root.Content); i += 2 {
-		if key, ok := keyText(root.Content[i]); ok {
-			m[key] = nodeValue(root.Content[i+1])
+		if key := resolveAlias(root.Content[i]); key.Kind == yaml.ScalarNode {
+			m[key.Value] = nodeValue(root.Content[i+1])
 		}
 	}
 	return m
-}
-
-// keyText reports a mapping key's text when it reads as a string, and false
-// when the core schema would resolve it to a number, boolean or null. A quoted
-// key is always a string.
-func keyText(n *yaml.Node) (string, bool) {
-	n = resolveAlias(n)
-	if n.Kind != yaml.ScalarNode {
-		return "", false
-	}
-	if !isPlain(n) {
-		return n.Value, true
-	}
-	if n.Style&yaml.TaggedStyle != 0 {
-		switch n.Tag {
-		case "!!bool", "!!int", "!!float", "!!null":
-			return "", false
-		default:
-			return n.Value, true
-		}
-	}
-	if plainIsString(n.Value) {
-		return n.Value, true
-	}
-	return "", false
-}
-
-// plainIsString reports whether an unquoted, untagged scalar reads as a string
-// under the core schema: none of an integer in any of its spellings, a boolean
-// word, a null word, or a real number.
-func plainIsString(v string) bool {
-	switch {
-	case strings.HasPrefix(v, "0x"):
-		if _, err := strconv.ParseInt(v[2:], 16, 64); err == nil {
-			return false
-		}
-	case strings.HasPrefix(v, "0o"):
-		if _, err := strconv.ParseInt(v[2:], 8, 64); err == nil {
-			return false
-		}
-	case strings.HasPrefix(v, "+"):
-		if _, err := strconv.ParseInt(v[1:], 10, 64); err == nil {
-			return false
-		}
-	}
-	switch v {
-	case "", "~", "null", "true", "True", "TRUE", "false", "False", "FALSE":
-		return false
-	}
-	if _, err := strconv.ParseInt(v, 10, 64); err == nil {
-		return false
-	}
-	return !isCoreFloat(v)
 }
 
 // nodeValue converts one frontmatter value node into an fmValue: a sequence
@@ -403,122 +332,29 @@ func resolveAlias(n *yaml.Node) *yaml.Node {
 	return n
 }
 
-// scalarText is a scalar value's text as the frontmatter checks read it. A
-// quoted or block scalar is taken verbatim. An unquoted scalar is resolved
-// under the YAML core schema — a boolean normalizes to lowercase, an integer to
-// its decimal form, a null to an empty string — while every other token,
-// yes/no/on/off and any real number included, keeps what the author wrote.
+// scalarText is a scalar value's text as the frontmatter checks read it: a
+// boolean in lowercase, an integer in its decimal form, a null or a value its
+// tag cannot hold as empty, and every other value, a real number or a time
+// included, as the author wrote it.
 func scalarText(n *yaml.Node) string {
-	n = resolveAlias(n)
-	if n.Kind != yaml.ScalarNode {
+	value, ok := decodeScalar(n)
+	if !ok {
 		return ""
 	}
-	if !isPlain(n) {
-		return n.Value
-	}
-	if n.Style&yaml.TaggedStyle != 0 {
-		return resolveTaggedScalar(n.Tag, n.Value)
-	}
-	return resolvePlainScalar(n.Value)
-}
-
-// resolveTaggedScalar maps an unquoted scalar carrying an explicit core-schema
-// tag to the string the wire format carries. A boolean tag admits only the six
-// boolean words; an integer tag reads a plain decimal integer; a float tag
-// keeps a valid real number; a null tag is always empty; any other tag keeps
-// the text verbatim. A value the tag cannot read collapses to an empty string.
-func resolveTaggedScalar(tag, v string) string {
-	switch tag {
-	case "!!bool":
-		switch v {
-		case "true", "True", "TRUE":
-			return "true"
-		case "false", "False", "FALSE":
-			return "false"
-		default:
-			return ""
-		}
-	case "!!int":
-		if i, err := strconv.ParseInt(v, 10, 64); err == nil {
-			return strconv.FormatInt(i, 10)
-		}
+	switch v := value.(type) {
+	case nil:
 		return ""
-	case "!!float":
-		if isCoreFloat(v) {
-			return v
-		}
-		return ""
-	case "!!null":
-		return ""
-	default:
+	case string:
 		return v
+	case bool:
+		return strconv.FormatBool(v)
+	case int:
+		return strconv.Itoa(v)
+	case int64:
+		return strconv.FormatInt(v, 10)
+	case uint64:
+		return strconv.FormatUint(v, 10)
+	default:
+		return resolveAlias(n).Value
 	}
-}
-
-// isCoreFloat reports whether v is a real number under the YAML core schema:
-// an infinity or not-a-number spelling, or a decimal real. That real is decimal
-// only, so Go's own extensions (1_000, 0x1p4) read as text here.
-func isCoreFloat(v string) bool {
-	switch v {
-	case ".inf", ".Inf", ".INF", "+.inf", "+.Inf", "+.INF",
-		"-.inf", "-.Inf", "-.INF", ".nan", ".NaN", ".NAN":
-		return true
-	}
-	hasDigit := false
-	for _, r := range v {
-		switch {
-		case r >= '0' && r <= '9':
-			hasDigit = true
-		case r == '.' || r == 'e' || r == 'E' || r == '+' || r == '-':
-			// A decimal-real character.
-		default:
-			return false
-		}
-	}
-	if !hasDigit {
-		return false
-	}
-	_, err := strconv.ParseFloat(v, 64)
-	return err == nil
-}
-
-// isPlain reports whether a scalar was written unquoted and unblocked; a
-// quoted or block scalar is always its literal text.
-func isPlain(n *yaml.Node) bool {
-	const quotedOrBlock = yaml.DoubleQuotedStyle | yaml.SingleQuotedStyle | yaml.LiteralStyle | yaml.FoldedStyle
-	return n.Style&quotedOrBlock == 0
-}
-
-// resolvePlainScalar maps an unquoted scalar's text to the string the wire
-// format carries under the YAML core schema: a hexadecimal, octal, signed or
-// plain decimal integer collapses to its decimal form, the null and boolean
-// words collapse as noted, and anything else — a real number, an out-of-range
-// number, plain text — is kept exactly as written.
-func resolvePlainScalar(v string) string {
-	switch {
-	case strings.HasPrefix(v, "0x"):
-		if i, err := strconv.ParseInt(v[2:], 16, 64); err == nil {
-			return strconv.FormatInt(i, 10)
-		}
-	case strings.HasPrefix(v, "0o"):
-		if i, err := strconv.ParseInt(v[2:], 8, 64); err == nil {
-			return strconv.FormatInt(i, 10)
-		}
-	case strings.HasPrefix(v, "+"):
-		if i, err := strconv.ParseInt(v[1:], 10, 64); err == nil {
-			return strconv.FormatInt(i, 10)
-		}
-	}
-	switch v {
-	case "", "~", "null":
-		return ""
-	case "true", "True", "TRUE":
-		return "true"
-	case "false", "False", "FALSE":
-		return "false"
-	}
-	if i, err := strconv.ParseInt(v, 10, 64); err == nil {
-		return strconv.FormatInt(i, 10)
-	}
-	return v
 }

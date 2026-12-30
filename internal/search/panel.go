@@ -6,6 +6,7 @@ import (
 
 	"github.com/koopa0/yomihon/internal/nav"
 	"github.com/koopa0/yomihon/internal/ui/pages"
+	"github.com/koopa0/yomihon/internal/wording"
 )
 
 // panelFolders is how many folders a panel offers after its notes.
@@ -17,23 +18,24 @@ const titleLead = 14
 
 // panelView is the answer as a field shows it: up to six notes, the folders
 // whose names match, and the way to every note the query has.
-func panelView(snap *RequestSnapshot, a *answer, q string) pages.SearchPanelView {
-	view := pages.SearchPanelView{Query: strings.TrimSpace(q), Total: a.found.Total, Diagnostic: a.diagnostic != ""}
-	if view.Query == "" || view.Diagnostic {
+func panelView(snap *RequestSnapshot, a *answer, q string, lang wording.Lang) pages.SearchPanelView {
+	view := pages.SearchPanelView{Query: strings.TrimSpace(q), Total: a.found.Total, Unavailable: a.unavailable}
+	if view.Query == "" || view.Unavailable != "" {
 		return view
 	}
 	view.AllHref = pages.SearchState{Query: q}.Address()
-	for i := range a.found.Results {
-		r := &a.found.Results[i]
+	results := viewResults(a.found.Results, a.tokens, snap.Roles, lang)
+	for i := range results {
+		r := &results[i]
 		view.Notes = append(view.Notes, pages.SearchPanelNote{
 			TitleRuns: titleRuns(r.Title, a.tokens),
 			Folder:    lastLevels(r.RelPath, 1),
-			Href:      pages.VaultHref("/notes/", r.RelPath),
+			Href:      r.Href(),
 			Language:  r.Language,
 		})
 	}
 	if snap.Shell.Nav != nil {
-		view.Folders = matchingFolders(snap.Shell.Nav.Folders(), "", a.tokens)
+		view.Folders = matchingFolders(snap.Shell.Nav.Folders(), a.tokens)
 	}
 	if view.Total == 0 {
 		if word := snap.Index.NearWord(q); word != "" {
@@ -45,7 +47,7 @@ func panelView(snap *RequestSnapshot, a *answer, q string) pages.SearchPanelView
 
 // matchingFolders walks the folder tree for names the tokens all appear in,
 // shallowest first, and stops at what a panel shows.
-func matchingFolders(folders []nav.Folder, parent string, tokens []string) []pages.SearchPanelFolder {
+func matchingFolders(folders []nav.Folder, tokens []string) []pages.SearchPanelFolder {
 	var out []pages.SearchPanelFolder
 	var walk func(level []nav.Folder, parent string)
 	walk = func(level []nav.Folder, parent string) {
@@ -67,7 +69,7 @@ func matchingFolders(folders []nav.Folder, parent string, tokens []string) []pag
 		}
 	}
 	if len(tokens) > 0 {
-		walk(folders, parent)
+		walk(folders, "")
 	}
 	return out
 }

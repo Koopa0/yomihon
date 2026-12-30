@@ -23,13 +23,6 @@ var SearchNotesPrompt = both("搜尋…", "Search…")
 // what keeps it apart from the read-aloud controls.
 var FuriganaLabel = both("顯示讀音", "Readings")
 
-// The two words this interface uses for a switch's state, wherever one is shown
-// beside the control rather than only announced.
-var (
-	On  = both("開", "On")
-	Off = both("關", "Off")
-)
-
 // KeyboardHelp names the panel of shortcuts the ? key opens.
 var KeyboardHelp = both("鍵盤快捷鍵", "Keyboard shortcuts")
 
@@ -38,19 +31,10 @@ var KeyboardHelp = both("鍵盤快捷鍵", "Keyboard shortcuts")
 var (
 	ShortcutSearch              = both("搜尋", "Search")
 	ShortcutCloseSearchOrFilter = both("關閉搜尋或篩選", "Close search or the filter")
-	ShortcutJumpToFilter        = both("跳到導覽篩選（單鍵開啟時）", "Jump to the navigation filter (when single keys are on)")
-	ShortcutToggleSidebar       = both("收合或展開側欄（單鍵開啟時）", "Collapse or expand the sidebar (when single keys are on)")
-	ShortcutOpenHelp            = both("開啟這份說明（單鍵開啟時）", "Open this help (when single keys are on)")
+	ShortcutJumpToFilter        = both("跳到篩選，沒有就跳到搜尋", "Jump to the filter, or to search")
+	ShortcutToggleSidebar       = both("收合或展開側欄", "Collapse or expand the sidebar")
+	ShortcutOpenHelp            = both("開啟這份說明", "Open this help")
 )
-
-// SearchDialogChoose names what the arrow keys do in the dialog's own footer,
-// beside the two keys below: a choice among the rows, which Enter then opens.
-var SearchDialogChoose = both("選擇", "Choose")
-
-// SearchDialogEnter and SearchDialogEsc are the dialog's own footer: the two
-// keys it answers to, shown rather than only announced.
-var SearchDialogEnter = both("搜尋", "Search")
-var SearchDialogEsc = both("關閉", "Close")
 
 // The strip under a listing that runs past one page. It names itself, because
 // a run of bare numbers at the foot of a long page says nothing about what

@@ -51,10 +51,7 @@ func (h *Handler) folders(w http.ResponseWriter, r *http.Request) {
 	// not one of them — it decides which notes are courses and maps, and this
 	// page draws neither — so stating it here would hand the reader a fault
 	// about another page.
-	view.Fault = statedOnce(
-		authority.Diagnostic(),
-		model.ArtifactClosure().Diagnostic(),
-	)
+	view.Fault = pages.FaultOf(lang, authority.Claim(), model.ArtifactClosure().Claim())
 	view.Sidebar = pages.NewLibrarySidebar(pageShell, pages.LibraryNone, "")
 	view.Sidebar.FaultsStated = true
 	chrome := layouts.ChromeFromRequest(r, view.Title)

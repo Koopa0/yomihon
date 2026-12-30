@@ -12,7 +12,7 @@ var UnwrittenTargetFmt = both("還沒有「%s」這篇筆記", "There is no note
 // UnwrittenHeadingFmt is added when the author also wrote a fragment. A file
 // whose own name carries the mark can never be linked whole, and without this
 // the reader is told a shorter name than the one they typed failed.
-var UnwrittenHeadingFmt = both("；「#」之後的「%s」被讀成章節名稱", "; what follows \"#\" was read as the section %q")
+var UnwrittenHeadingFmt = both("；「#」之後的「%s」被讀成小節名稱", "; what follows \"#\" was read as the section %q")
 
 // What a link that placed its note but not its fragment says.
 var (
@@ -28,7 +28,7 @@ var EmbedUnreadable = both("這篇筆記存在，但這次讀取時拿不到它�
 // have been. Its placeholder takes a link to the file's own page, so the
 // sentence names what was asked for and is also the way to it, and it is
 // bracketed because these are the page's words rather than the note's.
-var EmbedMediaFmt = both("［內嵌檔案：%s —— 還沒辦法直接顯示在頁面裡］", "[Embedded media: %s — inline display not yet supported]")
+var EmbedMediaFmt = both("［嵌入檔案：%s —— 還沒辦法直接顯示在頁面裡］", "[Embedded file: %s — it cannot be shown in the page yet]")
 
 // ExcerptWithheldFmt is said where an excerpt would have stood when the note
 // has no such place in it: the address as the author's own link spells it,
@@ -36,7 +36,7 @@ var EmbedMediaFmt = both("［內嵌檔案：%s —— 還沒辦法直接顯示�
 // place and the whole note is a wider answer than the one they wrote. The
 // English is the sentence Obsidian shows for the same fault, so a reader who
 // wrote the note there meets the same words here.
-var ExcerptWithheldFmt = both("找不到「%s」：〈%s〉裡沒有這個位址。", "Unable to find \"%s\" in %s.")
+var ExcerptWithheldFmt = both("找不到「%s」：〈%s〉裡沒有這個小節或區塊。", "Unable to find \"%s\" in %s.")
 
 // EmbedSourceFrom opens an excerpt's provenance line; the source note's name
 // follows it as a link. An excerpt is another note's words, and the one thing
@@ -80,22 +80,12 @@ var (
 	ReadAloudPlaying     = both("播放中", "Playing")
 	ReadAloudFinished    = both("播放完成", "Finished")
 	ReadAloudUnavailable = both("目前無法播放語音", "Speech is unavailable right now")
-	ReadAloudPlayAll     = both("朗讀全文", "Read aloud")
+	ReadAloudPlayAll     = both("朗讀", "Read aloud")
 	ReadAloudPrevious    = both("上一段", "Previous")
 	ReadAloudNext        = both("下一段", "Next")
 	ReadAloudProgressFmt = both("第 {n} 段，共 {total} 段", "Paragraph {n} of {total}")
 	ReadAloudCellFmt     = both("朗讀「{text}」", "Read aloud: {text}")
 )
-
-// ReadAloudLimits says what the platform cannot do, where the reader meets the
-// controls that would otherwise be missing. Speech synthesis reports no
-// reliable length for what it is about to say, so there is nothing to draw a
-// position against and nothing to drag; a control that pretended otherwise
-// would be lying about where the voice is. It is said on the page that reads a
-// whole course aloud, which is where a reader would look for a scrubber.
-var ReadAloudLimits = both(
-	"語音合成不會回報可靠的長度，所以這裡沒有進度條、沒有已播時間，也不能拖曳。段落就是移動的單位：朗讀全文、停止、上一段、下一段、速度。",
-	"Speech synthesis reports no reliable duration, so there is no seek bar, no elapsed time, and nothing to drag. A paragraph is the unit of navigation: read aloud, stop, previous, next, and rate.")
 
 // TitleOnlyTargetFmt is said where a citation names a note's declared title.
 // The note exists; the name it was written under is not one a link finds,
@@ -110,7 +100,7 @@ var TitleOnlyTargetFmt = both(
 // one who knows which they meant.
 var TitleOnlySeveralFmt = both(
 	"「%s」是 %d 篇筆記共同的 title，而 title 不是連結找得到的名字；旁邊的筆記狀況列出了是哪幾篇",
-	"%q is the title of %d notes, and a title is not a name a link finds; the note's conditions beside the article name them")
+	"%q is the title of %d notes, and a title is not a name a link finds; Note health, beside the text, names them")
 
 // AmbiguousTargetFmt is said where a name places more than one file. It is not
 // the sentence a title-only citation gets: that name reaches a note under a
@@ -122,8 +112,8 @@ var TitleOnlySeveralFmt = both(
 // The files are named because there is no guessing between them, and a reader
 // deciding which they meant needs to see what the choices are.
 var AmbiguousTargetFmt = both(
-	"「%s」指向不只一個檔案：%s。yomihon 不替你猜是哪一個",
-	"%q points at more than one file: %s. yomihon does not guess which")
+	"「%s」指向不只一個檔案：%s",
+	"%q points at more than one file: %s")
 
 // EmbedRepeatedHeadingFmt is said above an excerpt whose fragment named a
 // section the source note carries more than once. It states the count and the

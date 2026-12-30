@@ -10,9 +10,7 @@ import (
 	"github.com/koopa0/yomihon/internal/drill"
 	"github.com/koopa0/yomihon/internal/graph"
 	"github.com/koopa0/yomihon/internal/mark"
-	"github.com/koopa0/yomihon/internal/nav"
 	"github.com/koopa0/yomihon/internal/render"
-	"github.com/koopa0/yomihon/internal/shell"
 	"github.com/koopa0/yomihon/internal/snapshot"
 	"github.com/koopa0/yomihon/internal/ui/pages"
 	"github.com/koopa0/yomihon/internal/wording"
@@ -24,7 +22,7 @@ import (
 // anchor names the note as a whole. Heading ids do not depend on the interface
 // language, so any one renders the same set.
 func (h *Handler) HasPlace(rel, anchor string) bool {
-	return newPlaceResolver(h.sources.Snapshot().Capture()).hasPlace(rel, anchor)
+	return newPlaceResolver(h.sources.Snapshot().Capture(), wording.ZhHant).hasPlace(rel, anchor)
 }
 
 // Reading is what a mark is placed in: the words of the note as its page shows
@@ -43,54 +41,24 @@ func (h *Handler) Reading(rel string, lang wording.Lang) (mark.Page, bool) {
 	}, true
 }
 
-// Units is the notes the course at course walks, as the sidebar and the course
-// page read it: the shell's own projection of the navigation model, so rules
-// that close the courses close this too. The main line and the side
-// branches are apart because a count of what is finished takes the first alone.
-// ok is false where no course answers to course.
-func (h *Handler) Units(course string) (mainLine, branches []string, ok bool) {
-	snap := h.sources.Snapshot().Capture()
-	visible := shell.Project(h.sources.VaultName, h.sources.Authority(), snap)
-	onMain, onBranches, ok := visible.Nav.CourseUnits(course)
-	if !ok {
-		return nil, nil, false
-	}
-	return relPaths(onMain), relPaths(onBranches), true
-}
-
-// Rows is what a course counts, as the sidebar and the course page read it, from
-// the same projection as Units: how many rows its main line plans, those not yet
-// written included, and the notes of those a reader can open, one for each row.
-// ok is false where no course answers to course.
-func (h *Handler) Rows(course string) (planned int, rows []string, ok bool) {
-	snap := h.sources.Snapshot().Capture()
-	visible := shell.Project(h.sources.VaultName, h.sources.Authority(), snap)
-	planned, onMain, ok := visible.Nav.CourseRows(course)
-	if !ok {
-		return 0, nil, false
-	}
-	return planned, relPaths(onMain), true
-}
-
-func relPaths(refs []nav.NoteRef) []string {
-	paths := make([]string, len(refs))
-	for i := range refs {
-		paths[i] = refs[i].RelPath
-	}
-	return paths
-}
-
 // placeResolver owns a request's captured generation and lazily resolves each
 // shown note once. A note's complete rendered place set is built at most once.
 type placeResolver struct {
-	snap  *snapshot.Generation
+	snap *snapshot.Generation
+	// lang is the interface language a note's own words are drawn beside, and
+	// the one a card with no words of its own is named in.
+	lang  wording.Lang
 	notes map[string]*resolvedPlaces
 }
 
 type resolvedPlaces struct {
 	reading  snapshot.Reading
 	readable bool
-	anchors  map[string]resolvedPlace
+	// anchors and html are the note's one render, made when a place or the
+	// words are first asked for.
+	anchors map[string]resolvedPlace
+	html    string
+	text    string
 	// title is the anchor the title inherited from an opening heading, if any.
 	title string
 }
@@ -103,8 +71,8 @@ type resolvedPlace struct {
 	heading string
 }
 
-func newPlaceResolver(snap *snapshot.Generation) *placeResolver {
-	return &placeResolver{snap: snap, notes: make(map[string]*resolvedPlaces)}
+func newPlaceResolver(snap *snapshot.Generation, lang wording.Lang) *placeResolver {
+	return &placeResolver{snap: snap, lang: lang, notes: make(map[string]*resolvedPlaces)}
 }
 
 func (p *placeResolver) note(rel string) *resolvedPlaces {
@@ -125,26 +93,46 @@ func (p *placeResolver) hasPlace(rel, anchor string) bool {
 	if anchor == "" {
 		return true
 	}
-	if n.anchors == nil {
-		n.anchors = make(map[string]resolvedPlace)
-		result := p.snap.Render(rel, n.reading.Body, wording.ZhHant)
-		if result.TitleAnchor != "" {
-			n.anchors[result.TitleAnchor] = resolvedPlace{heading: strings.TrimSpace(n.reading.Title)}
-			n.title = result.TitleAnchor
-		}
-		for _, heading := range result.TOC {
-			n.anchors[heading.ID] = resolvedPlace{label: pages.RowPlace{Text: heading.Text, Language: n.reading.Language}, heading: heading.Text}
-		}
-		if sidecar, found := p.snap.Slots().Lookup(n.reading.Slug); found {
-			for i, pattern := range sidecar.Patterns {
-				n.anchors[pages.SlotPatternID(i)] = resolvedPlace{
-					label: pages.RowPlace{Text: drill.AbstractTemplate(pattern.Template), Language: "ja"}, card: i + 1,
-				}
+	p.render(rel, n)
+	_, found := n.anchors[anchor]
+	return found
+}
+
+// text is the words of rel as its page shows them, which a mark is placed in; it
+// is empty for a note a reader cannot open.
+func (p *placeResolver) text(rel string) string {
+	n := p.note(rel)
+	if !n.readable {
+		return ""
+	}
+	p.render(rel, n)
+	if n.text == "" {
+		n.text = render.TextContent(n.html)
+	}
+	return n.text
+}
+
+func (p *placeResolver) render(rel string, n *resolvedPlaces) {
+	if n.anchors != nil {
+		return
+	}
+	n.anchors = make(map[string]resolvedPlace)
+	result := p.snap.Render(rel, n.reading.Body, p.lang)
+	n.html = result.HTML
+	if result.TitleAnchor != "" {
+		n.anchors[result.TitleAnchor] = resolvedPlace{heading: strings.TrimSpace(n.reading.Title)}
+		n.title = result.TitleAnchor
+	}
+	for _, heading := range result.TOC {
+		n.anchors[heading.ID] = resolvedPlace{label: pages.RowPlace{Text: heading.Text, Language: n.reading.Language}, heading: heading.Text}
+	}
+	if sidecar, found := p.snap.Slots().Lookup(n.reading.Slug); found {
+		for i, pattern := range sidecar.Patterns {
+			n.anchors[pages.SlotPatternID(i)] = resolvedPlace{
+				label: pages.RowPlace{Text: drill.AbstractTemplate(pattern.Template), Language: "ja"}, card: i + 1,
 			}
 		}
 	}
-	_, found := n.anchors[anchor]
-	return found
 }
 
 // titleAnchor is the anchor rel's title inherited, once its places are
@@ -153,13 +141,13 @@ func (p *placeResolver) titleAnchor(rel string) string {
 	return p.note(rel).title
 }
 
-func (p *placeResolver) label(rel, anchor string, lang wording.Lang) pages.RowPlace {
+func (p *placeResolver) label(rel, anchor string) pages.RowPlace {
 	if !p.hasPlace(rel, anchor) {
 		return pages.RowPlace{}
 	}
 	place := p.note(rel).anchors[anchor]
 	if place.card > 0 && place.label.Text == "" {
-		return pages.RowPlace{Text: fmt.Sprintf(wording.PracticeCardLabelFmt.In(lang), place.card), Language: lang.Tag()}
+		return pages.RowPlace{Text: fmt.Sprintf(wording.PracticeCardLabelFmt.In(p.lang), place.card), Language: p.lang.Tag()}
 	}
 	return place.label
 }
@@ -227,23 +215,17 @@ func (l Loss) String() string {
 	}
 }
 
-// LocateMark resolves one marked location against snap through the same
-// place set the shelf and the mark route accept. A card's words are given in
-// lang where the card has no pattern of its own to show.
-func LocateMark(snap *snapshot.Generation, rel, anchor string, lang wording.Lang) MarkedLocation {
-	return MarkLocator(snap, lang)(rel, anchor)
-}
-
-// MarkLocator is LocateMark for a list of marks: each note is read and rendered
-// once however many marks it holds, so the answers are the same and the cost
-// is not paid once for each mark. The function it returns is not safe to call
+// MarkLocator resolves marked locations against snap through the same place set
+// the shelf and the mark route accept. Each note is read and rendered once
+// however many marks it holds. A card's words are given in lang where the card
+// has no pattern of its own to show. The function it returns is not safe to call
 // from more than one goroutine.
 func MarkLocator(snap *snapshot.Generation, lang wording.Lang) func(rel, anchor string) MarkedLocation {
-	places := newPlaceResolver(snap)
-	return func(rel, anchor string) MarkedLocation { return locateMark(snap, places, rel, anchor, lang) }
+	places := newPlaceResolver(snap, lang)
+	return func(rel, anchor string) MarkedLocation { return locateMark(places, rel, anchor) }
 }
 
-func locateMark(snap *snapshot.Generation, places *placeResolver, rel, anchor string, lang wording.Lang) MarkedLocation {
+func locateMark(places *placeResolver, rel, anchor string) MarkedLocation {
 	n := places.note(rel)
 	if !n.readable {
 		return MarkedLocation{Lost: LostNote}
@@ -252,7 +234,7 @@ func locateMark(snap *snapshot.Generation, places *placeResolver, rel, anchor st
 		return MarkedLocation{Lost: LostLocation}
 	}
 	var located MarkedLocation
-	cites := thoughtSourceAvailable(snap, rel)
+	cites := citable(places.snap, rel)
 	whole := ""
 	if cites {
 		whole = wikilinkTo(rel, "")
@@ -263,7 +245,7 @@ func locateMark(snap *snapshot.Generation, places *placeResolver, rel, anchor st
 	}
 	place := n.anchors[anchor]
 	if place.heading == "" || anchor == places.titleAnchor(rel) {
-		located.AnchorText = cmp.Or(place.heading, places.label(rel, anchor, lang).Text)
+		located.AnchorText = cmp.Or(place.heading, places.label(rel, anchor).Text)
 		located.Wikilink = whole
 		return located
 	}
@@ -284,14 +266,50 @@ func locateMark(snap *snapshot.Generation, places *placeResolver, rel, anchor st
 // NoteWikilink is the vault's own link to the whole of rel, brackets
 // included, or empty when a link cannot spell its path back to it.
 func NoteWikilink(snap *snapshot.Generation, rel string) string {
-	if !thoughtSourceAvailable(snap, rel) {
+	if !citable(snap, rel) {
 		return ""
 	}
 	return wikilinkTo(rel, "")
 }
 
+// citable reports whether a link that spells rel's path reaches rel and no
+// other file.
+func citable(snap *snapshot.Generation, rel string) bool {
+	target := strings.TrimSuffix(rel, ".md")
+	if strings.ContainsAny(target, "#^|[]") {
+		return false
+	}
+	parsed, valid := graph.ParseWikilink(target)
+	if !valid {
+		return false
+	}
+	resolved := snap.Graph().Resolve(parsed.Target)
+	return resolved.Kind == graph.KindUnique && resolved.RelPath == rel
+}
+
+// wikilinkTo is the vault's own link to rel and the section whose heading reads
+// sectionText: the path without its .md, then the heading as Obsidian matches
+// it. An empty section names the whole note. Any other extension is written
+// out: Obsidian finds a file by its bare name only when it ends in .md.
 func wikilinkTo(rel, sectionText string) string {
-	return "[[" + thoughtCitation(rel, sectionText) + "]]"
+	target := strings.TrimSuffix(rel, ".md")
+	if heading := headingLinkText(sectionText); heading != "" {
+		target += "#" + heading
+	}
+	return "[[" + target + "]]"
+}
+
+// headingLinkText makes heading text safe inside a wikilink. Characters that
+// end or split a link target are written as spaces, as Obsidian does when it
+// composes a heading link itself.
+func headingLinkText(text string) string {
+	cleaned := strings.Map(func(r rune) rune {
+		if strings.ContainsRune("#|[]^:", r) {
+			return ' '
+		}
+		return r
+	}, text)
+	return strings.Join(strings.Fields(cleaned), " ")
 }
 
 // headingLinkKey is the heading as a link names it, folded the way two

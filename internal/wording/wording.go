@@ -31,17 +31,6 @@ const (
 // else falling to the default.
 const CookieName = "yomihon_lang"
 
-// FromCookieValue reads a stored choice. Only the one value that is not the
-// default is honoured; anything else — a language yomihon does not speak, a
-// truncated value, something a hand wrote — leaves the interface where it
-// started rather than somewhere unpredictable.
-func FromCookieValue(value string) Lang {
-	if value == string(En) {
-		return En
-	}
-	return ZhHant
-}
-
 // FromAcceptLanguage reads the languages a browser says its reader prefers, for
 // a reader who has stored no choice. Of the two this interface speaks, the one
 // the header ranks higher wins and a tie goes to the one listed first; any
@@ -77,13 +66,11 @@ func FromAcceptLanguage(header string) Lang {
 	return best
 }
 
-// Known reads a value that must be one of the two, rejecting anything else. It
-// is the other half of FromCookieValue: a stored preference is normalised
-// because a reader who never chose should still get a page, while a request
-// that names a language is answered or refused, because silently substituting
-// one would hand back a receipt for a change nothing made. A value it does not
-// know is refused with the default beside the false, so a caller that ignores
-// the second answer still holds a language this interface speaks.
+// Known reads a value that must be one of the two, rejecting anything else,
+// because silently substituting a language would hand back a receipt for a
+// change nothing made. A value it does not know is refused with the default
+// beside the false, so a caller that ignores the second answer still holds a
+// language this interface speaks.
 func Known(value string) (Lang, bool) {
 	switch Lang(value) {
 	case ZhHant:
@@ -92,17 +79,6 @@ func Known(value string) (Lang, bool) {
 		return En, true
 	}
 	return ZhHant, false
-}
-
-// Other is the language this one is not. The interface speaks two, so the
-// complement is a fact about the type rather than something each surface works
-// out for itself — and a surface that worked it out would be a second place to
-// change on the day there is a third.
-func (l Lang) Other() Lang {
-	if l == En {
-		return ZhHant
-	}
-	return En
 }
 
 // Tag is the language tag a document declares. It answers for the zero value
@@ -138,13 +114,6 @@ func (p Phrase) In(lang Lang) string {
 		return p.en
 	}
 	return p.zhHant
-}
-
-// Says reports whether text is this phrase in either language. A line a reader
-// kept in a note they wrote may be in the language the interface spoke when they
-// saved it, which is not necessarily the one it speaks now.
-func (p Phrase) Says(text string) bool {
-	return text == p.zhHant || text == p.en
 }
 
 // JoinGuide chains an empty-state sentence and the step that follows it.

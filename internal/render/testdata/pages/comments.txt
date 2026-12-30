@@ -1,0 +1,76 @@
+=== a comment hides its words, its links and its lines
+A %%hidden [[Ghost]]%% B 100% and %%three
+lines [[Ghost]]
+^gone%% C ^kept
+
+%%
+## Hidden
+%%
+
+```text
+%% shown %%
+still <!-- shown -->
+```
+
+<!--
+```
+-->
+After%% gone%%.
+
+> quoted <!-- gone
+> gone -->## Kept
+
+`%% shown %%` `one
+two <!-- shown`
+--->
+<p>A  B 100% and</p>
+<p>C <span id="^kept"></span></p>
+<div class="y-code"><div class="y-code__head"><span class="y-code__lang" data-text="text"></span><div class="y-codecopy-slot"></div></div><pre class="chroma"><code><span class="line"><span class="cl">%% shown %%
+</span></span><span class="line"><span class="cl">still &lt;!-- shown --&gt;
+</span></span></code></pre></div><p>After.</p>
+<blockquote>
+<p>quoted</p>
+<h2 id="kept" data-level="2">Kept</h2>
+</blockquote>
+<p><code>%% shown %%</code> <code>one two &lt;!-- shown</code></p>
+contents: h2 "Kept" #kept
+blocks: ^kept
+
+=== an unclosed comment hides what follows and says where it opened
+Shown.
+
+%% open
+
+## Hidden
+--->
+<p>Shown.</p>
+fault: comment-unclosed "%%": an unclosed %% comment opened at line 3 of the note body hides everything after it
+
+=== a comment in a container hides to the container's end
+- Item
+  <!-- private
+  secret
+
+> quote
+> <!-- open
+> secret
+
+After.
+
+%% tail
+--->
+<ul>
+<li>Item</li>
+</ul>
+<blockquote>
+<p>quote</p>
+</blockquote>
+<p>After.</p>
+fault: comment-container-unclosed "<!--": an unclosed <!-- comment opened at line 2 of the note body hides the rest of its Markdown container
+fault: comment-container-unclosed "<!--": an unclosed <!-- comment opened at line 6 of the note body hides the rest of its Markdown container
+fault: comment-unclosed "%%": an unclosed %% comment opened at line 11 of the note body hides everything after it
+
+=== one kind of comment inside the other
+A%% <!-- [[Ghost]] %%B <!-- %% x > --> C <!--> D <!---> E \<!-- F -->
+--->
+<p>AB  C  D  E &lt;!-- F --&gt;</p>

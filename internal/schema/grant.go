@@ -1,7 +1,5 @@
 package schema
 
-import "strconv"
-
 // grant records how far one declaration got. Absence has two meanings and only
 // one is news: a folder that never carried a contract asserted nothing, while
 // one whose contract omits or mangles a declaration asserted what it cannot
@@ -22,20 +20,25 @@ const (
 )
 
 // Reason names, in a value a caller can branch on, why a declaration could not
-// be honoured. Most rejections carry only an operator's sentence; the
-// vault-level one and the contract-changed one reach an ordinary reader's page,
-// which is written in a language chosen per request rather than when the
-// contract was loaded.
+// be honoured. Most rejections carry only an operator's sentence; the ones
+// named here are about the whole file and reach an ordinary reader's page, which
+// is written in a language chosen per request rather than when the contract was
+// loaded.
 type Reason uint8
 
 const (
 	// ReasonUnstated is a rejection with no machine-readable reason: the
 	// diagnostic sentence is the whole of what is known.
 	ReasonUnstated Reason = iota
-	// ReasonContractUnreadable is a contract file that exists and could not be
-	// loaded. Cause carries the loader's own error, so a surface can name the
-	// fault in whichever language it is speaking.
+	// ReasonContractUnreadable is a contract file that exists and was refused
+	// when yomihon started, so nothing reads it again until the process is
+	// started again. Cause carries the loader's own error, so a surface can name
+	// the fault in whichever language it is speaking.
 	ReasonContractUnreadable
+	// ReasonContractOutOfReach is a contract that loaded and whose file cannot
+	// be read just now, or is gone. The next capture looks for it again. Cause
+	// carries the reader's error, which tells the two apart.
+	ReasonContractOutOfReach
 	// ReasonContractChanged is a declaration whose source bytes moved after
 	// yomihon read them. The latch holds until the process is started again,
 	// even if the bytes are put back, so the only thing a reader can do about it
@@ -43,23 +46,6 @@ const (
 	// and for check; a page speaking to a reader says it from the dictionary.
 	ReasonContractChanged
 )
-
-// String names a rejection reason for a diagnostic or a log line, and a value
-// outside the constants by its number. These words are for an operator
-// reading a machine's output; a reader's own sentence comes from the
-// dictionary at the surface.
-func (r Reason) String() string {
-	switch r {
-	case ReasonUnstated:
-		return "unstated"
-	case ReasonContractUnreadable:
-		return "contract-unreadable"
-	case ReasonContractChanged:
-		return "contract-changed"
-	default:
-		return "Reason(" + strconv.Itoa(int(r)) + ")"
-	}
-}
 
 // Claim is one declaration's outcome: how far it got, why it failed where a
 // caller can act on the answer, and the operator-facing sentence when the
@@ -140,17 +126,19 @@ func Ungoverned() Governance { return Governance{} }
 // sentence: a contract loads at startup, before any reader has asked for
 // anything, so only the surface knows which language to say it in.
 func Unreadable(err error) Governance {
-	return Governance{claim: unreadableClaim(err)}
+	return Governance{claim: unreadableClaim(ReasonContractUnreadable, err)}
 }
 
-// unreadableClaim is the outcome for a contract file that exists and could not
-// be read, wherever that is discovered: at load, or later when a capability
-// re-reads the bytes it was derived from. Both carry the reader's error so a
-// surface can name the fault in its own words.
-func unreadableClaim(err error) Claim {
+// outOfReachClaim is the outcome when the file a declaration was derived from
+// cannot be read again.
+func outOfReachClaim(err error) Claim {
+	return unreadableClaim(ReasonContractOutOfReach, err)
+}
+
+func unreadableClaim(reason Reason, err error) Claim {
 	return Claim{
 		outcome:    grantUnresolved,
-		reason:     ReasonContractUnreadable,
+		reason:     reason,
 		cause:      err,
 		diagnostic: unreadableDiagnostic(err),
 	}
@@ -201,7 +189,6 @@ type Capabilities struct {
 	Journal    JournalDir
 	Language   ArticleLanguage
 	Dated      AuthoredDate
-	Domains    Domains
 }
 
 // Capabilities resolves this contract's declarations against what the folder
@@ -210,10 +197,9 @@ type Capabilities struct {
 // authority and could not be read closes every projection, its sets unknown.
 //
 // Each withheld capability carries the vault-level sentence rather than
-// silence. Language, Dated and Domains are the exceptions: none has an
-// Available or Diagnostic for a claim to feed, so each returns the same "not
-// declared" zero value. Journal is optional: an unclaimed directory is an
-// empty shelf.
+// silence. Language and Dated are the exceptions: neither has a claim to
+// carry, so each returns the "not declared" zero value. Journal is optional: an
+// unclaimed directory is an empty shelf.
 func (c *Contract) Capabilities(g Governance) Capabilities {
 	if !g.Trustworthy() {
 		return Capabilities{
@@ -230,6 +216,5 @@ func (c *Contract) Capabilities(g Governance) Capabilities {
 		Journal:    c.JournalDir(),
 		Language:   c.ArticleLanguage(),
 		Dated:      c.AuthoredDate(),
-		Domains:    c.Domains(),
 	}
 }

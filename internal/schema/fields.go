@@ -4,13 +4,12 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"strconv"
 )
 
 // The frontmatter fields yomihon defines for a note. The list is closed: an
 // author who follows yomihon's rules writes these and nothing else, and a key
 // outside it is reported. title and domain are not among them because they are
-// derived, the title from the note's first heading and the domain from the
+// derived, the title from the note's first heading or its file name and the domain from the
 // folder it sits in.
 const (
 	FieldType          = "type"
@@ -50,19 +49,11 @@ var obsidianReserved = []string{"tags", "aliases", "cssclasses"}
 // the names Obsidian reserves.
 var builtInFields = append([]string{FieldType, DraftField}, obsidianReserved...)
 
-// removedFields are the names earlier contracts let a note write that yomihon
-// no longer defines. Like the derived names they stay out of the closed list.
-var removedFields = []string{
-	"status", "replaces", "supersedes", "superseded_by", "archived", "published",
-	"topics", "updated", "source_kind", "source_provider", "map_kind",
-}
-
 // shutProvenanceNames reports whether the concept provenance list may not name
-// field: it is built in, derived or removed, so a concept would be let write it
-// with no finding.
+// field: it is built in or derived, so a concept would be let write a derived
+// name with no finding.
 func shutProvenanceNames(field string) bool {
-	return slices.Contains(builtInFields, field) || field == FieldDomain || field == fieldTitle ||
-		slices.Contains(removedFields, field)
+	return slices.Contains(builtInFields, field) || field == FieldDomain || field == fieldTitle
 }
 
 // Fields returns the frontmatter fields yomihon defines, in the order the
@@ -85,34 +76,19 @@ const (
 	FieldTypeDependent
 )
 
-// String names a standing for a diagnostic, and a value outside the three
-// constants by its number.
-func (s FieldStanding) String() string {
-	switch s {
-	case FieldUnknown:
-		return "unknown"
-	case FieldAllowed:
-		return "allowed"
-	case FieldTypeDependent:
-		return "type-dependent"
-	default:
-		return "FieldStanding(" + strconv.Itoa(int(s)) + ")"
-	}
-}
-
 // FieldStanding reports whether a note of noteType may carry key. noteType is
 // the note's own type word as written, empty for a note with none.
 func (c *Contract) FieldStanding(noteType, key string) FieldStanding {
 	if c == nil {
 		return FieldUnknown
 	}
-	if slices.Contains(builtInFields, key) || slices.Contains(c.common, key) {
+	if slices.Contains(builtInFields, key) || slices.Contains(c.declared.Fields.Common, key) {
 		return FieldAllowed
 	}
 	index, declared := c.typeByName[NormalizeWord(noteType)]
 	if declared {
-		def := &c.types[index]
-		if slices.Contains(def.fields, key) || c.provenanceAdmits(def.name, key) {
+		def := &c.declared.Types[index]
+		if slices.Contains(def.Fields, key) || c.provenanceAdmits(def.Name, key) {
 			return FieldAllowed
 		}
 		return FieldUnknown
@@ -120,8 +96,8 @@ func (c *Contract) FieldStanding(noteType, key string) FieldStanding {
 	if noteType == "" {
 		return FieldUnknown
 	}
-	for i := range c.types {
-		if slices.Contains(c.types[i].fields, key) || c.provenanceAdmits(c.types[i].name, key) {
+	for i := range c.declared.Types {
+		if slices.Contains(c.declared.Types[i].Fields, key) || c.provenanceAdmits(c.declared.Types[i].Name, key) {
 			return FieldTypeDependent
 		}
 	}
@@ -140,9 +116,9 @@ func (c *Contract) RequiredFields(noteType string) []string {
 	if c == nil {
 		return nil
 	}
-	out := slices.Clone(c.required)
+	out := slices.Clone(c.declared.Fields.Required)
 	if index, ok := c.typeByName[NormalizeWord(noteType)]; ok {
-		for _, field := range c.types[index].required {
+		for _, field := range c.declared.Types[index].Required {
 			if !slices.Contains(out, field) {
 				out = append(out, field)
 			}
@@ -158,33 +134,30 @@ func (c *Contract) SlugPattern(noteType string) (*regexp.Regexp, bool) {
 	if c == nil {
 		return nil, false
 	}
-	index, ok := c.typeByName[NormalizeWord(noteType)]
-	if !ok || c.types[index].slugPattern == nil {
-		return nil, false
-	}
-	return c.types[index].slugPattern, true
+	pattern, ok := c.slugPatterns[NormalizeWord(noteType)]
+	return pattern, ok
 }
 
 func validateFieldLists(contract *Contract) error {
-	if err := checkFieldNames("fields.common", contract.common, nil); err != nil {
+	if err := checkFieldNames("fields.common", contract.declared.Fields.Common, nil); err != nil {
 		return err
 	}
-	if err := validateUniqueStrings("fields.required", contract.required); err != nil {
+	if err := validateUniqueStrings("fields.required", contract.declared.Fields.Required); err != nil {
 		return err
 	}
-	allowedEverywhere := slices.Concat(builtInFields, contract.common)
-	for _, field := range contract.required {
+	allowedEverywhere := slices.Concat(builtInFields, contract.declared.Fields.Common)
+	for _, field := range contract.declared.Fields.Required {
 		if !slices.Contains(allowedEverywhere, field) {
 			return fmt.Errorf("fields.required: %q is not listed in fields.common", field)
 		}
 	}
 	_, hasConcept := contract.typeByName[conceptType]
-	for i := range contract.types {
+	for i := range contract.declared.Types {
 		var extra []string
-		if hasConcept && contract.types[i].name == conceptType {
-			extra = contract.rules.ConceptRequiresProvenance
+		if hasConcept && contract.declared.Types[i].Name == conceptType {
+			extra = contract.declared.Rules.ConceptRequiresProvenance
 		}
-		if err := validateTypeFields(&contract.types[i], allowedEverywhere, extra); err != nil {
+		if err := validateTypeFields(contract, &contract.declared.Types[i], allowedEverywhere, extra); err != nil {
 			return err
 		}
 	}
@@ -211,40 +184,40 @@ func checkFieldNames(name string, values, extra []string) error {
 // validateTypeFields holds one type's own lists to the closed field list and
 // to what its role needs, and compiles its slug pattern. provenance is the
 // fields the concept rule names, which that type carries beside its own.
-func validateTypeFields(def *typeDefinition, allowedEverywhere, provenance []string) error {
-	name := "types." + def.name
-	if err := checkFieldNames(name+".fields", def.fields, provenance); err != nil {
+func validateTypeFields(contract *Contract, def *TypeDefinition, allowedEverywhere, provenance []string) error {
+	name := "types." + def.Name
+	if err := checkFieldNames(name+".fields", def.Fields, provenance); err != nil {
 		return err
 	}
-	if err := validateUniqueStrings(name+".required", def.required); err != nil {
+	if err := validateUniqueStrings(name+".required", def.Required); err != nil {
 		return err
 	}
-	allowed := slices.Concat(allowedEverywhere, def.fields, provenance)
-	for _, field := range def.required {
+	allowed := slices.Concat(allowedEverywhere, def.Fields, provenance)
+	for _, field := range def.Required {
 		if !slices.Contains(allowed, field) {
 			return fmt.Errorf("%s.required: %q is not listed in %s.fields", name, field, name)
 		}
 	}
-	if def.role == RoleLesson && !slices.Contains(allowed, FieldSlug) {
+	if def.Role == RoleLesson && !slices.Contains(allowed, FieldSlug) {
 		return fmt.Errorf("%s: the lesson role needs slug in %s.fields", name, name)
 	}
-	if def.role == RoleThought && !slices.Contains(allowed, FieldBasedOn) {
+	if def.Role == RoleThought && !slices.Contains(allowed, FieldBasedOn) {
 		return fmt.Errorf("%s: the thought role needs based_on in %s.fields", name, name)
 	}
-	return compileSlugPattern(def, allowed)
+	return contract.compileSlugPattern(def, allowed)
 }
 
-func compileSlugPattern(def *typeDefinition, allowed []string) error {
-	if def.slugText == "" {
+func (c *Contract) compileSlugPattern(def *TypeDefinition, allowed []string) error {
+	if def.SlugPattern == "" {
 		return nil
 	}
 	if !slices.Contains(allowed, FieldSlug) {
-		return fmt.Errorf("types.%s.slug_pattern: the type does not list slug in fields", def.name)
+		return fmt.Errorf("types.%s.slug_pattern: the type does not list slug in fields", def.Name)
 	}
-	pattern, err := regexp.Compile(def.slugText)
+	pattern, err := regexp.Compile(def.SlugPattern)
 	if err != nil {
-		return fmt.Errorf("types.%s.slug_pattern: invalid regular expression: %w", def.name, err)
+		return fmt.Errorf("types.%s.slug_pattern: invalid regular expression: %w", def.Name, err)
 	}
-	def.slugPattern = pattern
+	c.slugPatterns[def.Name] = pattern
 	return nil
 }

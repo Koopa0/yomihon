@@ -87,7 +87,7 @@ func listenable(current *nav.Course, snap *RequestSnapshot, lang wording.Lang) b
 // inviting the two to disagree.
 func (s *RequestSnapshot) markedIn(entry *nav.PathEntry, region string, lang wording.Lang) []string {
 	note, ok := s.Generation.Note(entry.RelPath)
-	if !ok || !s.isLesson(note.Type) || !render.MayMarkReadAloud(note.Body) {
+	if !ok || !s.Authority.IsLessonType(note.Type) || !render.MayMarkReadAloud(note.Body) {
 		return nil
 	}
 	return render.MarkedParagraphs(s.Generation.RenderExcerptIn(region, entry.RelPath, note.Body, lang).HTML, lang)
@@ -117,11 +117,4 @@ func taught(current *nav.Course) []*nav.PathEntry {
 		walk(group)
 	}
 	return found
-}
-
-// isLesson asks the contract whether a note's declared type is the one this
-// vault files course members as. A face reading a generation that carries no
-// contract authority teaches nothing rather than guessing at the name.
-func (s *RequestSnapshot) isLesson(noteType string) bool {
-	return s.Authority != nil && s.Authority.IsLessonType(noteType)
 }

@@ -67,7 +67,6 @@ func isConceptPath(relPath string) bool {
 	if !ok || !vault.IsMarkdown(sub) {
 		return false
 	}
-	sub = strings.TrimSuffix(sub, ".md")
 	return strings.Contains(sub, "/")
 }
 
@@ -94,11 +93,8 @@ type ConceptDoc struct {
 // Document renders one captured concept into a sheet document. renderBody
 // receives the concept's own path along with its body, because the sheet opens
 // over a different note and a body rendered against the reader's location
-// would address the wrong files. A nil renderBody is a wiring fault and panics.
+// would address the wrong files.
 func (x ConceptIndex) Document(renderBody func(relPath, body string) string, relPath string) (ConceptDoc, bool) {
-	if renderBody == nil {
-		panic("lesson: Document requires a non-nil renderBody")
-	}
 	key := vault.NormalizeNFC(relPath)
 	source, ok := x.byPath[key]
 	if !ok {

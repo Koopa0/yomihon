@@ -3,15 +3,12 @@ package vaults
 import (
 	"errors"
 	"os"
-	"runtime"
+	"os/exec"
 	"testing"
 	"time"
 
 	"github.com/koopa0/yomihon/internal/mark/confdir"
 )
-
-// runtimeHasModes says whether file modes mean anything on this system.
-func runtimeHasModes() bool { return runtime.GOOS != "windows" }
 
 func TestARunningInstanceIsOneWhoseProcessIsStillThere(t *testing.T) {
 	t.Parallel()
@@ -36,7 +33,7 @@ func TestARunningInstanceIsOneWhoseProcessIsStillThere(t *testing.T) {
 func TestAnInstanceLeftByACrashIsNotRunningAndIsOverwritten(t *testing.T) {
 	t.Parallel()
 	s, _ := storeIn(t, t.TempDir(), nil)
-	if err := s.WriteInstance(Instance{PID: deadPID(t), Port: 8800, Started: time.Now().UTC()}); err != nil {
+	if err := s.WriteInstance(Instance{PID: endedPID(t), Port: 8800, Started: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
 	if in, ok := s.Running(); ok {
@@ -104,4 +101,14 @@ func TestAnInstanceNeedsAProcessAndAPort(t *testing.T) {
 			t.Errorf("WriteInstance accepted %+v", in)
 		}
 	}
+}
+
+// endedPID is the id of a process that has ended.
+func endedPID(t *testing.T) int {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^$") // #nosec G204 G702 -- this test binary, run again so that it ends at once
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	return cmd.ProcessState.Pid()
 }

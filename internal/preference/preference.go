@@ -2,30 +2,15 @@
 // what they choose there.
 //
 // Nothing chosen here is written into the vault. Each choice lands in one
-// cookie on this machine's own address, which the page shell reads back on the
-// next request so the first painted byte already carries it. What values a
-// cookie may hold, and what a cookie holding none of them means, is answered
-// by the table that shell keeps: this package adds the words for those values,
-// the form that submits them, and the answer to a request no rendered form
-// could have sent.
+// cookie, which the page shell reads back on the next request, so the first
+// painted byte already carries it. The shell's table says what values a cookie
+// may hold; this package adds the words for them, the form that submits them,
+// and the answer to a request no rendered form could have sent.
 //
-// The choices are applied by one ordinary form post — every field the page
-// renders, each with one value, the cookies they land in, and a redirect back
-// to where the reader was. Everything picked in a visit goes together, because
-// a reader setting up their reading picks a size and a face in one sitting and
-// a submission that took one of them would be discarding the other in silence.
-//
-// That post answers a browser running nothing, which is why the page is built
-// to be usable by one: the interface language cannot be changed by any script,
-// because the words on a rendered page are the server's, and a page that works
-// without scripting for the hardest of these choices may as well work without
-// it for all of them. Where a script is running, every choice but the language
-// reaches the same cookies as the reader picks it, without asking this side for
-// anything; the language still comes back here, because only this side can
-// rewrite the words. What the page marks on each option so the other side can
-// do that — which values a cookie may carry, and which option answers for a
-// cookie carrying none — is the same knowledge this file already had to hold
-// in order to refuse a submission, said out loud rather than copied.
+// The page works without a script: one form post carries every field and
+// redirects back to where the reader was. Where a script runs, every choice but
+// the language is kept as the reader picks it; the language comes back here,
+// because the words on a page are the server's.
 package preference
 
 import (
@@ -87,30 +72,16 @@ const (
 	stateOff = "off"
 )
 
-// Dependencies is what this face needs from the composition root. It is a
-// short list because the page reads nothing from the vault: what it shows is
-// the request's own cookies and the words for them.
-type Dependencies struct {
-	Log *slog.Logger
-}
-
 // Handler answers for the reading choices this browser stores. It holds none
 // of them: a choice lives in the request that carries it and in the cookie
 // that request goes back with.
 type Handler struct {
-	deps Dependencies
+	log *slog.Logger
 }
 
-// New wires the preferences face. Every reference must be non-nil: a wiring
-// bug fails here rather than on the first request.
-func New(d *Dependencies) *Handler {
-	if d == nil {
-		panic("preference: New requires a non-nil Dependencies")
-	}
-	if d.Log == nil {
-		panic("preference: New requires a non-nil Log")
-	}
-	return &Handler{deps: *d}
+// New wires the preferences face.
+func New(log *slog.Logger) *Handler {
+	return &Handler{log: log}
 }
 
 // Register mounts the page and the form it posts to. Both patterns name their
@@ -186,7 +157,6 @@ var choices = []choice{
 		group:  wording.PrefGroupPaper,
 		cookie: "yomihon_theme",
 		legend: wording.PrefAppearance,
-		note:   wording.PrefAppearanceNote,
 		labels: map[string]wording.Phrase{
 			systemTheme: wording.PrefAppearanceSystem,
 			"light":     wording.PrefAppearanceLight,
@@ -200,7 +170,6 @@ var choices = []choice{
 		group:  wording.PrefGroupPaper,
 		cookie: "yomihon_paper",
 		legend: wording.PrefPaper,
-		note:   wording.PrefPaperNote,
 		labels: map[string]wording.Phrase{
 			"stone": wording.PrefPaperStone,
 			"washi": wording.PrefPaperWashi,
@@ -213,7 +182,6 @@ var choices = []choice{
 		group:  wording.PrefGroupPaper,
 		cookie: "yomihon_textsize",
 		legend: wording.PrefTextSize,
-		note:   wording.PrefTextSizeNote,
 		// The legend carries the group's name, so the choices say only what
 		// tells them apart.
 		labels: map[string]wording.Phrase{
@@ -228,7 +196,6 @@ var choices = []choice{
 		group:  wording.PrefGroupPaper,
 		cookie: "yomihon_font",
 		legend: wording.PrefTypeface,
-		note:   wording.PrefTypefaceNote,
 		labels: map[string]wording.Phrase{
 			unchosenTypeface: wording.PrefTypefaceSerif,
 			"sans":           wording.PrefTypefaceSans,
@@ -236,44 +203,6 @@ var choices = []choice{
 		},
 		whenUnset: unchosenTypeface,
 		inForce:   func(c *layouts.Chrome) string { return c.Font },
-	},
-	{
-		name:   "ruby",
-		group:  wording.PrefGroupReading,
-		cookie: "yomihon_ruby",
-		legend: wording.PrefFurigana,
-		note:   wording.PrefFuriganaNote,
-		labels: map[string]wording.Phrase{
-			stateOn:  wording.PrefOn,
-			stateOff: wording.PrefOff,
-		},
-		inForce: func(c *layouts.Chrome) string { return c.Ruby },
-	},
-	{
-		name:   "rail",
-		group:  wording.PrefGroupReading,
-		cookie: "yomihon_rail",
-		legend: wording.PrefRail,
-		note:   wording.PrefRailNote,
-		labels: map[string]wording.Phrase{
-			"open":      wording.PrefRailOpen,
-			"collapsed": wording.PrefRailCollapsed,
-		},
-		inForce: func(c *layouts.Chrome) string { return c.Rail },
-	},
-	{
-		// The row names itself and carries no sentence under it: the two
-		// options say what each does, and a sentence for it is wording no one
-		// has approved.
-		name:   "sectionbuttons",
-		group:  wording.PrefGroupReading,
-		cookie: "yomihon_sectionbuttons",
-		legend: wording.PrefSectionButtons,
-		labels: map[string]wording.Phrase{
-			"always": wording.PrefSectionButtonsAlways,
-			"hover":  wording.PrefSectionButtonsHover,
-		},
-		inForce: func(c *layouts.Chrome) string { return c.SectionButtons },
 	},
 	{
 		name:   "position",
@@ -297,6 +226,18 @@ var choices = []choice{
 			"hide": wording.PrefMarksHide,
 		},
 		inForce: func(c *layouts.Chrome) string { return c.Marks },
+	},
+	{
+		name:   "ruby",
+		group:  wording.PrefGroupReading,
+		cookie: "yomihon_ruby",
+		legend: wording.PrefFurigana,
+		note:   wording.PrefFuriganaNote,
+		labels: map[string]wording.Phrase{
+			stateOn:  wording.PrefOn,
+			stateOff: wording.PrefOff,
+		},
+		inForce: func(c *layouts.Chrome) string { return c.Ruby },
 	},
 	{
 		name:   "shortcuts",

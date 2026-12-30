@@ -1,13 +1,14 @@
 package snapshot
 
 import (
-	"cmp"
 	"slices"
 	"strings"
 
 	"github.com/koopa0/yomihon/internal/graph"
+	"github.com/koopa0/yomihon/internal/judge"
 	"github.com/koopa0/yomihon/internal/nav"
 	"github.com/koopa0/yomihon/internal/render"
+	"github.com/koopa0/yomihon/internal/schema"
 	"github.com/koopa0/yomihon/internal/vault"
 	"github.com/koopa0/yomihon/internal/wording"
 )
@@ -53,23 +54,24 @@ func (g *Generation) DeclaredSources(relPath string, lang wording.Lang) ([]Decla
 			groups[at].WholeFile = true
 			continue
 		}
-		address := graph.SectionID(link.Heading)
-		if link.Block != "" {
-			address = graph.FoldFragment("^" + link.Block)
-		}
-		locationKey := key + "\x00" + address
+		locationKey := key + "\x00" + placeNamed(link)
 		if seen[locationKey] {
 			continue
 		}
 		seen[locationKey] = true
+		_, display, _ := strings.Cut(inner, "|")
+		display = strings.TrimSpace(display)
+		note, captured := g.notes[ref.RelPath]
+		if !captured {
+			groups[at].Locations = append(groups[at].Locations, render.UncheckedLocation(link, display))
+			continue
+		}
 		result, cached := rendered[key]
 		if !cached {
-			note := g.notes[ref.RelPath]
 			result = g.Render(ref.RelPath, note.Body, lang)
 			rendered[key] = result
 		}
-		_, display, _ := strings.Cut(inner, "|")
-		location := render.DeclaredLocation(&result, g.notes[ref.RelPath].Title, link, strings.TrimSpace(display), lang)
+		location := g.markdown.DeclaredLocation(ref.RelPath, &result, note.Title, link, display, lang)
 		groups[at].Locations = append(groups[at].Locations, location)
 		if location.Diagnostic != nil {
 			diagnostics = append(diagnostics, *location.Diagnostic)
@@ -78,46 +80,38 @@ func (g *Generation) DeclaredSources(relPath string, lang wording.Lang) ([]Decla
 	return groups, diagnostics
 }
 
-// basedOnBy answers the other direction of a based_on declaration for one
-// generation: which notes named this one as the source they came from. The
-// forward answer is read per request from the note's own frontmatter, and a
-// reverse answer cannot be, so it is inverted once when the generation is
-// built.
-type basedOnBy struct {
-	bySource map[string][]nav.NoteRef
+// placeNamed is the place in its note a link's fragment names, however it is
+// spelled.
+func placeNamed(link graph.Wikilink) string {
+	if link.Block != "" {
+		return graph.FoldFragment("^" + link.Block)
+	}
+	if !render.IsHeadingPath(link.Heading) {
+		return graph.SectionID(link.Heading)
+	}
+	names := strings.Split(link.Heading, "#")
+	for i, name := range names {
+		names[i] = graph.SectionID(name)
+	}
+	return strings.Join(names, "#")
 }
 
-// newBasedOnBy inverts every based_on declaration this generation captured,
-// reading them through the same projection the forward answer uses, so the two
-// directions can never disagree about which note a value named. Only a value
-// that placed exactly one note is inverted: one left as the author's own text
-// names nothing to hang a reverse answer on, and a note naming itself is not a
-// pair.
-func newBasedOnBy(notes []*vault.Note, idx *graph.Index, titles titleFunc) *basedOnBy {
-	b := &basedOnBy{bySource: make(map[string][]nav.NoteRef)}
+// declaringNotes inverts every based_on declaration: the notes naming each path
+// as their source, by the name each shows. It reads them through the projection
+// the forward answer uses, so the two directions cannot disagree about which
+// note a value named. A value that placed no one note is left out, and so is a
+// note naming itself.
+func declaringNotes(notes []*vault.Note, idx *graph.Index, titles titleFunc) map[string][]nav.NoteRef {
+	bySource := make(map[string][]nav.NoteRef)
 	for _, n := range notes {
 		for _, ref := range projectBasedOn(n, idx, titles) {
-			if ref.RelPath == "" || ref.RelPath == n.RelPath {
-				continue
+			if ref.RelPath != "" && ref.RelPath != n.RelPath {
+				bySource[ref.RelPath] = append(bySource[ref.RelPath], nav.NoteRef{Name: titles(n.RelPath), RelPath: n.RelPath})
 			}
-			b.bySource[ref.RelPath] = append(b.bySource[ref.RelPath], nav.NoteRef{
-				Name:    titles(n.RelPath),
-				RelPath: n.RelPath,
-			})
 		}
 	}
-	for source := range b.bySource {
-		slices.SortFunc(b.bySource[source], func(a, c nav.NoteRef) int {
-			return cmp.Or(vault.ComparePaths(a.Name, c.Name), vault.ComparePaths(a.RelPath, c.RelPath))
-		})
-	}
-	return b
-}
-
-// of returns the notes declaring relPath as their source, sorted by the name
-// each shows, and nil when none does. The caller receives its own copy.
-func (b *basedOnBy) of(relPath string) []nav.NoteRef {
-	return slices.Clone(b.bySource[relPath])
+	sortByName(bySource)
+	return bySource
 }
 
 // projectBasedOn lists one note's based_on values as a reader can walk them.
@@ -155,15 +149,9 @@ func (g *Generation) Prerequisites(relPath string) []nav.NoteRef {
 	if n == nil {
 		return nil
 	}
-	values := n.Strings("prerequisites")
-	if values == nil {
-		if s, ok := n.Text("prerequisites"); ok {
-			values = []string{s}
-		}
-	}
 	var out []nav.NoteRef
 	seen := make(map[string]bool)
-	for _, value := range values {
+	for _, value := range n.ListOrText(schema.FieldPrerequisites) {
 		ref, ok := declaredSource(g.graph, titlesIn(g.notes), value)
 		if !ok || (ref.RelPath != "" && ref.RelPath == relPath) {
 			continue
@@ -209,7 +197,7 @@ func basedOnValues(n *vault.Note) []string {
 	if n == nil {
 		return nil
 	}
-	return n.ListOrText("based_on")
+	return n.ListOrText(schema.FieldBasedOn)
 }
 
 func declaredSource(idx *graph.Index, titles titleFunc, value string) (nav.NoteRef, bool) {
@@ -256,7 +244,7 @@ func declaredSourceKey(ref nav.NoteRef) string {
 // NameWithin reports whether every note or file the wikilink target name
 // could reach in this generation is a path allowed accepts: the one it
 // resolves to, every candidate when it is ambiguous, and the name itself,
-// read as a path with and without the note extension, when it resolves to
+// read as a path with and without a note extension, when it resolves to
 // nothing. A name a reader cannot tell apart from forbidden ground is not
 // within, so a caller can withhold words that would describe that ground.
 func (g *Generation) NameWithin(target string, allowed func(string) bool) bool {
@@ -272,7 +260,7 @@ func (g *Generation) NameWithin(target string, allowed func(string) bool) bool {
 		return !slices.ContainsFunc(resolved.Candidates, func(candidate string) bool { return !allowed(candidate) })
 	default:
 		name := vault.NormalizeNFC(target)
-		return allowed(name) && allowed(name+".md")
+		return allowed(name) && allowed(name+".md") && allowed(name+".markdown")
 	}
 }
 
@@ -286,4 +274,11 @@ func (g *Generation) BasedOnWithin(rel string, allowed func(string) bool) bool {
 		}
 	}
 	return true
+}
+
+// EmbedsWithin reports whether every note rel embeds is ground allowed accepts,
+// as NameWithin reads a name.
+func (g *Generation) EmbedsWithin(rel string, allowed func(string) bool) bool {
+	cited, _ := judge.Cited(g.notes[rel].Body, nil)
+	return !slices.ContainsFunc(cited, func(c judge.Citation) bool { return c.Embed && !g.NameWithin(c.Target, allowed) })
 }

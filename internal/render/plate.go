@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"path"
 	"regexp"
-	"strconv"
 	"strings"
 )
 
@@ -27,10 +26,6 @@ import (
 // drawn again in the page's theme whenever that changes, so their mats are in
 // the page's scheme (mat--page).
 
-// plateInset is the mat's inset either side of what it holds, which a picture's
-// room at each measure is counted without.
-const plateInset = 2 * 28 // components.css .y-prose .mat --mat-side, 28px either side
-
 // lonePicture matches a paragraph that holds one picture the vault serves and
 // nothing else, which is how the renderer writes a picture on a line of its own
 // whether the author wrote ![](…) or ![[…]]. It reads what this package wrote,
@@ -40,10 +35,7 @@ const plateInset = 2 * 28 // components.css .y-prose .mat --mat-side, 28px eithe
 // and is not matched: there is nothing to set down.
 var lonePicture = regexp.MustCompile(`<p>(<img src="/raw/([^"?#]*)(?:[?#][^"]*)?"([^>]*)>)</p>`)
 
-var (
-	pictureAlt   = regexp.MustCompile(` alt="([^"]*)"`)
-	pictureWidth = regexp.MustCompile(` width="(\d+)"`)
-)
+var pictureAlt = regexp.MustCompile(` alt="([^"]*)"`)
 
 // plateLonePictures sets every picture that stands alone in its paragraph on a
 // plate. A picture inside a sentence is part of the sentence and is left as it
@@ -60,11 +52,7 @@ func plateLonePictures(htmlOut string) string {
 		if alt := pictureAlt.FindStringSubmatch(attributes); len(alt) == 2 && authoredCaption(html.UnescapeString(alt[1]), src) {
 			caption = alt[1]
 		}
-		wide := ""
-		if width := pictureWidth.FindStringSubmatch(attributes); len(width) == 2 {
-			wide = wideForWidth(width[1])
-		}
-		return plate(class, wide, tag, caption)
+		return plate(class, tag, caption)
 	})
 }
 
@@ -80,21 +68,11 @@ func authoredCaption(alt, src string) bool {
 	return err != nil || alt != name
 }
 
-// wideForWidth names every measure a picture the author gave this many pixels
-// does not fit at, inside the mat's inset.
-func wideForWidth(pixels string) string {
-	width, err := strconv.Atoi(pixels)
-	if err != nil {
-		return ""
-	}
-	return wideFor(func(m readingMeasure) bool { return width > m.width-plateInset })
-}
-
 // plate is one figure on a mat: what it holds, and a caption only when there
 // is one. caption is HTML-escaped already.
-func plate(class, wide, content, caption string) string {
+func plate(class, content, caption string) string {
 	var b strings.Builder
-	b.WriteString(`<figure class="` + class + `"` + wideAttribute(wide) + `>`)
+	b.WriteString(`<figure class="` + class + `">`)
 	b.WriteString(content)
 	if caption != "" {
 		b.WriteString(`<figcaption aria-hidden="true">` + caption + `</figcaption>`)
@@ -104,13 +82,14 @@ func plate(class, wide, content, caption string) string {
 }
 
 // diagramPlate is a diagram's placeholder on its plate, captioned by its
-// accTitle and set wide unless its layout runs down the page.
+// accTitle, and marked where its layout runs across the page, so the stylesheet
+// gives it the wide measure.
 func diagramPlate(source, placeholder string) string {
-	wide := ""
+	class := "mat mat--page"
 	if !diagramRunsDown(source) {
-		wide = wideFor(func(readingMeasure) bool { return true })
+		class += " mat--across"
 	}
-	return plate("mat mat--page", wide, placeholder, html.EscapeString(diagramTitle(source)))
+	return plate(class, placeholder, html.EscapeString(diagramTitle(source)))
 }
 
 // diagramTitle is the accTitle a diagram's source gives it, or nothing.
@@ -176,6 +155,9 @@ func diagramHeader(source string) (kind, direction string) {
 			continue
 		}
 		fields := strings.Fields(strings.NewReplacer(";", " ", ":", " ").Replace(line))
+		if len(fields) == 0 {
+			continue
+		}
 		if len(fields) > 1 {
 			direction = fields[1]
 		}

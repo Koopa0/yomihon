@@ -43,12 +43,6 @@ type Handler struct {
 // NewHandler wires the search HTTP surface. snapshot must return both values
 // from one store read so a request cannot combine two scanner generations.
 func NewHandler(snapshotProvider func() RequestSnapshot, log *slog.Logger) *Handler {
-	if snapshotProvider == nil {
-		panic("search: NewHandler requires a non-nil snapshot provider")
-	}
-	if log == nil {
-		panic("search: NewHandler requires a non-nil logger")
-	}
 	return &Handler{snapshot: snapshotProvider, log: log}
 }
 
@@ -79,15 +73,16 @@ func (h *Handler) search(w http.ResponseWriter, r *http.Request) {
 }
 
 // answer is what one query came to: how it was read, what the index found,
-// the sentence to show in its place when the index could not answer, and the
-// terms the hits matched. It belongs to one request — query builds it,
+// what to say in its place when the index could not answer, and the terms the
+// hits matched. It belongs to one request — query builds it,
 // answerView reads it, and nothing keeps it. It travels by pointer for its
 // size, not so anyone can change it.
 type answer struct {
-	parsed     *lexical.Query
-	found      lexical.Answer
-	diagnostic string
-	tokens     []string
+	parsed      *lexical.Query
+	found       lexical.Answer
+	unavailable string
+	fault       pages.Fault
+	tokens      []string
 }
 
 // answerView is everything the page says about one query: the notes laid out
@@ -96,21 +91,21 @@ type answer struct {
 // cannot drift apart.
 func answerView(snap *RequestSnapshot, a *answer, st pages.SearchState, lang wording.Lang) pages.SearchView {
 	q := st.Query
+	st = holding(a.found.Results, st, snap.Roles)
 	nar := narrow(a.found.Results, st, snap.Roles, lang)
 	laid := orderedBy(nar.results, st.Sort, snap.Shell.Nav)
 	shown := min(max(st.Shown, pages.SearchStep), len(laid))
+	snap.Index.Passages(a.parsed, laid[:shown])
 	view := pages.SearchView{
-		Query:             q,
-		Results:           viewResults(laid[:shown], a.tokens, snap.Roles, lang),
-		Total:             len(nar.results),
-		Diagnostic:        a.diagnostic,
-		Sort:              sortChoices(st, lang),
-		Kinds:             nar.kinds,
-		Locations:         nar.locations,
-		Shown:             shown,
-		StepBacks:         stepBackViews(snap.Index, q, a.found.Results, a.diagnostic),
-		UnknownFilterKeys: a.parsed.UnknownFilterKeys(),
-		FilterKeys:        lexical.FilterKeys(),
+		Query:       q,
+		Results:     viewResults(laid[:shown], a.tokens, snap.Roles, lang),
+		Total:       len(nar.results),
+		Unavailable: a.unavailable,
+		Fault:       a.fault,
+		Sort:        sortChoices(st, lang),
+		Kinds:       nar.kinds,
+		Locations:   nar.locations,
+		Shown:       shown,
 	}
 	if st.Sort == pages.SearchSortRecent && snap.Shell.Nav != nil {
 		view.ByDate, view.Now = true, time.Now()
@@ -123,11 +118,7 @@ func answerView(snap *RequestSnapshot, a *answer, st pages.SearchState, lang wor
 		more.Shown = shown + pages.SearchStep
 		view.More = pages.SearchMore{Count: min(pages.SearchStep, len(laid)-shown), Href: more.Address()}
 	}
-	if a.found.Total == 0 && a.diagnostic == "" {
-		view.LiteralOperators = a.parsed.LiteralOperatorTerms()
-		for _, s := range snap.Index.FolderSuggestions(q) {
-			view.FolderSuggestions = append(view.FolderSuggestions, pages.SearchStepBack{Query: s.Query, Count: s.Count})
-		}
+	if a.found.Total == 0 && a.unavailable == "" {
 		if word := snap.Index.NearWord(q); word != "" {
 			view.Near = pages.SearchNear{Word: word, Href: pages.SearchState{Query: word}.Address()}
 		}
@@ -164,7 +155,7 @@ func (h *Handler) results(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if panel {
-		view := panelView(&snap, h.query(snap.Index, q, lang, panelNotes), q)
+		view := panelView(&snap, h.query(snap.Index, q, lang, panelAnswer), q, lang)
 		if err := pages.SearchPanel(view, lang).Render(r.Context(), w); err != nil {
 			h.logQueryWriteFailure(r, "write search panel", q, err)
 		}
@@ -184,55 +175,30 @@ const (
 	shapePanel = "panel"
 )
 
-// wholeAnswer asks the index for every hit, and panelNotes for the few a
-// dropdown shows, the tally being taken over all of them either way.
-const (
-	wholeAnswer = -1
-	panelNotes  = 6
-)
+// wholeAnswer asks the index for every hit, whose passages answerView writes
+// for the ones it lays out. panelAnswer asks for the few a dropdown shows.
+var wholeAnswer = (*lexical.Index).Hits
 
-// query reads one query and answers it, building as many hits as limit allows;
-// the tally is over every hit either way. The parse travels in the answer
-// because the view needs it too, and reading the same text twice per request
-// is the cost this saves.
-func (h *Handler) query(idx *lexical.Index, q string, lang wording.Lang, limit int) *answer {
+func panelAnswer(idx *lexical.Index, q *lexical.Query) (lexical.Answer, error) {
+	return idx.Search(q, panelNotes)
+}
+
+const panelNotes = 6
+
+// query reads one query and puts it to the index through ask; the tally is over
+// every hit either way. The parse travels in the answer because the view needs
+// it too, and reading the same text twice per request is the cost this saves.
+func (h *Handler) query(idx *lexical.Index, q string, lang wording.Lang, ask func(*lexical.Index, *lexical.Query) (lexical.Answer, error)) *answer {
 	parsed := lexical.Parse(q)
-	found, err := idx.Search(parsed, limit)
-	if errors.Is(err, lexical.ErrMetadataUnavailable) {
-		return &answer{parsed: parsed, diagnostic: unavailableSentence(err, lang)}
+	found, err := ask(idx, parsed)
+	if refusal, ok := errors.AsType[lexical.MetadataUnavailableError](err); ok {
+		return &answer{parsed: parsed, unavailable: wording.MetadataSearchUnavailable.In(lang), fault: pages.FaultOf(lang, refusal.Claim)}
 	}
 	if err != nil {
 		h.logQueryError("search query", q, err)
-		return &answer{parsed: parsed, diagnostic: wording.SearchUnavailable.In(lang)}
+		return &answer{parsed: parsed, unavailable: wording.SearchUnavailable.In(lang)}
 	}
 	return &answer{parsed: parsed, found: found, tokens: parsed.Tokens()}
-}
-
-// unavailableSentence says why a metadata query could not be answered, in this
-// reader's language. Every other rejection already carries an operator's line.
-func unavailableSentence(err error, lang wording.Lang) string {
-	claim, ok := lexical.MetadataClaim(err)
-	if !ok || claim.Reason() != schema.ReasonContractUnreadable {
-		return err.Error()
-	}
-	if cause := claim.Cause(); cause != nil {
-		return wording.ContractUnreadablePrefix.In(lang) + cause.Error()
-	}
-	return wording.ContractUnreadable.In(lang)
-}
-
-// stepBackViews computes the loosened offers for an empty answer, and nothing
-// for any other page state.
-func stepBackViews(idx *lexical.Index, q string, results []lexical.Result, diagnostic string) []pages.SearchStepBack {
-	if len(results) > 0 || diagnostic != "" || strings.TrimSpace(q) == "" {
-		return nil
-	}
-	steps := idx.StepBacks(q)
-	out := make([]pages.SearchStepBack, 0, len(steps))
-	for _, s := range steps {
-		out = append(out, pages.SearchStepBack{Query: s.Query, Count: s.Count})
-	}
-	return out
 }
 
 func (h *Handler) logQueryError(message, rawQuery string, err error) {
@@ -283,24 +249,18 @@ func viewResults(results []lexical.Result, tokens []string, roles schema.Navigat
 	for i := range results {
 		r := &results[i]
 		out[i] = pages.SearchResult{
-			RelPath:       r.RelPath,
-			Title:         r.Title,
-			Draft:         r.Draft,
-			Language:      r.Language,
-			TitleRuns:     snippetRuns(r.Title, tokens),
-			Lead:          excerptRuns(r.Lead.Runs),
-			LeadNear:      excerptRuns(r.Lead.Near),
-			LeadCode:      r.Lead.Code,
-			WhereRuns:     whereRuns(r, tokens, lang),
-			AliasRuns:     snippetRuns(r.Alias, tokens),
-			TagRuns:       viewRuns(lexical.MarkTagHits(r.Tag, tokens)),
-			Landing:       r.Landing,
-			LandingBare:   r.LandingBare,
-			LandingEnd:    r.LandingEnd,
-			LandingPrefix: r.LandingPrefix,
-			LandingSuffix: r.LandingSuffix,
-			BlockCrossing: r.BlockCrossing,
-			FromFence:     r.FromFence,
+			RelPath:   r.RelPath,
+			Title:     r.Title,
+			Draft:     r.Draft,
+			Language:  r.Language,
+			TitleRuns: snippetRuns(r.Title, tokens),
+			Lead:      viewRuns(r.Lead.Runs),
+			LeadNear:  viewRuns(r.Lead.Near),
+			LeadCode:  r.Lead.Code,
+			WhereRuns: whereRuns(r, tokens, lang),
+			AliasRuns: snippetRuns(r.Alias, tokens),
+			TagRuns:   viewRuns(lexical.MarkTagHits(r.Tag, tokens)),
+			Fragment:  r.Landing.Fragment(),
 		}
 		if kind := kindOf(r, roles); kind != kindNote {
 			out[i].Kind = kindWord(kind, lang)
@@ -318,17 +278,6 @@ func whereRuns(r *lexical.Result, tokens []string, lang wording.Lang) []pages.Sn
 		return []pages.SnippetRun{{Text: where}}
 	}
 	return plainRuns(where, tokens)
-}
-
-func excerptRuns(runs []lexical.ExcerptRun) []pages.SnippetRun {
-	if len(runs) == 0 {
-		return nil
-	}
-	out := make([]pages.SnippetRun, len(runs))
-	for i, run := range runs {
-		out[i] = pages.SnippetRun{Text: run.Text, Hit: run.Hit, Deleted: run.Deleted}
-	}
-	return out
 }
 
 // snippetRuns dresses one piece of matched text for the page. Where the query
@@ -349,13 +298,13 @@ func plainRuns(text string, tokens []string) []pages.SnippetRun {
 	return []pages.SnippetRun{{Text: text}}
 }
 
-func viewRuns(marked []lexical.HitRun) []pages.SnippetRun {
+func viewRuns(marked []lexical.Run) []pages.SnippetRun {
 	if len(marked) == 0 {
 		return nil
 	}
 	runs := make([]pages.SnippetRun, len(marked))
 	for i, run := range marked {
-		runs[i] = pages.SnippetRun{Text: run.Text, Hit: run.Hit}
+		runs[i] = pages.SnippetRun(run)
 	}
 	return runs
 }

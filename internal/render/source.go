@@ -9,12 +9,14 @@ import (
 
 	"github.com/alecthomas/chroma/v3"
 	"github.com/alecthomas/chroma/v3/lexers"
+
+	"github.com/koopa0/yomihon/internal/figure"
 )
 
 // MaxSourceBytes is the comfort cap on a file read as characters. Past it the
-// file gets an information page pointing at its bytes, and a note shares this
-// ceiling.
-const MaxSourceBytes = 1 << 20 // 1 MiB
+// file gets an information page pointing at its bytes, and a note and a figure
+// share this ceiling.
+const MaxSourceBytes = figure.MaxBytes
 
 // pictureExts are the kinds an <img> element displays. The extension, not the
 // bytes, chooses the viewer; the bytes only decide text from binary. SVG is why
@@ -96,12 +98,12 @@ var lexerAliases = map[string]string{
 // The formatter escapes the source, so a file carrying markup is shown, not run.
 // The page's title already names the file, so its box's head names no language.
 func SourceHTML(filename, source string) string {
-	return codeFigure("", source, sourceMarkup(filename, source))
+	return codeFigure("", sourceMarkup(filename, source))
 }
 
 func sourceMarkup(filename, source string) string {
 	lexer := lexerFor(filename)
-	iterator, err := chroma.Coalesce(lexer).Tokenise(nil, source)
+	iterator, err := chroma.Coalesce(lexer).Tokenise(source)
 	if err != nil {
 		return plainSource(source)
 	}
@@ -117,11 +119,11 @@ func sourceMarkup(filename, source string) string {
 // substring, then chroma's own match on the name, then plain text.
 func lexerFor(filename string) chroma.Lexer {
 	if name, ok := lexerAliases[strings.ToLower(path.Ext(filename))]; ok {
-		if l := namedLexer(name); l != nil {
+		if l := lexers.Get(name); l != nil {
 			return l
 		}
 	}
-	if l := matchedLexer(filename); l != nil {
+	if l := lexers.Match(filename); l != nil {
 		return l
 	}
 	return lexers.Fallback

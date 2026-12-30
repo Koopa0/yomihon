@@ -1,33 +1,30 @@
 package note
 
 import (
+	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/koopa0/yomihon/internal/nav"
 	"github.com/koopa0/yomihon/internal/origin"
 	"github.com/koopa0/yomihon/internal/schema"
-	"github.com/koopa0/yomihon/internal/shell"
 	"github.com/koopa0/yomihon/internal/snapshot"
 	"github.com/koopa0/yomihon/internal/ui/layouts"
 	"github.com/koopa0/yomihon/internal/ui/pages"
+	"github.com/koopa0/yomihon/internal/vault"
 	"github.com/koopa0/yomihon/internal/wording"
 )
 
 // health renders the whole-folder view of what needs attention. Every fact on
-// it is already computed for the single-note pages; nobody opens every note, so
-// gathering them is the only way they are ever seen.
-//
-// The gathering itself is shared, because the foot of every rail says how many
-// of these there are and a second count worked out beside the rail would be the
-// number that disagrees with this page. What is decided here is what each row
-// is called and in which language, which is a question about this request.
+// it was gathered when the generation was built; what is decided here is what
+// each row is called and in which language.
 func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
 	lang := origin.Language(r)
 	authority := h.sources.Authority()
 	snap := h.sources.Snapshot().Capture()
 	pageShell := h.projectShell(authority, snap)
-	found := shell.GatherFindings(snap)
+	found, fresh := snap.Health(), snap.Freshness()
 	articleLang := articleLanguageLookup(snap)
 	contract := h.enumContract(authority)
 	view := pages.HealthView{
@@ -36,23 +33,17 @@ func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
 		Islands:               healthIslands(found.Islands, lang, articleLang),
 		IslandCount:           healthIslandCount(found.Islands),
 		Collisions:            healthCollisions(found.Collisions, articleLang),
-		Blocked:               healthBlocked(found.Blocked),
-		Notices:               folderNotices(found.Collision, found.Root, lang),
-		Skipped:               healthSkipped(found.Skipped),
-		FrontmatterUnreadable: healthNoteFindings(found.FrontmatterUnreadable, articleLang),
-		SchemaFaults:          healthEnumFindings(healthNoteFindings(found.SchemaFaults, articleLang), snap, lang, contract),
+		Blocked:               healthBlocked(fresh.Blocked),
+		Notices:               append(folderNotices(fresh.Root, lang), withheldMissing(contract, snap, lang)...),
+		Skipped:               healthSkipped(snap.Skipped(), lang),
+		FrontmatterUnreadable: healthNoteFindings(found.FrontmatterUnreadable, snap, lang, contract, articleLang),
+		SchemaFaults:          healthNoteFindings(found.SchemaFaults, snap, lang, contract, articleLang),
 		NavigationFaults:      healthNavigationFaults(found.NavigationFaults, articleLang),
 		UnmappedConcepts:      noteRefs(found.UnmappedConcepts, articleLang),
 		EmptyBranches:         healthEmptyBranches(found.EmptyBranches, articleLang),
-		InstanceScopeUnknown:  found.InstanceScopeUnknown,
-		// A folder that declared no vocabulary has no schema findings to
-		// report, and that is an answer rather than a failure — the view says
-		// nothing in that case, which is why this reads the diagnostic instead
-		// of the closed flag. What it carries is whatever actually failed: a
-		// contract that could not be read, or one that read and named a
-		// folder its artifacts section may not name.
-		SchemaScopeUnknown: authority.Diagnostic(),
-		LastComplete:       lastCompleteBuild(found.LastComplete),
+		InstanceScopeUnknown:  pages.FaultOf(lang, found.InstanceScopeUnknown),
+		SchemaScopeUnknown:    schemaScopeUnknown(authority, pages.ContractStateFrom(pageShell.Governed, snap), lang),
+		LastComplete:          lastCompleteBuild(fresh.LastComplete),
 		// A word the table cannot order by leaves the page in its default
 		// order: the reader asked for this page, and the ordering is how it is
 		// laid out rather than what it is about.
@@ -68,6 +59,17 @@ func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// schemaScopeUnknown is why the notes' frontmatter was not held against the
+// rules file. A folder that has none states nothing, because there were no rules
+// to hold it against; one whose rules file arrived after yomihon started has
+// rules that nothing has read.
+func schemaScopeUnknown(authority schema.Authority, contract pages.ContractState, lang wording.Lang) pages.Fault {
+	if contract == pages.ContractUnloaded {
+		return pages.Fault{Said: wording.JoinGuide(wording.IndexContractUnloaded, wording.RestartYomihon, lang)}
+	}
+	return pages.FaultOf(lang, authority.Claim())
+}
+
 // healthEmptyBranches carries each map that has a heading no note stands under
 // across to the page, marked with the language its author wrote it in.
 func healthEmptyBranches(found []snapshot.HealthEmptyBranch, articleLang pages.ArticleLanguageFor) []snapshot.HealthEmptyBranch {
@@ -80,19 +82,24 @@ func healthEmptyBranches(found []snapshot.HealthEmptyBranch, articleLang pages.A
 }
 
 // healthNoteFindings carries the gathered notes the schema had something to say
-// about across to the page. The rows carry no words of their own: each note's
-// own page says which field and why, and one file described twice in two places
-// is how two accounts of it start to disagree. What they do carry is how many
-// things were said about the note and how heavy the heaviest was — a number and
-// a weight the note's own page never states, and the only way the table can
-// tell one note that drew a single complaint from one that drew nine.
-func healthNoteFindings(found []snapshot.HealthNoteFindings, articleLang pages.ArticleLanguageFor) []pages.HealthNoteFindings {
+// about across to the page, each with what was said, in the sentences the note's
+// own page says it in, so one fault is not described twice in two ways.
+func healthNoteFindings(found []snapshot.HealthNoteFindings, snap *snapshot.Generation, lang wording.Lang, contract *schema.Contract, articleLang pages.ArticleLanguageFor) []pages.HealthNoteFindings {
 	out := make([]pages.HealthNoteFindings, 0, len(found))
 	for _, row := range found {
+		reading, _ := snap.Note(row.Note.RelPath)
+		var says [][]wording.SchemaPart
+		if reading.FrontmatterUnclosed {
+			says = append(says, []wording.SchemaPart{{Text: wording.HealthFrontmatterUnclosed.In(lang)}})
+		}
+		for _, notice := range schemaNotices(snap.SchemaFindings(row.Note.RelPath), &reading, lang, contract) {
+			says = append(says, slices.Concat(notice.Says, wording.AllowedEnumValues(lang, notice.Field, notice.Known)))
+		}
 		out = append(out, pages.HealthNoteFindings{
 			Note:     noteRef(row.Note, articleLang),
 			Severity: row.Severity,
 			Count:    row.Count,
+			Says:     says,
 		})
 	}
 	return out
@@ -156,7 +163,7 @@ func healthIslands(groups []snapshot.HealthIslandGroup, lang wording.Lang, artic
 		if name == "" {
 			name = wording.VaultRoot.In(lang)
 		}
-		out = append(out, pages.HealthIslandGroup{Dir: g.Dir, Name: name, Notes: noteRefs(g.Notes, articleLang)})
+		out = append(out, pages.HealthIslandGroup{Name: name, Notes: noteRefs(g.Notes, articleLang)})
 	}
 	return out
 }
@@ -182,11 +189,19 @@ func healthBlocked(blocked []snapshot.BlockedSource) []pages.HealthBlockedSource
 // healthSkipped carries the generation's unindexed paths across to the page.
 // They are not a freshness fact like the blocked list: a later reading will
 // skip them again, so the page states them as they are rather than as
-// something that may recover.
-func healthSkipped(skipped []snapshot.Skipped) []pages.HealthSkippedSource {
+// something that may recover. A name at fault is explained in the reader's own
+// language, since the repair is to change it.
+func healthSkipped(skipped []snapshot.Skipped, lang wording.Lang) []pages.HealthSkippedSource {
 	out := make([]pages.HealthSkippedSource, 0, len(skipped))
 	for _, source := range skipped {
-		out = append(out, pages.HealthSkippedSource{Path: source.Path, Reason: source.Reason, Size: source.Size})
+		row := pages.HealthSkippedSource{Path: source.Path, Reason: source.Reason, Size: source.Size}
+		if source.Kind == vault.SkipNotUTF8 {
+			row.Says = wording.SkippedNotUTF8.In(lang)
+		}
+		if source.Kind == vault.SkipSameName {
+			row.Says = fmt.Sprintf(wording.SkippedSameNameFmt.In(lang), vault.Spelled(source.Spelled), vault.Spelled(source.Kept))
+		}
+		out = append(out, row)
 	}
 	return out
 }
@@ -230,24 +245,4 @@ func healthNavigationFaults(found []nav.CoreFault, articleLang pages.ArticleLang
 		out[i] = nav.CoreFault{Note: noteRef(fault.Note, articleLang), Reason: fault.Reason}
 	}
 	return out
-}
-
-// healthEnumFindings adds the same field vocabulary the reading page names.
-// Other diagnostics stay on the note; only enum repair needs the whole list.
-func healthEnumFindings(rows []pages.HealthNoteFindings, snap *snapshot.Generation, lang wording.Lang, contract *schema.Contract) []pages.HealthNoteFindings {
-	for i := range rows {
-		findings := snap.SchemaFindings(rows[i].Note.RelPath)
-		for j := range findings {
-			finding := &findings[j]
-			if finding.RuleID != "schema.enum" {
-				continue
-			}
-			field := deref(finding.Field)
-			parts := wording.AllowedEnumValues(lang, field, enumValues(contract, field))
-			if len(parts) > 0 {
-				rows[i].EnumNotices = append(rows[i].EnumNotices, parts)
-			}
-		}
-	}
-	return rows
 }

@@ -119,6 +119,10 @@ export function initDrawer() {
     if (!media.matches || !rail) return;
     setOpen(true);
     focusFirst();
+    // The row of the page being read, placed only now: a closed drawer is not
+    // drawn, so nothing could be scrolled in it.
+    const row = rail.querySelector('.ui-navitem[aria-current="page"]');
+    if (row?.getBoundingClientRect().bottom > rail.getBoundingClientRect().bottom) row.scrollIntoView({ block: 'center', behavior: 'instant' });
   }
 
   function closeAndRestoreFocus() {
@@ -188,6 +192,10 @@ export function initDrawer() {
   toggleButton.addEventListener('click', toggle);
   document.querySelector('[data-nav-close]')?.addEventListener('click', closeAndRestoreFocus);
   window.addEventListener('keydown', containFocus);
+  // What the header's search finds is drawn where the scrim lies.
+  document.querySelector('.y-header [data-live-search-input]')?.addEventListener('focus', () => {
+    if (isOpen()) setOpen(false);
+  });
   // Crossing the width closes the drawer. Focus inside the column goes back to
   // the button when the column it is in stops being drawn: a drawer that has
   // just closed, or a panel the reader had folded, which leaves the tree.

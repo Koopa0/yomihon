@@ -32,14 +32,8 @@ var (
 
 	// railChoice is whether the left column stands beside the text on a wide
 	// window. Collapsed is the fallback: a reader who never chose reads full
-	// screen, with the text alone in the middle of the window (D94).
+	// screen, with the text alone in the middle of the window.
 	railChoice = preference{cookie: "yomihon_rail", values: []string{"open", "collapsed"}, fallback: "collapsed"}
-
-	// sectionButtonsChoice is when the buttons beside a section are drawn:
-	// quietly all the time, or only while the reader is at the section's
-	// heading. Hover is the fallback, so a page read straight through carries
-	// nothing beside its sections the reader did not reach for (D94).
-	sectionButtonsChoice = preference{cookie: "yomihon_sectionbuttons", values: []string{"always", "hover"}, fallback: "hover"}
 
 	// marksChoice is whether the reader's own marks are drawn in the text. They
 	// are shown unless the reader hid them: a page that drew nothing the reader
@@ -61,7 +55,7 @@ var (
 // not among them: each row here resolves to a short value the root carries for
 // the stylesheet to answer, while the language decides which words the server
 // writes at all, so it is read beside the dictionary those words come from.
-var preferences = [...]preference{themeChoice, rubyChoice, textSizeChoice, shortcutsChoice, fontChoice, railChoice, sectionButtonsChoice, positionChoice, paperChoice, marksChoice}
+var preferences = [...]preference{themeChoice, rubyChoice, textSizeChoice, shortcutsChoice, fontChoice, railChoice, positionChoice, paperChoice, marksChoice}
 
 // read answers one choice for this request: the stored value when the cookie
 // carries one the row honours, and the row's fallback otherwise. An unknown

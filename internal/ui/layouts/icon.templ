@@ -1,0 +1,9 @@
+package layouts
+
+// Icon draws the pictogram called name, the file name under assets/icons
+// without its .png. It takes the ink of its place and the size that place names
+// (--icon-size). It says nothing to a screen reader, so a control made only of
+// an icon holds its own aria-label and title.
+templ Icon(name string) {
+	<span class="y-icon" data-icon={ name } aria-hidden="true"></span>
+}

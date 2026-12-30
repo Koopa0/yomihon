@@ -141,6 +141,9 @@ const (
 	// same thing about a name with nothing behind it whether the author reached
 	// for it with a link or with a picture.
 	DiagImageMissing DiagnosticKind = "image-missing"
+	// DiagFrontmatterTOML means the note opens with a block of TOML fields. The
+	// block is no part of the body a render is given, so nothing here raises it.
+	DiagFrontmatterTOML DiagnosticKind = "frontmatter-toml"
 	// DiagRenderFailed means the markdown renderer returned an error. It is
 	// normally unreachable, and kept so an extension that breaks that assumption
 	// produces a visible diagnostic rather than a blank page.
@@ -243,24 +246,11 @@ type Pipeline struct {
 }
 
 // New builds a rendering pipeline from one generation's link resolver and
-// captured transclusion bodies, both of which describe the same generation and
-// must not be nil. It enables GFM, footnotes, the inert authored-markup subset
+// captured transclusion bodies, both of which describe the same generation. It enables GFM, footnotes, the inert authored-markup subset
 // the Japanese lessons use, and the ==highlight== inline extension. Footnotes
 // are enabled so "[^name]" is not read as an ordinary reference link, which
 // resolved the reference against the definition's prose.
 func New(idx *graph.Index, transclusions Transclusions, titles Titles, files Files) *Pipeline {
-	if idx == nil {
-		panic("render: New requires a non-nil *graph.Index")
-	}
-	if transclusions == nil {
-		panic("render: New requires a non-nil Transclusions")
-	}
-	if titles == nil {
-		panic("render: New requires a non-nil Titles")
-	}
-	if files == nil {
-		panic("render: New requires a non-nil Files")
-	}
 	return &Pipeline{
 		idx:           idx,
 		transclusions: transclusions,
@@ -292,17 +282,16 @@ func (r *Pipeline) figure(relPath string) FigureState {
 // extra options come after the page's own, for a consumer that watches the parse
 // without changing what it reads.
 //
-// Emphasis follows the CJK-friendly amendment to CommonMark's flanking rules.
+// Emphasis and strikethrough follow the CJK-friendly amendment to CommonMark's flanking rules.
 // Prose in Chinese and Japanese closes a bold run after full-width punctuation
 // and continues with no space, as in **題目：**答案; plain CommonMark refuses
 // that closer and leaves the asterisks on the page, while Obsidian's reading
-// view shows the bold. Only emphasis takes the amendment: strikethrough stays
-// goldmark's own parser, which the display-effect observation recognises.
+// view shows the bold. A highlight follows the same rule; see highlightParser.
 func pageMarkdown(extra ...goldmark.Option) goldmark.Markdown {
 	return goldmark.New(append([]goldmark.Option{
 		goldmark.WithExtensions(
 			extension.GFM,
-			cjkfriendly.CJKFriendlyEmphasis,
+			cjkfriendly.CJKFriendlyEmphasisAndStrikethrough,
 			// The extension is told only what to prefix the ids with, per body,
 			// so several bodies on one page do not share a first note's id.
 			extension.NewFootnote(extension.WithFootnoteIDPrefixFunction(footnoteRegionPrefix)),
@@ -311,24 +300,17 @@ func pageMarkdown(extra ...goldmark.Option) goldmark.Markdown {
 	}, extra...)...)
 }
 
-// HTML renders one note's body: the markdown pipeline, plus the passes that
-// only make sense once at the top level — removing a leading H1 that duplicates
-// the page's title, assigning heading slugs one tag down so they sit under the
-// chrome title while data-level keeps the authored outline for look and contents,
-// collecting the table of contents over the assembled HTML so ids stay unique,
-// taking a declared role off a list row the way a heading already loses one,
-// and resolving assets. relPath is required because markdown writes an image
-// path relative to its own note.
-func (r *Pipeline) HTML(relPath, title, body string, lang wording.Lang) Result {
-	return r.HTMLIn(hostRegion, relPath, title, body, lang)
-}
-
-// HTMLIn is HTML for a body placed on a page already carrying another separately
-// rendered one, so the caller names the region this one occupies. What that buys
-// is bounded: footnote ids are named under region and nested regions carry it,
-// while heading ids are not qualified. region must be distinct per body and
-// derived from the page rather than a running process, so two readers of one
-// lesson receive the same bytes.
+// HTMLIn renders one note's body: the markdown pipeline, plus the passes that
+// only make sense once at the top level. Those remove a leading H1 that repeats
+// the page's title, give headings their ids one tag down, collect the table of
+// contents over the assembled HTML so ids stay unique, take a declared role off
+// a list row, and resolve assets. relPath is required because markdown writes an
+// image path relative to its own note.
+//
+// region names the part of the page this body occupies where another separately
+// rendered one shares it, and is empty where none does. It qualifies footnote
+// ids and not heading ids, and is derived from the page rather than a running
+// process, so two readers of one lesson receive the same bytes.
 func (r *Pipeline) HTMLIn(region, relPath, title, body string, lang wording.Lang) Result {
 	return r.htmlIn(region, relPath, title, body, &composition{base: region, lang: lang})
 }
@@ -361,7 +343,7 @@ func (r *Pipeline) htmlIn(region, relPath, title, body string, page *composition
 	// A container row's {sequence=…} is the same grammar a heading already
 	// loses; the source is left as the author wrote it.
 	htmlOut = stripListRowRoles(htmlOut)
-	res.HTML = widenTables(plateLonePictures(resolveAssetHrefs(htmlOut, relPath, r.files, lang, &res.Diagnostics)))
+	res.HTML = plateLonePictures(resolveAssetHrefs(htmlOut, relPath, r.files, lang, &res.Diagnostics))
 	res.TOC = toc
 	res.TitleAnchor = titleAnchor
 	res.TranscludedIdentity = transcludedIdentity(page.transcluded)
@@ -399,6 +381,9 @@ type composition struct {
 	// figureStandIns draws every figure as its stand-in, for an excerpt shown
 	// inside another page.
 	figureStandIns bool
+	// names is set where only the words are wanted, for search: links are left
+	// unresolved, embeds unexpanded, and what each points at is collected here.
+	names *[]string
 }
 
 // The two absences a page shows where an excerpt would have stood: nobody has
@@ -555,7 +540,7 @@ func (r *Pipeline) renderBody(input *bodyInput, allowEmbed embedPolicy, page *co
 	body, address := input.text, input.address
 	col := &collector{page: page, relPath: input.path, body: input.original, onPage: input.onPage}
 	body = neutralizeRendererMarks(body)
-	source, marks := r.preprocess(body, BlockAddressLines(address, body), allowEmbed, col)
+	source, marks := r.preprocess(body, blockAddressLines(address, body), allowEmbed, col)
 	source = expandInlineFootnotes(source)
 
 	// Parse and render as two steps rather than one Convert call, which is
@@ -563,8 +548,12 @@ func (r *Pipeline) renderBody(input *bodyInput, allowEmbed embedPolicy, page *co
 	// the document the footnote extension will ask about.
 	src := []byte(source)
 	doc := r.md.Parser().Parse(text.NewReader(src))
-	r.resolveMarkdownLinks(doc, input.path, col)
+	if page.names == nil {
+		r.resolveMarkdownLinks(doc, input.path, col)
+	}
 	markHeadingNotes(doc)
+	pairFolds(doc, src, marks)
+	joinEastAsianLines(doc, src, marks)
 	doc.SetAttributeString(footnoteRegionAttr, []byte(region))
 	doc.SetAttributeString(footnoteLangAttr, []byte(page.lang))
 	attachHighlightReporter(doc, col)
@@ -577,10 +566,13 @@ func (r *Pipeline) renderBody(input *bodyInput, allowEmbed embedPolicy, page *co
 			Kind:    DiagRenderFailed,
 			Message: fmt.Sprintf("markdown render failed: %v", err),
 		})
-		return Result{HTML: codeFigure("", body, "<pre>"+html.EscapeString(body)+"</pre>"), Diagnostics: col.diags}
+		return Result{HTML: codeFigure("", "<pre>"+html.EscapeString(body)+"</pre>"), Diagnostics: col.diags}
 	}
 
-	named := nameTaskLabels(buf.String(), marks.inline, page.lang)
+	named := wordsInAttributes(buf.String(), marks.inline)
+	if page.names == nil {
+		named = nameTaskLabels(named, marks.inline, page.lang)
+	}
 	htmlOut, blocks := substituteMarkedBlocks(named, marks)
 	return Result{HTML: htmlOut, Blocks: blocks, Diagnostics: col.diags}
 }
@@ -599,27 +591,6 @@ func neutralizeRendererMarks(body string) string {
 		}
 		return r
 	}, body)
-}
-
-// PageSource is body as the page's parser is handed it: its Obsidian and HTML
-// comments off, and what belongs to the renderer taken out, by the same two
-// steps a page takes. Each step can join text that was apart in body, so a link
-// can be one in this text and not in body; a reader that has to find every link
-// the page will draw reads this as well as body. The page's removal of the
-// heading its title came from is not among the steps, since it only takes text
-// away and leaves a blank line where it did.
-func PageSource(body string) string {
-	stripped, _ := stripBody(body)
-	return neutralizeRendererMarks(stripped.text)
-}
-
-// DropsTitleHeading reports whether the page removes body's title heading
-// because the page's title already says it. A reader of the page then
-// meets those words only as the title, never as a heading of the body.
-func DropsTitleHeading(title, body string) bool {
-	stripped, _ := stripBody(body)
-	_, _, _, dropped := removeBodyFirstH1(title, stripped.text)
-	return dropped > 0
 }
 
 // removeBodyFirstH1 drops the level-1 heading a page's title was read from,

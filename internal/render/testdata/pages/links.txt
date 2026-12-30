@@ -1,0 +1,93 @@
+=== a name leads to its note or file
+[[Other]] [[notes/other.md|shown <b>]] [[Other#dose]] [[Other#Dose#Under|deep]] [[Other#dose-2]] [[日本#助詞 は]] [[plan.pdf]] [[a & b.png]]
+
+`[[Other]]` \[[Other]] [[]] [[|x]]
+
+- ``a ` [[Other]]`` and ` [[Other]]
+--->
+<p><a href="/notes/Notes/Other.md" class="wikilink">Other</a> <a href="/notes/Notes/Other.md" class="wikilink">shown &lt;b&gt;</a> <a href="/notes/Notes/Other.md#dose" class="wikilink">Other#dose</a> <a href="/notes/Notes/Other.md#under" class="wikilink" data-preview-section="Dose#Under">deep</a> <a href="/notes/Notes/Other.md#dose-2" class="wikilink">Other#dose-2</a> <a href="/notes/Notes/%E6%97%A5%E6%9C%AC.md#助詞-は" class="wikilink">日本#助詞 は</a> <a href="/notes/Files/plan.pdf" class="wikilink">plan.pdf</a> <a href="/notes/Files/a%20&amp;%20b.png" class="wikilink">a &amp; b.png</a></p>
+<p><code>[[Other]]</code> [[Other]] [[]] x</p>
+<ul>
+<li><code>a ` [[Other]]</code> and ` <a href="/notes/Notes/Other.md" class="wikilink">Other</a></li>
+</ul>
+
+=== a name that leads nowhere says why
+[[Ghost]] [[Ghost#Part|<i>]] [[ghost.png]] [[Twin]] [[Only Title]] [[Two Titles]]
+--->
+<p><span class="wikilink-broken" title="There is no note called &#34;Ghost&#34; yet">Ghost<span class="y-offscreen"> (There is no note called &#34;Ghost&#34; yet)</span></span> <span class="wikilink-broken" title="There is no note called &#34;Ghost&#34; yet; what follows &#34;#&#34; was read as the section &#34;Part&#34;">&lt;i&gt;<span class="y-offscreen"> (There is no note called &#34;Ghost&#34; yet; what follows &#34;#&#34; was read as the section &#34;Part&#34;)</span></span> <span class="wikilink-broken" title="There is no file called &#34;ghost.png&#34; yet">ghost.png<span class="y-offscreen"> (There is no file called &#34;ghost.png&#34; yet)</span></span> <span class="wikilink-ambiguous" title="&#34;Twin&#34; points at more than one file: A/Twin.md, B/Twin.md">Twin<span class="y-offscreen"> (&#34;Twin&#34; points at more than one file: A/Twin.md, B/Twin.md)</span></span> <span class="wikilink-broken wikilink-title-only" title="&#34;Only Title&#34; is the title of &#34;Other&#34;, and a title is not a name a link finds; an alias on that note makes this link work">Only Title<span class="y-offscreen"> (&#34;Only Title&#34; is the title of &#34;Other&#34;, and a title is not a name a link finds; an alias on that note makes this link work)</span></span> <span class="wikilink-broken wikilink-title-only" title="&#34;Two Titles&#34; is the title of 2 notes, and a title is not a name a link finds; Note health, beside the text, names them">Two Titles<span class="y-offscreen"> (&#34;Two Titles&#34; is the title of 2 notes, and a title is not a name a link finds; Note health, beside the text, names them)</span></span></p>
+fault: wikilink-broken "Ghost": wikilink "Ghost" does not resolve to any note or file
+fault: wikilink-broken "Ghost" section Part: wikilink "Ghost" does not resolve to any note or file
+fault: wikilink-broken "ghost.png": wikilink "ghost.png" does not resolve to any note or file
+fault: wikilink-ambiguous "Twin": wikilink "Twin" is ambiguous: A/Twin.md, B/Twin.md
+fault: wikilink-title-only "Only Title": wikilink "Only Title" names the title of: Other
+fault: wikilink-title-only "Two Titles": wikilink "Two Titles" names the title of: Other, Child
+
+=== a section or a block the note does not hold leads to the note and says so
+[[Other#Nowhere]] [[Other#Dose#Nowhere]] [[Other#^gone]] [m](Other.md#gone "t") [[Other#Part ^|x]]
+--->
+<p><a href="/notes/Notes/Other.md#nowhere" class="wikilink wikilink-degraded" title="No section called &#34;Nowhere&#34; was found; the link lands at the top of the note">Other#Nowhere<span class="y-offscreen"> (No section called &#34;Nowhere&#34; was found; the link lands at the top of the note)</span></a> <a href="/notes/Notes/Other.md#dose-nowhere" class="wikilink wikilink-degraded" title="No section called &#34;Dose#Nowhere&#34; was found; the link lands at the top of the note">Other#Dose#Nowhere<span class="y-offscreen"> (No section called &#34;Dose#Nowhere&#34; was found; the link lands at the top of the note)</span></a> <a href="/notes/Notes/Other.md" class="wikilink wikilink-degraded" title="That block was not found; the link now points at the whole note">Other#^gone<span class="y-offscreen"> (That block was not found; the link now points at the whole note)</span></a> <a href="/notes/Notes/Other.md#gone" class="wikilink wikilink-degraded" title="No section called &#34;gone&#34; was found; the link lands at the top of the note">m<span class="y-offscreen"> (No section called &#34;gone&#34; was found; the link lands at the top of the note)</span></a> <a href="/notes/Notes/Other.md#part" class="wikilink wikilink-degraded" title="No section called &#34;Part ^&#34; was found; the link lands at the top of the note">x<span class="y-offscreen"> (No section called &#34;Part ^&#34; was found; the link lands at the top of the note)</span></a></p>
+fault: link-section-missing "Other" section Nowhere: no heading in "Notes/Other.md" matched "Nowhere"; the address is left as written and may land at the top of the note
+fault: link-section-missing "Other" section Dose#Nowhere: no heading in "Notes/Other.md" matched "Dose#Nowhere"; the address is left as written and may land at the top of the note
+fault: link-fragment-missing "Other" block gone: no block in "Notes/Other.md" matched "^gone"; the link leads to the note itself
+fault: link-section-missing "Other" section Part ^: no heading in "Notes/Other.md" matched "Part ^"; the address is left as written and may land at the top of the note
+fault: link-section-missing "Notes/Other.md" section gone: no heading in "Notes/Other.md" matched "gone"; the address is left as written and may land at the top of the note
+
+=== the sections a note gets from a quote, an embed and GitHub's spelling
+[[Other#Quoted]] [[Other#Brought]] [[Other#under]] [a](Other.md#dose-1) [[Other#^LEAD]] [[Other^deep-1]]
+--->
+<p><a href="/notes/Notes/Other.md#quoted" class="wikilink">Other#Quoted</a> <a href="/notes/Notes/Other.md#brought" class="wikilink">Other#Brought</a> <a href="/notes/Notes/Other.md#under" class="wikilink">Other#under</a> <a href="/notes/Notes/Other.md#dose-2">a</a> <a href="/notes/Notes/Other.md#%5Elead" class="wikilink">Other#^LEAD</a> <a href="/notes/Notes/Other.md#%5Edeep-1" class="wikilink">Other^deep-1</a></p>
+
+=== the page's own places
+[[#Here]] [[#Here|x]] [h](#here) [n](#nowhere) [t](#top) [e](#) [[#^own]] [b](#%5Eown) [[#Part#Leaf]]
+
+## Here
+
+Mine. ^own
+
+## Part
+
+### Leaf
+--->
+<p><a href="#here" class="wikilink">#Here</a> <a href="#here" class="wikilink">x</a> <a href="#here">h</a> <a href="#nowhere" class="wikilink wikilink-degraded" title="No section called &#34;nowhere&#34; was found; the link lands at the top of the note">n<span class="y-offscreen"> (No section called &#34;nowhere&#34; was found; the link lands at the top of the note)</span></a> <a href="#top">t</a> <a href="#">e</a> #^own <a href="#%5Eown">b</a> <a href="#leaf" class="wikilink">#Part#Leaf</a></p>
+<h2 id="here" data-level="2">Here</h2>
+<p>Mine. <span id="^own"></span></p>
+<h2 id="part" data-level="2">Part</h2>
+<h3 id="leaf" data-level="3">Leaf</h3>
+contents: h2 "Here" #here
+contents: h2 "Part" #part
+contents: h3 "Leaf" #leaf
+blocks: ^own
+fault: link-section-missing "" section nowhere: no heading in "Notes/Page.md" matched "nowhere"; the address is left as written and may land at the top of the note
+
+=== a path leads to its file
+[a](Other.md) [b](../Files/plan.pdf?v=1#p) [c](/Notes/日本.md#助詞-は) [d](../Notes) [e](/notes/Notes/Other.md) [f](Other.md?q=1#Dose)
+
+[g](Ghost.md) [h](../../up.md) [i](../Private/diary.md) [*j*](../Private/diary.md#x)
+--->
+<p><a href="/notes/Notes/Other.md">a</a> <a href="/raw/Files/plan.pdf?v=1#p">b</a> <a href="/Notes/%E6%97%A5%E6%9C%AC.md#%E5%8A%A9%E8%A9%9E-%E3%81%AF">c</a> <a href="/folders/Notes">d</a> <a href="/notes/Notes/Other.md">e</a> <a href="/notes/Notes/Other.md?q=1#dose">f</a></p>
+<p><span class="wikilink-broken" title="There is no file called &#34;Ghost.md&#34; yet">g<span class="y-offscreen"> (There is no file called &#34;Ghost.md&#34; yet)</span></span> <span class="wikilink-broken" title="&#34;../../up.md&#34; leaves the vault; the link text remains">h<span class="y-offscreen"> (&#34;../../up.md&#34; leaves the vault; the link text remains)</span></span> i <em>j</em></p>
+fault: markdown-broken "Ghost.md": Markdown path "Ghost.md" resolves to no file
+fault: markdown-broken "../../up.md": Markdown path "../../up.md" leaves the vault
+
+=== a section is looked for wherever its note shows one
+[[Loose#Quoted setext]] [[Loose#Listed]] [[Loose#Brought]] [[Loose#Dose]] [[Loose#words]]
+--->
+<p><a href="/notes/Notes/Loose.md#quoted-setext" class="wikilink">Loose#Quoted setext</a> <a href="/notes/Notes/Loose.md#listed" class="wikilink">Loose#Listed</a> <a href="/notes/Notes/Loose.md#brought" class="wikilink wikilink-degraded" title="No section called &#34;Brought&#34; was found; the link lands at the top of the note">Loose#Brought<span class="y-offscreen"> (No section called &#34;Brought&#34; was found; the link lands at the top of the note)</span></a> <a href="/notes/Notes/Loose.md#dose" class="wikilink wikilink-degraded" title="No section called &#34;Dose&#34; was found; the link lands at the top of the note">Loose#Dose<span class="y-offscreen"> (No section called &#34;Dose&#34; was found; the link lands at the top of the note)</span></a> <a href="/notes/Notes/Loose.md#words" class="wikilink wikilink-degraded" title="No section called &#34;words&#34; was found; the link lands at the top of the note">Loose#words<span class="y-offscreen"> (No section called &#34;words&#34; was found; the link lands at the top of the note)</span></a></p>
+fault: link-section-missing "Loose" section Brought: no heading in "Notes/Loose.md" matched "Brought"; the address is left as written and may land at the top of the note
+fault: link-section-missing "Loose" section Dose: no heading in "Notes/Loose.md" matched "Dose"; the address is left as written and may land at the top of the note
+fault: link-section-missing "Loose" section words: no heading in "Notes/Loose.md" matched "words"; the address is left as written and may land at the top of the note
+
+=== a link among a picture's words or a fence's language gives only its words
+![c [[Other]] d ![[drawing.svg]] e](photo.png)
+
+- ```[[onclick=x]]
+  code
+  ```
+--->
+<figure class="mat mat--page"><img src="/raw/Notes/photo.png" alt="c Other d  e"><figcaption aria-hidden="true">c Other d  e</figcaption></figure>
+<ul>
+<li>
+<div class="y-code"><div class="y-code__head"><span class="y-code__lang" data-text="onclick=x"></span><div class="y-codecopy-slot"></div></div><pre class="chroma"><code><span class="line"><span class="cl">code
+</span></span></code></pre></div></li>
+</ul>
+fault: wikilink-broken "onclick=x": wikilink "onclick=x" does not resolve to any note or file

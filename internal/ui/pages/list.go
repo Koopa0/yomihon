@@ -168,13 +168,15 @@ type List struct {
 	// when a filter held everything back.
 	Empty   string
 	Cleared ListCleared
+	// Said is what is read aloud once a filter has put this list in place of
+	// another: how much of it is left.
+	Said string
 }
 
 // ListCleared is what a filter that matched nothing says, and the way back.
 type ListCleared struct {
 	Text string
 	Href string
-	Link string
 }
 
 // nameCollator orders names the way the folder index promises: digits by
@@ -203,11 +205,8 @@ func listDate(at, now time.Time) string {
 // on a night the clocks change. at is read in that zone whatever zone it was
 // stored in. A clock that runs a little behind the moment it is asked about
 // still says one minute; a moment well ahead of it is not made into an age and
-// is given as its day. The zero time has no age and says nothing.
+// is given as its day.
 func Ago(at, now time.Time, lang wording.Lang) string {
-	if at.IsZero() {
-		return ""
-	}
 	at = at.In(now.Location())
 	since := now.Sub(at)
 	if since < -time.Minute {

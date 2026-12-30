@@ -182,6 +182,31 @@ const inlinePlaceholderRunes = "\ue000\ue001\ue002\ue003"
 // occurrence is the renderer's own.
 var blockMarkupMarker = regexp.MustCompile("\ue002\\d+\ue003")
 
+// A tag that holds a planted marker, and a marker of either pair. Text and
+// attributes are escaped, so a bare < or > only ever bounds a tag.
+var (
+	tagWithMarker = regexp.MustCompile("<[^<>\ue000\ue002]*[\ue000\ue002][^<>]*>")
+	inlineMarker  = regexp.MustCompile("[\ue000\ue002](\\d+)[\ue001\ue003]")
+)
+
+// wordsInAttributes redeems the markers that stand inside a tag, as a link
+// among a picture's words does. An attribute holds text, and markup spliced into
+// it would end it and open attributes of the author's writing.
+func wordsInAttributes(htmlOut string, inline []string) string {
+	if len(inline) == 0 {
+		return htmlOut
+	}
+	return tagWithMarker.ReplaceAllStringFunc(htmlOut, func(tag string) string {
+		return inlineMarker.ReplaceAllStringFunc(tag, func(marker string) string {
+			i, err := strconv.Atoi(inlineMarker.FindStringSubmatch(marker)[1])
+			if err != nil || i >= len(inline) {
+				return marker
+			}
+			return html.EscapeString(TextContent(inline[i]))
+		})
+	})
+}
+
 // substituteBlocks redeems every marker the preprocessing passes planted, in one
 // walk over the rendered document, which prices a page at its length rather than
 // at its length times its citation count. Each planted index is redeemed once, at
@@ -530,6 +555,10 @@ type markers struct {
 
 	// blockAnchors binds an opening-line id to the shell marker that emits it.
 	blockAnchors map[int]string
+
+	// shells holds the markers of each callout's own markup: true for the one
+	// that opens it and false for the one that closes it.
+	shells map[int]bool
 }
 
 // plantBlock files markup that stands on its own line and answers with the
@@ -537,6 +566,16 @@ type markers struct {
 func (m *markers) plantBlock(markup string) int {
 	m.blocks = append(m.blocks, markup)
 	return len(m.blocks) - 1
+}
+
+// plantShell is plantBlock for one half of a callout's markup.
+func (m *markers) plantShell(markup string, opens bool) int {
+	at := m.plantBlock(markup)
+	if m.shells == nil {
+		m.shells = make(map[int]bool)
+	}
+	m.shells[at] = opens
+	return at
 }
 
 // preprocessState carries one scan's running state so the per-construct
@@ -741,7 +780,7 @@ func (r *Pipeline) tryConsumeCallout(st *preprocessState, allowEmbed embedPolicy
 			Message: fmt.Sprintf("unknown callout type %q; rendered as a neutral callout", typ),
 		})
 	}
-	if _, labelled := calloutLabel(typ, bucket); title == "" && (!labelled || !namesItsLabel(typ)) {
+	if _, labelled := calloutLabel(typ, bucket); title == "" && col.page.names == nil && (!labelled || !namesItsLabel(typ)) {
 		title = defaultTitle
 	}
 	titleHTML, openingID := calloutTitleHTML(title, bucket, st.owned[st.i], col.page, allowEmbed)
@@ -765,7 +804,7 @@ func (r *Pipeline) tryConsumeCallout(st *preprocessState, allowEmbed embedPolicy
 	// indented code block shows as written, and its own diagnostic budget; the
 	// two scans plant into one marker table.
 	open, closing := calloutShell(bucket, typ, fold, calloutOpening(typ, bucket, col.page.lang), titleHTML)
-	openMark := st.marks.plantBlock(open)
+	openMark := st.marks.plantShell(open, true)
 	if openingID != "" {
 		if st.marks.blockAnchors == nil {
 			st.marks.blockAnchors = make(map[int]string)
@@ -779,7 +818,7 @@ func (r *Pipeline) tryConsumeCallout(st *preprocessState, allowEmbed embedPolicy
 		// it empty, and the author did write something there, so the body's
 		// geometry is the note's own for these lines rather than what the cut
 		// left.
-		address: BlockAddressLines(st.address[opened:st.i], bodySource),
+		address: blockAddressLines(st.address[opened:st.i], bodySource),
 		quoted:  r.indentedCodeLines(bodySource),
 		marks:   st.marks,
 	}
@@ -787,7 +826,7 @@ func (r *Pipeline) tryConsumeCallout(st *preprocessState, allowEmbed embedPolicy
 		body.owned = st.owned[opened:st.i]
 	}
 	r.scan(body, allowEmbed, col)
-	closeMark := st.marks.plantBlock(closing)
+	closeMark := st.marks.plantShell(closing, false)
 
 	st.kept = append(st.kept, "", blockPlaceholder(openMark), "", body.source(), "", blockPlaceholder(closeMark), "")
 	return true
@@ -848,6 +887,11 @@ func (r *Pipeline) convertWikilinks(text string, allowEmbed embedPolicy, col *co
 			// same-note heading is a page link without a cross-file target.
 			return html.EscapeString(link.Display)
 		}
+		if col.page.names != nil {
+			linkHTML := col.namedLink(token.Inner, link, embed)
+			*inline = append(*inline, linkHTML)
+			return placeholderFor(len(*inline)-1, linkHTML)
+		}
 		if embed {
 			embedHTML := r.renderEmbed(link, m, allowEmbed, col)
 			*inline = append(*inline, embedHTML)
@@ -857,6 +901,19 @@ func (r *Pipeline) convertWikilinks(text string, allowEmbed embedPolicy, col *co
 		*inline = append(*inline, linkHTML)
 		return placeholderFor(len(*inline)-1, linkHTML)
 	})
+}
+
+// namedLink is a link or an embed where only the words are wanted: the words a
+// link shows, or a picture's place for an embed. What the author wrote inside
+// the brackets is kept aside where the words do not say it.
+func (c *collector) namedLink(inner string, link graph.Wikilink, embed bool) string {
+	if embed || link.Aliased {
+		*c.page.names = append(*c.page.names, strings.ReplaceAll(inner, "|", " "))
+	}
+	if embed {
+		return `<img alt="">`
+	}
+	return `<a>` + html.EscapeString(link.Display) + `</a>`
 }
 
 // replaceOutside applies fn to every wikilink lying wholly outside the given
@@ -1302,6 +1359,15 @@ func embedClass(withheld bool) string {
 	return "embed"
 }
 
+// saidClass is the class of what the interface says in place of an embed or
+// beside it, which is no part of the note's words: it changes with the language
+// the interface is read in.
+const saidClass = "embed__said"
+
+func said(markup string) string {
+	return `<span class="` + saidClass + `">` + markup + `</span>`
+}
+
 // mediaStub stands where an embedded file the page cannot show inline would
 // have been: the sentence saying so, carrying a link to the file's own page
 // where it names it, so the reader is left a way to the thing they asked for.
@@ -1313,14 +1379,14 @@ func mediaStub(relPath string, lang wording.Lang) string {
 	//nolint:gocritic // sprintfQuotedString false positive: the quotes are HTML attribute syntax, not Go string quoting; the href is percent-escaped as a URL and then escaped for the attribute, and the name is html.EscapeString'd
 	named := fmt.Sprintf(`<a href="%s">%s</a>`,
 		attributeEscaper.Replace(notesHref(relPath)), html.EscapeString(path.Base(relPath)))
-	return `<div class="embed-media">` + fmt.Sprintf(wording.EmbedMediaFmt.In(lang), named) + `</div>`
+	return `<div class="embed-media">` + said(fmt.Sprintf(wording.EmbedMediaFmt.In(lang), named)) + `</div>`
 }
 
 // embedSourceLine opens an excerpt with the name of the note its words came from,
 // as a link there, because the page around it otherwise never says whose words
 // these are. The name is the file's own, the one a citation resolves by.
 func embedSourceLine(relPath string, lang wording.Lang) string {
-	return `<p class="embed__source">` + html.EscapeString(wording.EmbedSourceFrom.In(lang)) +
+	return `<p class="embed__source"><span class="` + saidClass + `" lang="` + lang.Tag() + `">` + html.EscapeString(wording.EmbedSourceFrom.In(lang)) + `</span>` +
 		`<a href="` + attributeEscaper.Replace(notesHref(relPath)) + `">` + html.EscapeString(noteName(relPath)) + `</a></p>`
 }
 
@@ -1329,7 +1395,7 @@ func embedSourceLine(relPath string, lang wording.Lang) string {
 // on a narrow viewport, and a block that shows nothing says nothing about
 // whether anything was asked for unless it says this.
 func withheldNotice(relPath, fragment string, lang wording.Lang) string {
-	return `<p class="embed__note">` + html.EscapeString(ExcerptWithheld(relPath, fragment, lang)) + `</p>`
+	return `<p class="embed__note" lang="` + lang.Tag() + `">` + said(html.EscapeString(ExcerptWithheld(relPath, fragment, lang))) + `</p>`
 }
 
 // repeatedNotice states, above the excerpt, that the fragment named a section the
@@ -1340,8 +1406,8 @@ func repeatedNotice(heading string, matches int, lang wording.Lang) string {
 	if matches < 2 {
 		return ""
 	}
-	return `<p class="embed__note">` +
-		html.EscapeString(fmt.Sprintf(wording.EmbedRepeatedHeadingFmt.In(lang), matches, heading)) +
+	return `<p class="embed__note" lang="` + lang.Tag() + `">` +
+		said(html.EscapeString(fmt.Sprintf(wording.EmbedRepeatedHeadingFmt.In(lang), matches, heading))) +
 		`</p>`
 }
 
@@ -1352,7 +1418,7 @@ func notExpandedNotice(heldBack bool, lang wording.Lang) string {
 	if !heldBack {
 		return ""
 	}
-	return `<p class="embed__note">` + html.EscapeString(wording.EmbedNotExpanded.In(lang)) + `</p>`
+	return `<p class="embed__note" lang="` + lang.Tag() + `">` + said(html.EscapeString(wording.EmbedNotExpanded.In(lang))) + `</p>`
 }
 
 // headingAnchorMayExist reports whether any line of body could stamp the id a

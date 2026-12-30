@@ -56,7 +56,7 @@ templ slotCard(index int, p drill.Pattern, nonce string, lang wording.Lang) {
 			}
 		</div>
 		@slotOutput(p)
-		<p class="y-slotgloss">{ drill.GlossInitial(p) }</p>
+		<p class="y-slotgloss" lang={ wording.ZhHant.Tag() }>{ drill.GlossInitial(p) }</p>
 		<div class="y-slotactions">
 			<button type="button" class="y-iconbtn y-slotbtn" data-slot-action="speak" aria-label={ wording.SlotMachineSpeak.In(lang) }>
 				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4z"></path><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>
@@ -74,8 +74,8 @@ templ slotCard(index int, p drill.Pattern, nonce string, lang wording.Lang) {
 // select is supported and is inert elsewhere; the colour class assigns --c.
 templ slotControl(key string, pos drill.Position) {
 	<label class={ "y-slotfield", "y-slot-" + pos.Color }>
-		<span class="y-slotfield__label">{ pos.LabelZH }</span>
-		<select class="y-slotselect" data-slot-key={ key }>
+		<span class="y-slotfield__label" lang={ wording.ZhHant.Tag() }>{ pos.LabelZH }</span>
+		<select class="y-slotselect" lang={ wording.ZhHant.Tag() } data-slot-key={ key }>
 			<button type="button"><selectedcontent></selectedcontent></button>
 			for i, f := range pos.Fills {
 				<option value={ strconv.Itoa(i) }><span lang="ja">{ f.JP }</span> — { f.ZH }</option>

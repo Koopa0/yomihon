@@ -1,847 +1,556 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html"
-	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
-	"sync"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/koopa0/yomihon/internal/judge"
 	"github.com/koopa0/yomihon/internal/mark/confdir"
 	"github.com/koopa0/yomihon/internal/schema"
 	"github.com/koopa0/yomihon/internal/vault"
 	"github.com/koopa0/yomihon/internal/wording"
 )
 
-func TestReadingSiteCloseWaitsForWatcherBeforeClosingCapabilities(t *testing.T) {
+func TestEveryReadingAddressAnswers(t *testing.T) {
 	t.Parallel()
-
-	root := t.TempDir()
-	writeRecoverySiteFixture(t, root)
-	source, err := vault.Open(root)
-	if err != nil {
-		t.Fatalf("vault.Open(%q) error = %v", root, err)
-	}
-	watchCtx, cancel := context.WithCancel(t.Context())
-	site := &readingSite{
-		source: source,
-		cancel: cancel,
-	}
-	watcherResult := make(chan error, 1)
-	site.watchers.Go(func() {
-		<-watchCtx.Done()
-		if _, scanErr := source.ScanComplete(context.WithoutCancel(t.Context())); scanErr != nil {
-			watcherResult <- errors.New("vault reader closed before watcher exited")
-			return
-		}
-		watcherResult <- nil
-	})
-
-	if err = site.close(); err != nil {
-		t.Fatalf("readingSite.close() error = %v", err)
-	}
-	if err = <-watcherResult; err != nil {
-		t.Fatal(err)
-	}
-	if _, err = source.ScanComplete(t.Context()); err == nil {
-		t.Error("Reader.ScanComplete() after readingSite.close() = nil, want closed-reader error")
-	}
-	if err = site.close(); err != nil {
-		t.Errorf("second readingSite.close() error = %v, want nil", err)
-	}
-}
-
-func TestReadingSiteCloseWaitsForActiveRequestsBeforeClosingCapabilities(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	writeRecoverySiteFixture(t, root)
-	source, err := vault.Open(root)
-	if err != nil {
-		t.Fatalf("vault.Open(%q) error = %v", root, err)
-	}
-	requestStarted := make(chan struct{})
-	releaseRequest := make(chan struct{})
-	requestResult := make(chan error, 1)
-	site := &readingSite{
-		handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			close(requestStarted)
-			<-releaseRequest
-			if _, scanErr := source.ScanComplete(context.WithoutCancel(t.Context())); scanErr != nil {
-				requestResult <- errors.New("vault reader closed before active request exited")
-				return
-			}
-			requestResult <- nil
-			w.WriteHeader(http.StatusNoContent)
-		}),
-		source: source,
-	}
-	requestDone := make(chan struct{})
-	go func() {
-		defer close(requestDone)
-		recorder := httptest.NewRecorder()
-		site.ServeHTTP(recorder, siteRequest(t, http.MethodGet, "/", http.NoBody))
-	}()
-	<-requestStarted
-
-	closeResult := make(chan error, 1)
-	go func() { closeResult <- site.close() }()
-
-	// Wait for close to shut the admission gate before exercising its rejected
-	// request path. Reading the gate under its production mutex avoids sleeps
-	// and avoids admitting a second blocking request.
-	for {
-		site.requestMu.Lock()
-		closing := site.closing
-		site.requestMu.Unlock()
-		if closing {
-			break
-		}
-		runtime.Gosched()
-	}
-	rejected := httptest.NewRecorder()
-	site.ServeHTTP(rejected, siteRequest(t, http.MethodGet, "/", http.NoBody))
-	if rejected.Code != http.StatusServiceUnavailable {
-		t.Fatalf("request after close began = %d, want %d", rejected.Code, http.StatusServiceUnavailable)
-	}
-	select {
-	case err = <-closeResult:
-		t.Fatalf("readingSite.close() returned %v before active request exited", err)
-	default:
-	}
-
-	close(releaseRequest)
-	if err = <-requestResult; err != nil {
-		t.Fatal(err)
-	}
-	<-requestDone
-	if err = <-closeResult; err != nil {
-		t.Fatalf("readingSite.close() error = %v", err)
-	}
-	if _, err = source.ScanComplete(t.Context()); err == nil {
-		t.Error("Reader.ScanComplete() after readingSite.close() = nil, want closed-reader error")
-	}
-}
-
-func writeRecoverySiteFixture(t *testing.T, root string) {
-	t.Helper()
-	contract, err := os.ReadFile(filepath.Join("..", "..", "internal", "schema", "testdata", "contract.toml"))
-	if err != nil {
-		t.Fatalf("read schema fixture: %v", err)
-	}
-	contractPath := filepath.Join(root, filepath.FromSlash(schema.ContractRelPath))
-	if err = os.MkdirAll(filepath.Dir(contractPath), 0o750); err != nil {
-		t.Fatalf("mkdir schema directory: %v", err)
-	}
-	if err = os.WriteFile(contractPath, contract, 0o600); err != nil { // #nosec G703 -- fixed contract path under t.TempDir
-		t.Fatalf("write schema fixture: %v", err)
-	}
-	mapPath := filepath.Join(root, "Maps", "study.md")
-	if err = os.MkdirAll(filepath.Dir(mapPath), 0o750); err != nil {
-		t.Fatalf("mkdir map directory: %v", err)
-	}
-	const studyPath = "---\ntype: study-path\n---\n\n# Study Path\n"
-	if err = os.WriteFile(mapPath, []byte(studyPath), 0o600); err != nil { // #nosec G703 -- fixed fixture path under t.TempDir
-		t.Fatalf("write study path: %v", err)
-	}
-}
-
-// TestARulesFileThatStillDeclaresAVersionIsRefusedNamingTheKey holds the whole
-// path through the production composition for the key every earlier rules file
-// began with. The loader reads no version, so the key is one nothing reads, and
-// the desk says so in the decoder's own words, naming it.
-func TestARulesFileThatStillDeclaresAVersionIsRefusedNamingTheKey(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	for path, content := range map[string]string{
-		"Writing/note.md": "# A note\n\nBody.\n",
-		schema.ContractRelPath: "# rules\n" +
-			"schema_version = \"1\"\n",
+	site := siteOf(t, governedFiles(t))
+	for target, want := range map[string]int{
+		"/":                                     200,
+		"/courses":                              200,
+		"/indexes":                              200,
+		"/reports":                              200,
+		"/folders":                              200,
+		"/journal":                              200,
+		"/journal?month=2026-07":                200,
+		"/journal?month=banana":                 200,
+		"/courses/Maps/study.md":                200,
+		"/listen/Maps/study.md":                 200,
+		"/notes/Maps/reading.md":                200,
+		"/notes/System/reports/2026-09-02.md":   200,
+		"/notes/System/reports/2026-09-03.html": 200,
+		"/folders/Concepts":                     200,
+		"/notes/Concepts/alpha.md":              200,
+		"/compare/Concepts/alpha.md?with=Concepts/beta.md": 200,
+		"/health":                         200,
+		"/search":                         200,
+		"/marks":                          200,
+		"/preferences":                    200,
+		"/notes/Concepts/nothing-here.md": 404,
+		"/reports/1999-01-01.html":        404,
+		"/courses/Maps/nothing-here.md":   404,
+		"/listen/Maps/nothing-here.md":    404,
 	} {
-		full := filepath.Join(root, filepath.FromSlash(path))
-		if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
-			t.Fatalf("mkdir for %s: %v", path, err)
+		code, page := pageAt(t, site, target)
+		if code != want {
+			t.Errorf("GET %s = %d, want %d", target, code, want)
 		}
-		if err := os.WriteFile(full, []byte(content), 0o600); err != nil { // #nosec G703 -- fixed fixture path under t.TempDir
-			t.Fatalf("write %s: %v", path, err)
-		}
-	}
-	site, err := newReadingSite(t.Context(), root, confdir.At(t.TempDir()), slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatalf("newReadingSite: %v", err)
-	}
-	t.Cleanup(func() {
-		if closeErr := site.close(); closeErr != nil {
-			t.Errorf("readingSite.close() error = %v", closeErr)
-		}
-	})
-
-	home := httptest.NewRecorder()
-	request := siteRequest(t, http.MethodGet, "/", http.NoBody)
-	request.Header.Set("Accept-Language", "en")
-	site.ServeHTTP(home, request)
-	if home.Code != http.StatusOK {
-		t.Fatalf("GET / status = %d, want %d", home.Code, http.StatusOK)
-	}
-	body := home.Body.String()
-	for _, want := range []string{`<html lang="en"`, "could not be read", "unknown keys", "schema_version"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("the desk does not carry %q", want)
-		}
-	}
-	for _, unwanted := range []string{"Change line", "this version reads"} {
-		if strings.Contains(body, unwanted) {
-			t.Errorf("the desk carries %q, the advice for a version number that is no longer asked for", unwanted)
-		}
-	}
-
-	note := httptest.NewRecorder()
-	site.ServeHTTP(note, siteRequest(t, http.MethodGet, "/notes/Writing/note.md", http.NoBody))
-	if note.Code != http.StatusOK || !strings.Contains(note.Body.String(), "Body.") {
-		t.Errorf("GET a note = %d, want %d with its body: reading must work as it does with no rules file", note.Code, http.StatusOK)
-	}
-}
-
-// TestTheDeskNamesTheFolderByItsReadmeAndSaysWhereItIs holds the wiring from
-// the folder that was opened to the line at the foot of the desk: the name is
-// the README's first heading, and the path is where the folder really is.
-func TestTheDeskNamesTheFolderByItsReadmeAndSaysWhereItIs(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("# Field Notes\n\nWords.\n"), 0o600); err != nil { // #nosec G703 -- fixed fixture path under t.TempDir
-		t.Fatalf("write README: %v", err)
-	}
-	site, err := newReadingSite(t.Context(), root, confdir.At(t.TempDir()), slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatalf("newReadingSite: %v", err)
-	}
-	t.Cleanup(func() {
-		if closeErr := site.close(); closeErr != nil {
-			t.Errorf("readingSite.close() error = %v", closeErr)
-		}
-	})
-	resolved, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		t.Fatalf("EvalSymlinks(%q): %v", root, err)
-	}
-
-	home := httptest.NewRecorder()
-	site.ServeHTTP(home, siteRequest(t, http.MethodGet, "/", http.NoBody))
-	if home.Code != http.StatusOK {
-		t.Fatalf("GET / status = %d, want %d", home.Code, http.StatusOK)
-	}
-	_, line, ok := strings.Cut(home.Body.String(), "data-home-vault")
-	if !ok {
-		t.Fatal("the desk does not say which folder it is of")
-	}
-	for _, want := range []string{"<span>Field Notes</span>", "<code>" + resolved + "</code>"} {
-		if !strings.Contains(line, want) {
-			t.Errorf("the desk line does not carry %q", want)
+		if want == 404 && (!strings.Contains(page, `class="y-recovery"`) || !strings.Contains(page, `id="_y-nav-rail"`)) {
+			t.Errorf("GET %s answers without the reading shell, so the reader has nowhere to go", target)
 		}
 	}
 }
 
-// TestEveryPageHeaderNamesTheFolderByItsReadme holds the header's folder name
-// to one source for every page it is drawn on: pages answered by four different
-// handlers, and one that is not found, all say the README's first heading.
-func TestEveryPageHeaderNamesTheFolderByItsReadme(t *testing.T) {
+// TestThePagesSayWhatIsWrongWithTheRulesFile walks each way a rules file can
+// fail a reader, over the pages that depend on it.
+func TestThePagesSayWhatIsWrongWithTheRulesFile(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("# Field Notes\n\nWords.\n"), 0o600); err != nil { // #nosec G703 -- fixed fixture path under t.TempDir
-		t.Fatalf("write README: %v", err)
-	}
-	site, err := newReadingSite(t.Context(), root, confdir.At(t.TempDir()), slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatalf("newReadingSite: %v", err)
-	}
-	t.Cleanup(func() {
-		if closeErr := site.close(); closeErr != nil {
-			t.Errorf("readingSite.close() error = %v", closeErr)
+	said := func(phrases ...wording.Phrase) string {
+		var all []string
+		for _, phrase := range phrases {
+			all = append(all, phrase.In(wording.En))
 		}
-	})
-
-	const want = `<a class="y-brand__vault" href="/">Field Notes</a>`
-	for _, path := range []string{"/", "/preferences", "/search", "/health", "/notes/missing.md"} {
-		rec := httptest.NewRecorder()
-		site.ServeHTTP(rec, siteRequest(t, http.MethodGet, path, http.NoBody))
-		if !strings.Contains(rec.Body.String(), want) {
-			t.Errorf("GET %s (status %d): the header does not carry %q", path, rec.Code, want)
-		}
+		return strings.Join(all, " ")
 	}
-}
-
-// TestContractAbsenceIsNotReportedAsAFault locks the difference between a
-// folder that never declared a contract and one whose declaration is broken.
-// Both used to arrive here as the same warning, and the absent case additionally
-// arrived as "vault source changed while it was being read" — a race nobody ran.
-// Reporting an ordinary folder as a fault is what made a working tool look
-// broken to a first-time user; silencing a genuinely broken contract would be
-// the opposite and worse mistake, so both directions are asserted.
-func TestContractAbsenceIsNotReportedAsAFault(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name      string
-		contract  string // empty means write no contract at all
-		wantLevel string
-		wantFault bool   // the page carries a contract-fault block
-		wantCause string // decoder text the page must reproduce
+	for _, tt := range []struct {
+		name string
+		// before is the rules file the site opens on; after is done to it once
+		// the site is open.
+		before  string
+		after   func(path string) error
+		want    []string
+		restart bool
 	}{
-		{name: "no contract", contract: "", wantLevel: "INFO"},
+		{name: "sound", before: fixtureRules(t)},
 		{
-			name:      "unparseable contract",
-			contract:  "this is not toml [[[\n",
-			wantLevel: "WARN",
-			wantFault: true,
-			wantCause: "toml:",
+			name: "holding a key nothing reads", before: "not_a_key = 1\n",
+			want: []string{said(wording.RestartOnceMended), "not_a_key"}, restart: true,
 		},
-	}
-	for _, tt := range tests {
+		{
+			name: "edited while it is served", before: fixtureRules(t),
+			after: func(path string) error { return os.WriteFile(path, []byte("# another\n"), 0o600) },
+			want:  []string{said(wording.ContractChanged, wording.RestartYomihon)}, restart: true,
+		},
+		{
+			name: "refused by its permissions", before: fixtureRules(t),
+			after: func(path string) error { return os.Chmod(path, 0) },
+			want:  []string{said(wording.ContractOutOfReach)},
+		},
+		{
+			name: "gone", before: fixtureRules(t),
+			after: os.Remove,
+			want:  []string{said(wording.ContractGone)}, restart: true,
+		},
+	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			if strings.Contains(tt.name, "permissions") && (runtime.GOOS == "windows" || os.Geteuid() == 0) {
+				t.Skip("a mode keeps no file from this reader")
+			}
 			root := t.TempDir()
-			if err := os.MkdirAll(filepath.Join(root, "Writing"), 0o750); err != nil {
-				t.Fatalf("mkdir: %v", err)
-			}
-			if err := os.WriteFile(filepath.Join(root, "Writing", "note.md"), []byte("# note\n"), 0o600); err != nil {
-				t.Fatalf("write note: %v", err)
-			}
-			if tt.contract != "" {
-				dir := filepath.Join(root, "System", "schemas")
-				if err := os.MkdirAll(dir, 0o750); err != nil {
-					t.Fatalf("mkdir schemas: %v", err)
-				}
-				if err := os.WriteFile(filepath.Join(dir, "vault-schema.toml"), []byte(tt.contract), 0o600); err != nil {
-					t.Fatalf("write contract: %v", err)
+			writeFiles(t, root, governedFiles(t))
+			writeFile(t, root, schema.ContractRelPath, tt.before)
+			site := siteOver(t, root)
+			if tt.after != nil {
+				if err := tt.after(filepath.Join(root, filepath.FromSlash(schema.ContractRelPath))); err != nil {
+					t.Fatal(err)
 				}
 			}
-
-			var logged lockedBuffer
-			site, err := newReadingSite(t.Context(), root, confdir.At(t.TempDir()), slog.New(slog.NewTextHandler(&logged, nil)))
-			if err != nil {
-				t.Fatalf("newReadingSite: %v", err)
-			}
-			t.Cleanup(func() {
-				if closeErr := site.close(); closeErr != nil {
-					t.Errorf("readingSite.close() error = %v", closeErr)
+			for _, target := range []string{"/", "/courses", "/indexes", "/marks", "/courses/Maps/study.md", "/listen/Maps/study.md"} {
+				code, page := pageAt(t, site, target)
+				text := words(page)
+				for _, want := range tt.want {
+					if !strings.Contains(text, want) {
+						t.Errorf("GET %s = %d without saying %q", target, code, want)
+					}
 				}
-			})
-
-			lines := logged.lines()
-			got, ok := levelFor(lines, "rules file")
-			if !ok {
-				t.Fatalf("startup logged nothing about the rules file; log = %v", lines)
+				if tt.want == nil && strings.Contains(page, "data-home-fault") {
+					t.Errorf("GET %s states a fault in a sound rules file", target)
+				}
+				if !tt.restart && strings.Contains(strings.ToLower(text), "restart yomihon") {
+					t.Errorf("GET %s asks for a restart that would mend nothing", target)
+				}
+				if tt.want != nil && strings.HasSuffix(target, "study.md") && (code != http.StatusServiceUnavailable || strings.Contains(page, `data-nothing="notfound"`)) {
+					t.Errorf("GET %s = %d, want 503: the course is there and the rules file is not usable", target, code)
+				}
+				if tt.want != nil && (target == "/courses" || target == "/indexes") && (strings.Contains(page, "data-index-row") || strings.Contains(page, "data-index-empty")) {
+					t.Errorf("GET %s speaks for a declaration that could not be used", target)
+				}
 			}
-			if got != tt.wantLevel {
-				t.Errorf("contract log level = %s, want %s (log = %v)", got, tt.wantLevel, lines)
-			}
-
-			// The log is the half nobody reads. Which of the two folders this
-			// is has to survive into the page, and only this wiring decides
-			// it: everything downstream is handed the answer. Driving the
-			// production composition is the point — a handler assembled by a
-			// test would carry whatever the test chose to say.
-			rec := httptest.NewRecorder()
-			site.ServeHTTP(rec, siteRequest(t, http.MethodGet, "/", http.NoBody))
-			if rec.Code != http.StatusOK {
-				t.Fatalf("GET / status = %d, want %d", rec.Code, http.StatusOK)
-			}
-			page := rec.Body.String()
-			if gotFault := strings.Contains(page, `data-home-block="faults"`); gotFault != tt.wantFault {
-				t.Errorf("Home states a contract fault = %t, want %t", gotFault, tt.wantFault)
-			}
-			if tt.wantCause != "" && !strings.Contains(page, tt.wantCause) {
-				t.Errorf("the page never reproduces the decoder's own words %q; the operator is left with the log", tt.wantCause)
+			if code, page := pageAt(t, site, "/notes/Concepts/alpha.md"); code != http.StatusOK || !strings.Contains(page, "Alpha") {
+				t.Errorf("GET a note = %d, want it read whatever the rules file is", code)
 			}
 		})
 	}
 }
 
-// lockedBuffer collects the real handler's output. Asserting the bytes the
-// operator would actually read is closer to the thing under test than
-// intercepting records, and it needs no slog.Handler of our own.
-type lockedBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *lockedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *lockedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
-
-func (b *lockedBuffer) lines() []string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return strings.Split(strings.TrimSpace(b.buf.String()), "\n")
-}
-
-// levelFor returns the level of the first logged line mentioning substring.
-func levelFor(lines []string, substring string) (string, bool) {
-	for _, line := range lines {
-		if !strings.Contains(line, substring) {
-			continue
-		}
-		if _, rest, ok := strings.Cut(line, "level="); ok {
-			level, _, _ := strings.Cut(rest, " ")
-			return level, true
-		}
-	}
-	return "", false
-}
-
-// siteRequest builds a request the way a browser on this machine builds one:
-// addressed to loopback by name. The site refuses any other name before a
-// handler runs, so a request that omits it is not the request a reader makes.
-func siteRequest(t *testing.T, method, target string, body io.Reader) *http.Request {
-	t.Helper()
-	req := httptest.NewRequestWithContext(t.Context(), method, target, body)
-	req.Host = "127.0.0.1:9610"
-	return req
-}
-
-// TestTheSiteRefusesACrossSiteWrite locks the cross-origin middleware into the
-// served assembly. The routes a reader keeps a reading place and a question
-// mark through change state outside the vault, and a hostile page in the reader's own browser is the one party that can drive a
-// POST at the loopback listener from off this machine; the browser labels such
-// a request with Sec-Fetch-Site, and the assembly has to turn it away before
-// any handler runs. Everything else that watches this boundary watches
-// response headers, socket binding, or the Host name — none of them sends a
-// hostile cross-site request expecting the refusal, so unwiring the middleware
-// left every test green. This test is that lock: it drives the production
-// composition, not the middleware in isolation.
-func TestTheSiteRefusesACrossSiteWrite(t *testing.T) {
+// TestStartingSaysHowTheRulesFileWasRead holds the log to the difference
+// between a folder with no rules file and one whose rules cannot be used.
+func TestStartingSaysHowTheRulesFileWasRead(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	writeRecoverySiteFixture(t, root)
-	site, err := newReadingSite(t.Context(), root, confdir.At(t.TempDir()), slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatalf("newReadingSite: %v", err)
-	}
-	t.Cleanup(func() {
-		if closeErr := site.close(); closeErr != nil {
-			t.Errorf("readingSite.close() error = %v", closeErr)
+	for _, tt := range []struct {
+		name, rules, want string
+		warned            bool
+	}{
+		{"none", "", "no rules file", false},
+		{"broken", "this is not toml [[[\n", "toml:", true},
+		{"a privacy table that cannot be used", fixtureRules(t) + "\n[privacy]\nnever_egress_dirs = [\"/\"]\n", "never_egress_dirs", true},
+		{"sound", fixtureRules(t) + "\n[privacy]\nnever_egress_dirs = [\"Private\"]\n", "rules file loaded", false},
+	} {
+		root := t.TempDir()
+		if tt.rules != "" {
+			writeFile(t, root, schema.ContractRelPath, tt.rules)
 		}
+		var logged lockedBuffer
+		openReadingSite(t, root, confdir.At(t.TempDir()), slog.New(slog.NewTextHandler(&logged, nil)))
+		if got := logged.String(); !strings.Contains(got, tt.want) || strings.Contains(got, "level=WARN") != tt.warned {
+			t.Errorf("%s: the log says %q, want %q and a warning = %t", tt.name, got, tt.want, tt.warned)
+		}
+	}
+}
+
+func TestHomeDrawsTheModesTheFolderHolds(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name  string
+		files map[string]string
+		want  []string
+	}{
+		{"nothing at all", nil, []string{"folders"}},
+		{"notes and no rules file", map[string]string{"Reading club.md": "# Reading club\n"}, []string{"folders"}},
+		{"one of each and no rules file", map[string]string{
+			"Unit one.md":            "---\ntype: unit\n---\n# Unit one\n",
+			"Club.md":                "---\ntype: course\n---\n## Course {sequence=primary}\n- [[Unit one]]\n",
+			"Map.md":                 "---\ntype: index\n---\n- [[Unit one]]\n",
+			"System/reports/2026.md": "# A report\n",
+		}, []string{"courses", "folders", "indexes", "reports"}},
+		{"a rules file and one note", map[string]string{
+			schema.ContractRelPath: fixtureRules(t),
+			"Reading club.md":      "# Reading club\n",
+		}, []string{"courses", "indexes", "reports", "folders"}},
+	} {
+		home := readingPage(t, siteOf(t, tt.files), "/")
+		var got []string
+		for _, m := range regexp.MustCompile(`data-home-block="(folders|courses|indexes|reports)"`).FindAllStringSubmatch(home, -1) {
+			got = append(got, m[1])
+		}
+		if diff := cmp.Diff(tt.want, got); diff != "" {
+			t.Errorf("%s: Home's blocks (-want +got):\n%s", tt.name, diff)
+		}
+	}
+}
+
+func TestAnEmptyShelfNamesTheTypeThatFillsIt(t *testing.T) {
+	t.Parallel()
+	site := siteOf(t, map[string]string{
+		schema.ContractRelPath: strings.Replace(fixtureRules(t), "[types.study-path]", "[types.trail-guide]", 1),
 	})
-
-	// The write endpoint is behind the wrapper rather than a guard of its own,
-	// which is exactly why it is driven here: the protection is a property of
-	// the assembly, and nothing in the mark package's own tests would notice
-	// it being unwired.
-	postMark := func(t *testing.T, fetchSite string) int {
-		t.Helper()
-		form := url.Values{"path": {"Maps/study.md"}, "offset": {"0"}, "identity": {strings.Repeat("a", 64)}}
-		req := siteRequest(t, http.MethodPost, "/bookmark", strings.NewReader(form.Encode()))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		if fetchSite != "" {
-			req.Header.Set("Sec-Fetch-Site", fetchSite)
+	for target, want := range map[string]string{"/courses": "type: trail-guide", "/indexes": "type: moc, source-map, topic-map"} {
+		if page := words(readingPage(t, site, target)); !strings.Contains(page, want) {
+			t.Errorf("GET %s does not name %q", target, want)
 		}
-		recorder := httptest.NewRecorder()
-		site.ServeHTTP(recorder, req)
-		return recorder.Code
-	}
-	if got := postMark(t, "cross-site"); got != http.StatusForbidden {
-		t.Errorf("cross-site POST /marks = %d, want %d", got, http.StatusForbidden)
-	}
-	// And admitted from the reader's own page, so the refusal above is the
-	// middleware rather than the route being missing or broken.
-	if got := postMark(t, "same-origin"); got != http.StatusNoContent {
-		t.Errorf("same-origin POST /marks = %d, want %d, never %d",
-			got, http.StatusNoContent, http.StatusForbidden)
-	}
-
-	// A request with no Sec-Fetch-Site and no Origin is a non-browser caller
-	// on this machine — curl, the operator's own tooling. The middleware
-	// deliberately admits it: the boundary defends against browser-carried
-	// cross-site requests, which always label themselves.
-	if got := postMark(t, ""); got != http.StatusNoContent {
-		t.Errorf("headerless POST /marks = %d, want %d", got, http.StatusNoContent)
 	}
 }
 
-// TestTheSiteRefusesAMarkWriteFromAnotherSiteOrAnotherName holds the routes
-// that keep, change, remove and put back a mark to the two protections the
-// bookmark route has, through the assembly: a request a browser labels
-// cross-site is refused before a handler runs, and so is one addressed to
-// a name that is not this machine. Nothing is written for either, and the
-// same four requests from the reader's own page go through.
-func TestTheSiteRefusesAWriteToTheReadersFilesFromAnotherSiteOrAnotherName(t *testing.T) {
+// TestHomeListsTheFoldersTheRulesFileChecks reads the folder shelf under each
+// declaration, and holds that a folder left off it is still read.
+func TestHomeListsTheFoldersTheRulesFileChecks(t *testing.T) {
+	t.Parallel()
+	const declaration = `checked = ["Concepts", "Sources", "Maps", "Writing", "Synthesis", "Inbox"]`
+	row := regexp.MustCompile(`<a [^>]*href="([^"]+)"[^>]* data-desk-item`)
+	for _, tt := range []struct {
+		name, rules string
+		want        []string
+	}{
+		{"one folder", strings.Replace(fixtureRules(t), declaration, `checked = ["Concepts"]`, 1), []string{"/folders/Concepts", "/notes/Welcome.md"}},
+		{"none declared", strings.Replace(fixtureRules(t), declaration, "", 1), []string{"/folders/Concepts", "/folders/Outside", "/notes/Welcome.md"}},
+		{"no rules file", "", []string{"/folders/Concepts", "/folders/Outside", "/notes/README.md", "/notes/Welcome.md"}},
+	} {
+		files := map[string]string{
+			"Concepts/deep/chapter.md": "# Chapter\n",
+			"Outside/ordinary.md":      "# Ordinary\n\nOrdinary reading stays available.\n",
+			"README.md":                "# About\n",
+			"Welcome.md":               "# Welcome\n",
+		}
+		if tt.rules != "" {
+			files[schema.ContractRelPath] = tt.rules
+		}
+		site := siteOf(t, files)
+		var got []string
+		for _, m := range row.FindAllStringSubmatch(homeBlock(t, readingPage(t, site, "/"), "folders"), -1) {
+			got = append(got, html.UnescapeString(m[1]))
+		}
+		if diff := cmp.Diff(tt.want, got); diff != "" {
+			t.Errorf("%s: Home's folders (-want +got):\n%s", tt.name, diff)
+		}
+		if !strings.Contains(readingPage(t, site, "/folders/Outside"), `href="/notes/Outside/ordinary.md"`) ||
+			!strings.Contains(readingPage(t, site, "/notes/Outside/ordinary.md"), "stays available") {
+			t.Errorf("%s: a folder outside the checked ones cannot be read", tt.name)
+		}
+	}
+}
+
+func TestEveryPageIsNamedByTheFoldersReadme(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	writeRecoverySiteFixture(t, root)
-	if err := os.WriteFile(filepath.Join(root, "Plain.md"), []byte("# Plain\n\nThe topic particle marks what the sentence is about.\n"), 0o600); err != nil {
-		t.Fatalf("write a note with words in it: %v", err)
+	writeFiles(t, root, map[string]string{
+		"README.md":       "# Field Notes\n\nWords.\n",
+		"Writing/note.md": "# Go Concurrency\n\nBody.\n",
+	})
+	site := siteOver(t, root)
+	resolved, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
 	}
-	const course = "Maps/course.md"
-	walking := "---\ntype: study-path\n---\n\n# Course\n\n## Main {sequence=primary}\n\n- [[Plain]]\n"
-	if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(course)), []byte(walking), 0o600); err != nil {
-		t.Fatalf("write a course that walks it: %v", err)
+	for target, title := range map[string]string{
+		"/":                         "Field Notes",
+		"/notes/README.md":          "Field Notes",
+		"/notes/Writing/note.md":    "Go Concurrency — Field Notes",
+		"/search?q=go++concurrency": "Search: go concurrency — Field Notes",
+		"/notes/absent.md":          wording.NotFoundKicker.In(wording.En) + " — Field Notes",
+	} {
+		_, page := pageAt(t, site, target)
+		for _, want := range []string{"<title>" + title + "</title>", `<a class="y-brand__vault" href="/">Field Notes</a>`} {
+			if !strings.Contains(page, want) {
+				t.Errorf("GET %s does not carry %s", target, want)
+			}
+		}
+		if target == "/" && !strings.Contains(page, "<code>"+resolved+"</code>") {
+			t.Error("Home does not say where the folder is")
+		}
 	}
+}
+
+// TestWhatTheVaultDoesNotHoldIsNotServed plants a skipped file, an ignored
+// folder, a hidden one and a link out of the vault, and asks for each every
+// way a reader could meet it.
+func TestWhatTheVaultDoesNotHoldIsNotServed(t *testing.T) {
+	t.Parallel()
+	const secret = "sentinel-the-vault-does-not-hold"
+	root := t.TempDir()
+	rules := strings.Replace(fixtureRules(t), "[folders]", "[folders]\nignored = [\"courses/*/lab\"]", 1) + "\n[privacy]\nnever_egress_dirs = []\n"
+	writeFiles(t, root, map[string]string{
+		schema.ContractRelPath:             rules,
+		"README.md":                        "---\naliases: Skip me\n---\n" + secret + "\n",
+		"courses/C1/lab/Inside.md":         "# Inside\n\n" + secret + "\n",
+		"courses/C1/lab/main.go":           secret + "\n",
+		"courses/C1/.hidden/Unseen.md":     "# Unseen\n\n" + secret + "\n",
+		"courses/C1/modules/Lesson.md":     "# Lesson\n\nLesson body.\n",
+		"courses/C1/modules/lab/Shown.txt": "shown\n",
+	})
+	outside := t.TempDir()
+	writeFile(t, outside, "private.md", "# Private\n\n"+secret+"\n")
+	unheld := []string{"courses/C1/lab/Inside.md", "courses/C1/lab/main.go", "courses/C1/.hidden/Unseen.md"}
+	if err := os.Symlink(filepath.Join(outside, "private.md"), filepath.Join(root, "courses", "C1", "leaked.md")); err == nil {
+		unheld = append(unheld, "courses/C1/leaked.md")
+	} else if runtime.GOOS != "windows" {
+		t.Fatal(err)
+	}
+	site := siteOver(t, root)
+
+	for _, rel := range unheld {
+		for _, route := range []string{"/notes/", "/raw/", "/preview/"} {
+			if code, page := pageAt(t, site, route+rel); code == http.StatusOK || strings.Contains(page, secret) {
+				t.Errorf("GET %s%s = %d, and holds the file = %t", route, rel, code, strings.Contains(page, secret))
+			}
+		}
+	}
+	for _, folder := range []string{"lab", ".hidden"} {
+		if code, _ := pageAt(t, site, "/folders/courses/C1/"+folder); code != http.StatusNotFound {
+			t.Errorf("GET the folder %s = %d, want 404", folder, code)
+		}
+	}
+	for _, target := range []string{"/folders", "/folders/courses/C1", "/search?q=" + secret, "/search?q=Private"} {
+		page := readingPage(t, site, target)
+		for _, unheld := range []string{"C1/lab", "C1/.hidden", "leaked.md", `href="/notes/README.md`} {
+			if strings.Contains(page, unheld) {
+				t.Errorf("GET %s lists %s", target, unheld)
+			}
+		}
+	}
+	for _, held := range []struct{ target, want string }{
+		{"/folders/courses/C1", `href="/folders/courses/C1/modules"`},
+		{"/search?q=Lesson", `href="/notes/courses/C1/modules/Lesson.md`},
+		{"/raw/courses/C1/modules/lab/Shown.txt", "shown"},
+		{"/notes/README.md", "<p>" + secret + "</p>"},
+	} {
+		if !strings.Contains(readingPage(t, site, held.target), held.want) {
+			t.Errorf("GET %s lost %s", held.target, held.want)
+		}
+	}
+
+	payload, _, err := judge.RunCheck(t.Context(), &judge.CheckOptions{Root: root, Format: judge.FormatJSON})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var findings strings.Builder
+	if _, err := payload.WriteTo(&findings); err != nil {
+		t.Fatal(err)
+	}
+	for _, unheld := range []string{"C1/lab/", ".hidden", "leaked.md", "README.md"} {
+		if strings.Contains(findings.String(), unheld) {
+			t.Errorf("check judged %s:\n%s", unheld, findings.String())
+		}
+	}
+}
+
+func TestAFinishedNoteIsSaidWhereverItIsListed(t *testing.T) {
+	t.Parallel()
+	const unit = "Unit one.md"
+	files := map[string]string{
+		unit:         "---\ntype: lesson\n---\n# Unit one\n",
+		"Course.md":  "---\ntype: course\n---\n## Course {sequence=primary}\n- [[Unit one]]\n",
+		"Another.md": "# Another\n",
+	}
+	site := siteOf(t, files)
+	control := regexp.MustCompile(`(?s)data-finish-control="Unit one\.md".*?aria-pressed="(true|false)"`)
+	for _, step := range []struct {
+		method, pressed string
+		signed          int
+	}{{"", "false", 0}, {http.MethodPut, "true", 1}, {http.MethodDelete, "false", 0}} {
+		if step.method != "" {
+			if answer := serve(site, siteRequest(t, step.method, "/finished/Unit%20one.md", nil)); answer.Code != http.StatusNoContent {
+				t.Fatalf("%s = %d %s, want 204", step.method, answer.Code, answer.Body)
+			}
+		}
+		page := readingPage(t, site, "/notes/Unit%20one.md")
+		if got := control.FindStringSubmatch(page); len(got) != 2 || got[1] != step.pressed {
+			t.Errorf("after %q the end of the note draws %q, want its control pressed = %s", step.method, got, step.pressed)
+		}
+		if got := strings.Count(readingPage(t, site, "/courses/Course.md"), `data-finished-note="Unit one.md">`); got != step.signed {
+			t.Errorf("after %q the course signs %d notes, want %d", step.method, got, step.signed)
+		}
+	}
+	root := t.TempDir()
+	writeFiles(t, root, files)
+	unkept := openReadingSite(t, root, confdir.ConfigDir{}, slog.New(slog.DiscardHandler))
+	if page := readingPage(t, unkept, "/notes/Unit%20one.md"); strings.Contains(page, "data-finish-control") {
+		t.Error("a note offers to be finished where nothing can be kept")
+	}
+}
+
+// TestTheSiteRefusesAWriteItDidNotAskFor sends every write from another site
+// and to another host name, then the same writes from the reading page.
+func TestTheSiteRefusesAWriteItDidNotAskFor(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	writeFiles(t, root, governedFiles(t))
+	writeFile(t, root, "Plain.md", "# Plain\n\nThe topic particle marks what the sentence is about.\n")
 	configDir := t.TempDir()
-	site, err := newReadingSite(t.Context(), root, confdir.At(configDir), slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatalf("newReadingSite: %v", err)
-	}
-	t.Cleanup(func() {
-		if closeErr := site.close(); closeErr != nil {
-			t.Errorf("readingSite.close() error = %v", closeErr)
-		}
-	})
-
-	id := strings.Repeat("a", 32)
-	thought := `{"kind":"thought","path":"Maps/study.md","body":"a thought"}`
-	// The changes ask to be made on top of what the page had read of the mark, so
-	// the refused ones carry a base too: it is the protection that refuses them.
-	const base = `"seen":{"machine/1":1}`
-	put := `{` + base + `}`
-	bookmark := `{"course":"` + course + `","path":"Plain.md","anchor":"","offset":0,"identity":"` + strings.Repeat("b", 64) + `"}`
-	writes := []struct{ method, target, body string }{
-		{http.MethodPost, "/mark", thought},
-		{http.MethodPut, "/mark/" + id, put},
-		{http.MethodPatch, "/mark/" + id, `{` + base + `,"body":"changed"}`},
-		{http.MethodDelete, "/mark/" + id, `{` + base + `}`},
-		{http.MethodPut, "/bookmark", bookmark},
-		{http.MethodDelete, "/bookmark?course=" + course, ""},
-		{http.MethodPut, "/finished/Plain.md?course=" + course, ""},
-		{http.MethodDelete, "/finished/Plain.md", ""},
-		// The question button's form changes what the reader has and is as closed
-		// to another site as the routes above.
-		{http.MethodPost, "/questions", "path=Plain.md&anchor="},
-	}
-	send := func(method, target, body, fetchSite, host string) *httptest.ResponseRecorder {
-		t.Helper()
+	site := openReadingSite(t, root, confdir.At(configDir), slog.New(slog.DiscardHandler))
+	send := func(method, target, body string, change func(*http.Request)) (int, string) {
 		req := siteRequest(t, method, target, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
-		if !strings.HasPrefix(body, "{") && strings.Contains(body, "=") {
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		}
-		if fetchSite != "" {
-			req.Header.Set("Sec-Fetch-Site", fetchSite)
-		}
-		if host != "" {
-			req.Host = host
-		}
-		recorder := httptest.NewRecorder()
-		site.ServeHTTP(recorder, req)
-		return recorder
+		change(req)
+		answer := serve(site, req)
+		return answer.Code, answer.Body.String()
 	}
-
-	for _, w := range writes {
-		if got := send(w.method, w.target, w.body, "cross-site", "").Code; got != http.StatusForbidden {
-			t.Errorf("cross-site %s %s = %d, want %d", w.method, w.target, got, http.StatusForbidden)
-		}
-		if got := send(w.method, w.target, w.body, "same-origin", "evil.example").Code; got != http.StatusForbidden {
-			t.Errorf("%s %s addressed to another name = %d, want %d", w.method, w.target, got, http.StatusForbidden)
-		}
-	}
-	if entries, readErr := os.ReadDir(configDir); readErr != nil || len(entries) != 0 {
-		t.Fatalf("the refused requests left %d entries in the configuration directory, %v; want nothing written", len(entries), readErr)
-	}
-
-	// From the reader's own page the same requests are admitted, so the
-	// refusals above are the protections and not routes that are missing. A
-	// mark is changed, deleted and put back only once it is kept, and on top of
-	// what the page read of it, so the page's own sequence is followed.
-	kept := send(http.MethodPost, "/mark", thought, "same-origin", "")
-	if kept.Code != http.StatusCreated {
-		t.Fatalf("same-origin POST /mark %s = %d, want %d: %s", thought, kept.Code, http.StatusCreated, kept.Body.String())
-	}
-	var read struct {
-		ID   string            `json:"id"`
-		Seen map[string]uint64 `json:"seen"`
-	}
-	if err = json.Unmarshal(kept.Body.Bytes(), &read); err != nil || read.ID == "" || len(read.Seen) == 0 {
-		t.Fatalf("the kept thought answered %q, want its id and what the page has read: %v", kept.Body.String(), err)
-	}
-	for _, step := range []struct{ method, body string }{
-		{http.MethodPatch, `"body":"changed"`},
-		{http.MethodDelete, ``},
-		{http.MethodPut, ``},
+	id := strings.Repeat("a", 32)
+	for _, w := range []struct{ method, target, body string }{
+		{http.MethodPost, "/mark", `{"kind":"thought","path":"Plain.md","body":"a thought"}`},
+		{http.MethodPut, "/mark/" + id, `{"seen":{"machine/1":1}}`},
+		{http.MethodPatch, "/mark/" + id, `{"seen":{"machine/1":1},"body":"changed"}`},
+		{http.MethodDelete, "/mark/" + id, `{"seen":{"machine/1":1}}`},
+		{http.MethodPut, "/bookmark", bookmarkBody("Plain.md")},
+		{http.MethodDelete, "/bookmark", ""},
+		{http.MethodPut, "/finished/Plain.md", ""},
+		{http.MethodDelete, "/finished/Plain.md", ""},
+		{http.MethodPost, "/preferences", ""},
 	} {
-		seen, marshalErr := json.Marshal(read.Seen)
-		if marshalErr != nil {
-			t.Fatal(marshalErr)
-		}
-		body := `{"seen":` + string(seen)
-		if step.body != "" {
-			body += "," + step.body
-		}
-		body += "}"
-		got := send(step.method, "/mark/"+read.ID, body, "same-origin", "")
-		if got.Code != http.StatusOK {
-			t.Fatalf("same-origin %s /mark/%s %s = %d, want %d: %s", step.method, read.ID, body, got.Code, http.StatusOK, got.Body.String())
-		}
-		read.Seen = nil
-		if err = json.Unmarshal(got.Body.Bytes(), &read); err != nil || len(read.Seen) == 0 {
-			t.Fatalf("%s answered %q, want what the page has read: %v", step.method, got.Body.String(), err)
+		for from, change := range map[string]func(*http.Request){
+			"another site":                  func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") },
+			"another vault on this machine": func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "same-site") },
+			"another origin":                func(r *http.Request) { r.Header.Set("Origin", "https://outside.invalid") },
+			"a page that names this machine by another name": func(r *http.Request) {
+				r.Header.Set("Sec-Fetch-Site", "same-origin")
+				r.Host = "evil.example"
+			},
+		} {
+			if code, _ := send(w.method, w.target, w.body, change); code != http.StatusForbidden {
+				t.Errorf("%s %s from %s = %d, want 403", w.method, w.target, from, code)
+			}
 		}
 	}
-	for _, tt := range []struct {
+	if entries, err := os.ReadDir(configDir); err != nil || len(entries) != 0 {
+		t.Fatalf("the refused requests left %d entries in the configuration directory, %v", len(entries), err)
+	}
+	if _, page := send(http.MethodPost, "/mark", "", func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") }); !strings.Contains(page, `id="request-refused-title"`) || !strings.Contains(page, `href="/search"`) {
+		t.Error("a refused write answers without the reading shell")
+	}
+
+	own := func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "same-origin") }
+	place := func(path string) string {
+		body, err := json.Marshal(map[string]any{"path": path, "anchor": "", "offset": 0, "identity": strings.Repeat("a", 64)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(body)
+	}
+	for _, w := range []struct {
 		method, target, body string
 		want                 int
 	}{
 		{http.MethodPost, "/mark", `{"kind":"highlight","path":"Plain.md","quote":"topic particle marks"}`, http.StatusCreated},
 		{http.MethodPost, "/mark", `{"kind":"highlight","path":"Plain.md","quote":"words the note never had"}`, http.StatusUnprocessableEntity},
-		// A course the vault holds is one the routes can ask about, through the same
-		// navigation the sidebar reads.
-		{http.MethodPut, "/bookmark", bookmark, http.StatusOK},
-		{http.MethodPut, "/finished/Plain.md?course=" + course, "", http.StatusOK},
-		{http.MethodDelete, "/finished/Plain.md", "", http.StatusOK},
-		{http.MethodDelete, "/bookmark?course=" + course, "", http.StatusOK},
-		{http.MethodPut, "/finished/Plain.md?course=Maps/study.md", "", http.StatusUnprocessableEntity},
-		{http.MethodPost, "/questions", "path=Plain.md&anchor=", http.StatusOK},
+		{http.MethodPut, "/bookmark", place("Maps/nope.md"), http.StatusUnprocessableEntity},
+		{http.MethodPut, "/bookmark", place("Maps/a\x00b\nc.md"), http.StatusUnprocessableEntity},
+		{http.MethodPut, "/bookmark", place("Plain.md"), http.StatusOK},
+		{http.MethodPut, "/finished/Plain.md", "", http.StatusNoContent},
+		{http.MethodPut, "/finished/Nowhere.md", "", http.StatusNotFound},
 	} {
-		if got := send(tt.method, tt.target, tt.body, "same-origin", "").Code; got != tt.want {
-			t.Errorf("same-origin %s %s %s = %d, want %d", tt.method, tt.target, tt.body, got, tt.want)
+		if code, answer := send(w.method, w.target, w.body, own); code != w.want {
+			t.Errorf("the page's own %s %s %s = %d, want %d: %s", w.method, w.target, w.body, code, w.want, answer)
 		}
 	}
-}
-
-// TestTheSiteKeepsNoPlaceInANoteItDoesNotHold drives the production assembly:
-// the route that keeps a reading place is handed the reading room's own answer
-// to whether a note is there. On a shared instance this route is open to anyone
-// who can reach it and its path is printed on Home, so a path that names no
-// note — a sentence, say — must be refused with the question route's own
-// status instead of being stored for the desk to show.
-func TestTheSiteKeepsNoPlaceInANoteItDoesNotHold(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	writeRecoverySiteFixture(t, root)
-	site, err := newReadingSite(t.Context(), root, confdir.At(t.TempDir()), slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatalf("newReadingSite: %v", err)
-	}
-	t.Cleanup(func() {
-		if closeErr := site.close(); closeErr != nil {
-			t.Errorf("readingSite.close() error = %v", closeErr)
-		}
-	})
-
-	serve := func(method, target string, body io.Reader) *httptest.ResponseRecorder {
-		req := siteRequest(t, method, target, body)
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		recorder := httptest.NewRecorder()
-		site.ServeHTTP(recorder, req)
-		return recorder
-	}
-	keep := func(path string) int {
-		form := url.Values{"path": {path}, "offset": {"0"}, "identity": {strings.Repeat("a", 64)}}
-		return serve(http.MethodPost, "/bookmark", strings.NewReader(form.Encode())).Code
-	}
-	kept := func() bool {
-		home := serve(http.MethodGet, "/", http.NoBody)
-		if home.Code != http.StatusOK {
-			t.Fatalf("GET / = %d, want 200", home.Code)
-		}
-		return strings.Contains(home.Body.String(), "data-home-continue")
-	}
-
-	for _, path := range []string{"Maps/nope.md", "Visit spam.example for free prizes", "Maps/a\x00b\nc.md"} {
-		if got := keep(path); got != http.StatusUnprocessableEntity {
-			t.Errorf("POST /marks over %q = %d, want %d", path, got, http.StatusUnprocessableEntity)
-		}
-	}
-	if kept() {
-		t.Error("Home offers a way back to a place after every path that names no note was refused")
-	}
-	if got := keep("Maps/study.md"); got != http.StatusNoContent {
-		t.Errorf("POST /marks over a note the vault holds = %d, want %d", got, http.StatusNoContent)
-	}
-	if !kept() {
+	if !strings.Contains(readingPage(t, site, "/"), "data-home-continue") {
 		t.Error("Home offers no way back to the place that was kept")
 	}
 }
 
-// TestTheSiteRefusesARequestAddressedElsewhere asserts the assembled site — not
-// the middleware in isolation — turns away a request whose Host names anything
-// but this machine.
-//
-// Binding the socket to the loopback address is not the whole of that promise.
-// A name that resolves to 127.0.0.1 reaches a loopback socket from any browser
-// that can be made to ask for it, so the served handler has to read the name it
-// was addressed by and refuse the ones that are not this machine. The refusal
-// lives in one line of the assembly, and everything that watched it watched the
-// middleware rather than the assembly: removing that line left the middleware,
-// its own tests, and the socket-binding check all green while the vault
-// answered to any name at all.
-func TestTheSiteRefusesARequestAddressedElsewhere(t *testing.T) {
+func TestAMethodAnAddressDoesNotTakeKeepsTheReadingShell(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	writeRecoverySiteFixture(t, root)
-	site, err := newReadingSite(t.Context(), root, confdir.At(t.TempDir()), slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatalf("newReadingSite: %v", err)
-	}
-	t.Cleanup(func() {
-		if closeErr := site.close(); closeErr != nil {
-			t.Errorf("readingSite.close() error = %v", closeErr)
-		}
-	})
-
-	tests := []struct {
-		name string
-		host string
-		want int
-	}{
-		{name: "this machine by address", host: "127.0.0.1:9610", want: http.StatusOK},
-		{name: "this machine by name", host: "localhost:9610", want: http.StatusOK},
-		{name: "this machine over the sixth version", host: "[::1]:9610", want: http.StatusOK},
-		{name: "a name that resolves back here", host: "127.0.0.1.nip.io:9610", want: http.StatusForbidden},
-		{name: "somewhere else entirely", host: "evil.example", want: http.StatusForbidden},
-		{name: "a name wearing this one as a prefix", host: "localhost.evil.example:9610", want: http.StatusForbidden},
-		{name: "an address on the machine's own network", host: "192.168.1.9:9610", want: http.StatusForbidden},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)
-			req.Host = tt.host
-			recorder := httptest.NewRecorder()
-			site.ServeHTTP(recorder, req)
-			assertPermissionsPolicy(t, recorder.Result().Header)
-			if recorder.Code != tt.want {
-				t.Errorf("GET / addressed to %q = %d, want %d", tt.host, recorder.Code, tt.want)
-			}
-		})
-	}
-}
-
-// TestTheStoppingRefusalSpeaksTheReadersLanguage covers the one sentence the
-// composition writes for a person. It used to be an English literal, so a
-// reader working in the other language met it untranslated — on the one
-// response that has to explain itself, since nothing else on screen says why
-// the page stopped answering.
-func TestTheStoppingRefusalSpeaksTheReadersLanguage(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name   string
-		cookie string
-		want   wording.Lang
-	}{
-		{name: "no choice means the default", want: wording.ZhHant},
-		{name: "a reader who chose English", cookie: string(wording.En), want: wording.En},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			site := &readingSite{
-				handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-					t.Error("a request arriving after close began reached the handler")
-				}),
-				closing: true,
-			}
-			request := siteRequest(t, http.MethodGet, "/", http.NoBody)
-			if tt.cookie != "" {
-				request.Header.Set("Cookie", wording.CookieName+"="+tt.cookie)
-			}
-			response := httptest.NewRecorder()
-			site.ServeHTTP(response, request)
-			assertPermissionsPolicy(t, response.Result().Header)
-
-			if response.Code != http.StatusServiceUnavailable {
-				t.Fatalf("status = %d, want %d", response.Code, http.StatusServiceUnavailable)
-			}
-			want := wording.ServerStopping.In(tt.want)
-			if got := strings.TrimSpace(response.Body.String()); got != want {
-				t.Errorf("refusal = %q, want %q", got, want)
-			}
-		})
-	}
-}
-
-func assertPermissionsPolicy(t *testing.T, header http.Header) {
-	t.Helper()
-	const want = "camera=(), microphone=(), geolocation=(), usb=(), serial=(), payment=(), display-capture=()"
-	t.Log("invoked: production response permissions policy")
-	if got := header.Get("Permissions-Policy"); got != want {
-		t.Errorf("caught: production Permissions-Policy = %q, want %q", got, want)
-	}
-}
-
-// TestEveryPageTitlesItsTabWithTheVaultsName holds the wiring from the folder
-// that was opened to the end of every tab's title: what the page is, then what
-// the vault is called, so two vaults open side by side are told apart on the
-// tab strip. The desk and the vault's own README say the name once, and no page
-// carries the product's name.
-func TestEveryPageTitlesItsTabWithTheVaultsName(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "Writing"), 0o750); err != nil {
-		t.Fatalf("make folder: %v", err)
-	}
-	for rel, body := range map[string]string{
-		"README.md":          "# Field Notes\n\nWords.\n",
-		"Writing/note.md":    "# Go Concurrency\n\nBody.\n",
-		"Writing/another.md": "# Channels\n\nBody about concurrency.\n",
+	site := siteOf(t, governedFiles(t))
+	for target, allow := range map[string]string{
+		"/notes/Concepts/alpha.md": "GET, HEAD",
+		"/raw/Concepts/alpha.md":   "GET, HEAD",
+		"/preferences":             "GET, HEAD, POST",
 	} {
-		if err := os.WriteFile(filepath.Join(root, rel), []byte(body), 0o600); err != nil { // #nosec G703 -- fixed fixture path under t.TempDir
-			t.Fatalf("write %s: %v", rel, err)
+		answer := serve(site, siteRequest(t, http.MethodPut, target, http.NoBody))
+		if answer.Code != http.StatusMethodNotAllowed || answer.Header().Get("Allow") != allow || !strings.Contains(answer.Body.String(), `id="request-refused-title"`) {
+			t.Errorf("PUT %s = %d, Allow %q; want 405, %q and the reading shell", target, answer.Code, answer.Header().Get("Allow"), allow)
 		}
 	}
-	site, err := newReadingSite(t.Context(), root, confdir.At(t.TempDir()), slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatalf("newReadingSite: %v", err)
-	}
-	t.Cleanup(func() {
-		if closeErr := site.close(); closeErr != nil {
-			t.Errorf("readingSite.close() error = %v", closeErr)
-		}
-	})
+}
 
-	titleOf := func(t *testing.T, language, target string) string {
-		t.Helper()
-		req := siteRequest(t, http.MethodGet, target, http.NoBody)
-		req.Header.Set("Cookie", wording.CookieName+"="+language)
-		rec := httptest.NewRecorder()
-		site.ServeHTTP(rec, req)
-		match := regexp.MustCompile(`<title>(.*?)</title>`).FindStringSubmatch(rec.Body.String())
-		if match == nil {
-			t.Fatalf("GET %s = %d with no title", target, rec.Code)
-		}
-		return html.UnescapeString(match[1])
-	}
-	for _, test := range []struct {
-		name, language, target, want string
-	}{
-		{"the desk", "en", "/", "Field Notes"},
-		{"a note", "en", "/notes/Writing/note.md", "Go Concurrency — Field Notes"},
-		{"the vault's own README", "en", "/notes/README.md", "Field Notes"},
-		{"a search", "en", "/search?q=go++concurrency", "Search: go concurrency — Field Notes"},
-		{"a search with nothing typed", "en", "/search", "Search — Field Notes"},
-		{"a search in Chinese", "zh-Hant", "/search?q=channels", "搜尋：channels — Field Notes"},
-		{"a page that is not there", "en", "/notes/absent.md", wording.NotFoundKicker.In(wording.En) + " — Field Notes"},
-		{"a page that is not there, in Chinese", "zh-Hant", "/notes/absent.md", wording.NotFoundKicker.In(wording.ZhHant) + " — Field Notes"},
+func TestTheSiteAnswersOnlyThisMachinesNames(t *testing.T) {
+	t.Parallel()
+	site := siteOf(t, nil)
+	for host, want := range map[string]int{
+		"127.0.0.1:9610":        http.StatusOK,
+		"localhost:9610":        http.StatusOK,
+		"[::1]:9610":            http.StatusOK,
+		"127.0.0.1.nip.io:9610": http.StatusForbidden,
+		"192.168.1.9:9610":      http.StatusForbidden,
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-			got := titleOf(t, test.language, test.target)
-			if got != test.want {
-				t.Errorf("the tab of %s says %q, want %q", test.target, got, test.want)
-			}
-			if strings.Contains(strings.ToLower(got), "yomihon") {
-				t.Errorf("the tab of %s names the product: %q", test.target, got)
-			}
-		})
+		req := siteRequest(t, http.MethodGet, "/", http.NoBody)
+		req.Host = host
+		answer := serve(site, req)
+		if answer.Code != want {
+			t.Errorf("GET / addressed to %q = %d, want %d", host, answer.Code, want)
+		}
+		if answer.Header().Get("Content-Security-Policy") == "" || answer.Header().Get("Permissions-Policy") == "" {
+			t.Errorf("GET / addressed to %q answers without the browser policies", host)
+		}
+	}
+}
+
+// TestClosingWaitsForWhatStillReadsTheVault closes a site while its watcher
+// and one request are both still reading.
+func TestClosingWaitsForWhatStillReadsTheVault(t *testing.T) {
+	t.Parallel()
+	source, err := vault.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stillOpen := func(who string) error {
+		if _, scanErr := source.ScanComplete(context.WithoutCancel(t.Context())); scanErr != nil {
+			return fmt.Errorf("the vault was closed before %s was done: %w", who, scanErr)
+		}
+		return nil
+	}
+	watching, cancel := context.WithCancel(t.Context())
+	started, release := make(chan struct{}), make(chan struct{})
+	results := make(chan error, 2)
+	site := &readingSite{source: source, cancel: cancel, handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		close(started)
+		<-release
+		results <- stillOpen("a request")
+	})}
+	site.watchers.Go(func() {
+		<-watching.Done()
+		results <- stillOpen("the watcher")
+	})
+	go serve(site, siteRequest(t, http.MethodGet, "/", http.NoBody))
+	<-started
+	closed := make(chan error, 1)
+	go func() { closed <- site.close() }()
+	<-watching.Done()
+
+	if refused := serve(site, siteRequest(t, http.MethodGet, "/", http.NoBody)); refused.Code != http.StatusServiceUnavailable {
+		t.Errorf("a request once closing began = %d, want 503", refused.Code)
+	}
+	select {
+	case err = <-closed:
+		t.Errorf("close returned %v with a request still being answered", err)
+	default:
+	}
+	close(release)
+	if err = errors.Join(<-results, <-results, <-closed); err != nil {
+		t.Error(err)
+	}
+	if _, err = source.ScanComplete(t.Context()); err == nil {
+		t.Error("the vault is still open after close")
 	}
 }

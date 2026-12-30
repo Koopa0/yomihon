@@ -4,9 +4,9 @@ created: 2026-09-22
 lang: en
 ---
 
-yomihon opens a Markdown folder as a local reading library. Pages show section navigation, backlinks and diagnostics. Study paths arrange lessons into courses; search opens notes at the matching text.
+yomihon opens a Markdown folder as a local reading library. Each note has its sections in the sidebar, and its end lists the notes that link to it and what is wrong with it. A course puts units in order; search opens notes at the matching text.
 
-Use [[The vault contract]] to declare note types, the fields a note may write, courses and maps.
+[[The rules file]] is optional. It declares note types, the fields a note may write, and which types are courses and indexes.
 
 ## What it does not do
 

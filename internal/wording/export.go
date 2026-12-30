@@ -7,7 +7,7 @@ package wording
 
 // ExportLede is the one line under the title that says what the links in the
 // text are relative to.
-var ExportLede = both("連結相對書庫的根目錄。", "Links are relative to the vault's root folder.")
+var ExportLede = both("連結的路徑從書庫根目錄算起。", "Links are relative to the vault's root folder.")
 
 // ExportOpenQuestions heads the questions the reader has not resolved.
 var ExportOpenQuestions = both("未解決的疑問", "Open questions")

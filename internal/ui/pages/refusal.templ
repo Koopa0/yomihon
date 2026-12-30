@@ -18,7 +18,7 @@ type RequestRefusedView struct {
 templ RequestRefused(v RequestRefusedView, c layouts.Chrome) {
 	@layouts.Base(c) {
 		<div class="y-nav-scrim" data-nav-close></div>
-		<div class="y-shell2">
+		<div class="y-shell">
 			@sidebar(v.Sidebar, c)
 			<main id="_y-main" tabindex="-1" class="y-main">
 				<article class="y-recovery" lang={ c.Lang.Tag() } aria-labelledby="request-refused-title">

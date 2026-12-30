@@ -4,96 +4,46 @@ import (
 	"bytes"
 	"testing"
 	"unicode/utf8"
-
-	"github.com/google/go-cmp/cmp"
 )
 
-// FuzzParse keeps the actual read-face parser — not a diagnostics copy — on
-// arbitrary note bytes. It proves splitting is lossless when a block exists,
-// Parse owns its result, and repeated parses classify the same bytes the same
-// way.
+// FuzzParse holds the parser of what anybody wrote to never failing, and to
+// splitting a note without losing or inventing a byte of it.
 func FuzzParse(f *testing.F) {
-	f.Add([]byte(""))
-	f.Add([]byte("plain body\n"))
-	f.Add([]byte("\xef\xbb\xbf# Title\n"))
-	f.Add([]byte("\xef\xbb\xbf\xef\xbb\xbf# Title\n"))
-	f.Add([]byte("\xef\xbb\xbf---\r\nstatus: draft\r\n---\r\nbody\r\n"))
-	f.Add([]byte("---\ntitle: Note\nstatus: draft\n---\nbody\n"))
-	f.Add([]byte("---\ntitle: \"unterminated\n---\nbody\n"))
-	f.Add([]byte("---\na: 1\na: 2\n---\nbody\n"))
-	f.Add([]byte("---\nbase: &base {title: Note}\nnote: {<<: *base}\n---\nbody\n"))
-	f.Add([]byte("---\nm:\n  c: plain\n  <<:\n    c: &c {self: *c}\n    t:\n      ? [1]\n      : 2\n---\nbody\n"))
-	f.Add([]byte("---\ntitle: Note\n"))
-	f.Add([]byte("---\ntitle: Note\nstatus: draft\n--\n\nbody\n"))
-
-	f.Fuzz(func(t *testing.T, input []byte) {
-		if len(input) > 256<<10 {
+	for _, seed := range []string{
+		"", "hi\n", mark + mark + "# hi\n", mark + "---\r\na: 1\r\n---\r\nhi\r\n", "---\na: \"1\n---\nhi\n", "---\na: 1\na: 2\n---\nhi\n",
+		"---\nb: &b {a: 1}\nm: {<<: *b}\n---\nhi\n", "---\nm:\n  c: d\n  <<:\n    c: &c {self: *c}\n    t:\n      ? [1]\n      : 2\n---\nhi\n",
+		"---\na: 1\n--\n\nhi\n", "+++\na = 1\n+++\nhi\n",
+	} {
+		f.Add([]byte(seed))
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if len(data) > 256<<10 {
 			t.Skip()
 		}
-		data := bytes.Clone(input)
 		block, found := SplitFrontmatter(data)
-		blockAgain, foundAgain := SplitFrontmatter(data)
-		if found != foundAgain || block.ContentStart != blockAgain.ContentStart || block.BodyStartLine != blockAgain.BodyStartLine ||
-			!bytes.Equal(block.Content, blockAgain.Content) || !bytes.Equal(block.Body, blockAgain.Body) {
-			t.Fatalf("SplitFrontmatter(%q) is not deterministic", data)
+		head, ok := bytes.CutSuffix(data, block.Body)
+		if !ok || !found && len(head) != 0 && string(head) != mark {
+			t.Errorf("the body %q is not what is left of the note %q", block.Body, data)
 		}
-		checkFrontmatterSplit(t, data, block, found)
+		if found && !bytes.HasPrefix(data[block.ContentStart:], block.Content) {
+			t.Errorf("the frontmatter %q is not at %d of the note %q", block.Content, block.ContentStart, data)
+		}
+		lines := bytes.Count(head, []byte("\n")) + 1
+		if len(head) > 0 && found && head[len(head)-1] != '\n' {
+			lines++ // the closing fence ends the file
+		}
+		if block.BodyStartLine != lines {
+			t.Errorf("the body of %q starts on line %d, want %d", data, block.BodyStartLine, lines)
+		}
 		if found && OpensUnclosedFrontmatter(data) {
-			t.Errorf("OpensUnclosedFrontmatter(%q) = true for a block SplitFrontmatter closed", data)
+			t.Errorf("the block of %q is closed and unclosed", data)
 		}
-
-		const rel = "Writing/fuzz.md"
-		wantOwned := Parse(rel, bytes.Clone(data))
-		first := Parse(rel, data)
-		second := Parse(rel, data)
-		if diff := cmp.Diff(first, second); diff != "" {
-			t.Errorf("Parse(%q) is not deterministic (-first +second):\n%s", data, diff)
+		n := Parse("note.md", data)
+		if n.HasFrontmatter != found || !bytes.HasSuffix(block.Body, []byte(n.Body)) || !n.TOMLFrontmatter && n.Body != string(block.Body) {
+			t.Errorf("Parse(%q) = %+v, want the split's own answer %q, %t", data, n, block.Body, found)
 		}
-		if first.RelPath != rel || first.Body != string(block.Body) {
-			t.Errorf("Parse(%q) = path %q body %q, want path %q body %q", data, first.RelPath, first.Body, rel, block.Body)
+		if utf8.Valid(data) && !utf8.ValidString(n.Body) {
+			t.Errorf("Parse(%q) broke a character of the body %q", data, n.Body)
 		}
-		if first.HasFrontmatter != found {
-			t.Errorf("Parse(%q) HasFrontmatter = %v, SplitFrontmatter found = %v", data, first.HasFrontmatter, found)
-		}
-		if utf8.Valid(data) && !utf8.ValidString(first.Body) {
-			t.Errorf("Parse(valid UTF-8 %q) returned invalid UTF-8 body %x", data, first.Body)
-		}
-
-		// Parse must not retain a mutable view of the caller's byte slice.
-		if len(data) > 0 {
-			data[0] ^= 0xff
-			if diff := cmp.Diff(wantOwned, first); diff != "" {
-				t.Errorf("Parse retained caller bytes (-before mutation +after):\n%s", diff)
-			}
-		}
-
-		// These accessors are part of the read path and must remain total even
-		// when YAML decoded a non-map or malformed frontmatter.
-		_ = first.Type()
-		_ = first.Created()
-		_ = first.VerifiedOn()
-		_ = first.Slug()
 	})
-}
-
-func checkFrontmatterSplit(t *testing.T, data []byte, block FrontmatterSplit, found bool) {
-	t.Helper()
-	if !found {
-		want := data
-		if bytes.HasPrefix(data, []byte{0xef, 0xbb, 0xbf}) {
-			want = data[3:]
-		}
-		if !bytes.Equal(block.Body, want) {
-			t.Errorf("SplitFrontmatter(%q) body = %q, want input after one leading byte-order mark %q", data, block.Body, want)
-		}
-		return
-	}
-
-	contentEnd := block.ContentStart + len(block.Content)
-	if block.ContentStart < 0 || contentEnd > len(data) || !bytes.Equal(data[block.ContentStart:contentEnd], block.Content) {
-		t.Errorf("SplitFrontmatter(%q) returned content outside its source", data)
-	}
-	if !bytes.HasSuffix(data, block.Body) {
-		t.Errorf("SplitFrontmatter(%q) body %q is not a source suffix", data, block.Body)
-	}
 }

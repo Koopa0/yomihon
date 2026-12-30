@@ -29,11 +29,6 @@ func (r NavigationRoles) Claim() Claim {
 	return r.claim
 }
 
-// Available reports whether the contract declared a valid navigation role set.
-func (r NavigationRoles) Available() bool {
-	return r.claim.held()
-}
-
 // Trustworthy reports whether the role sets may be projected over: true when
 // they were read cleanly or never declared, false when a declaration was made
 // and could not be honoured.
@@ -60,21 +55,10 @@ func (r NavigationRoles) IsMapType(noteType string) bool {
 	return ok
 }
 
-// PathTypes returns every type the contract declares for courses, and MapTypes
-// the same for indexes. They are the words a surface names
-// when it has to tell a reader what puts a note on one of those two shelves:
-// nothing else can spell them, because a second copy of the vault's vocabulary
-// goes on saying a word the vault has since renamed. The words are the folded
-// spelling every comparison here uses.
-//
-// The answer is sorted rather than given in the order the contract listed it.
-// What the contract declares is membership, so reordering the same words is no
-// change at all, and a reader's sentence that rearranged itself for one would
-// be reporting something that did not happen.
-//
-// A declaration nothing made, or one that could not be honoured, names none —
-// the same answer IsPathType and IsMapType give about every note. The returned
-// slice is the caller's own.
+// PathTypes returns every type the contract declares for courses, sorted and in
+// the folded spelling, for a page that has to say what puts a note on that
+// shelf. A declaration nothing made, or one that could not be honoured, names
+// none. The slice is the caller's own.
 func (r NavigationRoles) PathTypes() []string {
 	if r.sets == nil {
 		return nil
@@ -82,8 +66,7 @@ func (r NavigationRoles) PathTypes() []string {
 	return slices.Sorted(maps.Keys(r.sets.courses))
 }
 
-// MapTypes returns the types the contract declares as indexes. See PathTypes
-// for what the answer means.
+// MapTypes is PathTypes for the types declared as indexes.
 func (r NavigationRoles) MapTypes() []string {
 	if r.sets == nil {
 		return nil
@@ -118,24 +101,24 @@ func (r NavigationRoles) AnswerType() string {
 // does not know, or a second type holding a role only one may hold, closes
 // navigation rather than refusing the contract: the check report says so, and
 // the reader still opens everything it can read.
-func deriveNavigationRoles(types []typeDefinition) NavigationRoles {
+func deriveNavigationRoles(types []TypeDefinition) NavigationRoles {
 	sets := roleSets{courses: map[string]struct{}{}, indexes: map[string]struct{}{}}
 	holders := map[Role]string{}
 	for _, def := range types {
-		switch def.role {
+		switch def.Role {
 		case "":
 			continue
 		case RoleCourse:
-			sets.courses[def.name] = struct{}{}
+			sets.courses[def.Name] = struct{}{}
 		case RoleMap:
-			sets.indexes[def.name] = struct{}{}
+			sets.indexes[def.Name] = struct{}{}
 		case RoleLesson, RoleThought:
-			if holder, taken := holders[def.role]; taken {
-				return invalidNavigationRoles("types %q and %q both hold the %s role, which one type holds", holder, def.name, def.role)
+			if holder, taken := holders[def.Role]; taken {
+				return invalidNavigationRoles("types %q and %q both hold the %s role, which one type holds", holder, def.Name, def.Role)
 			}
-			holders[def.role] = def.name
+			holders[def.Role] = def.Name
 		default:
-			return invalidNavigationRoles("type %q has the unknown role %q", def.name, string(def.role))
+			return invalidNavigationRoles("type %q has the unknown role %q", def.Name, string(def.Role))
 		}
 	}
 	if lesson := holders[RoleLesson]; lesson != "" {
@@ -147,9 +130,8 @@ func deriveNavigationRoles(types []typeDefinition) NavigationRoles {
 
 // builtInNavigationRoles are the type names a folder with no rules file is read
 // by. A note that calls itself a course, a unit, an index or a thought is one,
-// and the older words each of those has — study-path, lesson, moc, map — are
-// accepted beside them. A rules file replaces the whole set; it is never
-// merged into it.
+// and so is one that uses another word people have for it: study-path, lesson,
+// moc or map. A rules file replaces the whole set; it is never merged into it.
 var builtInNavigationRoles = sync.OnceValue(func() NavigationRoles {
 	return NavigationRoles{
 		sets: &roleSets{

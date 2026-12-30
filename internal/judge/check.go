@@ -1,8 +1,8 @@
 package judge
 
 import (
-	"context"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -12,45 +12,13 @@ import (
 	"github.com/koopa0/yomihon/internal/vault"
 )
 
-// Check scans the vault rooted at root for corpus-level findings and returns
-// them in the deterministic wire order. The graph is always built from the
-// whole vault; findings touching a contract-declared private path are dropped
-// in every scope, and the default scope also drops findings that touch
-// nothing inside the declared knowledge layer. A missing or privacy-incomplete
-// contract is an error, because agent-facing output has no authority without
-// one. A cancelled ctx stops the scan at the contract load, the walk, or any
-// note read.
-func Check(ctx context.Context, root string) ([]Finding, error) {
-	return runCheckAction(ctx, root, nil, false)
-}
-
-// runCheckAction is the whole-engine scan, with the two knobs a command line
-// can turn on top of what Check describes: a scope filter keeping only findings
-// that touch one of the given paths, and all, which keeps the findings
-// touching nothing inside the declared knowledge layer. Neither widens what
-// is read — the graph is built from the whole vault either way — and neither
-// reaches a path the contract withholds, which is dropped ahead of both.
-func runCheckAction(ctx context.Context, root string, paths []string, all bool) ([]Finding, error) {
-	a, err := openAction(ctx, root, actionHooks{})
-	if err != nil {
-		return nil, err
-	}
-	findings, err := checkAction(a, paths, all)
-	if err != nil {
-		return nil, a.abort(err)
-	}
-	if err := a.finish(); err != nil {
-		return nil, err
-	}
-	return findings, nil
-}
-
 func checkAction(a *action, paths []string, all bool) ([]Finding, error) {
 	idx := buildIndex(a.notes, a.unreadable, a.resources)
+	fragments := newFragmentPaths(a.notes, idx, a.authority)
 
-	findings := runGraphRules(a, idx)
+	findings := runGraphRules(a, idx, fragments)
 	findings = append(findings, checkDiskRefs(a.notes, a.scan, a.authority)...)
-	findings = append(findings, markdownFragmentFindings(a.notes, a.unreadable, idx, a.scan, a.authority)...)
+	findings = append(findings, fragments.markdownFragmentFindings(a.notes, a.scan, a.authority)...)
 	findings = append(findings, checkImages(a.notes, a.scan, a.authority)...)
 	findings = append(findings, checkUnusedDefinitions(a.notes, a.authority)...)
 	findings = append(findings, checkSchema(a.notes, a.authority.contract)...)
@@ -76,10 +44,10 @@ func checkAction(a *action, paths []string, all bool) ([]Finding, error) {
 	// wants judged; it does not make the hole in the judgement somebody else's
 	// business, and a filter that kept the missing rules while removing the
 	// sentence explaining them would leave a report that reads complete. The
-	// navigation finding is a hole of the same kind: the course and map rules
+	// navigation finding is a hole of the same kind: the course and index rules
 	// that went silent did so for every scope.
 	findings = append(findings, checkUnreadable(a.unreadable, a.authority)...)
-	findings = append(findings, checkNavigation(a.authority.roles())...)
+	findings = append(findings, checkNavigation(a.authority.contract.NavigationRoles())...)
 	sortFindings(findings)
 	return findings, nil
 }
@@ -111,15 +79,8 @@ func buildIndex(notes []note, unreadable []unreadableEntry, resources []string) 
 // every finding the privacy cut left standing.
 func dropOutsideKnowledgeScope(findings []Finding, scope schema.KnowledgeScope) []Finding {
 	return slices.DeleteFunc(findings, func(f Finding) bool {
-		return !touchesInsideKnowledgeScope(&f, scope)
+		return !anyTouchedPath(&f, scope.Includes)
 	})
-}
-
-// touchesInsideKnowledgeScope reports whether a finding touches any path
-// inside the declared knowledge layer, counting its citing path and every
-// collision member.
-func touchesInsideKnowledgeScope(f *Finding, scope schema.KnowledgeScope) bool {
-	return anyTouchedPath(f, scope.Includes)
 }
 
 // dropEgressDenied removes every finding whose resolution touches a path the
@@ -133,13 +94,22 @@ func dropEgressDenied(findings []Finding, authority scanAuthority) []Finding {
 }
 
 // touchesEgressDenied reports whether a finding's resolution touches a
-// contract-private path: the note it cites, a collision member, or the note a
-// link resolved to. The link's own target text is the citing author's words
-// and is deliberately not counted.
+// contract-private path: the note it cites, a collision member, the note a
+// link resolved to, or the path under withheld ground a name written with its
+// folder looked for and did not find. Saying that nothing is there would tell
+// it from one that is. A bare name is the citing author's words and says
+// nothing of where it was looked for, so it is not counted.
 func touchesEgressDenied(f *Finding, authority scanAuthority) bool {
 	denied := func(relPath string) bool { return !authority.gate.Allows(relPath) }
 	if anyTouchedPath(f, denied) {
 		return true
+	}
+	switch f.RuleID {
+	case RuleLinkBroken, RuleLinkTitleNotAlias, RuleProvenanceUnresolved, RuleCourseDiskMismatch:
+		if target, ok := referenceTarget(*f.Target); ok && strings.Contains(target, "/") && denied(vault.NormalizeNFC(target)) {
+			return true
+		}
+	default:
 	}
 	return f.ResolvedTo != nil && denied(*f.ResolvedTo)
 }
@@ -151,14 +121,11 @@ func touchesEgressDenied(f *Finding, authority scanAuthority) bool {
 // read as a clean verdict over ground never covered; the refusals are ordered
 // — shape, then withheld, then unobserved — so none becomes an existence oracle.
 func filterByPaths(findings []Finding, paths []string, scan vault.Scan, authority scanAuthority) ([]Finding, error) {
-	if err := scopeIsWrittenFromTheVaultRoot(paths); err != nil {
-		return nil, err
-	}
 	prefixes := make([]string, len(paths))
 	for i, p := range paths {
 		prefixes[i] = canonicalPathFilter(p)
-		if prefixes[i] == "" {
-			return nil, fmt.Errorf("path filter %q resolves to no path; give a vault-relative path", p)
+		if !fs.ValidPath(prefixes[i]) {
+			return nil, fmt.Errorf("path filter %q is not a vault-relative path; give one such as %s, or drop it to judge the whole vault", p, vaultRelativeExample)
 		}
 		if prefixes[i] != vaultRoot && !authority.gate.Allows(prefixes[i]) {
 			return nil, fmt.Errorf("path filter %q lies under a directory this vault's rules file withholds from agent-facing output; the scope was scanned but nothing from it can be reported, and an empty answer would read as a clean verdict", p)
@@ -172,27 +139,20 @@ func filterByPaths(findings []Finding, paths []string, scan vault.Scan, authorit
 	}), nil
 }
 
-// scopeIsWrittenFromTheVaultRoot refuses a scope written as an absolute path. A
-// scope names part of the vault the way the vault spells it, from the vault's
-// own root, so an absolute one names nothing this face can hold. It reads the
-// argument's shape and not what is on disk at it, which keeps it truthful
-// wherever it is called and keeps this face out of the filesystem.
-func scopeIsWrittenFromTheVaultRoot(scopes []string) error {
+// refuseAbsoluteScope refuses a scope written as an absolute path, before any
+// folder is opened: the vault goes after --root, and a scope names part of it.
+func refuseAbsoluteScope(scopes []string) error {
 	for _, p := range scopes {
-		if !filepath.IsAbs(p) && !strings.HasPrefix(p, "/") {
-			continue
+		if filepath.IsAbs(p) || strings.HasPrefix(p, "/") {
+			return fmt.Errorf(
+				"path filter %q is an absolute path, and a filter names part of the vault from the vault's own root, such as %s; the vault itself goes after --root",
+				p, vaultRelativeExample)
 		}
-		return fmt.Errorf(
-			"path filter %q is an absolute path, and a filter names part of the vault from the vault's own root, such as %s",
-			p, vaultRelativeExample)
 	}
 	return nil
 }
 
-// vaultRelativeExample stands in for a real path in the refusal above. It is a
-// shape rather than a name taken from any particular vault: the directories a
-// reader keeps notes in are theirs to name, and quoting one they do not have
-// would send them looking for it.
+// vaultRelativeExample is how a refusal shows what a scope looks like.
 const vaultRelativeExample = `"Notes" or "Notes/topic.md"`
 
 // vaultRoot is how a scan spells the folder it was opened on. A reader who

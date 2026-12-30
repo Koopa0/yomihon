@@ -1,25 +1,20 @@
 // Package asset serves yomihon's fixed, compile-time-known set of static
 // files: the vendored mermaid ES-module runtime, yomihon's own fixed native
 // client-module graph, the canonical brand mark and the same mark on a paper
-// tile, the product stylesheet assembled from its hand-written parts, and the
-// generated chroma stylesheet.
+// tile, and the product stylesheet assembled from its hand-written parts.
 //
 // Its entire security property rests on one invariant: registry (built
 // once, at package init, from what is compiled into the binary via
-// github.com/koopa0/yomihon/assets' embed.FS, or computed in memory by
-// render.ChromaCSS) is a fixed, closed map. Request membership is an exact
-// lookup of r.PathValue("path") against that map; the version query selects
-// only cache policy. There is no filepath.Join, no os.Open, no
-// directory listing, and no way for a request to add, remove, or address
-// anything outside the set decided at build time.
+// github.com/koopa0/yomihon/assets' embed.FS) is a fixed, closed map. Request
+// membership is an exact lookup of r.PathValue("path") against that map; the
+// version query selects only cache policy. There is no filepath.Join, no
+// os.Open, no directory listing, and no way for a request to add, remove, or
+// address anything outside the set decided at build time.
 //
 // Handing a reader arbitrary bytes out of the vault is a different problem
-// with a different answer, and this package is not where it was answered.
-// The route that serves a vault image or PDF lives in internal/note, and it
-// admits a path by rule and by membership of the current scan rather than by
-// lookup in a closed set. An audit of how vault files reach a browser has to
-// read that route; nothing about this one constrains it. This package is
-// narrower on purpose and must not grow into it.
+// with a different answer: the route that serves a vault image or PDF lives in
+// internal/note, and admits a path by rule and by membership of the current
+// scan.
 package asset
 
 import (
@@ -35,7 +30,6 @@ import (
 
 	"github.com/koopa0/yomihon/assets"
 	"github.com/koopa0/yomihon/internal/origin"
-	"github.com/koopa0/yomihon/internal/render"
 	"github.com/koopa0/yomihon/internal/wording"
 )
 
@@ -85,7 +79,6 @@ var stylesheetParts = []string{
 	"css/fonts.css",
 	"css/tokens.css",
 	"css/components.css",
-	"css/art.css",
 }
 
 // registry is yomihon's entire static-asset name space, built once at
@@ -95,12 +88,9 @@ var registry = buildRegistry()
 // buildRegistry assembles the fixed asset set: the explicitly named product
 // modules, the two brand marks, and whole vendored mermaid/ subtree from
 // assets.Files (see that package's doc comment for why the mermaid tree is
-// more than one file), plus render.ChromaCSS's computed stylesheet, which has
-// no embedded file backing it at all.
+// more than one file).
 func buildRegistry() map[string]entry {
-	reg := map[string]entry{
-		"chroma.css": fixed(cssContentType, []byte(render.ChromaCSS())),
-	}
+	reg := map[string]entry{}
 	for _, name := range []string{
 		"yomihon.js",
 		"codecopy.js",
@@ -111,10 +101,11 @@ func buildRegistry() map[string]entry {
 		"sidebar.js",
 		"rail-filter.js",
 		"contents.js",
+		"finished.js",
 		"freshness.js",
-		"langform.js",
 		"search.js",
 		"shortcuts.js",
+		"shown.js",
 		"diagrams.js",
 		"lesson.js",
 		"list.js",
@@ -122,11 +113,13 @@ func buildRegistry() map[string]entry {
 		"mark.js",
 		"marks.js",
 		"marks-layer.js",
+		"marks-list.js",
+		"marks-send.js",
 		"marks-status.js",
 		"marks-text.js",
+		"place.js",
 		"positions.js",
 		"preview.js",
-		"thought.js",
 		"question.js",
 	} {
 		embedFile(reg, name, "js/"+name, jsContentType)
@@ -136,7 +129,6 @@ func buildRegistry() map[string]entry {
 	embedTree(reg, "js/mermaid")
 	embedFiles(reg, "fonts", ".woff2", woff2ContentType)
 	embedFiles(reg, "icons", ".png", pngContentType)
-	embedFiles(reg, "art", ".png", pngContentType)
 	embedStylesheet(reg, "app.css", stylesheetParts)
 	return reg
 }
@@ -186,24 +178,15 @@ func rewriteStaticURLs(reg map[string]entry, source []byte) []byte {
 		if !known {
 			panic("asset: unknown stylesheet URL name: " + urlName(name).String())
 		}
-		return bytes.Replace(reference, address, []byte((Versions{}).versionedURL(name, e)), 1)
+		return bytes.Replace(reference, address, []byte(versionedURL(name, e)), 1)
 	})
-}
-
-// HasPicture reports whether the closed set holds the picture called name in
-// dir, "icons" or "art" — the file without its .png. A page asks for a picture
-// by name and art.css draws it, so a name that is not here would leave a blank
-// where the page meant a picture.
-func HasPicture(dir, name string) bool {
-	e, ok := registry[dir+"/"+name+".png"]
-	return ok && e.contentType == pngContentType
 }
 
 // embedFiles registers every file under dir with the extension ext, keyed by
 // its full embedded path — so assets/fonts/Geist-Variable.woff2 becomes the
 // URL-facing name "fonts/Geist-Variable.woff2", exactly the path fonts.css's
-// @font-face src references at /static/fonts/…, and assets/icons/mark.png
-// becomes "icons/mark.png", the path the generated art.css references.
+// @font-face src references at /static/fonts/…, and assets/icons/ruby.png
+// becomes "icons/ruby.png", the path components.css references.
 // Only that extension is registered; any LICENSE, README or checksum list
 // dropped beside the files is deliberately not servable, the same closed-set
 // discipline as embedTree.
@@ -275,7 +258,7 @@ func serve(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("path")
 	e, ok := registry[name]
 	if !ok {
-		http.Error(w, wording.AssetNotFound.In(origin.Language(r)), http.StatusNotFound)
+		http.Error(w, wording.FileNotFound.In(origin.Language(r)), http.StatusNotFound)
 		return
 	}
 	w.Header().Set("Content-Type", e.contentType)

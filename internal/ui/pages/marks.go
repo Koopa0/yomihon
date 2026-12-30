@@ -2,6 +2,7 @@ package pages
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -32,8 +33,11 @@ type MarkNote struct {
 	Quote string
 	// Resolved is a question the reader has answered.
 	Resolved bool
-	// Section is a mark of a whole section: it has no passage to be drawn on.
+	// Section is a mark of a whole place, which Anchor names: a section, a drill
+	// card, or the note itself where Anchor is empty. It has no passage to be
+	// drawn on.
 	Section bool
+	Anchor  string
 	// Changed is a mark whose passage is not in the note any more.
 	Changed bool
 	// Day is when the mark was made.
@@ -42,13 +46,9 @@ type MarkNote struct {
 }
 
 // Name is how the mark is named to a screen reader: the state first, then the
-// first words of what it says.
+// first words of what it says, or the place a mark with no words is about.
 func (m *MarkNote) Name() string {
-	said := m.Words
-	if said == "" {
-		said = m.Quote
-	}
-	said = openingOf(said, 20)
+	said := openingOf(cmp.Or(m.Words, m.Quote, m.place()), 20)
 	switch {
 	case m.Kind == "question" && m.Resolved:
 		return fmt.Sprintf(wording.MarksNameResolvedFmt.In(m.Lang), said)
@@ -61,8 +61,12 @@ func (m *MarkNote) Name() string {
 	}
 }
 
-// MarkNoteID is the id of the note of a mark, which the mark's text points at.
+// MarkNoteID is the id of the note of a mark.
 func MarkNoteID(id string) string { return "mn-" + id }
+
+// MarkPassageID is the id of the passage a mark stands on, where a list of the
+// marks leads.
+func MarkPassageID(id string) string { return "mark-" + id }
 
 // HasNote is whether the mark stands in the margin: a highlight on a passage is
 // drawn in the text alone.
@@ -94,11 +98,8 @@ func (m *MarkNote) markState() string {
 // belongs to it.
 func (m *MarkNote) Span(start, end int) render.Span {
 	attrs := `class="y-mark" data-mark="` + html.EscapeString(m.ID) + `" data-kind="` + html.EscapeString(m.Kind) + `" data-state="` + html.EscapeString(m.markState()) + `"`
-	first := `<mark ` + attrs + ` tabindex="0" aria-label="` + html.EscapeString(m.Name()) + `"`
-	if m.HasNote() {
-		first += ` aria-describedby="` + html.EscapeString(MarkNoteID(m.ID)) + `"`
-	}
-	return render.Span{Start: start, End: end, First: first + `>`, Rest: `<mark ` + attrs + `>`}
+	first := `<mark id="` + html.EscapeString(MarkPassageID(m.ID)) + `" ` + attrs + ` tabindex="0" aria-label="` + html.EscapeString(m.Name()) + `">`
+	return render.Span{Start: start, End: end, First: first, Rest: `<mark ` + attrs + `>`}
 }
 
 // NoteHTML is the mark's note as markup, or empty where it has none.
@@ -119,15 +120,29 @@ func (m *MarkNote) opening() string {
 	return fmt.Sprintf(wording.MarksOfThePassageFmt.In(m.Lang), openingOf(m.Quote, 16))
 }
 
-// lead is what stands before the day: that the question is answered, that the
-// mark is of a whole section, or that its passage has changed.
+// place names what a mark of a whole place is about.
+func (m *MarkNote) place() string {
+	switch {
+	case !m.Section:
+		return ""
+	case m.Anchor == "":
+		return wording.WholeSource.In(m.Lang)
+	case isSlotPattern(m.Anchor):
+		return wording.SlotMachineLabel.In(m.Lang)
+	default:
+		return wording.MarksWholeSection.In(m.Lang)
+	}
+}
+
+// leads are what stands before the day: that the question is answered, that the
+// mark is of a whole place and which.
 func (m *MarkNote) leads() []string {
 	var out []string
 	if m.Kind == "question" && m.Resolved {
 		out = append(out, wording.MarksResolvedLead.In(m.Lang))
 	}
 	if m.Section {
-		out = append(out, wording.MarksSectionLead.In(m.Lang))
+		out = append(out, m.place()+" ·")
 	}
 	return out
 }
@@ -149,7 +164,23 @@ func markAttrs(v *NoteView, lang wording.Lang) templ.Attributes {
 		attrs["data-marks-endpoint"] = v.MarkRoutes
 		attrs["data-marks-path"] = v.RelPath
 	}
+	if v.Copyable {
+		attrs["data-marks-cite"] = CiteAddress
+	}
 	return attrs
+}
+
+// CiteAddress is where a page asks for a selected passage as text with its
+// source.
+const CiteAddress = "/cite"
+
+// markListAttrs is markAttrs for the page that lists the marks.
+func markListAttrs(v *MarksView, lang wording.Lang) templ.Attributes {
+	words, err := json.Marshal(markStrings(lang))
+	if err != nil {
+		panic("pages: the words of the marks do not encode: " + err.Error())
+	}
+	return templ.Attributes{"data-marks-strings": string(words), "data-marks-endpoint": v.MarkRoutes}
 }
 
 // markStrings is every sentence the script says, by the name it asks for it.
@@ -160,8 +191,8 @@ func markStrings(lang wording.Lang) map[string]string {
 		"undo": in(wording.MarksUndo), "undone": in(wording.MarksUndoneFmt),
 		"nothingToUndo": in(wording.MarksNothingToUndo), "cannotUndo": in(wording.MarksCannotUndo),
 		"notUndone": in(wording.MarksNotUndoneFmt), "notKept": in(wording.MarksNotKeptFmt),
-		"notDeleted": in(wording.MarksNotDeletedFmt), "alreadyLit": in(wording.MarksAlreadyLit),
-		"alreadyAsked": in(wording.MarksAlreadyAsked), "selectFirst": in(wording.MarksSelectFirst),
+		"markNotKept": in(wording.MarksMarkNotKeptFmt), "notDeleted": in(wording.MarksNotDeletedFmt),
+		"alreadyAsked": in(wording.MarksAlreadyAsked), "askedWithWords": in(wording.MarksAskedWithWords), "selectFirst": in(wording.MarksSelectFirst),
 		"askedUndo": in(wording.MarksAskedUndo), "nowThought": in(wording.MarksNowThought),
 		"nowHighlight": in(wording.MarksNowHighlight), "cancelled": in(wording.MarksCancelled),
 		"deleted": in(wording.MarksDeleted), "pressEscFirst": in(wording.MarksPressEscFirst),
@@ -174,8 +205,14 @@ func markStrings(lang wording.Lang) map[string]string {
 		"delete": in(wording.MarksDelete), "whatHighlight": in(wording.MarksWhatHighlight),
 		"whatQuestion": in(wording.MarksWhatQuestion), "whatWords": in(wording.MarksWhatWords),
 		"whatThought": in(wording.MarksWhatThought), "whatToHighlight": in(wording.MarksWhatToHighlight),
-		"whatResolve": in(wording.MarksWhatResolve), "whatDelete": in(wording.MarksWhatDelete),
+		"whatResolve": in(wording.MarksWhatResolve), "whatReopen": in(wording.MarksReopen), "whatCancel": in(wording.MarksCancel),
+		"redo": in(wording.MarksRedo), "cannotRedo": in(wording.MarksCannotRedo), "kept": in(wording.MarksKept), "nowLit": in(wording.MarksNowLit),
+		"whatDelete":    in(wording.MarksWhatDelete),
 		"reasonTooLong": in(wording.MarksReasonTooLong), "reasonNotWrite": in(wording.MarksReasonNotWrite),
+		"reasonLimit": in(wording.MarksReasonLimit), "reasonNoAnswer": in(wording.MarksReasonNoAnswer), "reasonChanged": in(wording.MarksReasonChanged), "reasonGone": in(wording.MarksReasonGone),
+		"theirWords": in(wording.MarksTheirWords), "useMine": in(wording.MarksUseMine), "keepTheirs": in(wording.MarksKeepTheirs),
 		"nameHighlight": in(wording.MarksNameHighlightFmt), "writeThought": in(wording.MarksWriteThought), "actions": in(wording.MarksActions),
+		"copy": in(wording.MarksCopy), "copied": in(wording.MarksCopied), "copiedSome": in(wording.MarksCopiedSome),
+		"notCopied": in(wording.MarksNotCopied), "notChanged": in(wording.MarksNotChangedFmt), "nowResolved": in(wording.MarksNowResolved),
 	}
 }

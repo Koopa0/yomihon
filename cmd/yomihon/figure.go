@@ -38,7 +38,6 @@ const confirmDigits = 8
 // language choice to follow, and the one variable the product reads is the
 // port. Collected here so the words can be reviewed and changed in one place.
 const (
-	figureUsageFmt         = "usage: yomihon %s [--root <dir>] <path>"
 	figureNeedsTerminal    = "approve-figure needs a person at a terminal, and its input or output is not one; nothing was approved"
 	figureNoConfigDir      = "this environment names no configuration directory, so there is nowhere to keep an approval"
 	figureNotAFigure       = "%s is not a figure: a figure is the .html file as the vault spells it, relative to its root"
@@ -54,6 +53,7 @@ const (
 	figureScriptsFooterFmt = "The %d script(s) above, %d characters in all, are everything in this file that can run. They are printed from the same read that is hashed, with control and direction characters shown as \\x or \\u escapes. Approve only what you have read; to read a long one in a pager, open the file in less or an editor, and approve here only if it matches."
 	figureConfirmPromptFmt = "To approve, type the first %d characters of the SHA-256 above: "
 	figureNotApproved      = "That does not match; nothing was approved."
+	figureStopped          = "Stopped; nothing was approved."
 	figureApprovedFmt      = "Approved %s (sha256 %s…). Reload its page to run its scripts."
 	figureRevokedFmt       = "Revoked the approval for %s. Its scripts no longer run; reload any page already showing it."
 	figureNothingToRevoke  = "%s had no approval; nothing changed."
@@ -90,10 +90,11 @@ func (stdio *figureIO) sayf(format string, args ...any) {
 	}
 }
 
-// faultf reports on errOut. A command that is already failing has no second
-// channel to report a failure of this one on.
+// faultf reports on errOut, as one line whatever name or tag it quotes. A
+// command that is already failing has no second channel to report a failure of
+// this one on.
 func (stdio *figureIO) faultf(format string, args ...any) {
-	_, _ = fmt.Fprintf(stdio.errOut, "yomihon: "+format+"\n", args...) //nolint:errcheck // an already-failing command has no second channel for a stderr failure
+	_, _ = fmt.Fprintf(stdio.errOut, "yomihon: %s\n", visibleLine(fmt.Sprintf(format, args...))) //nolint:errcheck // an already-failing command has no second channel for a stderr failure
 }
 
 // runFigureCommand answers approve-figure and revoke-figure. It exits 0 when
@@ -129,7 +130,7 @@ func runFigureCommand(ctx context.Context, command string, args []string, stdio 
 	// An approval is a write into the configuration directory, which must not
 	// be inside the folder, nor the folder inside it: it is refused unless the
 	// two are known to be apart.
-	if relation, notApart := configDir.Classify(root); relation != confdir.Apart {
+	if notApart := configDir.Classify(root); notApart != nil {
 		stdio.faultf("%v", notApart)
 		return 2
 	}
@@ -150,34 +151,21 @@ func runFigureCommand(ctx context.Context, command string, args []string, stdio 
 // with slashes, and composed to NFC the way the document route composes the
 // address it is asked for.
 func figureArgs(command string, args []string) (root, rel string, err error) {
-	usage := fmt.Errorf(figureUsageFmt, command)
-	var positionals, roots []string
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		switch {
-		case arg == "--root" && i+1 < len(args):
-			roots = append(roots, args[i+1])
-			i++
-		case strings.HasPrefix(arg, "--root="):
-			roots = append(roots, strings.TrimPrefix(arg, "--root="))
-		case strings.HasPrefix(arg, "-"):
-			return "", "", usage
-		default:
-			positionals = append(positionals, arg)
-		}
+	parsed, err := parseCommandArgs(args)
+	if err == nil {
+		err = parsed.only(command, "--root")
 	}
-	root = "."
-	if len(roots) > 0 {
-		root = roots[0]
+	if err != nil {
+		return "", "", err
 	}
-	if len(positionals) != 1 || len(roots) > 1 || root == "" {
-		return "", "", usage
+	if len(parsed.positionals) != 1 {
+		return "", "", fmt.Errorf("%s takes exactly one path", command)
 	}
-	rel = vault.NormalizeNFC(filepath.ToSlash(positionals[0]))
+	rel = vault.NormalizeNFC(filepath.ToSlash(parsed.positionals[0]))
 	if !fs.ValidPath(rel) || !figure.Is(rel) {
-		return "", "", fmt.Errorf(figureNotAFigure, positionals[0])
+		return "", "", fmt.Errorf(figureNotAFigure, parsed.positionals[0])
 	}
-	return root, rel, nil
+	return parsed.folder(), rel, nil
 }
 
 // approveFigure finds the figure the way the reading server does, reads it
@@ -197,12 +185,12 @@ func approveFigure(ctx context.Context, source *vault.Reader, approvals *approva
 		return 1
 	}
 	if !inspection.Scripted() {
-		stdio.sayf(figureNoScriptFmt+"\n", rel)
+		stdio.sayf(figureNoScriptFmt+"\n", visibleLine(rel))
 		return 1
 	}
 	digest := hex.EncodeToString(inspection.Sum[:])
 	report := figure.Describe(data, &inspection)
-	stdio.sayf(figureReportFmt, rel, report.Size, digest, report.Scripts)
+	stdio.sayf(figureReportFmt, visibleLine(rel), report.Size, digest, report.Scripts)
 	stdio.list(figureReportAddresses, report.Addresses)
 	stdio.list(figureReportNames, report.Names)
 	stdio.sayf("%s\n\n", figureReportDisclaimer)
@@ -212,7 +200,13 @@ func approveFigure(ctx context.Context, source *vault.Reader, approvals *approva
 		stdio.faultf("show the figure to approve: %v; nothing was approved", stdio.shown)
 		return 2
 	}
-	answer, err := bufio.NewReader(stdio.in).ReadString('\n')
+	answer, err := stdio.answer(ctx)
+	// Asked before the answer is, so digits that land beside an interrupt are
+	// not taken as consent.
+	if ctx.Err() != nil {
+		stdio.sayf("\n%s\n", figureStopped)
+		return 1
+	}
 	if err != nil && !errors.Is(err, io.EOF) {
 		stdio.faultf("read the confirmation: %v", err)
 		return 2
@@ -225,8 +219,29 @@ func approveFigure(ctx context.Context, source *vault.Reader, approvals *approva
 		stdio.faultf("%v", err)
 		return 2
 	}
-	stdio.sayf(figureApprovedFmt+"\n", rel, digest[:confirmDigits])
+	stdio.sayf(figureApprovedFmt+"\n", visibleLine(rel), digest[:confirmDigits])
 	return 0
+}
+
+// answer reads the line the person types, or gives up when the command is asked
+// to stop: a read from a terminal does not end with the context, so it is left
+// behind for the exiting process to end.
+func (stdio *figureIO) answer(ctx context.Context) (string, error) {
+	type typed struct {
+		line string
+		err  error
+	}
+	read := make(chan typed, 1)
+	go func() {
+		line, err := bufio.NewReader(stdio.in).ReadString('\n')
+		read <- typed{line, err}
+	}()
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case t := <-read:
+		return t.line, t.err
+	}
 }
 
 func revokeFigure(approvals *approval.Store, rel string, stdio *figureIO) int {
@@ -236,9 +251,9 @@ func revokeFigure(approvals *approval.Store, rel string, stdio *figureIO) int {
 		return 2
 	}
 	if revoked {
-		stdio.sayf(figureRevokedFmt+"\n", rel)
+		stdio.sayf(figureRevokedFmt+"\n", visibleLine(rel))
 	} else {
-		stdio.sayf(figureNothingToRevoke+"\n", rel)
+		stdio.sayf(figureNothingToRevoke+"\n", visibleLine(rel))
 	}
 	return 0
 }
@@ -314,6 +329,20 @@ func visibleScript(script string) string {
 	return b.String()
 }
 
+// visibleLine writes a name, an address or a tag as one line that shows every
+// character visibleScript escapes, a tab and a line break included.
+func visibleLine(text string) string {
+	var b strings.Builder
+	for _, r := range text {
+		if unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) {
+			b.WriteString(escapedRune(r))
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 // escapedRune writes a character as the JavaScript escape that names it.
 func escapedRune(r rune) string {
 	if r <= 0xFF {
@@ -333,6 +362,6 @@ func (stdio *figureIO) list(heading string, items []string) {
 		return
 	}
 	for _, item := range items {
-		stdio.sayf("    %s\n", item)
+		stdio.sayf("    %s\n", visibleLine(item))
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -30,26 +29,14 @@ const (
 // a withheld projection lists nothing, and its shelf then says neither how much
 // it holds nor that it holds none, because a vault whose declaration could not
 // be read is not a vault that declared nothing.
-//
-// Restart is the one cause the page says in the reader's own words rather than
-// quoting: the contract changed after yomihon read it, and what follows is to
-// start yomihon again. It stands where Fault would, so the operator's English
-// line is not printed beside a sentence that already says it.
 type ListIndexView struct {
 	// Sidebar is the column beside the page, or the drawer it is where the page
 	// has no column.
 	Sidebar Sidebar
 	Mode    string
 	Count   string
-	Fault   string
-	Restart string
-	// Notice reports an unavailable input independent of the vault contract,
-	// such as the reader's own marks. It carries its complete translated words.
-	Notice string
-	Shelf  Shelf
-	// Order is how the reader may reorder the rows; empty where there is one
-	// order.
-	Order ShelfOrder
+	Fault   Fault
+	Shelf   Shelf
 }
 
 // NewPathIndex builds the study-path index. The measure is the course's extent
@@ -79,8 +66,8 @@ func NewPathIndex(paths []nav.Course, roles schema.NavigationRoles, closure nav.
 	}
 	view := listIndex(courseMode, wording.Courses.In(lang),
 		plural(len(paths), wording.PathCountOne, wording.PathCountMany, lang),
-		"", emptySentence(contract, declarationSentence(roles.PathTypes(), lang), lang), rows)
-	view.Fault, view.Restart = FaultOf(closure.Diagnostic(), closure.Reason(), lang)
+		emptySentence(contract, declarationSentence(roles.PathTypes(), lang), lang), rows)
+	view.Fault = FaultOf(lang, closure.Claim())
 	withholdListing(&view, closure)
 	return view
 }
@@ -104,21 +91,6 @@ const (
 	// arrives afterwards is a file on the shelf and no authority at all.
 	ContractUnloaded
 )
-
-// String names a contract state for a diagnostic or a log line. A state
-// outside the three constants is a programming error and panics.
-func (s ContractState) String() string {
-	switch s {
-	case ContractGoverning:
-		return "governing"
-	case ContractAbsent:
-		return "absent"
-	case ContractUnloaded:
-		return "unloaded"
-	default:
-		panic("pages: unknown ContractState: " + strconv.Itoa(int(s)))
-	}
-}
 
 // ContractStateFrom names that state from what one request already holds:
 // whether anything claimed authority over the folder, and whether the
@@ -180,13 +152,12 @@ func declarationSentence(declaredTypes []string, lang wording.Lang) string {
 // the model with nothing of that kind to hand over, so a second refusal here
 // would be a guard over a case that cannot arrive, in a third place. What a
 // page owes the reader is the reason, and that is what it carries.
-func listIndex(mode, title, count, lede, empty string, rows []Row) ListIndexView {
+func listIndex(mode, title, count, empty string, rows []Row) ListIndexView {
 	return ListIndexView{
 		Mode:  mode,
 		Count: count,
 		Shelf: Shelf{
 			Title: title,
-			Lede:  lede,
 			Count: count,
 			Empty: empty,
 			Rows:  rows,
@@ -210,17 +181,17 @@ func NewMapIndex(maps []nav.Map, roles schema.NavigationRoles, closure nav.Closu
 	}
 	view := listIndex(mapMode, wording.Maps.In(lang),
 		plural(len(maps), wording.MapCountOne, wording.MapCountMany, lang),
-		"", emptySentence(contract, declarationSentence(roles.MapTypes(), lang), lang), rows)
-	view.Fault, view.Restart = FaultOf(closure.Diagnostic(), closure.Reason(), lang)
+		emptySentence(contract, declarationSentence(roles.MapTypes(), lang), lang), rows)
+	view.Fault = FaultOf(lang, closure.Claim())
 	withholdListing(&view, closure)
 	return view
 }
 
 // countBranches totals a map's branches at every depth.
-func countBranches(branches []nav.Branch) int {
+func countBranches(branches []*nav.Branch) int {
 	total := len(branches)
-	for i := range branches {
-		total += countBranches(branches[i].Subbranches)
+	for _, b := range branches {
+		total += countBranches(b.Subbranches)
 	}
 	return total
 }
@@ -244,7 +215,7 @@ func NewReportIndex(reports []nav.Report, lang wording.Lang, articleLang Article
 	}
 	return listIndex(reportMode, wording.Reports.In(lang),
 		plural(len(reports), wording.ReportCountOne, wording.ReportCountMany, lang),
-		wording.ReportIndexLede.In(lang), wording.ReportIndexEmpty.In(lang), rows)
+		wording.ReportIndexEmpty.In(lang), rows)
 }
 
 // reportLabel is what a report is called where its title stands with nothing
@@ -321,7 +292,6 @@ func NewFolderIndex(model *nav.Model, contract ContractState, lang wording.Lang,
 	}
 	return listIndex(folderMode, wording.Folders.In(lang),
 		plural(countNotes(rootNotes, folders), wording.FolderNoteCountOne, wording.FolderNoteCountMany, lang),
-		wording.FolderIndexLede.In(lang),
 		empty,
 		folderRows(rootNotes, folders, lang, true, articleLang))
 }
@@ -413,6 +383,10 @@ type DeskBlock struct {
 // own page takes over. The desk is a way in, not a fifth listing.
 const deskBlockItems = 3
 
+// deskFolderItemsAlone is how many the folders show where they are the only way
+// in that lists anything: four rows of the strip's three columns.
+const deskFolderItemsAlone = 12
+
 // NewDeskBlocks builds the four ways in from the same projections the mode
 // index pages list, so a block and the page its heading opens can never
 // disagree about what the vault holds. A withheld declaration leaves its block
@@ -447,8 +421,8 @@ func NewDeskBlocks(model *nav.Model, roles schema.NavigationRoles, contract Cont
 			readableFolders = append(readableFolders, folder)
 		}
 	}
-	// The strip has room for three, and the vault's own order says nothing
-	// about which three a reader wants: the biggest folders are where most of
+	// The strip has room for a few, and the vault's own order says nothing
+	// about which ones a reader wants: the biggest folders are where most of
 	// the notes are, as the Atelier's strip lists them. The full index keeps
 	// the vault's order and every folder.
 	slices.SortStableFunc(readableFolders, func(a, b nav.Folder) int {
@@ -547,11 +521,9 @@ type FolderIndexView struct {
 	// has no column.
 	Sidebar Sidebar
 	Title   string
-	// Fault and Restart say why the page may be missing something, as every
-	// index states it.
-	Fault   string
-	Restart string
-	List    List
+	// Fault says why the page may be missing something, as every index states it.
+	Fault Fault
+	List  List
 }
 
 // topLevelHidden is the folder yomihon keeps its own files in, which the
@@ -573,12 +545,15 @@ func listableFolders(folders []nav.Folder) []nav.Folder {
 	return out
 }
 
-// withoutReadme drops the vault's own README: it is the desk's frontispiece,
-// not a note in the table of contents.
-func withoutReadme(notes []nav.NoteRef) []nav.NoteRef {
-	return slices.DeleteFunc(slices.Clone(notes), func(n nav.NoteRef) bool {
-		return strings.EqualFold(n.RelPath, "README.md")
-	})
+// readmeFirst puts the vault's own README, which is where its author starts a
+// reader, ahead of its other top-level notes.
+func readmeFirst(notes []ListNote) {
+	at := slices.IndexFunc(notes, func(n ListNote) bool { return strings.EqualFold(n.RelPath, "README.md") })
+	if at > 0 {
+		readme := notes[at]
+		copy(notes[1:at+1], notes[:at])
+		notes[0] = readme
+	}
 }
 
 func countFolders(folders []nav.Folder) int {
@@ -593,7 +568,7 @@ func countFolders(folders []nav.Folder) int {
 func NewFolderIndexView(model *nav.Model, contract ContractState, q ListQuery, now time.Time, lang wording.Lang) FolderIndexView {
 	q = q.Resolved(SortByName)
 	top := listableFolders(model.ShelfFolders())
-	rootNotes, _ := splitNotesAndFiles(withoutReadme(model.RootNotes()))
+	rootNotes, _ := splitNotesAndFiles(model.RootNotes())
 	total := countNotes(rootNotes, top)
 
 	view := FolderIndexView{Title: wording.Folders.In(lang)}
@@ -646,6 +621,9 @@ func NewFolderIndexView(model *nav.Model, contract ContractState, q ListQuery, n
 			notes[i] = ListNote{Title: n.Name, RelPath: n.RelPath, Language: n.Language, Draft: listed.Draft, Modified: listed.Modified}
 		}
 		orderNotes(notes, q.Sort)
+		if q.Sort == SortByName {
+			readmeFirst(notes)
+		}
 		g := ListGroup{Rows: noteListRows(notes, q.Sort == SortByRecent || datesDistinguish(notes), now, lang)}
 		if len(top) > 0 {
 			g.Heading, g.Count = wording.RootNotes.In(lang), noteCountFact(len(rootNotes), lang)

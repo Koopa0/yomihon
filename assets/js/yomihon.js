@@ -6,12 +6,13 @@ import { initCodeCopy } from './codecopy.js';
 import { initCompareAlign, initContents, initRubySelection } from './contents.js';
 import { initDiagrams } from './diagrams.js';
 import { initDrawer } from './drawer.js';
+import { initFinished } from './finished.js';
 import { initFreshness } from './freshness.js';
-import { initLangForm } from './langform.js';
 import { initLesson } from './lesson.js';
 import { initList } from './list.js';
-import { initMark } from './mark.js';
+import { initMark, undoBookmark } from './mark.js';
 import { initMarks } from './marks.js';
+import { initMarksList } from './marks-list.js';
 import { initPreferences } from './preferences.js';
 import { initPreview } from './preview.js';
 import { initRail } from './rail.js';
@@ -19,7 +20,7 @@ import { initRunningHead } from './runninghead.js';
 import { initSearch } from './search.js';
 import { initShortcuts } from './shortcuts.js';
 import { initSidebar } from './sidebar.js';
-import { initThought } from './thought.js';
+import { initShown } from './shown.js';
 import { initQuestion } from './question.js';
 
 function init() {
@@ -27,12 +28,10 @@ function init() {
   root.dataset.js = 'on';
   if ('speechSynthesis' in window) root.dataset.speech = 'on';
 
+  initShown();
   const drawer = initDrawer();
   const sidebar = initSidebar();
-  initLangForm();
   const preferences = initPreferences();
-  // The running head's list is counted before the contents are tracked, so
-  // the tracking sees only the entries it keeps.
   const runningHead = initRunningHead();
   initContents(runningHead?.follow);
   initCompareAlign();
@@ -42,14 +41,14 @@ function init() {
   const search = initSearch();
   // The reader's marks are laid out before the reading position is put back, so
   // what stands in the margin is where it will stand when the page is read.
-  const marks = initMarks();
-  initShortcuts({ drawer, rail, sidebar, search, marks });
+  const marks = initMarks() ?? initMarksList();
+  initShortcuts({ drawer, rail, sidebar, search, marks, undoBookmark });
   const enhanceCodeCopy = initCodeCopy();
   initLesson(enhanceCodeCopy);
   initList();
   initMark();
-  initThought();
-  initQuestion();
+  initFinished();
+  initQuestion(marks);
   initPreview();
   initDiagrams(preferences).catch((error) => {
     root.setAttribute('data-mermaid-error', '');

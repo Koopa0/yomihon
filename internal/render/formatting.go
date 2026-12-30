@@ -22,6 +22,11 @@ type formattingGate struct {
 	next     int
 	all      bool
 	everyTag bool
+
+	// folds holds a decision for each fold tag still to come; see pairFolds,
+	// which reads the tags through foldSeen before there is any.
+	folds    []bool
+	foldSeen func(foldTag)
 }
 
 // admitAllFormatting is the gate for an inline tag the parse already paired:
@@ -175,7 +180,7 @@ func (c *formattingContainer) markUnpaired() {
 // it claims there, and the formatting pairing runs as it does on the page. It
 // keeps nothing between parses. Emphasis takes the page's CJK-friendly
 // flanking, so a pair the page closes is a pair here.
-var headingParser = goldmark.New(goldmark.WithExtensions(extension.GFM, cjkfriendly.CJKFriendlyEmphasis, safeMarkupExtension{})).Parser()
+var headingParser = goldmark.New(goldmark.WithExtensions(extension.GFM, cjkfriendly.CJKFriendlyEmphasisAndStrikethrough, safeMarkupExtension{})).Parser()
 
 // headingMarkup prepares a heading's words for the allowlist walk the way the
 // page's parse of that heading reads them, and returns the gate that decides

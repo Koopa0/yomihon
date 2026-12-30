@@ -4,7 +4,7 @@ created: 2026-09-22
 lang: en
 ---
 
-Courses and references in this library.
+Courses and references in this vault.
 
 ## Start with a book
 
@@ -20,7 +20,7 @@ Courses and references in this library.
 
 ## What it reads
 
-- [[The vault contract]]
+- [[The rules file]]
 - [[Frontmatter]]
 - [[Drafts]]
 - [[Wikilinks in this dialect]]
@@ -30,12 +30,12 @@ Courses and references in this library.
 
 - [[Reading yomihon]]
 - [[L01 Point yomihon at a folder]]
-- [[L02 Add a contract]]
+- [[L02 Add a rules file]]
 - [[Reading preferences]] — set up a passage for comfortable reading
 
 ## In another language
 
-- [[讀懂 yomihon]] — the reader's contract and setup, in Traditional Chinese
+- [[讀懂 yomihon]] — the rules file and setup, in Traditional Chinese
 - [[把 yomihon 指向你的資料夾]] — the lesson that path does its work in
 - [[Japanese here]] — Japanese lessons, a grammar concept and the haiku reference
 

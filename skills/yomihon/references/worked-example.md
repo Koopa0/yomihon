@@ -51,7 +51,7 @@ file name, since it has no `#` heading, and it sits directly under `Inbox/`,
 which is not a domain root, so it has no domain. `draft: true` says it is not
 finished. [`frontmatter.md`](frontmatter.md) owns the fields; the point here is
 that the note below, once it becomes a lesson, is held to more.
-Turning prose into the fourth lesson of the `Reading yomihon` study path is five
+Turning prose into the fourth lesson of the `Reading yomihon` course is five
 decisions, and only the last one is about the course.
 
 ## 1. What is it? The rules file says which answers exist
@@ -159,7 +159,7 @@ One row, added to the branch that already declares itself the main line:
 ## Doing it {sequence=primary}
 
 - [[L01 Point yomihon at a folder]]
-- [[L02 Add a contract]]
+- [[L02 Add a rules file]]
 	- If your notes are not all in English {sequence=local}
 		- [[L03 Mark a paragraph to be read aloud]]
 - [[L04 Say which language a note is in]]
@@ -179,13 +179,13 @@ It prints nothing and exits 0.
 The check cannot show you a projection. The server can:
 
 ```sh
-yomihon serve --root /tmp/lab       # then http://127.0.0.1:9610/paths
+yomihon serve --root /tmp/lab       # then /courses at the address it prints
 ```
 
 That command does not return; stop it when you are done looking. Opening
 *Reading yomihon* there:
 
-- the course reads **7 items**, up from 6 — four in *The idea*, three in
+- the course reads **7 units**, up from 6 — four in *The idea*, three in
   *Doing it*;
 - *1 in a branch* sits beside that count, not in it: `L03` is in a
   `{sequence=local}` side branch, which has its own count and does not roll
@@ -252,7 +252,7 @@ tables, so the pattern to satisfy is written in the vault, not in yomihon.
 ```
 
 This is the course rule speaking, not the link rule, and that is the general
-case rather than a quirk of this example: [`study-paths.md`](study-paths.md)
+case rather than a quirk of this example: [`courses.md`](courses.md)
 owns it. The same mistake in ordinary prose reports differently. Add a sentence
 carrying `[[Say which language a note is in]]` to the end of
 `Notes/Wikilinks in this dialect.md`, and name that third file on the command
@@ -261,6 +261,8 @@ line — the step-5 filter names two files and would report nothing about it:
 ```sh
 yomihon check --root /tmp/lab --format json "Notes/Wikilinks in this dialect.md"
 ```
+
+Beside the two findings that note always has, it prints
 
 ```json
 {"rule_id":"link.title_not_alias","severity":"warn","path":"Notes/Wikilinks in this dialect.md","line":35,"message":"[[Say which language a note is in]] resolves to no filename or alias","evidence":"the target is the title of Lessons/L04 Say which language a note is in.md but not one of its aliases", ...}
@@ -278,7 +280,7 @@ made it.
 
 This is the one worth dwelling on, because the page still looks right. The row
 still reads. The link still works. But the row is no longer a lesson row, and
-the course silently drops to **6 items**, and the lesson is no longer in it.
+the course silently drops to **6 units**, and the lesson is no longer in it.
 Commentary belongs after the link, or in a paragraph below the item.
 
 **A nested list that declares nothing.** Hang an undeclared child list under

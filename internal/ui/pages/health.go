@@ -124,12 +124,6 @@ const (
 	healthCollision
 )
 
-// healthKinds is every kind, in that order.
-var healthKinds = []healthKind{
-	healthBlocked, healthSkipped, healthNavigationFault, healthUnwritten, healthTitleOnly, healthIsland,
-	healthUnreadableFrontmatter, healthSchemaFault, healthCollision,
-}
-
 // title is what the finding column calls this kind, and what the guide lists it
 // under.
 func (k healthKind) title(lang wording.Lang) string {
@@ -154,6 +148,21 @@ func (k healthKind) title(lang wording.Lang) string {
 		return wording.CollisionsTitle.In(lang)
 	}
 	return ""
+}
+
+// answers says whether the rows of this kind have a value to order by in col. A
+// note nothing links to is told by its folder: nothing was found in it, so
+// there is no finding, weight or count.
+func (k healthKind) answers(col HealthColumn) bool {
+	return k != healthIsland || col == HealthByFile
+}
+
+// detailColumn is what the second column holds for this kind.
+func (k healthKind) detailColumn(lang wording.Lang) string {
+	if k == healthIsland {
+		return wording.HealthColumnFolder.In(lang)
+	}
+	return wording.HealthColumnFinding.In(lang)
 }
 
 // healthRule is the judging face's account of a kind of finding: the rule it
@@ -195,7 +204,7 @@ var healthRules = map[healthKind]healthRule{
 // them — a link target, the error a read returned — and the
 // note they point at where there is one.
 type healthDetail struct {
-	// Parts separates declared values from localized enum guidance.
+	// Parts is a sentence that holds values the note or the rules wrote.
 	Parts []wording.SchemaPart
 	// Text is shown as written, in whatever language its author wrote it.
 	Text string
@@ -378,7 +387,11 @@ func (v *HealthView) sourceRows(lang wording.Lang) []healthRow {
 			id = sourceBoundHealthID(source.Path)
 			detail = append(detail, healthDetail{Text: humanSize(source.Size, lang)})
 		}
-		detail = append(detail, machineDetail(source.Reason)...)
+		if source.Says != "" {
+			detail = append(detail, healthDetail{Text: source.Says})
+		} else {
+			detail = append(detail, machineDetail(source.Reason)...)
+		}
 		out = append(out, healthRow{Kind: healthSkipped, ID: id, FilePath: source.Path, Detail: detail, Count: 1})
 	}
 	return out
@@ -422,21 +435,25 @@ func (v *HealthView) citationRows(lang wording.Lang) []healthRow {
 	return out
 }
 
-// schemaRows carries the schema's count and weight, with declared vocabularies
-// for enum repair. Other details stay on the note's own page.
+// schemaRows are the notes whose frontmatter could not be read and the ones the
+// schema disagrees with, each with what was said of it.
 func (v *HealthView) schemaRows() []healthRow {
 	out := make([]healthRow, 0, len(v.FrontmatterUnreadable)+len(v.SchemaFaults))
 	for _, found := range v.FrontmatterUnreadable {
-		out = append(out, healthRow{Kind: healthUnreadableFrontmatter, File: found.Note, Severity: found.Severity, Weighed: true, Count: found.Count})
+		out = append(out, schemaRow(healthUnreadableFrontmatter, &found))
 	}
 	for _, found := range v.SchemaFaults {
-		row := healthRow{Kind: healthSchemaFault, File: found.Note, Severity: found.Severity, Weighed: true, Count: found.Count}
-		for _, parts := range found.EnumNotices {
-			row.Detail = append(row.Detail, healthDetail{Parts: parts})
-		}
-		out = append(out, row)
+		out = append(out, schemaRow(healthSchemaFault, &found))
 	}
 	return out
+}
+
+func schemaRow(kind healthKind, found *HealthNoteFindings) healthRow {
+	row := healthRow{Kind: kind, File: found.Note, Severity: found.Severity, Weighed: true, Count: found.Count}
+	for _, parts := range found.Says {
+		row.Detail = append(row.Detail, healthDetail{Parts: parts})
+	}
+	return row
 }
 
 func (v *HealthView) collisionRows(lang wording.Lang) []healthRow {
@@ -498,7 +515,7 @@ type healthWeightTally struct {
 // table names. A kind no rule weighs contributes no entry to Weights — it has
 // no word in the judge's vocabulary to be counted under — and its file still
 // counts toward Files, because the table still lists it. Total includes every
-// finding, whether or not a rule weighs it.
+// finding, whether or not a rule weighs it, and no note that is only listed.
 type healthShape struct {
 	Total   int
 	Weights []healthWeightTally
@@ -514,6 +531,9 @@ func healthShapeOf(rows []healthRow) healthShape {
 	files := make(map[healthFileKey]struct{}, len(rows))
 	for i := range rows {
 		row := &rows[i]
+		if !row.Kind.answers(HealthByCount) {
+			continue
+		}
 		total += row.Count
 		if row.Weighed {
 			byWeight[row.Severity] += row.Count
@@ -563,7 +583,7 @@ func (v *HealthView) clean() bool {
 		len(v.Collisions) == 0 && len(v.Blocked) == 0 && len(v.Skipped) == 0 &&
 		len(v.FrontmatterUnreadable) == 0 && len(v.SchemaFaults) == 0 &&
 		len(v.Notices) == 0 &&
-		v.InstanceScopeUnknown == "" && v.SchemaScopeUnknown == ""
+		!v.InstanceScopeUnknown.Stated() && !v.SchemaScopeUnknown.Stated()
 }
 
 // blockedLede states what the blocked list means for the reader.

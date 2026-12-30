@@ -7,10 +7,8 @@ package lexical
 
 import (
 	"cmp"
-	"errors"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/koopa0/yomihon/internal/graph"
 	"github.com/koopa0/yomihon/internal/render"
@@ -19,39 +17,20 @@ import (
 )
 
 // Document is the disk-free input to NewIndex: everything the index needs about
-// one note, with PlainText already extracted by render.PlainText.
+// one note, its words already read by render.ReadCorpus.
 type Document struct {
 	RelPath  string
 	Title    string
 	NoteType string
-	Domain   string
 	// Draft is whether the note declares draft: true.
 	Draft bool
-	Slug  string
 	// Tags are frontmatter retrieval words, not a schema vocabulary.
 	Tags []string
 	// Aliases are the other names the note declared: the names a wikilink
 	// resolves by, so a note is found by every name it is followed by.
-	Aliases   []string
-	PlainText string
-
-	// Blocks are the block-level contributions to PlainText, as
-	// render.PlainBlocks reports them: where each one ends, and whether the
-	// reading page reproduces it as written. Empty when the caller built the
-	// document from already-extracted text and did not know.
-	Blocks []render.Block
-
-	// FenceRanges are the half-open [start, end) spans in PlainText that came
-	// from a fenced code block, as render.PlainBlocks reports them. Empty when
-	// the caller did not know, which treats every hit as prose.
-	FenceRanges [][2]int
-
-	// DisplaySpans describe source characters an excerpt hides or draws as
-	// deleted; PlainText remains the searchable authority.
-	DisplaySpans []render.DisplaySpan
-
-	// Insertions cut runs where the page adds text absent from PlainText.
-	Insertions []int
+	Aliases []string
+	// Body is the note's words as its page shows them.
+	Body render.Corpus
 
 	// OutsideKnowledge marks an entry the contract placed outside the
 	// knowledge layer. It stays in the index; when a group is flattened,
@@ -65,7 +44,7 @@ type Document struct {
 	Language string
 }
 
-// entry is one indexed note. Title and PlainText keep their display form and the
+// entry is one indexed note. Its title and words keep their display form and the
 // *Fold copies are folded for matching, a few extra MB for an allocation-free
 // match. The structured values stay NFC and case-preserving for display; their
 // *Fold copies are what a filter compares, so a reader who types a value the
@@ -80,31 +59,36 @@ type entry struct {
 	// aliases are the note's other declared names, held as written and folded for
 	// matching. A link resolves by these and not by the title, so a hit on one
 	// ranks with a title hit rather than below a mention in prose.
-	aliases           []string
-	aliasFolds        []string
-	noteType          string
-	noteTypeFold      string
-	domain            string
-	domainFold        string
-	draft             bool
-	slug              string
-	slugFold          string
-	tags              []string
-	tagFolds          []string
-	plainText         string
-	plainFold         string
-	blocks            []render.Block
-	fenceRanges       [][2]int
-	fenceFoldRanges   [][2]int
-	displaySpans      []render.DisplaySpan
-	insertions        []int
-	insertionBarriers [][2]int
-	outsideKnowledge  bool
-	metadataCapable   bool
+	aliases          []string
+	aliasFolds       []string
+	noteType         string
+	noteTypeFold     string
+	draft            bool
+	tags             []string
+	tagFolds         []string
+	plainText        string
+	plainFold        string
+	blocks           []block
+	deleted          [][2]int
+	cuts             []render.Cut
+	namesFold        string
+	outsideKnowledge bool
+	metadataCapable  bool
 
 	// language is the note's declared article language, carried into results
 	// so a listing can stamp title and snippet without re-reading frontmatter.
 	language string
+}
+
+// block is one block of plainText and where it stands in plainFold.
+type block struct {
+	render.Block
+
+	foldStart, foldEnd int
+	// readings are the block's own, and readFold its words folded as they are
+	// read, empty where nothing says how.
+	readings []render.Reading
+	readFold string
 }
 
 // Index is the whole in-memory search index, entries kept in the vault's reading
@@ -115,38 +99,15 @@ type Index struct {
 	policy  schema.ArtifactPolicy
 }
 
-// ErrMetadataUnavailable identifies a query or aggregate that requires
-// instance metadata while the artifact policy is unavailable.
-var ErrMetadataUnavailable = errors.New("search metadata unavailable")
-
-// metadataUnavailableError carries the declaration outcome rather than a
-// finished sentence, so a page can say why in its reader's language. Error stays
-// the operator's line, for a log and a caller that only prints.
-type metadataUnavailableError struct {
-	claim schema.Claim
+// MetadataUnavailableError refuses a query that asks instance metadata while the
+// artifact policy is unavailable. It carries the declaration's outcome rather
+// than a finished sentence, so a page can say why in its reader's language.
+type MetadataUnavailableError struct {
+	Claim schema.Claim
 }
 
-func (e metadataUnavailableError) Error() string {
-	return e.claim.Diagnostic()
-}
-
-func (e metadataUnavailableError) Unwrap() error {
-	return ErrMetadataUnavailable
-}
-
-// MetadataClaim reports the authority claim behind a metadata refusal, so a
-// surface can write the reason in its reader's language. It answers false for
-// any other error, a metadata refusal carrying no claim included.
-func MetadataClaim(err error) (schema.Claim, bool) {
-	unavailable, ok := errors.AsType[metadataUnavailableError](err)
-	if !ok {
-		return schema.Claim{}, false
-	}
-	return unavailable.claim, true
-}
-
-func (idx *Index) metadataUnavailableError() error {
-	return metadataUnavailableError{claim: idx.policy.Claim()}
+func (e MetadataUnavailableError) Error() string {
+	return e.Claim.Diagnostic()
 }
 
 // NewIndex builds an Index from already-extracted note data and a startup-derived
@@ -180,23 +141,12 @@ func (idx *Index) WithArtifactPolicy(policy schema.ArtifactPolicy) *Index {
 	return &bound
 }
 
-// entryFromDocument derives one entry from a Document, applying the storage rules:
-// Title/PlainText stored NFC (display), the *Fold copies Fold()ed, the
-// structured field values stored NFC (case-preserving) with a folded copy
-// beside each so a filter compares the way text does.
+// entryFromDocument derives one entry from a Document: what is shown is stored in
+// NFC, with a folded copy beside each for matching.
 func entryFromDocument(d *Document, policy schema.ArtifactPolicy) entry {
 	title := vault.NormalizeNFC(d.Title)
-	plain := vault.NormalizeNFC(d.PlainText)
-	// Block ends and fence bounds share one NFC walk, since a save rebuilds
-	// the index. Fold-space spans are recorded on the same foldRunes walk
-	// that builds PlainFold, so a query can classify a hit without walking
-	// the note once per fence occurrence.
-	blocks, fenceRanges := remapPlainOffsets(d.PlainText, d.Blocks, d.FenceRanges)
-	insertions, barriers := remapInsertions(d.PlainText, d.Insertions)
-	plainFold, fenceFoldRanges := foldPlain(plain, fenceRanges)
+	plainFold, blocks := foldBlocks(&d.Body, title)
 	noteType := vault.NormalizeNFC(d.NoteType)
-	domain := vault.NormalizeNFC(d.Domain)
-	slug := vault.NormalizeNFC(d.Slug)
 	tags := make([]string, len(d.Tags))
 	tagFolds := make([]string, len(d.Tags))
 	for i, tag := range d.Tags {
@@ -209,304 +159,96 @@ func entryFromDocument(d *Document, policy schema.ArtifactPolicy) entry {
 		aliases[i] = vault.NormalizeNFC(a)
 		aliasFolds[i] = Fold(aliases[i])
 	}
-	return entry{
-		relPath:           d.RelPath,
-		pathFold:          Fold(vault.NormalizeNFC(d.RelPath)),
-		title:             title,
-		titleFold:         Fold(title),
-		aliases:           aliases,
-		aliasFolds:        aliasFolds,
-		noteType:          noteType,
-		noteTypeFold:      Fold(noteType),
-		domain:            domain,
-		domainFold:        Fold(domain),
-		draft:             d.Draft,
-		slug:              slug,
-		slugFold:          Fold(slug),
-		tags:              tags,
-		tagFolds:          tagFolds,
-		plainText:         plain,
-		plainFold:         plainFold,
-		blocks:            blocks,
-		insertions:        insertions,
-		insertionBarriers: barriers,
-		fenceRanges:       fenceRanges,
-		fenceFoldRanges:   fenceFoldRanges,
-		displaySpans:      remapDisplaySpans(d.PlainText, d.DisplaySpans),
-		outsideKnowledge:  d.OutsideKnowledge,
+	e := entry{
+		relPath:          d.RelPath,
+		pathFold:         Fold(vault.NormalizeNFC(d.RelPath)),
+		title:            title,
+		titleFold:        Fold(title),
+		aliases:          aliases,
+		aliasFolds:       aliasFolds,
+		noteType:         noteType,
+		noteTypeFold:     Fold(noteType),
+		draft:            d.Draft,
+		tags:             tags,
+		tagFolds:         tagFolds,
+		plainText:        d.Body.Text,
+		plainFold:        plainFold,
+		blocks:           blocks,
+		deleted:          d.Body.Deleted,
+		cuts:             d.Body.Cuts,
+		namesFold:        Fold(vault.NormalizeNFC(strings.Join(d.Body.Names, "\n"))),
+		outsideKnowledge: d.OutsideKnowledge,
 		// An unclaimed policy excludes nothing, so every readable note answers over
 		// its own raw frontmatter.
 		metadataCapable: policy.Trustworthy() && !policy.IsNonInstance(d.RelPath),
 		language:        d.Language,
 	}
-}
-
-// remapPlainOffsets maps block ends and half-open fence spans from raw onto
-// NFC(raw) in one left-to-right pass. Each slice is normalised on its own and
-// the lengths are accumulated; the caller stores the NFC body, so these
-// offsets name characters there. Pairing reads the mapped fence slice in the
-// same start/end order the ranges were flattened, so a repeated bound must not
-// be dropped.
-func remapPlainOffsets(raw string, blocks []render.Block, fences [][2]int) (mapped []render.Block, fenceRanges [][2]int) {
-	if len(blocks) == 0 && len(fences) == 0 {
-		return nil, nil
-	}
-	spans := slices.Clone(fences)
-	for _, b := range blocks {
-		spans = append(spans, b.ContextRanges...)
-	}
-	cur := newNFCCursor(raw, sortedFenceBounds(raw, spans))
-	var contexts []contextMapping
-	nextContext := len(fences)
-	if len(blocks) > 0 {
-		mapped = make([]render.Block, 0, len(blocks)+1)
-	}
-	prevRaw := 0
-	for _, b := range blocks {
-		first := nextContext
-		nextContext += len(b.ContextRanges)
-		end := b.End
-		if end < prevRaw {
-			continue
-		}
-		if end > len(raw) {
-			end = len(raw)
-		}
-		cur.advanceTo(end)
-		mapped = appendUniqueBlock(mapped, render.Block{End: cur.n, Verbatim: b.Verbatim, Heading: b.Heading})
-		if len(b.ContextRanges) > 0 && cur.n > 0 {
-			contexts = append(contexts, contextMapping{block: len(mapped) - 1, first: first, count: len(b.ContextRanges)})
-		}
-		prevRaw = end
-	}
-	if len(blocks) == 0 || prevRaw < len(raw) {
-		cur.advanceTo(len(raw))
-		if len(blocks) > 0 {
-			// Text past the last block named belongs to none of them, so
-			// nothing has said the page reproduces it.
-			mapped = appendUniqueBlock(mapped, render.Block{End: cur.n})
+	for i := range e.blocks {
+		if b := &e.blocks[i]; len(b.readings) > 0 {
+			b.readFold = Fold(e.spelt(b, false).text)
 		}
 	}
-	cur.finish()
-	mapBlockContexts(mapped, contexts, cur.mapped)
-	if len(mapped) == 0 {
-		mapped = nil
-	}
-	if len(fences) > 0 {
-		fenceRanges = pairedSpans(cur.mapped[:2*len(fences)])
-	}
-	return mapped, fenceRanges
+	return e
 }
 
-type contextMapping struct{ block, first, count int }
-
-func mapBlockContexts(blocks []render.Block, contexts []contextMapping, offsets []int) {
-	for _, c := range contexts {
-		blocks[c.block].ContextRanges = append(blocks[c.block].ContextRanges,
-			pairedSpans(offsets[2*c.first:2*(c.first+c.count)])...)
-	}
-}
-
-type rawBound struct {
-	off int
-	i   int
-}
-
-func sortedFenceBounds(raw string, fences [][2]int) []rawBound {
-	bounds := make([]rawBound, 0, 2*len(fences))
-	for _, r := range fences {
-		bounds = append(bounds,
-			rawBound{off: clampOff(r[0], len(raw)), i: len(bounds)},
-			rawBound{off: clampOff(r[1], len(raw)), i: len(bounds) + 1},
-		)
-	}
-	slices.SortStableFunc(bounds, func(a, b rawBound) int { return cmp.Compare(a.off, b.off) })
-	return bounds
-}
-
-// nfcCursor walks raw once, handing back the NFC length at each cut and
-// recording fence bounds as it passes them.
-type nfcCursor struct {
-	raw           string
-	prev, n, next int
-	bounds        []rawBound
-	mapped        []int
-}
-
-func newNFCCursor(raw string, bounds []rawBound) nfcCursor {
-	return nfcCursor{raw: raw, bounds: bounds, mapped: make([]int, len(bounds))}
-}
-
-func (c *nfcCursor) advanceTo(off int) {
-	if off > len(c.raw) {
-		off = len(c.raw)
-	}
-	if off < c.prev {
-		return
-	}
-	for c.next < len(c.bounds) && c.bounds[c.next].off < off {
-		c.recordBound()
-	}
-	if off > c.prev {
-		c.n += len(vault.NormalizeNFC(c.raw[c.prev:off]))
-		c.prev = off
-	}
-	for c.next < len(c.bounds) && c.bounds[c.next].off == off {
-		c.mapped[c.bounds[c.next].i] = c.n
-		c.next++
-	}
-}
-
-func (c *nfcCursor) recordBound() {
-	b := c.bounds[c.next]
-	if b.off > c.prev {
-		c.n += len(vault.NormalizeNFC(c.raw[c.prev:b.off]))
-		c.prev = b.off
-	}
-	c.mapped[b.i] = c.n
-	c.next++
-}
-
-func (c *nfcCursor) finish() {
-	for c.next < len(c.bounds) {
-		c.mapped[c.bounds[c.next].i] = c.n
-		c.next++
-	}
-}
-
-// appendUniqueBlock adds one mapped block, keeping the ends strictly
-// increasing. Two blocks that normalise onto the same character are one block
-// afterwards, and it is reproduced as written only if both halves were.
-func appendUniqueBlock(out []render.Block, block render.Block) []render.Block {
-	if block.End <= 0 {
-		return out
-	}
-	if n := len(out); n > 0 && out[n-1].End == block.End {
-		out[n-1].Verbatim = out[n-1].Verbatim && block.Verbatim
-		out[n-1].Heading = false
-		return out
-	}
-	return append(out, block)
-}
-
-func clampOff(off, n int) int {
-	if off < 0 {
-		return 0
-	}
-	if off > n {
-		return n
-	}
-	return off
-}
-
-// foldPlain folds already-NFC plain and maps fence spans onto that folded
-// copy in the same walk.
-func foldPlain(plain string, ranges [][2]int) (folded string, foldFences [][2]int) {
+// foldBlocks folds a note's words and says where each block stands in the folded
+// copy. The heading the page shows as its title is a line like any other here:
+// neither the body nor the contents list repeats it.
+func foldBlocks(body *render.Corpus, title string) (string, []block) {
 	var out strings.Builder
-	out.Grow(len(plain))
-	if len(ranges) == 0 {
-		for _, r := range foldRunes(plain) {
-			out.WriteRune(r)
+	out.Grow(len(body.Text))
+	blocks := make([]block, len(body.Blocks))
+	titled := false
+	for i, b := range body.Blocks {
+		if b.Level == 1 && !titled {
+			titled = true
+			if collapseFields(body.Text[b.Start:b.End]) == collapseFields(title) {
+				b.Level = 0
+			}
 		}
-		return out.String(), nil
+		blocks[i] = block{Block: b}
 	}
-	type bound struct {
-		src int
-		i   int
-	}
-	bounds := make([]bound, 0, 2*len(ranges))
-	for _, r := range ranges {
-		bounds = append(bounds,
-			bound{src: r[0], i: len(bounds)},
-			bound{src: r[1], i: len(bounds) + 1},
-		)
-	}
-	slices.SortStableFunc(bounds, func(a, b bound) int { return cmp.Compare(a.src, b.src) })
-	mapped := make([]int, len(bounds))
-	next, foldPos := 0, 0
-	for at, r := range foldRunes(plain) {
-		for next < len(bounds) && bounds[next].src <= at {
-			mapped[bounds[next].i] = foldPos
-			next++
+	for at := range body.Readings {
+		r := &body.Readings[at]
+		in, found := slices.BinarySearchFunc(body.Blocks, r.Start, func(b render.Block, off int) int { return cmp.Compare(b.Start, off) })
+		if !found {
+			in--
 		}
+		blocks[in].readings = append(blocks[in].readings, *r)
+	}
+	opened, closed := 0, 0
+	mark := func(at int) {
+		for ; opened < len(blocks) && blocks[opened].Start <= at; opened++ {
+			blocks[opened].foldStart = out.Len()
+		}
+		for ; closed < len(blocks) && blocks[closed].End <= at; closed++ {
+			blocks[closed].foldEnd = out.Len()
+		}
+	}
+	for at, r := range foldRunes(body.Text) {
+		mark(at)
 		out.WriteRune(r)
-		foldPos += utf8.RuneLen(r)
 	}
-	for next < len(bounds) {
-		mapped[bounds[next].i] = foldPos
-		next++
-	}
-	return out.String(), pairedSpans(mapped)
-}
-
-func pairedSpans(offs []int) [][2]int {
-	out := make([][2]int, 0, len(offs)/2)
-	for i := 0; i+1 < len(offs); i += 2 {
-		if offs[i+1] > offs[i] {
-			out = append(out, [2]int{offs[i], offs[i+1]})
-		}
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
+	mark(len(body.Text))
+	return out.String(), blocks
 }
 
 // DocumentFromNote extracts a Document from a parsed note: the structured fields
-// from frontmatter and PlainText from the render AST. A note with malformed
-// frontmatter contributes empty structured fields; its body text is still indexed.
+// from frontmatter and the words from its body. A note with malformed frontmatter
+// contributes empty structured fields; its words are still indexed.
 func DocumentFromNote(n *vault.Note) Document {
-	title := graph.TitleOf(n)
-	// The page shows the heading its title was read from as the title instead,
-	// so neither the body nor the contents list carries a copy to tell apart.
-	projection := render.PlainProjectionOfPage(title, n.Body)
 	return Document{
-		RelPath:      n.RelPath,
-		Title:        title,
-		NoteType:     n.Type(),
-		Domain:       n.Domain,
-		Draft:        schema.Draft(n.Frontmatter),
-		Slug:         n.Slug(),
-		Tags:         n.Strings("tags"),
-		Aliases:      n.Aliases(),
-		PlainText:    projection.Text,
-		Blocks:       projection.Blocks,
-		FenceRanges:  projection.FenceRanges,
-		DisplaySpans: projection.DisplaySpans,
-		Insertions:   projection.Insertions,
+		RelPath:  n.RelPath,
+		Title:    graph.TitleOf(n),
+		NoteType: n.Type(),
+		Draft:    schema.Draft(n.Frontmatter),
+		Tags:     n.Strings("tags"),
+		Aliases:  n.Aliases(),
+		Body:     render.ReadCorpus(n.Body),
 	}
 }
 
 // Len reports how many entries are indexed.
 func (idx *Index) Len() int {
 	return len(idx.entries)
-}
-
-// remapInsertions preserves exact NFC edges. A composed or reordered interior
-// has no provable display position, so the surrounding segment is a barrier.
-func remapInsertions(raw string, offsets []int) (mapped []int, barriers [][2]int) {
-	if len(offsets) == 0 {
-		return nil, nil
-	}
-	positions := nfcDisplayPositions(raw)
-	for _, at := range offsets {
-		if at < 0 || at > len(raw) {
-			continue
-		}
-		if positions[at] >= 0 {
-			mapped = append(mapped, positions[at])
-			continue
-		}
-		low, high := at, at
-		for positions[low] < 0 {
-			low--
-		}
-		for positions[high] < 0 {
-			high++
-		}
-		barriers = append(barriers, [2]int{positions[low], positions[high]})
-		mapped = append(mapped, positions[low], positions[high])
-	}
-	slices.Sort(mapped)
-	return slices.Compact(mapped), barriers
 }

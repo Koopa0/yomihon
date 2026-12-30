@@ -1,0 +1,80 @@
+=== a fold the note closes is a fold
+<details>
+<summary>Name</summary>
+
+words
+
+<details open><summary>Inner</summary>x</details>
+
+</details>
+--->
+<details class="y-fold">
+<summary class="y-fold__name">Name</summary>
+<p>words</p>
+<details class="y-fold" open><summary class="y-fold__name">Inner</summary>x</details>
+</details>
+
+=== a fold that is not whole, or carries more than open, is text
+<details>
+<summary>Name
+
+words
+
+</summary>
+
+</details>
+
+<details ontoggle="alert(1)">
+<summary onclick="alert(1)">N</summary>
+</details>
+
+a <details>inline</details>
+
+<details>
+--->
+<details class="y-fold">
+<summary class="y-fold__name">Name
+<p>words</p>
+</summary>
+</details>
+&lt;details ontoggle=&quot;alert(1)&quot;&gt;
+&lt;summary onclick=&quot;alert(1)&quot;&gt;N&lt;/summary&gt;
+&lt;/details&gt;
+<p>a &lt;details&gt;inline&lt;/details&gt;</p>
+&lt;details&gt;
+
+=== a fold and a callout do not close each other
+<details>
+
+> [!note] T
+> </details>
+
+</details>
+
+> [!note] U
+> <details>
+
+</details>
+
+- <details>
+
+  x
+
+  </details>
+--->
+<details class="y-fold">
+<div class="callout callout-note" data-callout="note"><p class="callout-title"><span class="callout-type" lang="en">Note</span>T</p><div class="callout-body">
+&lt;/details&gt;
+</div></div>
+</details>
+<div class="callout callout-note" data-callout="note"><p class="callout-title"><span class="callout-type" lang="en">Note</span>U</p><div class="callout-body">
+&lt;details&gt;
+</div></div>
+&lt;/details&gt;
+<ul>
+<li>
+<details class="y-fold">
+<p>x</p>
+</details>
+</li>
+</ul>

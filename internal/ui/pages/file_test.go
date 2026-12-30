@@ -1,46 +1,92 @@
 package pages
 
 import (
+	"net/http/httptest"
 	"testing"
 
+	"github.com/koopa0/yomihon/internal/drill"
+	"github.com/koopa0/yomihon/internal/ui/layouts"
 	"github.com/koopa0/yomihon/internal/wording"
 )
 
-// TestHumanSize pins what the information page tells a reader about a file it
-// cannot show. The exact byte count always travels with the rounded figure,
-// because the page exists to be exact, and a lone file's byte is one byte.
-func TestHumanSize(t *testing.T) {
+func TestAFileIsShownAsWhatItIs(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name string
-		n    int64
-		zh   string
-		en   string
-	}{
-		{name: "empty", n: 0, zh: "0 位元組", en: "0 bytes"},
-		{name: "one byte is singular", n: 1, zh: "1 位元組", en: "1 byte"},
-		{name: "two bytes", n: 2, zh: "2 位元組", en: "2 bytes"},
-		{name: "just under a kibibyte", n: 1023, zh: "1,023 位元組", en: "1,023 bytes"},
-		{name: "a kibibyte", n: 1024, zh: "1.0 KiB（1,024 位元組）", en: "1.0 KiB (1,024 bytes)"},
-		{name: "a mebibyte", n: 1 << 20, zh: "1.0 MiB（1,048,576 位元組）", en: "1.0 MiB (1,048,576 bytes)"},
-		{name: "a gibibyte", n: 1 << 30, zh: "1.0 GiB（1,073,741,824 位元組）", en: "1.0 GiB (1,073,741,824 bytes)"},
-		{name: "one byte over the reading limit", n: 16777217, zh: "16.0 MiB（16,777,217 位元組）", en: "16.0 MiB (16,777,217 bytes)"},
-		{name: "twice the reading limit", n: 33554432, zh: "32.0 MiB（33,554,432 位元組）", en: "32.0 MiB (33,554,432 bytes)"},
+	const raw = "/raw/a/b%20c"
+	for kind, tt := range map[FileKind]struct{ has, gone []string }{
+		FileSource:   {[]string{"<pre>source</pre>"}, []string{"<p>body</p>", raw}},
+		FileDocument: {[]string{"<p>body</p>", `href="` + raw + `"`, "data-ruby-toggle"}, []string{"<pre>source</pre>"}},
+		FileImage:    {[]string{`<img src="` + raw + `" alt="b c"`}, []string{"<p>body</p>"}},
+		FilePDF:      {[]string{`<iframe class="y-fileframe" src="` + raw + `" title="b c"`}, []string{"<p>body</p>"}},
+		FileInfo:     {[]string{`href="` + raw + `"`, "1.5 MiB (1,572,864 bytes)", "text/csv", wording.NoReaderForFile.In(wording.En)}, []string{"<p>body</p>", "/health"}},
+	} {
+		view := FileView{Kind: kind, Title: "b c", RelPath: "a/b c", Size: 3 << 19, ContentType: "text/csv", SourceHTML: "<pre>source</pre>", BodyHTML: "<p>body</p>"}
+		if kind == FileDocument {
+			view.BodyHTML += "<ruby>a<rt>b</rt></ruby>"
+		}
+		page := draw(t, File(view, layouts.Chrome{Lang: wording.En, Vault: "V"}))
+		inOrder(t, page, `<a href="/">V</a>`, `<a href="/folders/a">a</a>`, `<h1 class="y-title">b c</h1>`)
+		contains(t, page, tt.has...)
+		lacks(t, page, tt.gone...)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			for _, language := range []struct {
-				lang wording.Lang
-				want string
-			}{
-				{lang: wording.ZhHant, want: tt.zh},
-				{lang: wording.En, want: tt.en},
-			} {
-				if got := humanSize(tt.n, language.lang); got != language.want {
-					t.Errorf("caught: humanSize(%d, %v) = %q, want %q", tt.n, language.lang, got, language.want)
-				}
-			}
-		})
+	for n, want := range map[int64]string{1: "1 byte", 1023: "1,023 bytes", 1024: "1.0 KiB (1,024 bytes)", 5 << 30: "5.0 GiB (5,368,709,120 bytes)"} {
+		if got := humanSize(n, wording.En); got != want {
+			t.Errorf("humanSize(%d) = %q, want %q", n, got, want)
+		}
 	}
+	if got := readingLimit(4 << 20); got != "4 MiB" {
+		t.Errorf("readingLimit = %q", got)
+	}
+}
+
+func TestThePracticeCardCarriesItsPatternWithoutTheScript(t *testing.T) {
+	t.Parallel()
+	page := draw(t, SlotMachine(&drill.Sidecar{Patterns: []drill.Pattern{
+		{ID: "p1", Template: "{N}を{V}", GlossZH: "g", Slots: map[string]drill.Position{
+			"N": {LabelZH: "名", Color: "blue", Fills: []drill.Fill{{JP: "本", Reading: "ほん", ZH: "書"}, {JP: "水", Reading: "みず", ZH: "水"}}},
+			"V": {LabelZH: "動", Color: "red", Fills: []drill.Fill{{JP: "読む", Reading: "よむ", ZH: "讀"}}},
+		}},
+		{ID: "p2", Template: "{N}", Slots: map[string]drill.Position{"N": {Fills: []drill.Fill{{JP: "本"}}}}},
+	}}, "nonce", wording.En))
+	inOrder(t, page, `aria-labelledby="slot-pattern-1"`, `<script nonce="nonce" type="application/json" class="y-slotdata">{`, `id="slot-pattern-1" lang="ja"`,
+		`data-slot-key="N"`, `<option value="1"><span lang="ja">水</span>`, `data-slot-key="V"`, `class="y-slotoutput" lang="ja"`, "<ruby><span>本</span><rt>ほん</rt></ruby>", "を", "<rt>よむ</rt>",
+		`data-slot-action="speak"`, `data-slot-action="shuffle"`, `role="status" aria-live="polite"`, `aria-labelledby="slot-pattern-2"`)
+}
+
+func TestListeningReadsTheMarkedParagraphsOfEachLesson(t *testing.T) {
+	t.Parallel()
+	view := ListenView{Title: "P", PathHref: "/courses/P.md", Lessons: []ListenLesson{{Title: "One", Href: "/notes/1.md", Paragraphs: []string{`<p><ruby>a<rt>b</rt></ruby><button data-tts="a"></button></p>`}}, {Title: "Two", Href: "/notes/2.md"}}}
+	page := draw(t, Listen(view, layouts.Chrome{Lang: wording.En, Ruby: "on"}))
+	inOrder(t, page, "data-readaloud-stop=", `href="/courses/P.md"`, `data-ruby-toggle aria-pressed="true"`, "data-readaloud-bar", `href="/notes/1.md"`, `data-tts="a"`, `href="/notes/2.md"`)
+	view.Lessons = nil
+	page = draw(t, Listen(view, layouts.Chrome{Lang: wording.En}))
+	contains(t, page, "y-listen__none")
+	lacks(t, page, "data-readaloud-bar", "data-ruby-toggle")
+}
+
+// The settings work without a script: a form that says where to go back to,
+// and one that puts everything back.
+func TestTheSettingsAreAPlainForm(t *testing.T) {
+	t.Parallel()
+	page := draw(t, Preferences(PreferencesView{ReturnTo: "/notes/a.md"}, layouts.Chrome{Lang: wording.En}))
+	inOrder(t, page, `<form method="post" action="/preferences"`, `name="next" value="/notes/a.md"`, `type="submit"`, "</form>",
+		`<form method="post" action="/preferences"`, `name="next" value="/notes/a.md"`, `type="submit" name="reset" value="1"`)
+}
+
+func TestPagesThatStandInForAnother(t *testing.T) {
+	t.Parallel()
+	chrome := layouts.Chrome{Lang: wording.En}
+	contains(t, draw(t, Scanning(ScanningView{VaultPath: "/v", Folder: "Notes", Done: 3, Total: 9}, chrome)), `max="9" value="3"`, "<code data-scanning-folder>Notes</code>", "/v")
+	contains(t, draw(t, Scanning(ScanningView{}, chrome)), `max="1" value="0"`, `<p class="y-scanning__count" hidden>`)
+	contains(t, draw(t, VaultUnreadable(VaultUnreadableView{VaultPath: "/v", Reason: "permission denied"}, chrome)), "/v", "permission denied")
+
+	response := httptest.NewRecorder()
+	if err := WriteCoursesClosed(t.Context(), response, Fault{Quoted: "line 24"}, chrome); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != 503 || response.Header().Get("Content-Type") != "text/html; charset=utf-8" {
+		t.Errorf("withheld courses answer %d %q", response.Code, response.Header().Get("Content-Type"))
+	}
+	contains(t, response.Body.String(), "line 24")
+
+	contains(t, draw(t, PreviewFragment(PreviewView{RelPath: "a.md", Title: "A", Section: "S", Language: "ja", BodyHTML: "<p>x</p>", Notice: "cut"})), `lang="ja"`, `href="/notes/a.md"`, ">S</span>", "<p>x</p>", "cut")
 }

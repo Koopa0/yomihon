@@ -1,0 +1,151 @@
+=== one of each colour, with the word that names it
+> [!NOTE] Title <b> & **plain**
+> body **bold** [[Other]]
+
+> [!warning]
+> w
+
+> [!quote]
+> q
+
+> [!danger]- Shut
+> d
+
+> [!done]+
+> open
+
+> [!question] Why?
+--->
+<div class="callout callout-note" data-callout="note"><p class="callout-title"><span class="callout-type" lang="en">Note</span>Title &lt;b&gt; &amp; **plain**</p><div class="callout-body">
+<p>body <strong>bold</strong> <a href="/notes/Notes/Other.md" class="wikilink">Other</a></p>
+</div></div>
+<div class="callout callout-warning" data-callout="warning"><p class="callout-title"><span class="callout-type" lang="en">Warning</span></p><div class="callout-body">
+<p>w</p>
+</div></div>
+<div class="callout callout-quote" data-callout="quote"><p class="callout-title"><span class="callout-type" lang="en">Quote</span></p><div class="callout-body">
+<p>q</p>
+</div></div>
+<details class="callout callout-warning" data-callout="danger"><summary class="callout-title"><span class="callout-type" lang="en">Warning</span>Shut</summary><div class="callout-body">
+<p>d</p>
+</div></details>
+<details class="callout callout-note" data-callout="done" open><summary class="callout-title"><span class="callout-type" lang="en">Note</span>Done</summary><div class="callout-body">
+<p>open</p>
+</div></details>
+<div class="callout callout-note" data-callout="question"><p class="callout-title">Why?</p><div class="callout-body">
+</div></div>
+
+=== an unknown kind is a note that says so
+> [!my_kind-2]
+> body
+
+> [!] Not one
+
+> [!a.b] Nor this
+--->
+<div class="callout callout-note" data-callout="my_kind-2"><p class="callout-title"><span class="callout-type" lang="en">Note</span>My_kind-2</p><div class="callout-body">
+<p>body</p>
+</div></div>
+<blockquote>
+<p>[!] Not one</p>
+</blockquote>
+<blockquote>
+<p>[!a.b] Nor this</p>
+</blockquote>
+fault: unknown-callout "my_kind-2": unknown callout type "my_kind-2"; rendered as a neutral callout
+
+=== a callout ends where the next begins, and holds others
+> [!note] A
+> a
+> [!tip] B
+> b
+> > [!info] C
+> > c
+
+- item
+  > [!tip] In a list
+  > x
+
+    > [!note] Indented code
+--->
+<div class="callout callout-note" data-callout="note"><p class="callout-title"><span class="callout-type" lang="en">Note</span>A</p><div class="callout-body">
+<p>a</p>
+</div></div>
+<div class="callout callout-note" data-callout="tip"><p class="callout-title"><span class="callout-type" lang="en">Note</span>B</p><div class="callout-body">
+<p>b</p>
+<div class="callout callout-note" data-callout="info"><p class="callout-title"><span class="callout-type" lang="en">Note</span>C</p><div class="callout-body">
+<p>c</p>
+</div></div>
+</div></div>
+<ul>
+<li>item</li>
+</ul>
+<div class="callout callout-note" data-callout="tip"><p class="callout-title"><span class="callout-type" lang="en">Note</span>In a list</p><div class="callout-body">
+<p>x</p>
+</div></div>
+<div class="callout callout-note" data-callout="note"><p class="callout-title"><span class="callout-type" lang="en">Note</span>Indented code</p><div class="callout-body">
+</div></div>
+
+=== what a callout leaves open closes with it
+> [!note] A
+> ```go
+> code
+
+> [!note] B
+> <pre>
+> raw
+
+> [!note] C
+> <!-- c
+
+> [!note] D
+> - <textarea>
+>   t
+
+> [!note] E
+> <script>
+> </pre>
+
+After.
+--->
+<div class="callout callout-note" data-callout="note"><p class="callout-title"><span class="callout-type" lang="en">Note</span>A</p><div class="callout-body">
+<div class="y-code"><div class="y-code__head"><span class="y-code__lang" data-text="go"></span><div class="y-codecopy-slot"></div></div><pre class="chroma"><code><span class="line"><span class="cl"><span class="nx">code</span><span class="w">
+</span></span></span></code></pre></div></div></div>
+<div class="callout callout-note" data-callout="note"><p class="callout-title"><span class="callout-type" lang="en">Note</span>B</p><div class="callout-body">
+&lt;pre&gt;
+raw
+&lt;/pre&gt;
+</div></div>
+<div class="callout callout-note" data-callout="note"><p class="callout-title"><span class="callout-type" lang="en">Note</span>C</p><div class="callout-body">
+</div></div>
+<div class="callout callout-note" data-callout="note"><p class="callout-title"><span class="callout-type" lang="en">Note</span>D</p><div class="callout-body">
+<ul>
+<li>
+&lt;textarea&gt;
+t
+
+</li>
+</ul>
+</div></div>
+<div class="callout callout-note" data-callout="note"><p class="callout-title"><span class="callout-type" lang="en">Note</span>E</p><div class="callout-body">
+&lt;script&gt;
+&lt;/pre&gt;
+</div></div>
+<p>After.</p>
+fault: comment-container-unclosed "<!--": an unclosed <!-- comment opened at line 10 of the note body hides the rest of its Markdown container
+
+=== code in a callout is code
+> [!note] A
+>
+>     [[Other]]
+>
+> ~~~
+> > [!tip] x
+> ~~~
+--->
+<div class="callout callout-note" data-callout="note"><p class="callout-title"><span class="callout-type" lang="en">Note</span>A</p><div class="callout-body">
+<div class="y-code"><div class="y-code__head"><div class="y-codecopy-slot"></div></div><pre><code>[[Other]]
+</code></pre>
+</div>
+<div class="y-code"><div class="y-code__head"><div class="y-codecopy-slot"></div></div><pre class="chroma"><code><span class="line"><span class="cl">&gt; [!tip] x
+</span></span></code></pre></div></div></div>
+fault: risky-fence "": wikilink/callout/table syntax found inside a fenced code block; left untouched

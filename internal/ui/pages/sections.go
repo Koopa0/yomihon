@@ -21,23 +21,21 @@ type SectionPlan struct {
 	// Lang is the language the interface speaks. The article around the margin
 	// speaks the note's own, so everything drawn in it says which it is.
 	Lang wording.Lang
-	// RelPath is the note whose text this is, and IDPrefix the id space its
-	// headings occupy on the page: empty beside one note, a column's name where
-	// two share a document.
-	RelPath  string
+	// IDPrefix is the id space the note's headings occupy on the page: empty
+	// beside one note, a column's name where two share a document.
 	IDPrefix string
-	// Marks is whether this process keeps the reader's "Not sure yet" marks, and
-	// so whether a section offers the control at all.
+	// Marks is whether a section can be marked as a question from this page.
 	Marks bool
-	// Door is whether a thought can be started from this note. It gates the
-	// link beside each section and the line above a question fold.
-	Door bool
-	// Own is whether the reader's own marks are written on this page: a thought
-	// on a section is then written in a field beside it, and the link that opens
-	// a draft for an editor is not offered in its place.
+	// Own is whether the reader's marks are drawn and written on this page: a
+	// question about a section is then a note beside it, a thought on one is
+	// written in a field there, and a closed question is preceded by the offer
+	// to write one.
 	Own bool
 	// Sections holds the sections to draw, by the id each heading carries.
 	Sections map[string]SectionMargin
+	// Cards holds the reader's marks about a drill card, as markup, by the id of
+	// the card's heading. They are drawn after the card.
+	Cards map[string][]string
 	// PlaceAnchor is the id of the element the reader left off at, empty where
 	// their place is not in this note. The section holding it is found in the
 	// body itself, since a place can be any anchor and not only a heading.
@@ -50,11 +48,11 @@ type SectionPlan struct {
 
 // SectionMargin is what the reader already left at one section.
 type SectionMargin struct {
-	// Text is the heading's own words, which name the link that starts a thought
-	// about it.
+	// Text is the heading's own words, which name the button that writes a
+	// thought about it.
 	Text string
-	// Marked is whether the reader marked the section "Not sure yet", and
-	// MarkedOn the day they did.
+	// Marked is whether the reader has an open question about the section, and
+	// MarkedOn the day they marked it.
 	Marked   bool
 	MarkedOn time.Time
 	// Thoughts are the reader's own notes whose source is this section.
@@ -79,10 +77,11 @@ type ThoughtLine struct {
 }
 
 // drawn reports whether a section gets a margin of its own. Where the page
-// offers neither the mark nor the link, only a section that holds something the
-// reader left, or the place they left off at, has anything to show.
+// can keep no mark, only a section that holds something the reader left, the
+// place they left off at, or the line of the file it stands on, which copying
+// the path reads, has anything to carry.
 func (p *SectionPlan) drawn(id string, m *SectionMargin) bool {
-	return p.Marks || p.Door || len(m.Thoughts) > 0 || len(m.Notes) > 0 || (id != "" && id == p.place)
+	return p.Marks || m.Line > 0 || len(m.Thoughts) > 0 || len(m.Notes) > 0 || (id != "" && id == p.place)
 }
 
 // bare reports whether the plan draws nothing at all, so the body can be handed
@@ -91,13 +90,16 @@ func (p *SectionPlan) bare() bool {
 	if p == nil {
 		return true
 	}
+	if len(p.Cards) > 0 {
+		return false
+	}
 	for id := range p.Sections {
 		m := p.Sections[id]
 		if p.drawn(id, &m) {
 			return false
 		}
 	}
-	return !p.Door
+	return !p.Own
 }
 
 // InjectSections lays the plan over a rendered body. Each heading the plan names
@@ -149,6 +151,9 @@ type weave struct {
 	// open is the heading tag being copied and openID its id, both empty outside
 	// one.
 	open, openID string
+	// card is the id of the heading of the drill card being copied, where marks
+	// follow it.
+	card string
 }
 
 // start handles an opening tag, and reports whether it wrote the tag itself.
@@ -168,25 +173,41 @@ func (w *weave) start(ctx context.Context, token html.Token, raw []byte) bool {
 		w.open, w.openID = token.Data, id
 		return true
 	}
-	if w.plan.Door && closedQuestion(&token) {
-		w.draw(ctx, predictPrompt(thoughtHref(w.plan.RelPath, trimID(w.section, w.plan.IDPrefix)), w.plan.Lang))
+	if token.Data == "article" && len(w.plan.Cards) > 0 {
+		for _, attr := range token.Attr {
+			if attr.Key == "aria-labelledby" {
+				w.card = attr.Val
+			}
+		}
+	}
+	if w.plan.Own && closedQuestion(&token) {
+		w.draw(ctx, predictPrompt(trimID(w.section, w.plan.IDPrefix), w.plan.Sections[w.section].Text, w.plan))
 	}
 	return false
 }
 
 // end handles a closing tag, and reports whether it wrote the tag itself: the
-// one that closes a heading being copied, behind which its margin follows.
+// one that closes a heading being copied, behind which its margin follows, or a
+// drill card with marks about it.
 func (w *weave) end(ctx context.Context, token html.Token, raw []byte) bool {
+	if token.Data == "article" && w.card != "" {
+		w.out.Write(raw)
+		for _, note := range w.plan.Cards[w.card] {
+			w.out.WriteString(note)
+		}
+		w.card = ""
+		return true
+	}
 	if w.open == "" || token.Data != w.open {
 		return false
 	}
 	w.out.Write(raw)
 	margin := w.plan.Sections[w.openID]
 	w.draw(ctx, sectionMargin(w.openID, &margin, w.plan))
-	w.out.WriteString(`</div>`)
 	for _, note := range margin.Notes {
 		w.out.WriteString(note)
 	}
+	w.out.WriteString(`</div>`)
 	w.open = ""
 	return true
 }
@@ -224,53 +245,6 @@ func holdingSection(body string, plan *SectionPlan) string {
 			return section
 		}
 	}
-}
-
-// HoldsClosedQuestion reports whether a section of a rendered note holds a
-// question fold that starts closed: the section named by the heading id, with
-// every section under it, or the whole note where the id is empty. It reads the
-// same markup the page lays its prompt over, so the line a thought draft opens
-// with and the line the page shows above the fold are never decided apart.
-func HoldsClosedQuestion(body, section string) bool {
-	tokens := html.NewTokenizer(strings.NewReader(body))
-	scope := questionScope{section: section, inside: section == ""}
-	for {
-		kind := tokens.Next()
-		if kind == html.ErrorToken {
-			return false
-		}
-		if kind != html.StartTagToken {
-			continue
-		}
-		if verdict, decided := scope.see(tokens.Token()); decided {
-			return verdict
-		}
-	}
-}
-
-// questionScope follows which section the cursor is in while a body is read for
-// a closed question: inside from the heading it names until the next heading of
-// the same or a higher level.
-type questionScope struct {
-	section string
-	inside  bool
-	level   int
-}
-
-// see takes one opening tag and says whether the answer is decided and what it is.
-func (q *questionScope) see(token html.Token) (verdict, decided bool) {
-	if _, authored := headingFacts(&token); isHeadingTag(token.Data) && authored != 0 {
-		id := idOf(&token)
-		switch {
-		case q.section != "" && id == q.section:
-			q.inside, q.level = true, authored
-		case q.section != "" && q.inside && authored <= q.level:
-			return false, true
-		}
-		return false, false
-	}
-	found := q.inside && closedQuestion(&token)
-	return found, found
 }
 
 // isHeadingTag reports whether a tag name is one of the six heading elements.

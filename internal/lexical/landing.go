@@ -1,10 +1,13 @@
 package lexical
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/koopa0/yomihon/internal/render"
 )
 
 const (
@@ -17,32 +20,50 @@ const (
 	landingPrefixRunes = 30
 )
 
-// landing places a result's link on its earliest body match: the earliest the
-// page shows, where the note carries text the page hides, and otherwise the
-// earliest prose match, or a fence's where the words live only there. A match
-// within its first block is taken together with every match of any term that
-// overlaps or touches it, which is the stretch the page marks as one.
-func (e *entry) landing(tokens []string) (terms landingTerms, fromFence bool) {
-	if len(e.displaySpans) > 0 {
-		centre := e.shownExcerptCentre(tokens)
-		if !centre.found {
-			return landingTerms{}, false
-		}
-		return e.landingAtSource(centre.start, centre.end), centre.fromFence
-	}
-	foldStart, foldEnd, fromFence := earliestOffset(e.plainFold, tokens, e.fenceFoldRanges)
+// landing places a result's link on its earliest body match: in prose where
+// there is any, and otherwise in a code block. A match within one block is taken
+// together with every match of any term that overlaps or touches it, which is
+// the stretch the page marks as one.
+func (e *entry) landing(tokens []string) Landing {
+	foldStart, foldEnd := e.earliest(tokens)
+	in, read := e.earliestRead(tokens)
 	if foldStart < 0 {
-		return landingTerms{}, false
+		if in < 0 {
+			return Landing{}
+		}
+		return e.besideReadings(in, read[0], read[1])
 	}
-	terms = e.landingAt(foldStart, foldEnd)
-	if terms.crossing {
-		return terms, fromFence
+	first, last := e.blockAtFold(foldStart), e.blockAtFold(foldEnd-1)
+	start, end := e.source(first, foldStart, foldEnd)
+	if in >= 0 && (e.blocks[first].Code || read[0] < start) {
+		return e.besideReadings(in, read[0], read[1])
 	}
-	start, end := sourceOffsetOfFold(e.plainText, foldStart), sourceEndOfFold(e.plainText, foldEnd)
-	if markStart, markEnd, ok := e.markedRunFrom(start, end, tokens); ok {
-		terms = e.landingAtSource(markStart, markEnd)
+	if first != last {
+		_, end = e.source(last, e.blocks[last].foldStart, foldEnd)
 	}
-	return terms, fromFence
+	if first == last {
+		start, end = e.markedRunFrom(start, end, e.blocks[first].End, tokens)
+		if len(e.blocks[first].readings) > 0 {
+			return e.besideReadings(first, start, end)
+		}
+	}
+	return e.landingAt(first, last, start, end)
+}
+
+// blockAtFold is the block that holds an offset of the folded text.
+func (e *entry) blockAtFold(off int) int {
+	i, exact := slices.BinarySearchFunc(e.blocks, off, func(b block, off int) int { return cmp.Compare(b.foldStart, off) })
+	if !exact {
+		i--
+	}
+	return max(i, 0)
+}
+
+// source maps the part of a folded stretch that block i holds back to the words.
+func (e *entry) source(i, foldStart, foldEnd int) (start, end int) {
+	b := &e.blocks[i]
+	start, end = sourceSpan(e.plainText[b.Start:b.End], foldStart-b.foldStart, min(foldEnd, b.foldEnd)-b.foldStart)
+	return b.Start + start, b.Start + end
 }
 
 // landingMarkReach is how many characters past the start of the earliest match
@@ -50,199 +71,168 @@ func (e *entry) landing(tokens []string) (terms landingTerms, fromFence bool) {
 // marks a reader reads as one.
 const landingMarkReach = 160
 
-// markedRunFrom is the first stretch MarkHits marks as one in the text that
-// opens at the earliest match [start, end): the match and every match of any
-// token that overlaps or touches it, white space at its ends left out. Line
-// breaks are read as spaces, so two matches a break parts are never joined
-// into one run, and the text stops short of a fence the match is not in, or
-// at the end of the one it is in. ok is false where nothing in that text is
-// marked.
-func (e *entry) markedRunFrom(start, end int, tokens []string) (markStart, markEnd int, ok bool) {
-	stop := max(end, runesAfter(e.plainText, start, landingMarkReach))
-	for _, fence := range e.fenceRanges {
-		switch {
-		case fence[0] <= start && start < fence[1]:
-			stop = min(stop, fence[1])
-		case start < fence[0]:
-			stop = min(stop, max(end, fence[0]))
-		}
-	}
+// markedRunFrom is the first stretch MarkHits marks as one in the block that
+// holds the earliest match [start, end): that match and every match of any token
+// that overlaps or touches it, white space at its ends left out. Line breaks are
+// read as spaces, so two matches a break parts are never joined into one run.
+func (e *entry) markedRunFrom(start, end, blockEnd int, tokens []string) (markStart, markEnd int) {
+	stop := max(end, min(blockEnd, runesAfter(e.plainText, start, landingMarkReach)))
 	at := start
 	for _, run := range MarkHits(strings.ReplaceAll(e.plainText[start:stop], "\n", " "), tokens) {
 		if text := strings.TrimSpace(run.Text); run.Hit && text != "" {
 			markStart = at + strings.Index(run.Text, text)
-			return markStart, markStart + len(text), true
+			return markStart, markStart + len(text)
 		}
 		at += len(run.Text)
 	}
-	return 0, 0, false
+	return start, end
 }
 
-// landingTerms is everything one body match gives a browser text directive:
-// the stretch to arrive at, that same stretch grown to whole words for a
-// directive that names nothing ahead of it, the run of words the match
-// follows, the stretch its far end sits in grown the same way, the run after
-// the last of those stretches, and whether it left its block to reach that
-// end. They travel together because a directive is assembled from all of them
-// at once, and five loose strings are five a caller can pair up the wrong way
-// round.
-type landingTerms struct {
-	prefix   string
-	suffix   string
-	first    string
-	bare     string
-	last     string
-	crossing bool
-}
-
-// landingAt is the terms one folded body match offers. The exclusive end is
-// the last matched rune plus its length: the next kept rune can sit in a later
-// block after a fold-dropped break, which is not itself a crossing. Without
-// recorded block ends there is nothing to tell a wrap from a paragraph, so it
-// offers nothing and does not claim a crossing.
+// landingAt is the landing on the match [start, end), which begins in block
+// first and ends in block last.
 //
-// The run of words ahead of the match is cut at the start of its own block, and
-// is not named at all in a block the page does not reproduce as written (a ruby
-// reading, a footnote mark), where it would match nothing. Every stretch is
-// also grown to whole words, inside its own block, for the directives that
-// have no run to name.
-func (e *entry) landingAt(foldStart, foldEnd int) landingTerms {
-	if foldStart < 0 || foldEnd <= foldStart || len(e.blocks) == 0 {
-		return landingTerms{}
+// The run of words ahead of the match is cut at the start of its own block. It
+// is not named in code, whose lines the page breaks: it would match nothing there.
+// A stretch is grown to whole words, inside its own block, wherever no run stands
+// beside it to release that edge.
+func (e *entry) landingAt(first, last, start, end int) Landing {
+	last, end = e.unbroken(first, last, start, end)
+	b := &e.blocks[first]
+	if first == last && b.Level > 0 {
+		if at := e.headingLanding(first); at.Start != "" {
+			return at
+		}
 	}
-	start := sourceOffsetOfFold(e.plainText, foldStart)
-	end := sourceEndOfFold(e.plainText, foldEnd)
-	if start >= end || end > len(e.plainText) {
-		return landingTerms{}
+	shown := min(end, b.End)
+	wordStart, stop := wordEdges(e.plainText, start, shown, e.runBefore(b, start, true), e.runAfter(b, shown, true))
+	whole := collapseFields(e.plainText[wordStart:stop])
+	at := Landing{Start: whole}
+	if b.written() {
+		at.Prefix = landingPrefix(e.plainText[e.runBefore(b, start, false):start])
 	}
-	return e.landingAtSource(start, end)
+	if at.Prefix != "" {
+		at.Start = collapseFields(e.plainText[start:stop])
+	}
+	if first != last {
+		// The far end is grown inside its own block, since a word cannot be
+		// assembled out of two blocks the page draws apart.
+		b = &e.blocks[last]
+		_, stop = wordEdges(e.plainText, b.Start, end, b.Start, e.runAfter(b, end, true))
+		at.End = collapseFields(e.plainText[b.Start:stop])
+	}
+	closing, _ := utf8.DecodeLastRuneInString(e.plainText[:stop])
+	if i := slices.IndexFunc(e.cuts, func(c render.Cut) bool { return c.At == stop && c.Joins }); i >= 0 && joinsAWord(closing) {
+		// What stands right after a word makes it another word: a footnote's
+		// number is named with it, and otherwise the word alone may still stand
+		// elsewhere.
+		number := e.cuts[i].Number
+		switch {
+		case number == "":
+			return Landing{Start: whole, End: at.End}
+		case at.End != "":
+			at.End += number
+		default:
+			at.Start += number
+		}
+		return at
+	}
+	if b.written() {
+		// Measured from the last stretch named, wherever growth left its end.
+		at.Suffix = landingSuffix(e.plainText, stop, e.runAfter(b, stop, false))
+	}
+	return at
 }
 
-// landingAtSource places a selected source span on the directive's word edges.
+// unbroken cuts the match [start, end) at the first place the page interrupts
+// it, and says which block it ends in then.
+func (e *entry) unbroken(first, last, start, end int) (block, stop int) {
+	i := slices.IndexFunc(e.cuts, func(c render.Cut) bool { return start < c.At && c.At < end })
+	if i < 0 {
+		return last, end
+	}
+	end = e.cuts[i].At
+	for last > first && e.blocks[last].Start >= end {
+		last--
+	}
+	return last, min(end, e.blocks[last].End)
+}
+
+// runBefore is where the words the page shows up to end as one run begin,
+// within block b. What stands at a joining cut may be one word with what is
+// beside it: grown to whole words, a run passes over such a cut, and otherwise
+// it begins at the nearest certain boundary after one.
+func (e *entry) runBefore(b *block, end int, whole bool) int {
+	start, joins := b.Start, false
+	for _, c := range e.cuts {
+		if b.Start <= c.At && c.At <= end && (!whole || !c.Joins) {
+			start, joins = c.At, c.Joins
+		}
+	}
+	runes := []rune(e.plainText[start:end])
+	for i := 0; joins && i < len(runes) && !isCertainBoundary(runes, i); i++ {
+		start += utf8.RuneLen(runes[i])
+	}
+	return start
+}
+
+// runAfter is where the words the page shows from start as one run end, within
+// block b, the way runBefore is where they begin.
+func (e *entry) runAfter(b *block, start int, whole bool) int {
+	end, joins := b.End, false
+	for _, c := range slices.Backward(e.cuts) {
+		if start <= c.At && c.At <= b.End && (!whole || !c.Joins) {
+			end, joins = c.At, c.Joins
+		}
+	}
+	runes := []rune(e.plainText[start:end])
+	for i := len(runes) - 1; joins && i >= 0 && !isCertainBoundary(runes, i); i-- {
+		end -= utf8.RuneLen(runes[i])
+	}
+	return end
+}
+
+// headingLanding names a heading whole beside a run from outside it, so that the
+// body's copy of the heading answers and the contents list's copy does not. The
+// list repeats the heading's own words, and on a narrow page it stands above the
+// prose, so any run taken from inside the heading is answered there first.
 //
-// The run after the match is measured from the end of the last stretch a
-// directive can name, wherever growth left that end, and asked of the block
-// that stretch sits in: for a crossing match that is the last block, whose own
-// reproduction decides whether a run beside the term can be read as one.
-func (e *entry) landingAtSource(start, end int) landingTerms {
-	var terms landingTerms
-	if e.landingBlocked(start, end) {
-		return terms
+// The first words of the next block are preferred: the list's copy is followed
+// by the next entry's name, or its last entry is followed by reading aids and
+// then the body's first block. The last words of the previous block serve where
+// a known preceding contents entry cannot answer them. Zero means a hit in the
+// heading lands the way a hit in any other block does.
+func (e *entry) headingLanding(i int) Landing {
+	b := &e.blocks[i]
+	if e.interrupted(b) {
+		return Landing{}
 	}
-	blockStart, verbatim := e.blockAt(start)
-	blockStart, firstLimit := e.insertionBounds(start, blockStart, e.blockEndAfter(start))
-	if verbatim {
-		terms.prefix = landingPrefix(e.plainText[blockStart:start])
-	}
-	firstEnd := e.blockEndAfter(start)
-	terms.crossing = end > firstEnd
-	firstStop := end
-	if terms.crossing {
-		firstStop = firstEnd
-	}
-	bareStart, bareEnd := wordEdges(e.plainText, start, firstStop, blockStart, firstLimit)
-	terms.first = collapseFields(e.plainText[start:bareEnd])
-	terms.bare = collapseFields(e.plainText[bareStart:bareEnd])
-	if !terms.crossing {
-		if headingStart, before, after := e.sectionContext(firstEnd); firstLimit == firstEnd && terms.first != "" && after != "" {
-			// The stretch runs on to the heading's end so the run after it
-			// is the section's own opening, which the contents list's copy
-			// of the heading is not followed by.
-			terms.first = collapseFields(e.plainText[start:firstEnd])
-			terms.bare = collapseFields(e.plainText[bareStart:firstEnd])
-			terms.suffix = after
-			return terms
-		} else if terms.first != "" && before != "" && blockStart <= headingStart {
-			// A run named ahead of a term is read only where it ends right
-			// at the term, so the stretch is the whole heading, from the
-			// edge the previous block's words stand against to its end.
-			terms.prefix = before
-			terms.first = collapseFields(e.plainText[headingStart:firstEnd])
-			terms.bare = terms.first
-			return terms
+	heading := collapseFields(e.plainText[b.Start:b.End])
+	if i+1 < len(e.blocks) && e.blocks[i+1].prose() {
+		next := &e.blocks[i+1]
+		if opening := landingOpening(e.plainText[next.Start:e.runAfter(next, next.Start, false)]); opening != "" && !e.opensAnotherBlock(opening, i+1) {
+			return Landing{Start: heading, Suffix: opening}
 		}
-		if terms.first != "" && (verbatim || e.contextSuffixAt(start, bareEnd, firstLimit)) {
-			terms.suffix = landingSuffix(e.plainText, bareEnd, firstLimit)
-		}
-		return terms
 	}
-	return e.finishCrossingLanding(end, firstEnd, &terms)
+	if i > 0 && e.blocks[i-1].prose() {
+		prev := &e.blocks[i-1]
+		if closing := landingPrefix(e.plainText[e.runBefore(prev, prev.End, false):prev.End]); closing != "" && e.closingFollowsAnEntry(closing, i-1) {
+			return Landing{Prefix: closing, Start: heading}
+		}
+	}
+	return Landing{}
 }
 
-// finishCrossingLanding measures the last stretch and its following run inside
-// the block that holds the match's far end.
-func (e *entry) finishCrossingLanding(end, firstEnd int, terms *landingTerms) landingTerms {
-	lastStart, lastVerbatim := e.blockAt(end - 1)
-	from := max(lastStart, firstEnd)
-	lastEnd := e.blockEndAfter(end - 1)
-	from, lastEnd = e.insertionBounds(end-1, from, lastEnd)
-	// The far end is grown for the reason the first stretch's standalone form
-	// is, and inside its own block for the reason that one is: a word cannot
-	// be assembled out of two blocks the page draws apart. This stretch opens
-	// where that block opens, which is a word's edge already, so that same
-	// offset serves as the floor and the only growth is outward.
-	_, lastStop := wordEdges(e.plainText, from, end, from, lastEnd)
-	terms.last = collapseFields(e.plainText[from:lastStop])
-	if lastVerbatim && terms.last != "" {
-		terms.suffix = landingSuffix(e.plainText, lastStop, lastEnd)
-	}
-	return *terms
+// interrupted reports a block with a cut in it or at its edge.
+func (e *entry) interrupted(b *block) bool {
+	return slices.ContainsFunc(e.cuts, func(c render.Cut) bool { return b.Start <= c.At && c.At <= b.End })
 }
 
-// sectionContext is the run a directive names beside a match inside a
-// heading the page shows as written, so that the body's copy of the heading
-// answers it and the contents list's copy does not. The list repeats the
-// heading's own words, and on a narrow page it stands above the prose, so any
-// run taken from inside the heading is answered by the list's copy first.
-//
-// The first words of the next block are preferred: the list's copy is
-// followed by the next entry's name, or its last entry is followed by reading
-// aids and then the body's first block. The last words of the previous block
-// provide context when a known preceding contents entry cannot answer them.
-// Each run comes from adjacent page text, and only where the list cannot
-// answer it too. Both empty means the hit keeps the terms any other block
-// gives it. headingStart is where the heading's text begins.
-func (e *entry) sectionContext(headingEnd int) (headingStart int, before, after string) {
-	for i, b := range e.blocks {
-		if b.End != headingEnd {
-			headingStart = b.End
-			continue
-		}
-		if !b.Heading || e.hasInsertion(headingStart, headingEnd) {
-			return headingStart, "", ""
-		}
-		if i+1 < len(e.blocks) && e.shownAsWritten(i+1) {
-			_, openingEnd := e.insertionBounds(headingEnd, headingEnd, e.blocks[i+1].End)
-			opening := landingOpening(e.plainText[headingEnd:openingEnd])
-			if opening != "" && !e.opensAnotherBlock(opening, i+1) {
-				return headingStart, "", opening
-			}
-		}
-		if i > 0 && e.shownAsWritten(i-1) {
-			closingStart, _ := e.insertionBounds(headingStart, e.blockStart(i-1), headingStart)
-			closing := landingPrefix(e.plainText[closingStart:headingStart])
-			if closing != "" && e.closingFollowsAnEntry(closing, i-1) {
-				return headingStart, closing, ""
-			}
-		}
-		return headingStart, "", ""
-	}
-	return 0, "", ""
-}
+// written reports a block whose words the page shows side by side between its
+// cuts, as code is not.
+func (b *block) written() bool { return !b.Code }
 
-// shownAsWritten reports that block i's corpus words reach the page in this
-// order. Insertions are clipped separately before the words name context.
-func (e *entry) shownAsWritten(i int) bool {
-	return e.blocks[i].Verbatim
-}
-
-// blockStart is where block i's text begins.
-func (e *entry) blockStart(i int) int {
-	if i == 0 {
-		return 0
-	}
-	return e.blocks[i-1].End
-}
+// prose is a written block that is no heading.
+func (b *block) prose() bool { return b.written() && b.Level == 0 }
 
 // opensAnotherBlock reports that the text from the start of some block other
 // than block own reads, the way a browser compares (white space as one space,
@@ -254,7 +244,7 @@ func (e *entry) blockStart(i int) int {
 func (e *entry) opensAnotherBlock(opening string, own int) bool {
 	words := strings.Fields(opening)
 	for i := range e.blocks {
-		if i != own && readsAs(e.plainText[e.blockStart(i):], words) {
+		if i != own && readsAs(e.plainText[e.blocks[i].Start:], words) {
 			return true
 		}
 	}
@@ -281,37 +271,26 @@ func readsAs(text string, words []string) bool {
 }
 
 // closingFollowsAnEntry reports that a contents entry the closing words of
-// block prev cannot end is known to stand before the heading's own entry.
-// The walk back from prev passes only over blocks the page shows as written,
-// none of which adds an entry, to the heading that names the section prev
-// sits in; that heading's words are the ones the list writes ahead of the
-// heading's copy. Reaching the note's start, or a block that could hide an
-// entry — a heading the page changes, an embed — leaves the entry before it
-// unknown, as is the first entry's, which follows the list's own label.
+// block prev cannot end is known to stand before the heading's own entry: the
+// heading that names the section prev sits in, whose words the list writes ahead
+// of the heading's copy. Reaching the note's start leaves that entry unknown.
 func (e *entry) closingFollowsAnEntry(closing string, prev int) bool {
 	for i := prev - 1; i >= 0; i-- {
-		b := e.blocks[i]
-		if b.Heading {
-			name := strings.ToLower(collapseFields(e.plainText[e.blockStart(i):b.End]))
+		b := &e.blocks[i]
+		if b.Level > 0 {
+			name := strings.ToLower(collapseFields(e.plainText[b.Start:b.End]))
 			lower := strings.ToLower(closing)
-			return !strings.HasSuffix(lower, name) && !strings.HasSuffix(name, lower)
-		}
-		if !b.Verbatim {
-			return false
+			return !e.interrupted(b) && !strings.HasSuffix(lower, name) && !strings.HasSuffix(name, lower)
 		}
 	}
 	return false
 }
 
-// landingOpening is the first few words of a block, stopping where a run
-// ends at a certain boundary: before a hard line break, and within the word
-// and character budget a preceding run keeps. A first word over that budget
-// is cut at its first certain boundary instead, the way a following run is.
+// landingOpening is the first few words of a block, within the word and
+// character budget a preceding run keeps. A first word over that budget is cut
+// at its first certain boundary instead, the way a following run is.
 func landingOpening(block string) string {
-	block = strings.TrimLeftFunc(block, unicode.IsSpace)
-	if i := strings.IndexByte(block, '\n'); i >= 0 {
-		block = block[:i]
-	}
+	block = strings.TrimSpace(block)
 	words := strings.Fields(block)
 	if len(words) > landingPrefixWords {
 		words = words[:landingPrefixWords]
@@ -323,33 +302,6 @@ func landingOpening(block string) string {
 		return strings.Join(words, " ")
 	}
 	return landingSuffix(block, 0, len(block))
-}
-
-// contextSuffixAt vouches for the match and its following run in one local
-// range. A removed delimiter is not a word boundary, so the boundary after
-// the run must also be reproduced, unless it is the actual block end.
-func (e *entry) contextSuffixAt(start, from, blockEnd int) bool {
-	suffix := landingSuffix(e.plainText, from, blockEnd)
-	if suffix == "" {
-		return false
-	}
-	stop := from + len(suffix)
-	if stop < blockEnd {
-		_, size := utf8.DecodeRuneInString(e.plainText[stop:blockEnd])
-		stop += size
-	}
-	for _, b := range e.blocks {
-		if b.End < blockEnd {
-			continue
-		}
-		for _, span := range b.ContextRanges {
-			if span[0] <= start && stop <= span[1] {
-				return true
-			}
-		}
-		return false
-	}
-	return false
 }
 
 // wordEdges grows [start, end) out to the edges of the words it lies inside,
@@ -425,13 +377,7 @@ func landingPrefix(run string) string {
 
 // unspacedPrefix is the run a directive names ahead of a match whose last word
 // is over the budget, or empty where that word is not written without spaces.
-// It never reaches back over a hard line break: the page draws a break as a
-// break, not as the white space it becomes once the run is collapsed, so a
-// run spanning one is text the page does not carry in one piece.
 func unspacedPrefix(run string) string {
-	if i := strings.LastIndex(run, "\n"); i >= 0 {
-		run = run[i+1:]
-	}
 	runes := []rune(collapseFields(run))
 	if len(runes) == 0 {
 		return ""
@@ -465,8 +411,7 @@ func unspacedPrefix(run string) string {
 
 // landingSuffix cuts the block after a term, text[from:to], down to the
 // nearest certain boundary, which is the run itself ending where the browser
-// agrees a word ends. A hard line break is one, so the run never reaches over
-// it, and with no other the rest of the block is the run, whose end is one.
+// agrees a word ends. With none the rest of the run is taken, whose end is one.
 // Empty where the term already stands against a boundary. The character
 // before from is read too, because whether a mark joins a word depends on
 // what stands on both sides of it.
@@ -517,65 +462,4 @@ const alwaysJoiningMarks = "\u30fb_\uff3f"
 
 func collapseFields(s string) string {
 	return strings.Join(strings.Fields(s), " ")
-}
-
-func (e *entry) blockEndAfter(off int) int {
-	for _, b := range e.blocks {
-		if b.End > off {
-			return b.End
-		}
-	}
-	return len(e.plainText)
-}
-
-// blockAt is where the block holding off begins, and whether the reading page
-// reproduces that block as written. An offset past every block this entry
-// knows about is reproduced by nothing anyone here has looked at.
-func (e *entry) blockAt(off int) (start int, verbatim bool) {
-	prev := 0
-	for _, b := range e.blocks {
-		if b.End > off {
-			return prev, b.Verbatim
-		}
-		prev = b.End
-	}
-	return prev, false
-}
-
-// landingBlocked reports that inserted page text interrupts a source span.
-// Normalization barriers also withhold any overlapping span.
-func (e *entry) landingBlocked(start, end int) bool {
-	for _, at := range e.insertions {
-		if start < at && at < end {
-			return true
-		}
-	}
-	for _, span := range e.insertionBarriers {
-		if start < span[1] && end > span[0] {
-			return true
-		}
-	}
-	return false
-}
-
-// insertionBounds clips a run to the adjacent text the page keeps on the
-// same side of every inserted label. An edge at the match belongs to its side.
-func (e *entry) insertionBounds(at, low, high int) (floor, ceiling int) {
-	for _, edge := range e.insertions {
-		if edge <= at {
-			low = max(low, edge)
-		} else {
-			high = min(high, edge)
-		}
-	}
-	return low, high
-}
-
-func (e *entry) hasInsertion(start, end int) bool {
-	for _, edge := range e.insertions {
-		if start < edge && edge <= end {
-			return true
-		}
-	}
-	return false
 }

@@ -1,12 +1,13 @@
-# The contract for this example vault, and a starting point for your own.
+# The rules file for this example vault, and a starting point for your own.
 #
 # Copy it to System/schemas/vault-schema.toml inside your vault, then adapt
 # every folder, type, field list and privacy boundary deliberately: each one is
 # a decision about your notes. yomihon reads this file and never writes it.
 #
-# A note writes no title and no domain. Its title is its first # heading, or
-# its file name when it has none; its domain is the folder it sits in below a
-# root named in folders.domain_from. A note says it is unfinished with
+# A note writes no title and no domain. Its title is its first # heading, else
+# a title its frontmatter writes all the same, which the check reports, else its
+# file name; its domain is the folder it sits in below a root named in
+# folders.domain_from. A note says it is unfinished with
 # draft: true, a field yomihon defines for every note, so no list below names
 # it. Nothing records a note's progress beyond that flag: a note another one
 # replaces is deleted, and its name goes into the replacement's aliases.
@@ -63,15 +64,15 @@ fields = ["slug", "level"]
 slug_pattern = "^[a-z0-9]+(-[a-z0-9]+)*$"
 
 [types.study-path]
-# A course: an ordered study path over lessons.
+# A course: units in the order to read them.
 role = "course"
 
 [types.moc]
-# A map of content: notes grouped for browsing, in no required order.
+# An index: notes grouped for browsing, in no required order.
 role = "map"
 
-# A distilled idea. The name is what opens the concept sheets and the coverage
-# report; rules.concept_requires_provenance says what it must cite.
+# A distilled idea. The name is what the coverage report counts;
+# rules.concept_requires_provenance says what it must cite.
 [types.concept]
 
 # A capture not yet filed, so it is not asked what it is about.
@@ -79,8 +80,8 @@ role = "map"
 
 [types.thought]
 # A reader's own source-linked thought. It is its own type so that an authored
-# draft never sits on the shelf of what was left open beside what a reader
-# wrote, and the thought role requires based_on.
+# draft never sits on the My marks page beside what a reader wrote, and the
+# thought role requires based_on.
 role = "thought"
 fields = ["based_on"]
 
@@ -91,7 +92,7 @@ concept_requires_provenance = ["based_on"]
 
 [privacy]
 # Nothing under a directory named here reaches yomihon's agent-facing output:
-# check, coverage and exists leave those notes out of what they report. It does
+# check, coverage, exists and marks leave those notes out of what they report. It does
 # not bind the reading pages — a reader on this machine opens a note under
 # Diary the way they open any other — so what it declares is what a program is
 # told about the vault, not what the person at the keyboard can see. A

@@ -5,127 +5,132 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/koopa0/yomihon/internal/graph"
-	"github.com/koopa0/yomihon/internal/judge"
 	"github.com/koopa0/yomihon/internal/lexical"
 	"github.com/koopa0/yomihon/internal/render"
 	"github.com/koopa0/yomihon/internal/schema"
+	"github.com/koopa0/yomihon/internal/schema/schematest"
 	"github.com/koopa0/yomihon/internal/vault"
 	"github.com/koopa0/yomihon/internal/wording"
 )
 
-func discardLogger() *slog.Logger { return slog.New(slog.DiscardHandler) }
+const concept = "---\ntype: concept\n---\n"
 
-func snapshotSearch(tb testing.TB, idx *lexical.Index, query string) []lexical.Result {
+// writeNotes writes each file of a vault, by path, into root.
+func writeNotes(tb testing.TB, root string, files map[string]string) {
 	tb.Helper()
-	answer, err := idx.Search(lexical.Parse(query), -1)
+	for rel, content := range files {
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
+			tb.Fatalf("mkdir for %s: %v", rel, err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o600); err != nil {
+			tb.Fatalf("write %s: %v", rel, err)
+		}
+	}
+}
+
+// testContract writes the shared contract into root, with each pair of edits
+// replacing one text by another, and loads it from there.
+func testContract(tb testing.TB, root string, edits ...string) *schema.Contract {
+	tb.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "schema", "testdata", "vault", filepath.FromSlash(schema.ContractRelPath)))
 	if err != nil {
-		tb.Fatalf("Search(%q) error: %v", query, err)
-	}
-	return answer.Results
-}
-
-func assertSearchArtifactPolicy(tb testing.TB, snap *Generation) {
-	tb.Helper()
-	if got := snapshotSearch(tb, snap.Search(), "draft:false type:concept"); len(got) != 0 {
-		tb.Errorf("metadata search returned non-instance template: %+v", got)
-	}
-	if got := snapshotSearch(tb, snap.Search(), "Card"); len(got) != 1 || got[0].RelPath != "System/templates/Card.md" {
-		tb.Errorf("plain search = %+v, want readable template", got)
-	}
-	if got := snapshotSearch(tb, snap.Search(), "draft:true"); len(got) != 1 || got[0].RelPath != "Concepts/Alpha.md" {
-		tb.Errorf("draft search = %+v, want the draft instance only", got)
-	}
-}
-
-// draftSearch asks the index for its drafts, the metadata projection these
-// assertions read: it answers only while the bound artifact policy does.
-func draftSearch(idx *lexical.Index) (lexical.Answer, error) {
-	return idx.Search(lexical.Parse("draft:true"), -1)
-}
-
-func writeNote(tb testing.TB, root, rel, content string) {
-	tb.Helper()
-	full := filepath.Join(root, filepath.FromSlash(rel))
-	if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
-		tb.Fatalf("mkdir for %s: %v", rel, err)
-	}
-	if err := os.WriteFile(full, []byte(content), 0o600); err != nil {
-		tb.Fatalf("write %s: %v", rel, err)
-	}
-}
-
-// writeContract writes the shared contract fixture into root, passed through
-// edit when edit is not nil, and loads it.
-func writeContract(tb testing.TB, root string, edit func(string) string) *schema.Contract {
-	tb.Helper()
-	data, err := os.ReadFile(filepath.Join("..", "schema", "testdata", "contract.toml"))
-	if err != nil {
-		tb.Fatalf("read contract fixture: %v", err)
+		tb.Fatalf("read contract: %v", err)
 	}
 	text := string(data)
-	if edit != nil {
-		text = edit(text)
-	}
-	contractPath := filepath.Join(root, filepath.FromSlash(schema.ContractRelPath))
-	if err = os.MkdirAll(filepath.Dir(contractPath), 0o750); err != nil {
-		tb.Fatalf("mkdir contract fixture: %v", err)
-	}
-	if err = os.WriteFile(contractPath, []byte(text), 0o600); err != nil { // #nosec G703 -- every caller supplies a testing.T.TempDir root
-		tb.Fatalf("write contract fixture: %v", err)
-	}
-	contract, err := schema.Load(root)
-	if err != nil {
-		tb.Fatalf("schema.Load: %v", err)
-	}
-	return contract
-}
-
-// testContract writes the shared contract fixture into root unedited.
-func testContract(tb testing.TB, root string) *schema.Contract {
-	tb.Helper()
-	return writeContract(tb, root, nil)
-}
-
-// replacing is a contract edit that swaps the fixture's one occurrence of old
-// for with, and fails the test when the fixture does not hold old exactly once.
-func replacing(tb testing.TB, old, with string) func(string) string {
-	tb.Helper()
-	return func(text string) string {
-		tb.Helper()
-		if n := strings.Count(text, old); n != 1 {
-			tb.Fatalf("the contract fixture holds %q %d times, want once", old, n)
+	for pair := range slices.Chunk(edits, 2) {
+		if !strings.Contains(text, pair[0]) {
+			tb.Fatalf("the contract does not hold %q", pair[0])
 		}
-		return strings.Replace(text, old, with, 1)
+		text = strings.Replace(text, pair[0], pair[1], 1)
 	}
+	writeNotes(tb, root, map[string]string{schema.ContractRelPath: text})
+	return schematest.Load(tb, root)
 }
 
-// testContractDeclaringPrivacy writes the shared contract fixture with an
-// egress declaration withholding dirs, because the fixture itself declares
-// none and a policy that was never claimed cannot go stale.
-func testContractDeclaringPrivacy(tb testing.TB, root string, dirs ...string) *schema.Contract {
-	tb.Helper()
-	quoted := make([]string, len(dirs))
-	for i, dir := range dirs {
-		quoted[i] = strconv.Quote(dir)
-	}
-	return writeContract(tb, root, func(text string) string {
-		return text + "\n[privacy]\nnever_egress_dirs = [" + strings.Join(quoted, ", ") + "]\n"
+// withholding is a contract edit that keeps dirs from every program.
+func withholding(dirs string) []string {
+	return []string{"[rules]\n", "[privacy]\nnever_egress_dirs = [" + dirs + "]\n\n[rules]\n"}
+}
+
+// harness is a store over a folder on disk, with the reads, the scan, the clock
+// and the log in the test's hands.
+type harness struct {
+	*Store
+
+	root     string
+	reader   *vault.Reader
+	contract *schema.Contract
+	clock    time.Time
+
+	reads  map[string]int
+	scans  int
+	fail   map[string]bool
+	refuse error
+	onRead func(rel string)
+	log    []logLine
+}
+
+type logLine struct {
+	level slog.Level
+	text  string // the message, then each attribute as key=value
+}
+
+func (h *harness) Enabled(context.Context, slog.Level) bool { return true }
+func (h *harness) WithAttrs([]slog.Attr) slog.Handler       { return h }
+func (h *harness) WithGroup(string) slog.Handler            { return h }
+
+//nolint:gocritic // hugeParam: slog.Handler fixes this signature
+func (h *harness) Handle(_ context.Context, record slog.Record) error {
+	line := logLine{level: record.Level, text: record.Message}
+	record.Attrs(func(attr slog.Attr) bool {
+		line.text += " " + attr.String()
+		return true
 	})
+	h.log = append(h.log, line)
+	return nil
 }
 
-// openReader opens root for one test and closes it when the test ends.
-func openReader(tb testing.TB, root string) *vault.Reader {
+// logged are the lines whose message starts with message.
+func (h *harness) logged(message string) []logLine {
+	return slices.DeleteFunc(slices.Clone(h.log), func(l logLine) bool { return !strings.HasPrefix(l.text, message) })
+}
+
+func (h *harness) ScanAvailable(ctx context.Context) (vault.Scan, error) {
+	h.scans++
+	if h.refuse != nil {
+		return vault.Scan{}, h.refuse
+	}
+	return h.reader.ScanAvailable(ctx)
+}
+
+func (h *harness) ReadFile(ctx context.Context, entry vault.Entry) ([]byte, error) {
+	h.reads[entry.Path()]++
+	if h.fail[entry.Path()] {
+		return nil, errors.New("read refused")
+	}
+	data, err := h.reader.ReadFile(ctx, entry)
+	if h.onRead != nil {
+		h.onRead(entry.Path())
+	}
+	return data, err
+}
+
+func (h *harness) ObserveRoot() (vault.RootIdentity, error) { return h.reader.ObserveRoot() }
+
+// newHarness is a store over root that has built nothing yet.
+func newHarness(tb testing.TB, root string, contract *schema.Contract) *harness {
 	tb.Helper()
 	reader, err := vault.Open(root)
 	if err != nil {
@@ -133,1529 +138,650 @@ func openReader(tb testing.TB, root string) *vault.Reader {
 	}
 	tb.Cleanup(func() {
 		if err := reader.Close(); err != nil {
-			tb.Errorf("Reader.Close: %v", err)
+			tb.Errorf("Close: %v", err)
 		}
 	})
-	return reader
+	reader.SetBoundary(contract.ScanBoundary())
+	h := &harness{root: root, reader: reader, contract: contract, clock: time.Now(), reads: map[string]int{}, fail: map[string]bool{}}
+	h.Store = newStore(h, slog.New(h), contract, contract.Governance())
+	h.now = func() time.Time { return h.clock }
+	return h
 }
 
-// buildStore builds the first generation of source's folder under contract.
-func buildStore(tb testing.TB, source Source, log *slog.Logger, contract *schema.Contract) *Store {
+func (h *harness) start(tb testing.TB) *harness {
 	tb.Helper()
-	store, err := New(tb.Context(), source, log, contract, contract.Governance())
+	if err := h.buildFirst(tb.Context(), nil); err != nil {
+		tb.Fatalf("the first build: %v", err)
+	}
+	return h
+}
+
+// open is a started store over a folder holding files, under the contract
+// written into it when there is one.
+func open(tb testing.TB, files map[string]string, contract func(root string) *schema.Contract) *harness {
+	tb.Helper()
+	root := tb.TempDir()
+	writeNotes(tb, root, files)
+	var c *schema.Contract
+	if contract != nil {
+		c = contract(root)
+	}
+	return newHarness(tb, root, c).start(tb)
+}
+
+func shared(tb testing.TB, edits ...string) func(string) *schema.Contract {
+	tb.Helper()
+	return func(root string) *schema.Contract { return testContract(tb, root, edits...) }
+}
+
+// after rescans once with the clock moved on.
+func (h *harness) after(tb testing.TB, wait time.Duration) *Generation {
+	tb.Helper()
+	h.clock = h.clock.Add(wait)
+	h.rescan(tb.Context())
+	return h.Current()
+}
+
+func (h *harness) write(tb testing.TB, rel, content string) {
+	tb.Helper()
+	writeNotes(tb, h.root, map[string]string{rel: content})
+}
+
+func search(tb testing.TB, gen *Generation, query string) []string {
+	tb.Helper()
+	answer, err := gen.Search().Search(lexical.Parse(query), -1)
 	if err != nil {
-		tb.Fatalf("New: %v", err)
+		tb.Fatalf("Search(%q): %v", query, err)
 	}
-	return store
+	var paths []string
+	for i := range answer.Results {
+		paths = append(paths, answer.Results[i].RelPath)
+	}
+	return paths
 }
 
-// newTestStore is a store over root, and the reader it reads through.
-func newTestStore(tb testing.TB, root string, contract *schema.Contract) (*Store, *vault.Reader) {
-	tb.Helper()
-	reader := openReader(tb, root)
-	return buildStore(tb, reader, discardLogger(), contract), reader
-}
-
-// recordingSource counts the scans and reads a store asks of the folder, and
-// fails a path's next fail[path] reads.
-type recordingSource struct {
-	Source
-
-	scans int
-	reads map[string]int
-	fail  map[string]int
-}
-
-func (s *recordingSource) ScanAvailable(ctx context.Context) (vault.Scan, error) {
-	s.scans++
-	return s.Source.ScanAvailable(ctx)
-}
-
-func (s *recordingSource) ReadFile(ctx context.Context, entry vault.Entry) ([]byte, error) {
-	path := entry.Path()
-	s.reads[path]++
-	if s.fail[path] > 0 {
-		s.fail[path]--
-		return nil, errors.New("injected read failure")
-	}
-	return s.Source.ReadFile(ctx, entry)
-}
-
-// newRecordingSource opens root through a recordingSource.
-func newRecordingSource(tb testing.TB, root string) *recordingSource {
-	tb.Helper()
-	return &recordingSource{Source: openReader(tb, root), reads: make(map[string]int), fail: make(map[string]int)}
-}
-
-// newRecordingStore is a store over root whose reads a test can count and fail.
-func newRecordingStore(tb testing.TB, root string, contract *schema.Contract) (*Store, *recordingSource) {
-	tb.Helper()
-	source := newRecordingSource(tb, root)
-	return buildStore(tb, source, discardLogger(), contract), source
-}
-
-// loggedLine is one record a store logged: its level, message, and each
-// attribute as the text a person reading the log would see.
-type loggedLine struct {
-	Level   slog.Level
-	Message string
-	Attrs   map[string]string
-}
-
-// recordingHandler keeps every record it is handed, so a test reads what the
-// store said rather than what a formatter made of it.
-type recordingHandler struct {
-	mu    *sync.Mutex
-	lines *[]loggedLine
-}
-
-func newRecordingLogger() (log *slog.Logger, logged func() []loggedLine) {
-	handler := recordingHandler{mu: &sync.Mutex{}, lines: new([]loggedLine)}
-	return slog.New(handler), func() []loggedLine {
-		handler.mu.Lock()
-		defer handler.mu.Unlock()
-		return slices.Clone(*handler.lines)
-	}
-}
-
-func (recordingHandler) Enabled(context.Context, slog.Level) bool { return true }
-
-//nolint:gocritic // hugeParam: slog.Handler fixes this signature
-func (h recordingHandler) Handle(_ context.Context, record slog.Record) error {
-	line := loggedLine{Level: record.Level, Message: record.Message, Attrs: make(map[string]string)}
-	record.Attrs(func(attr slog.Attr) bool {
-		line.Attrs[attr.Key] = attr.Value.String()
-		return true
-	})
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	*h.lines = append(*h.lines, line)
-	return nil
-}
-
-func (h recordingHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
-func (h recordingHandler) WithGroup(string) slog.Handler      { return h }
-
-// linesWith are the logged lines carrying message.
-func linesWith(lines []loggedLine, message string) []loggedLine {
-	var out []loggedLine
-	for _, line := range lines {
-		if line.Message == message {
-			out = append(out, line)
-		}
-	}
-	return out
-}
-
-// TestAccessorsHandTheCallerItsOwnCopy holds the accessors that copy what a
-// generation holds: one reader's writes must not reach the next reader's page.
-func TestAccessorsHandTheCallerItsOwnCopy(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	const faulty, unread = "Concepts/Bad.md", "Concepts/Unread.md"
-	writeNote(t, root, faulty, "---\ntype: concept\ndraft: maybe\ncreated: 2026-06-01\n---\n\nbody\n")
-	writeNote(t, root, unread, "---\ntype: concept\n---\nbody\n")
-	contract := testContract(t, root)
-	source := newRecordingSource(t, root)
-	source.fail[unread] = 1
-	gen := buildStore(t, source, discardLogger(), contract).Current()
-
-	blocked := gen.Freshness().Blocked
-	if len(blocked) != 1 {
-		t.Fatalf("Freshness().Blocked = %+v, want the one unread note", blocked)
-	}
-	blocked[0].Path = "changed"
-	if got := gen.Freshness().Blocked[0].Path; got != unread {
-		t.Errorf("Freshness().Blocked[0].Path after a caller's write = %q, want %q", got, unread)
-	}
-
-	findings := gen.SchemaFindings(faulty)
-	if len(findings) == 0 {
-		t.Fatal("the fixture note draws no schema findings, so this test would prove nothing")
-	}
-	findings[0] = judge.Finding{RuleID: "changed"}
-	if got := gen.SchemaFindings(faulty)[0].RuleID; got == "changed" {
-		t.Error("SchemaFindings() handed out the generation's own slice")
-	}
-}
-
-func TestCaptureBindsArtifactAuthorityAcrossOneRequest(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	const concept = "Concepts/go/Concept.md"
-	writeNote(t, root, concept, "---\ntype: concept\ndraft: true\n---\nconcept body\n")
-	store, _ := newTestStore(t, root, testContract(t, root))
-	gen := store.Current()
-	requestA := gen.Capture()
-
-	contractPath := filepath.Join(root, filepath.FromSlash(schema.ContractRelPath))
-	if err := os.WriteFile(contractPath, []byte("changed\n"), 0o600); err != nil {
-		t.Fatalf("changing contract source: %v", err)
-	}
-	requestB := gen.Capture()
-
-	if !requestA.ArtifactPolicy().Available() {
-		t.Error("request-captured ArtifactPolicy changed while the response was in flight")
-	}
-	if _, err := draftSearch(requestA.Search()); err != nil {
-		t.Errorf("request-captured draft search error = %v, want stable authority", err)
-	}
-	if results := snapshotSearch(t, requestA.Search(), "Concept"); len(results) != 1 ||
-		results[0].RelPath != concept || !results[0].Draft {
-		t.Errorf("request-captured Search(Concept) = %+v, want stable metadata badge", results)
-	}
-	if requestB.ArtifactPolicy().Available() {
-		t.Error("next ArtifactPolicy capture remained available after its source changed")
-	}
-	if _, err := draftSearch(requestB.Search()); !errors.Is(err, lexical.ErrMetadataUnavailable) {
-		t.Errorf("next draft search error = %v, want ErrMetadataUnavailable", err)
-	}
-	if results := snapshotSearch(t, requestB.Search(), "Concept"); len(results) != 1 ||
-		results[0].RelPath != concept || results[0].Draft {
-		t.Errorf("next Search(Concept) = %+v, want lexical result without metadata badge", results)
-	}
-}
-
-func TestNewScansOnceAndReadsOnlyGenerationInputs(t *testing.T) {
+// TestAGenerationHoldsTheFolder reads one folder with a file of every kind.
+// Each is read as often as something is made of its bytes, and only then.
+func TestAGenerationHoldsTheFolder(t *testing.T) {
 	t.Parallel()
 
-	root := t.TempDir()
-	writeNote(t, root, "Concepts/Alpha.md", "---\ntype: concept\n---\nalpha\n")
-	writeNote(t, root, "README.md", "home\n")
-	writeNote(t, root, "System/slots/L01.yaml", `lesson: L01
-slug: lesson-l01
-title: Lesson
-patterns:
-  - id: p1
-    template: "{A}"
-    gloss_zh: "{A}"
-    slots:
-      A:
-        fills:
-          - {jp: 私, reading: わたし, zh: 我}
-`)
-	writeNote(t, root, "Diagrams/example.png", "not really an image")
-	writeNote(t, root, "Notes/todo.txt", "a small text file\n")
-	contract := testContract(t, root)
-	store, source := newRecordingStore(t, root, contract)
+	past := strings.Repeat("padding padding padding\n", render.MaxSourceBytes/24+1)
+	h := open(t, map[string]string{
+		"Concepts/golang/Alpha.md": "---\ntype: concept\ndomain: written\nlang: ja\n---\nneedle, see [[fig.svg]] and [[huge]]\n",
+		"AAA.md":                   "needle\n",
+		"README.md":                "needle\n",
+		"System/slots/L01.yaml":    "lesson: L01\nslug: l01\ntitle: L\npatterns:\n  - id: p1\n    template: \"{A}\"\n    gloss_zh: \"{A}\"\n    slots:\n      A:\n        fills:\n          - {jp: a, reading: a, zh: a}\n",
+		"System/slots/L02.yaml":    "slug: l02\n# " + past,
+		"Notes/huge.md":            "needle " + past,
+		"Notes/page.html":          "<p>needle</p>",
+		"Notes/fig.svg":            "<svg>needle</svg>",
+		"Notes/todo.txt":           "needle\n",
+		"Notes/é.png":              "",
+		"Notes/lab/x.png":          "",
+		"Out/there.md":             "needle\n",
+	}, shared(t, "[folders]\n", "[folders]\nignored = [\"Out\"]\n"))
+	gen := h.Current()
 
-	if source.scans != 1 {
-		t.Errorf("initial scans = %d, want 1", source.scans)
+	wantReads := map[string]int{"Concepts/golang/Alpha.md": 1, "AAA.md": 1, "System/slots/L01.yaml": 1, "Notes/page.html": 1}
+	if diff := cmp.Diff(wantReads, h.reads); diff != "" || h.scans != 1 {
+		t.Errorf("reads of one build, after %d scans (-want +got):\n%s", h.scans, diff)
 	}
-	for _, path := range []string{
-		"Concepts/Alpha.md",
-		"System/slots/L01.yaml",
+	if len(gen.Freshness().Blocked) != 0 || h.retry {
+		t.Error("a file nobody could use held the folder back")
+	}
+	// The knowledge layer ranks above what is outside it.
+	if diff := cmp.Diff([]string{"Concepts/golang/Alpha.md", "AAA.md"}, search(t, gen, "needle")); diff != "" {
+		t.Errorf("notes found (-want +got):\n%s", diff)
+	}
+	answer, err := gen.Search().Search(lexical.Parse("Alpha"), -1)
+	if err != nil || len(answer.Results) != 1 || answer.Results[0].Language != "ja" {
+		t.Errorf("Search(Alpha) = %+v, %v, want the note in its declared language", answer.Results, err)
+	}
+
+	alpha, ok := gen.Note("Concepts/golang/Alpha.md")
+	if !ok || alpha.Domain != "golang" {
+		t.Errorf("Alpha = %+v, found %t, want it in the domain its folder names", alpha, ok)
+	}
+	page := gen.Render(alpha.RelPath, alpha.Body, wording.En)
+	if !strings.Contains(page.HTML, "/notes/Notes/fig.svg") || !strings.Contains(page.HTML, "/notes/Notes/huge.md") || len(page.Diagnostics) != 0 {
+		t.Errorf("Alpha links to files that are there and renders %s, %+v", page.HTML, page.Diagnostics)
+	}
+	if _, ok := gen.Note("README.md"); ok || !gen.SkipsNote("README.md") {
+		t.Error("a name the contract skips was read as a note")
+	}
+	wantSkipped := []Skipped{{Path: "Notes/huge.md", Reason: overSourceBound, Size: int64(len("needle " + past))}}
+	if diff := cmp.Diff(wantSkipped, gen.Skipped()); diff != "" {
+		t.Errorf("Skipped (-want +got):\n%s", diff)
+	}
+	if got := len(h.logged("slot sidecar skipped")); gen.Slots().Len() != 1 || got != 1 {
+		t.Errorf("%d practice sidecars, %d said to be too large, want 1 and 1", gen.Slots().Len(), got)
+	}
+
+	for _, tt := range []struct {
+		path                     string
+		missing, outside, folder bool
+	}{
+		{path: "Notes/fig.svg"},
+		{path: "Notes/gone.png", missing: true},
+		{path: "Notes/e\u0301.png"},
+		{path: "Notes/gone\u0301.png", missing: true},
+		{path: ".hidden/gone.png", outside: true},
+		{path: "Notes/.hidden/gone.png", outside: true},
+		{path: "Out/there.md", outside: true},
+		{path: "Out/deep/gone.png", outside: true},
+		{path: "Notes", folder: true},
+		{path: "Notes/lab", folder: true},
 	} {
-		if source.reads[path] != 1 {
-			t.Errorf("reads[%q] = %d, want 1", path, source.reads[path])
+		if missing, outside, folder := gen.MissingFile(tt.path), gen.OutsideScan(tt.path), gen.IsDirectory(tt.path); missing != tt.missing || outside != tt.outside || folder != tt.folder {
+			t.Errorf("%s: missing %t, outside the scan %t, a folder %t, want %t, %t, %t", tt.path, missing, outside, folder, tt.missing, tt.outside, tt.folder)
 		}
 	}
-	// The contract arrives already loaded, and a small text file is neither a
-	// note nor a sidecar nor a figure, so no projection has a use for its bytes.
-	for _, path := range []string{schema.ContractRelPath, "Notes/todo.txt"} {
-		if got := source.reads[path]; got != 0 {
-			t.Errorf("non-generation reads[%q] = %d, want 0", path, got)
+	if _, held := gen.Entry("Out/there.md"); held || gen.Contains("Out/there.md") {
+		t.Error("a folder the contract ignores was walked")
+	}
+}
+
+// TestRescanPublishesWhatChanged holds the loop to the folder: nothing new is
+// published for nothing changed, a change is, and a page still being written
+// from the older generation is not mixed with the newer one.
+func TestRescanPublishesWhatChanged(t *testing.T) {
+	t.Parallel()
+
+	h := open(t, map[string]string{"Host.md": "Host embeds ![[Target]].\n", "Target.md": "first text\n"}, nil)
+	first := h.Current()
+	shows := func(gen *Generation) string {
+		host, _ := gen.Note("Host.md")
+		return gen.Render("Host.md", host.Body, wording.En).HTML
+	}
+	if h.after(t, scanInterval) != first {
+		t.Error("an unchanged folder was published again")
+	}
+
+	h.write(t, "Target.md", "second text, longer\n")
+	h.write(t, "Added.md", "added\n")
+	second := h.after(t, scanInterval)
+	if !strings.Contains(shows(second), "second text") || !slices.Equal(search(t, second, "added"), []string{"Added.md"}) {
+		t.Error("the change was not published")
+	}
+	if !strings.Contains(shows(first), "first text") {
+		t.Error("the older generation reads the newer text")
+	}
+
+	// Bytes replaced in place with size and time as they were are not seen by
+	// a scan, and are read all the same once in every reconcilePeriod.
+	entry, _ := second.Entry("Added.md")
+	h.write(t, "Added.md", "adde2\n")
+	if err := os.Chtimes(filepath.Join(h.root, "Added.md"), entry.ModTime(), entry.ModTime()); err != nil {
+		t.Fatalf("Chtimes: %v", err)
+	}
+	if h.after(t, reconcilePeriod-time.Second) != second {
+		t.Fatal("the scan saw the edit, so the slow read below proves nothing")
+	}
+	if got := search(t, h.after(t, time.Second), "adde2"); len(got) != 1 {
+		t.Error("an edit no scan sees was never published")
+	}
+}
+
+// TestAFileThatCannotBeRead follows one failure from start to recovery. The
+// whole generation is held for the first attempts, then what can be read is
+// published with the last copy of what cannot, and says so.
+func TestAFileThatCannotBeRead(t *testing.T) {
+	t.Parallel()
+
+	const carried, never = "Concepts/Carried.md", "Concepts/Never.md"
+	h := open(t, map[string]string{carried: concept + "words first read\n", "fig.html": "<p></p>"}, shared(t))
+	whole := h.Current()
+	built := whole.Freshness().LastComplete
+
+	h.fail = map[string]bool{carried: true, never: true, "fig.html": true}
+	h.write(t, carried, concept+"words written later\n")
+	h.write(t, never, concept)
+	blocked := []BlockedSource{{Path: carried, Reason: "read refused"}, {Path: never, Reason: "read refused"}}
+	for attempt := 1; attempt < degradeAfter; attempt++ {
+		// A folder somebody writes in all the while must still come through.
+		h.write(t, "Concepts/Added "+strconv.Itoa(attempt)+".md", concept)
+		if h.after(t, scanInterval) != whole {
+			t.Fatalf("attempt %d published half a folder", attempt)
+		}
+		// The page served meanwhile says what is wrong without disowning its
+		// own build.
+		want := Freshness{LastComplete: built, Blocked: blocked}
+		if diff := cmp.Diff(want, whole.Freshness()); diff != "" {
+			t.Errorf("held freshness (-want +got):\n%s", diff)
 		}
 	}
-	// A picture is settled by its name before any byte is touched: nothing on
-	// the page will show its characters, so reading them would buy nothing.
-	if got := source.reads["Diagrams/example.png"]; got != 0 {
-		t.Errorf("non-generation reads[%q] = %d, want 0", "Diagrams/example.png", got)
+	h.write(t, "Concepts/Added 3.md", concept)
+	degraded := h.after(t, scanInterval)
+	want := Freshness{LastComplete: built, Blocked: blocked}
+	if diff := cmp.Diff(want, degraded.Freshness()); diff != "" {
+		t.Fatalf("degraded freshness (-want +got):\n%s", diff)
 	}
-	// folders.skipped_files leaves README.md out of the note map, so a generation
-	// does not open it to index or project it.
-	if got := source.reads["README.md"]; got != 0 {
-		t.Errorf("skipped-basename reads[%q] = %d, want 0", "README.md", got)
+	if _, ok := degraded.Note("Concepts/Added 3.md"); !ok {
+		t.Error("a note written beside the failure is not published")
 	}
-	if _, ok := store.Current().Note("README.md"); ok {
-		t.Error("README.md was captured as a note; folders.skipped_files left it in the note map")
+	if note, ok := degraded.Note(carried); !ok || !note.Stale || !strings.Contains(note.Body, "first read") {
+		t.Errorf("carried note = %+v, found %t, want the last copy read, marked stale", note, ok)
 	}
-	if !store.Current().SkipsNote("README.md") {
-		t.Error("README.md was not recorded as a declared skip")
+	if got := search(t, degraded, "first read"); !slices.Equal(got, []string{carried}) {
+		t.Errorf("the carried words are found in %v", got)
 	}
-	if _, ok := store.Current().Note("Concepts/Alpha.md"); !ok {
-		t.Error("captured Alpha note is unavailable")
+	if _, ok := degraded.Note(never); ok {
+		t.Error("a file never read was given a body")
 	}
-	if store.Current().Slots().Len() != 1 {
-		t.Errorf("captured slot indexes = %d, want 1", store.Current().Slots().Len())
+	if _, ok := degraded.Entry(never); !ok || degraded.Graph().Resolve("Never").Kind != graph.KindUnique {
+		t.Error("a file never read is taken for one that is not there")
+	}
+	if got := degraded.Health().Collisions; len(got) != 0 {
+		t.Errorf("the carried copy collides with itself: %v", got)
+	}
+
+	h.fail = nil
+	recovered := h.after(t, maxRetryDelay)
+	if note, _ := recovered.Note(carried); note.Stale || !strings.Contains(note.Body, "written later") {
+		t.Errorf("recovered note = %+v, want the text as it is now", note)
+	}
+	if fresh := recovered.Freshness(); len(fresh.Blocked) != 0 || !fresh.LastComplete.After(built) {
+		t.Errorf("recovered freshness = %+v", fresh)
+	}
+	// A page still showing the degraded folder keeps saying so.
+	if fresh := degraded.Freshness(); len(fresh.Blocked) != 2 {
+		t.Errorf("the degraded generation now calls itself whole: %+v", fresh)
 	}
 }
 
-func TestRescanRetriesTransientReadWithoutMetadataChange(t *testing.T) {
+// TestRetriesBackOff holds what a failure that lasts costs: attempts at
+// doubling waits up to a minute, no sooner for the hourly read, and at once when
+// a file changes.
+func TestRetriesBackOff(t *testing.T) {
 	t.Parallel()
 
-	root := t.TempDir()
-	const path = "Concepts/Alpha.md"
-	writeNote(t, root, path, "---\ntype: concept\n---\nalpha\n")
-	contract := testContract(t, root)
-	source := newRecordingSource(t, root)
-	source.fail[path] = 1
-	store := buildStore(t, source, discardLogger(), contract)
-	if _, ok := store.Current().Note(path); ok {
-		t.Fatal("initial generation retained a note whose read failed")
-	}
-	if !store.retry {
-		t.Fatal("initial generation lost its retry signal")
-	}
+	h := open(t, map[string]string{"A.md": "", "fig.html": "<p></p>"}, nil)
+	h.fail["A.md"] = true
+	h.write(t, "A.md", "changed\n")
+	h.reads = map[string]int{}
 
-	store.rescan(t.Context())
-	if _, ok := store.Current().Note(path); !ok {
-		t.Fatal("retry did not recover the unchanged note")
-	}
-	if source.scans != 2 || source.reads[path] != 2 {
-		t.Errorf("retry work = scans %d reads %d, want 2 and 2", source.scans, source.reads[path])
-	}
-	if store.retry {
-		t.Fatal("successful retry left the store in retry state")
-	}
-}
-
-func TestRescanRetainsLastCompleteGenerationAcrossTransientRead(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	const relPath = "Concepts/Alpha.md"
-	writeNote(t, root, relPath, "---\ntype: concept\n---\nold body\n")
-	store, source := newRecordingStore(t, root, nil)
-	// The loop's clock is pinned so the test can stand at the next tick: after
-	// a failed rebuild the next expensive attempt waits one scan interval, and
-	// real time does not pass between two direct rescan calls.
-	clock := time.Now()
-	store.now = func() time.Time { return clock }
-	complete := store.Current()
-
-	writeNote(t, root, relPath, "---\ntype: concept\n---\nreplacement body with a different size\n")
-	source.fail[relPath] = 1
-	store.rescan(t.Context())
-	if got := store.Current(); got != complete {
-		t.Fatal("transient read published an incomplete generation instead of retaining the last complete one")
-	}
-	if !store.retry {
-		t.Fatal("transient read did not retain a retry signal")
-	}
-
-	clock = clock.Add(scanInterval)
-	store.rescan(t.Context())
-	if got := store.Current(); got == complete {
-		t.Fatal("successful retry did not publish the replacement generation")
-	}
-	note, ok := store.Current().Note(relPath)
-	if !ok || !strings.Contains(note.Body, "replacement body") {
-		t.Fatalf("replacement generation note = %+v, present %t", note, ok)
-	}
-}
-
-// TestNewBuildsSnapshot pins that New produces a coherent, non-nil generation:
-// the core projections share one captured vault and are each usable.
-func TestNewBuildsSnapshot(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	writeNote(t, root, "Concepts/Alpha.md", "---\ntype: concept\n---\n\nalpha body about kafka\n")
-
-	contract := testContract(t, root)
-	store, _ := newTestStore(t, root, contract)
-	snap := store.Current()
-	if snap == nil {
-		t.Fatal("Current() = nil after New")
-	}
-	if snap.Search().Len() == 0 {
-		t.Error("snapshot search index is empty")
-	}
-	if got := snapshotSearch(t, snap.Search(), "kafka"); len(got) == 0 {
-		t.Error("kafka not found in the freshly built snapshot")
-	}
-	if got := snap.Graph().Resolve("Alpha"); got.Kind != graph.KindUnique {
-		t.Errorf("graph.Resolve(Alpha).Kind = %v, want Unique", got.Kind)
-	}
-	if got := snap.Navigation().KnowledgeNotes(); len(got) != 1 || got[0].Modified.IsZero() {
-		t.Errorf("snapshot KnowledgeNotes = %+v, want the scanner-captured mtime published with Alpha", got)
-	}
-}
-
-func TestResolutionAndTransclusionsBindToOneGeneration(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	writeNote(t, root, "Host.md", "Host embeds ![[Target]].\n")
-	writeNote(t, root, "Target.md", "old generation body\n")
-
-	store, _ := newTestStore(t, root, nil)
-	oldGeneration := store.Current()
-	host, ok := oldGeneration.Note("Host.md")
-	if !ok {
-		t.Fatal("Host.md is absent from the initial generation")
-	}
-	if got := oldGeneration.Render("Host.md", host.Body, wording.ZhHant).HTML; !strings.Contains(got, "old generation body") {
-		t.Fatalf("initial render = %q, want captured target body", got)
-	}
-
-	writeNote(t, root, "Target.md", "replacement generation body with a different size\n")
-	store.rescan(t.Context())
-	newGeneration := store.Current()
-	if newGeneration == oldGeneration {
-		t.Fatal("changed target did not publish a new generation")
-	}
-	if got := newGeneration.Render("Host.md", host.Body, wording.ZhHant).HTML; !strings.Contains(got, "replacement generation body") {
-		t.Errorf("new generation render = %q, want replacement target body", got)
-	}
-	if got := oldGeneration.Render("Host.md", host.Body, wording.ZhHant).HTML; !strings.Contains(got, "old generation body") || strings.Contains(got, "replacement generation body") {
-		t.Errorf("old generation render changed after publication: %q", got)
-	}
-}
-
-// TestRescanSwapsOnlyOnFilesystemChange pins the filesystem half of the
-// freshness contract without putting real I/O inside a synctest bubble.
-func TestRescanSwapsOnlyOnFilesystemChange(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	writeNote(t, root, "Concepts/Alpha.md", "---\ntype: concept\n---\n\nalpha body\n")
-
-	contract := testContract(t, root)
-	store, _ := newTestStore(t, root, contract)
-	first := store.Current()
-	store.rescan(t.Context())
-	if store.Current() != first {
-		t.Error("rescan swapped the snapshot when the vault was unchanged")
-	}
-	if got := snapshotSearch(t, store.Current().Search(), "widgets"); len(got) != 0 {
-		t.Fatalf("widgets matched %d before the note existed", len(got))
-	}
-
-	const betaRel = "Concepts/Beta.md"
-	writeNote(t, root, betaRel, "---\ntype: concept\n---\n\nbeta mentions widgets\n")
-	betaModified := time.Date(2026, time.July, 10, 8, 45, 0, 0, time.UTC)
-	betaPath := filepath.Join(root, filepath.FromSlash(betaRel))
-	if err := os.Chtimes(betaPath, betaModified, betaModified); err != nil {
-		t.Fatalf("set Beta mtime: %v", err)
-	}
-	store.rescan(t.Context())
-
-	if store.Current() == first {
-		t.Error("rescan retained the snapshot after the vault changed")
-	}
-	if got := snapshotSearch(t, store.Current().Search(), "widgets"); len(got) == 0 {
-		t.Error("rescan did not pick up the added note")
-	}
-	foundBeta := false
-	for _, note := range store.Current().Navigation().KnowledgeNotes() {
-		if note.RelPath != betaRel {
-			continue
-		}
-		foundBeta = true
-		if !note.Modified.Equal(betaModified) {
-			t.Errorf("rescanned Beta mtime = %v, want scanner capture %v", note.Modified, betaModified)
+	var attempts []int
+	for tick := range 62 {
+		before := h.reads["A.md"]
+		h.after(t, scanInterval)
+		if h.reads["A.md"] > before {
+			attempts = append(attempts, tick)
 		}
 	}
-	if !foundBeta {
-		t.Error("rescanned navigation has no Beta knowledge-note summary")
+	if diff := cmp.Diff([]int{0, 1, 3, 7, 15, 31, 61}, attempts); diff != "" {
+		t.Errorf("scans that tried again (-want +got):\n%s", diff)
+	}
+	h.write(t, "B.md", "")
+	for range 2 {
+		before := h.reads["A.md"]
+		h.after(t, scanInterval)
+		if h.reads["A.md"] != before+1 {
+			t.Error("a change to the folder did not start the waits again")
+		}
+	}
+	before := h.reads["A.md"]
+	h.lastRebuild = h.clock.Add(-2 * reconcilePeriod)
+	h.after(t, 0)
+	if h.reads["A.md"] != before {
+		t.Error("the hourly read went ahead of the wait")
 	}
 }
 
-func TestRescanRetainsStartupInstanceCapabilities(t *testing.T) {
+// TestStartingWithAFileThatCannotBeRead holds that the folder is served at once
+// without it and tried again on the next scan.
+func TestStartingWithAFileThatCannotBeRead(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	writeNote(t, root, "Concepts/Alpha.md", "---\ntype: concept\ndraft: true\n---\nbody\n")
-	writeNote(t, root, "System/templates/Card.md", "---\ntype: concept\ndraft: false\n---\nbody\n")
-	writeNote(t, root, "Maps/Path.md", "---\ntype: study-path\n---\n## Course {sequence=primary}\n- [[Alpha]]\n")
-	contract := testContract(t, root)
-	store, _ := newTestStore(t, root, contract)
-
-	first := store.Current()
-	if len(first.Navigation().Paths()) != 1 || first.Navigation().ArtifactClosure().Diagnostic() != "" || first.Navigation().NavigationClosure().Diagnostic() != "" {
-		t.Fatalf("initial navigation = %+v, want one available path", first.Navigation())
+	writeNotes(t, root, map[string]string{"A.md": "a\n", "B.md": "b\n"})
+	h := newHarness(t, root, nil)
+	h.fail["A.md"] = true
+	first := h.start(t).Current()
+	if _, ok := first.Note("B.md"); !ok || len(first.Freshness().Blocked) == 0 {
+		t.Errorf("first generation: B found %t, %+v", ok, first.Freshness())
 	}
-	if !first.ArtifactPolicy().IsNonInstance("System/templates/Card.md") {
-		t.Fatal("initial snapshot artifact policy does not classify the template")
-	}
-	assertSearchArtifactPolicy(t, first)
-
-	// A changed contract cannot be hot-reloaded, but retaining artifact
-	// eligibility from stale source bytes would be false authority. The process
-	// therefore latches that capability unavailable until restart.
-	writeNote(t, root, "System/schemas/vault-schema.toml", "not = [valid toml")
-	store.rescan(t.Context())
-
-	got := store.Current()
-	if got == first {
-		t.Fatal("rescan did not publish a new snapshot after the contract file appeared")
-	}
-	if len(got.Navigation().Paths()) != 0 || got.Navigation().ArtifactClosure().Diagnostic() == "" || got.Navigation().NavigationClosure().Diagnostic() != "" {
-		t.Errorf("rescanned navigation = %+v, want artifact-dependent projection unavailable", got.Navigation())
-	}
-	if got.ArtifactPolicy().Available() || got.ArtifactPolicy().IsNonInstance("System/templates/Card.md") {
-		t.Error("rescanned snapshot retained source-stale artifact authority")
-	}
-	if result := snapshotSearch(t, got.Search(), "Card"); len(result) != 1 || result[0].RelPath != "System/templates/Card.md" {
-		t.Errorf("plain lexical search after artifact drift = %+v, want locally readable template", result)
-	}
-	if _, err := got.Search().Search(lexical.Parse("draft:true"), -1); err == nil {
-		t.Error("metadata search succeeded under source-stale artifact policy")
-	}
-
-	// Rewrite the fixture through the helper that owns the contract path, so
-	// no reader-supplied bytes reach writeNote's shared sink.
-	testContract(t, root)
-	store.rescan(t.Context())
-	if restored := store.Current(); restored.ArtifactPolicy().Available() || len(restored.Navigation().Paths()) != 0 {
-		t.Errorf("navigation after restoring the original bytes = %+v, want the digest latch to hold until restart", restored.Navigation())
+	h.fail = nil
+	if _, ok := h.after(t, scanInterval).Note("A.md"); !ok || len(h.Current().Freshness().Blocked) != 0 {
+		t.Error("the file that can be read again was not")
 	}
 }
 
-// The same gap can meet New rather than a later rescan. If that refusal is
-// assigned back onto the Store, the next rebuild skips the check and instance
-// projections stay dark until restart, over a file that came back. New keeps
-// the startup handle; the generation that met the gap is refused; the next
-// rescan asks again.
-func TestNewRecoversInstanceProjectionsWhenAnUnreadableContractReturnsUnchanged(t *testing.T) {
+// poison parses a note unless it holds the word poison, which it panics on.
+func poison(relPath string, data []byte) *vault.Note {
+	if strings.Contains(string(data), "poison") {
+		panic("parser broke")
+	}
+	return vault.Parse(relPath, data)
+}
+
+// TestAPanicCostsOneNote holds what a broken parser may cost: at the start and in
+// a later build the folder is served, the note is named with its reason, and the
+// log has the stack once for the bytes that caused it.
+func TestAPanicCostsOneNote(t *testing.T) {
 	t.Parallel()
 
-	root := t.TempDir()
-	writeNote(t, root, "Concepts/Alpha.md", "---\ntype: concept\n---\nbody\n")
-	writeNote(t, root, "Maps/Path.md", "---\ntype: study-path\n---\n## Course {sequence=primary}\n- [[Alpha]]\n")
-	contract := testContract(t, root)
+	const bad, reason = "Bad.md", "panic while parsing this note: parser broke"
+	files := map[string]string{bad: "fine words\n", "Good.md": "good, see [[Other]] and [[Owed]]\n", "Other.md": "## 缺口帳\n\n- Owed\n"}
+	served := func(gen *Generation) {
+		t.Helper()
+		want := []BlockedSource{{Path: bad, Reason: reason, ParsePanic: true}}
+		if diff := cmp.Diff(want, gen.Freshness().Blocked); diff != "" {
+			t.Errorf("blocked (-want +got):\n%s", diff)
+		}
+		if len(search(t, gen, "good")) != 1 || len(gen.CitedBy("Other.md")) != 1 || !gen.TrackedForwardReference("Owed") {
+			t.Error("the panic cost more than its own note")
+		}
+		if _, ok := gen.Entry(bad); !ok || gen.Graph().Resolve("Bad").Kind != graph.KindUnique {
+			t.Error("the note is taken for one that is not there")
+		}
+	}
+	h := open(t, files, nil)
+	h.parse = poison
+	h.write(t, bad, "poison\n")
+	for range degradeAfter {
+		h.after(t, maxRetryDelay)
+	}
+	served(h.Current())
+	if note, ok := h.Current().Note(bad); !ok || !note.Stale || note.Body != "fine words\n" {
+		t.Errorf("the note = %+v, found %t, want the last good copy", note, ok)
+	}
+	if got := h.logged(logParsePanicked); len(got) != 1 || !strings.Contains(got[0].text, "path="+bad) || !strings.Contains(got[0].text, "poison(") {
+		t.Errorf("panics logged = %v, want one with the note and the stack", got)
+	}
+	h.write(t, bad, "poison again\n")
+	h.after(t, maxRetryDelay)
+	if len(h.logged(logParsePanicked)) != 2 {
+		t.Error("other bytes that panic were not reported")
+	}
+	h.write(t, bad, "fine words again\n")
+	if gen := h.after(t, maxRetryDelay); len(gen.Freshness().Blocked) != 0 {
+		t.Errorf("the note parses again and freshness = %+v", gen.Freshness())
+	}
 
-	path := filepath.Join(root, filepath.FromSlash(schema.ContractRelPath))
-	away := path + ".away"
-	if err := os.Rename(path, away); err != nil {
-		t.Fatalf("Rename(%q, %q) = %v", path, away, err)
-	}
-	store, _ := newTestStore(t, root, contract)
-
-	startup := store.Current()
-	if len(startup.Navigation().Paths()) != 0 || startup.Navigation().ArtifactClosure().Diagnostic() == "" {
-		t.Errorf("navigation while New met an unreadable contract = %+v, want instance projections withheld", startup.Navigation())
-	}
-
-	if err := os.Rename(away, path); err != nil {
-		t.Fatalf("Rename(%q, %q) = %v", away, path, err)
-	}
-	// ArtifactPolicy re-captures at read time. While the name is absent the
-	// live handle and the refusal copy agree, so this read waits until the
-	// identical file is back and the generation New built is still the
-	// published one. A generation that classified from the live handle
-	// would now report available with empty Paths.
-	if startup.ArtifactPolicy().Available() {
-		t.Error("the generation New built still classified from a policy that could not re-read its source")
-	}
-	store.rescan(t.Context())
-
-	recovered := store.Current()
-	if recovered == startup {
-		t.Fatal("rescan did not publish a new snapshot after the identical contract came back")
-	}
-	if len(recovered.Navigation().Paths()) != 1 || recovered.Navigation().ArtifactClosure().Diagnostic() != "" {
-		t.Errorf("navigation after the identical contract came back = %+v, want the path restored", recovered.Navigation())
-	}
-	if !recovered.ArtifactPolicy().Available() {
-		t.Errorf("artifact policy stayed shut after the identical file came back: %s", recovered.ArtifactPolicy().Diagnostic())
+	h.write(t, bad, "poison\n")
+	fresh := newHarness(t, h.root, nil)
+	fresh.parse = poison
+	served(fresh.start(t).Current())
+	if _, ok := fresh.Current().Note(bad); ok {
+		t.Error("a note never parsed was served as read")
 	}
 }
 
-// A contract that cannot be read is not a contract that changed. A save-by-
-// rename leaves the name absent for a few microseconds, and reading that
-// instant as drift would shut instance projections for the life of the
-// process over bytes nobody touched. The generation that meets the gap is
-// refused; the next one asks again; only bytes that really differ latch.
-func TestRescanRecoversInstanceProjectionsWhenAnUnreadableContractReturnsUnchanged(t *testing.T) {
+// TestAContractThatChangesClosesWhatItGranted holds both authorities read from
+// it, the course list and what a program may read. A file that is gone for a
+// moment, at the start or later, closes them only until it is back unchanged;
+// other bytes close them until the next start.
+func TestAContractThatChangesClosesWhatItGranted(t *testing.T) {
 	t.Parallel()
 
+	files := map[string]string{
+		"Concepts/A.md": concept, "Diary/D.md": concept, "System/templates/Card.md": "---\ntype: concept\ndraft: true\n---\n",
+		"Maps/C.md": "---\ntype: study-path\n---\n## Main {sequence=primary}\n- [[A]]\n",
+	}
 	root := t.TempDir()
-	writeNote(t, root, "Concepts/Alpha.md", "---\ntype: concept\n---\nbody\n")
-	writeNote(t, root, "Maps/Path.md", "---\ntype: study-path\n---\n## Course {sequence=primary}\n- [[Alpha]]\n")
-	contract := testContract(t, root)
-	store, _ := newTestStore(t, root, contract)
-
-	first := store.Current()
-	if len(first.Navigation().Paths()) != 1 || first.Navigation().ArtifactClosure().Diagnostic() != "" {
-		t.Fatalf("initial navigation = %+v, want one available path", first.Navigation())
+	writeNotes(t, root, files)
+	contract := testContract(t, root, withholding(`"Diary"`)...)
+	h := newHarness(t, root, contract)
+	at := filepath.Join(root, filepath.FromSlash(schema.ContractRelPath))
+	move := func(from, to string) {
+		t.Helper()
+		if err := os.Rename(from, to); err != nil {
+			t.Fatalf("Rename: %v", err)
+		}
+	}
+	granted := func(gen *Generation) bool {
+		t.Helper()
+		courses, artifacts := len(gen.Navigation().Paths()) == 1, gen.ArtifactPolicy().Available()
+		if artifacts != courses || artifacts == gen.Navigation().DeclaredClosure().Closed() {
+			t.Errorf("courses listed %t, artifact policy open %t: the two disagree", courses, artifacts)
+		}
+		return artifacts
 	}
 
-	path := filepath.Join(root, filepath.FromSlash(schema.ContractRelPath))
-	away := path + ".away"
-	if err := os.Rename(path, away); err != nil {
-		t.Fatalf("Rename(%q, %q) = %v", path, away, err)
+	move(at, at+".away")
+	atStart := h.start(t).Current()
+	move(at+".away", at)
+	if granted(atStart) {
+		t.Error("a start that could not read the contract lists its courses")
 	}
-	store.rescan(t.Context())
-
-	during := store.Current()
-	if during == first {
-		t.Fatal("rescan did not publish a new snapshot while the contract was unreadable")
+	open := h.after(t, scanInterval)
+	if !granted(open) {
+		t.Fatal("the contract came back unchanged and its courses did not")
 	}
-	if len(during.Navigation().Paths()) != 0 || during.Navigation().ArtifactClosure().Diagnostic() == "" {
-		t.Errorf("navigation while the contract was unreadable = %+v, want instance projections withheld", during.Navigation())
+	move(at, at+".away")
+	gap := h.after(t, scanInterval)
+	move(at+".away", at)
+	if granted(gap) {
+		t.Error("a build that could not read the contract lists its courses")
 	}
-
-	if err := os.Rename(away, path); err != nil {
-		t.Fatalf("Rename(%q, %q) = %v", away, path, err)
-	}
-	// ArtifactPolicy re-captures at read time. While the name is absent the
-	// live handle and the refusal copy agree, so this read waits until the
-	// identical file is back and the generation that met the gap is still
-	// the published one. A generation that kept the live handle would now
-	// report available with empty Paths.
-	if during.ArtifactPolicy().Available() {
-		t.Error("the generation that met the gap still classified from a policy that could not re-read its source")
-	}
-	store.rescan(t.Context())
-
-	recovered := store.Current()
-	if recovered == during {
-		t.Fatal("rescan did not publish a new snapshot after the identical contract came back")
-	}
-	if len(recovered.Navigation().Paths()) != 1 || recovered.Navigation().ArtifactClosure().Diagnostic() != "" {
-		t.Errorf("navigation after the identical contract came back = %+v, want the path restored", recovered.Navigation())
-	}
-	if !recovered.ArtifactPolicy().Available() {
-		t.Errorf("artifact policy stayed shut after the identical file came back: %s", recovered.ArtifactPolicy().Diagnostic())
+	open = h.after(t, scanInterval)
+	if !granted(open) || !open.PrivacyPolicy().Available() || open.PrivacyPolicy().EgressAllowed("Diary/D.md") {
+		t.Fatal("the contract came back unchanged and its grants did not")
 	}
 
-	// A later ordinary change must not revive a refusal that already lifted.
-	writeNote(t, root, "Concepts/Beta.md", "---\ntype: concept\n---\nbody\n")
-	store.rescan(t.Context())
-	if got := store.Current(); len(got.Navigation().Paths()) != 1 || got.Navigation().ArtifactClosure().Diagnostic() != "" {
-		t.Errorf("navigation after an unrelated rescan = %+v, want the recovered path to stay", got.Navigation())
+	request := open.Capture()
+	h.write(t, schema.ContractRelPath, "not = [valid toml")
+	// A page already being written keeps the answer it began with.
+	if !request.ArtifactPolicy().Available() || len(search(t, request, "type:concept draft:false")) != 2 {
+		t.Error("a request in flight lost the contract it was started under")
+	}
+	if _, err := open.Capture().Search().Search(lexical.Parse("draft:true"), -1); err == nil {
+		t.Errorf("a metadata search under a changed contract was answered, want it refused")
+	}
+	for range 2 {
+		changed := h.after(t, scanInterval)
+		if granted(changed) || changed.PrivacyPolicy().Available() || changed.PrivacyPolicy().EgressAllowed("Concepts/A.md") {
+			t.Error("a changed contract still grants something")
+		}
+		if !changed.ArtifactPolicy().IsNonInstance("System/templates/Card.md") {
+			t.Error("the change made a note of a template")
+		}
+		if got := search(t, changed, "Card"); len(got) != 1 {
+			t.Errorf("plain search under a changed contract finds %v", got)
+		}
+		testContract(t, root, withholding(`"Diary"`)...)
 	}
 }
 
-// The egress declaration is revalidated on the same beat as the artifact one,
-// so a contract that changed after startup latches both. The oracle is the
-// egress policy's own claim, because the same rewrite latches the artifact
-// policy too.
-func TestRescanLatchesTheEgressDeclarationWhenItsSourceChanges(t *testing.T) {
+// TestAFolderWithoutAContractThatCanBeRead holds the two ways there: with no
+// contract the built-in roles apply and nothing is withheld; with one that
+// cannot be read the notes are listed and the courses are not.
+func TestAFolderWithoutAContractThatCanBeRead(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	writeNote(t, root, "Concepts/Alpha.md", "---\ntype: concept\n---\nbody\n")
-	writeNote(t, root, "Diary/Monday.md", "---\ntype: concept\n---\nbody\n")
-	contract := testContractDeclaringPrivacy(t, root, "Diary")
-	store, _ := newTestStore(t, root, contract)
-
-	first := store.Current()
-	if !first.PrivacyPolicy().Available() || first.PrivacyPolicy().Diagnostic() != "" {
-		t.Fatalf("startup egress policy available = %v, diagnostic = %q, want an available policy and no diagnostic",
-			first.PrivacyPolicy().Available(), first.PrivacyPolicy().Diagnostic())
-	}
-	if first.PrivacyPolicy().EgressAllowed("Diary/Monday.md") {
-		t.Fatal("startup egress policy allows the directory the contract named")
-	}
-
-	// A rescan the contract did not take part in leaves the declaration alone.
-	// Without this the latch could fire on every rebuild and the assertion
-	// below would pass for a reason that has nothing to do with the source.
-	writeNote(t, root, "Concepts/Beta.md", "---\ntype: concept\n---\nbody\n")
-	store.rescan(t.Context())
-	if unchanged := store.Current(); !unchanged.PrivacyPolicy().Available() {
-		t.Fatalf("egress policy after an unrelated rescan = %q, want it still available",
-			unchanged.PrivacyPolicy().Diagnostic())
-	}
-
-	writeNote(t, root, "System/schemas/vault-schema.toml", "not = [valid toml")
-	store.rescan(t.Context())
-
-	got := store.Current()
-	if got.PrivacyPolicy().Available() {
-		t.Error("rescanned snapshot kept egress authority derived from contract bytes that are gone")
-	}
-	if reason := got.PrivacyPolicy().Claim().Reason(); reason != schema.ReasonContractChanged {
-		t.Errorf("egress claim reason after the contract changed = %v, want ReasonContractChanged", reason)
-	}
-	if got.PrivacyPolicy().EgressAllowed("Concepts/Alpha.md") {
-		t.Error("a latched egress policy still answers yes; permission must be positive authority")
+	writeNotes(t, root, map[string]string{
+		"C.md": "---\ntype: study-path\n---\n## Main {sequence=primary}\n- [[Ghost]]\n",
+		"I.md": "---\ntype: index\n---\n- [[C]]\n",
+	})
+	for governance, courses := range map[schema.Governance]int{schema.Ungoverned(): 1, schema.Unreadable(errors.New("line 42")): 0} {
+		h := newHarness(t, root, nil)
+		h.capabilities = h.contract.Capabilities(governance)
+		m := h.start(t).Current().Navigation()
+		if len(m.Paths()) != courses || len(m.Maps()) != courses || m.DeclaredClosure().Closed() == (courses == 1) || len(m.KnowledgeNotes()) != 2 {
+			t.Errorf("%+v: %d courses, %d maps, closed %t, %d notes, want %d courses and maps and both notes",
+				governance, len(m.Paths()), len(m.Maps()), m.DeclaredClosure().Closed(), len(m.KnowledgeNotes()), courses)
+		}
 	}
 }
 
-// TestNewReadsAFolderWithNoRulesFileByTheBuiltInRoles pins what a folder with
-// no rules file gets: the built-in roles and an artifact policy that holds
-// nothing apart, so a note that calls itself a study path is a course and every
-// readable note is an instance. Nothing is declared, so nothing is withheld and
-// nothing says so.
-func TestNewReadsAFolderWithNoRulesFileByTheBuiltInRoles(t *testing.T) {
+// TestANameThatCannotBeUsedHoldsNothingBack holds a file whose name another
+// one has, or no program can read, to its own row.
+func TestANameThatCannotBeUsedHoldsNothingBack(t *testing.T) {
 	t.Parallel()
 
-	root := t.TempDir()
-	writeNote(t, root, "Maps/Path.md", "---\ntype: study-path\n---\n## Course {sequence=primary}\n- [[Ghost]]\n")
-	writeNote(t, root, "Maps/Index.md", "---\ntype: index\n---\n- [[Maps/Path]]\n")
-	store, _ := newTestStore(t, root, nil)
-	snap := store.Current()
-
-	if !snap.ArtifactPolicy().Available() || snap.ArtifactPolicy().IsNonInstance("System/templates/x.md") {
-		t.Fatal("Snapshot.ArtifactPolicy() must be available and hold no directory apart for a folder with no rules file")
+	const composed, decomposed = "Notes/\u304c.md", "Notes/\u304b\u3099.md"
+	h := open(t, map[string]string{decomposed: concept}, shared(t))
+	h.write(t, composed, concept)
+	if entries, err := os.ReadDir(filepath.Join(h.root, "Notes")); err != nil || len(entries) != 2 {
+		t.Skipf("this filesystem folds the two spellings into one: %d entries, %v", len(entries), err)
 	}
-	if snap.Navigation().NavigationClosure().Diagnostic() != "" || snap.Navigation().ArtifactClosure().Diagnostic() != "" {
-		t.Errorf("snapshot diagnostics = navigation %q artifact %q, want both silent for a folder that claimed nothing", snap.Navigation().NavigationClosure().Diagnostic(), snap.Navigation().ArtifactClosure().Diagnostic())
+	want := []Skipped{{Path: composed, Reason: vault.SkipSameName.String(), Kind: vault.SkipSameName, Spelled: composed, Kept: decomposed}}
+	if err := os.WriteFile(filepath.Join(h.root, "Notes")+"/\x93\xfa.md", nil, 0o600); err == nil {
+		want = append([]Skipped{{Path: "Notes/%93%FA.md", Reason: vault.SkipNotUTF8.String(), Kind: vault.SkipNotUTF8}}, want...)
 	}
-	if snap.Navigation().ArtifactClosure().Closed() || snap.Navigation().NavigationClosure().Closed() {
-		t.Error("projections closed for a folder that never claimed governance")
+	h.write(t, "Notes/Fresh.md", concept)
+	gen := h.after(t, scanInterval)
+	if diff := cmp.Diff(want, gen.Skipped()); diff != "" {
+		t.Errorf("Skipped (-want +got):\n%s", diff)
 	}
-	if got := len(snap.Navigation().Paths()); got != 1 {
-		t.Errorf("snapshot courses = %d, want 1: a note typed study-path is a course with no rules file", got)
-	}
-	if got := len(snap.Navigation().Maps()); got != 1 {
-		t.Errorf("snapshot indexes = %d, want 1: a note typed index is an index with no rules file", got)
-	}
-	if len(snap.Navigation().KnowledgeNotes()) != 2 {
-		t.Errorf("snapshot KnowledgeNotes = %d, want 2", len(snap.Navigation().KnowledgeNotes()))
-	}
-	if len(snap.Navigation().Folders()) == 0 {
-		t.Error("snapshot folder navigation is empty, want non-instance-independent browsing")
+	if _, ok := gen.Note("Notes/Fresh.md"); !ok || h.retry || len(gen.Freshness().Blocked) != 0 {
+		t.Error("the name held the rest of the folder back")
 	}
 }
 
-// TestNewClosesEveryProjectionForAnUnreadableContract is the companion: the
-// folder claimed governance and then could not deliver it, so the
-// contract-derived projections that stay open above must close here — with a
-// diagnostic, so the fault is visible. The recent-notes summary is plain
-// reading and survives, over everything readable: a folder whose contract
-// broke must not show less than one that never had a contract.
-func TestNewClosesEveryProjectionForAnUnreadableContract(t *testing.T) {
+// TestTheFolderMovedAway holds what the reader is told when another folder, or
+// none, answers to the address the server was started with, on every generation
+// a page may hold and through a failed build and a refused scan, until the
+// folder is back.
+func TestTheFolderMovedAway(t *testing.T) {
+	t.Parallel()
+
+	root := filepath.Join(t.TempDir(), "vault")
+	writeNotes(t, root, map[string]string{"A.md": "a\n"})
+	h := newHarness(t, root, nil).start(t)
+	held := h.Current().Capture()
+	rename := func(from, to string) {
+		t.Helper()
+		if err := os.Rename(from, to); err != nil {
+			t.Fatalf("Rename: %v", err)
+		}
+	}
+	says := func(step string, want *RootNotice) {
+		t.Helper()
+		for range degradeAfter {
+			h.after(t, maxRetryDelay)
+		}
+		for _, gen := range []*Generation{held, h.Current()} {
+			if diff := cmp.Diff(want, gen.Freshness().Root); diff != "" {
+				t.Errorf("%s (-want +got):\n%s", step, diff)
+			}
+		}
+	}
+	replaced := &RootNotice{SelectedPath: root, OpenedName: h.reader.Name()}
+	gone := &RootNotice{SelectedPath: root, OpenedName: h.reader.Name(), Unconfirmed: true}
+
+	says("where it was", nil)
+	rename(root, root+".old")
+	writeNotes(t, root, map[string]string{"B.md": "b\n"})
+	says("another folder there", replaced)
+	writeNotes(t, root+".old", map[string]string{"A.md": "a, edited\n"})
+	h.fail["A.md"] = true
+	says("and a build that fails", replaced)
+	h.fail = nil
+	h.refuse = errors.New("scan refused")
+	says("and a scan that fails", replaced)
+	h.refuse = nil
+	rename(root, root+".new")
+	says("no folder there", gone)
+	rename(root+".old", root)
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	h.rescan(canceled)
+	if held.Freshness().Root == nil {
+		t.Error("a scan that was stopped answered for the folder")
+	}
+	says("back again", nil)
+
+	var told []string
+	for _, line := range h.log {
+		if strings.HasPrefix(line.text, "vault root identity") {
+			told = append(told, strings.Join(strings.Fields(line.text)[:4], " "))
+			if !strings.Contains(line.text, "selected_path="+root) {
+				t.Errorf("the log does not name the folder: %s", line.text)
+			}
+		}
+	}
+	if diff := cmp.Diff([]string{"vault root identity changed;", "vault root identity unconfirmed;"}, told); diff != "" {
+		t.Errorf("logged once for each (-want +got):\n%s", diff)
+	}
+}
+
+// TestATroubleIsLoggedOnce holds the log to news: a scan refused for one cause
+// is one line until the cause changes or it ends, and a file refused is one line
+// until it was read again.
+func TestATroubleIsLoggedOnce(t *testing.T) {
+	t.Parallel()
+
+	h := open(t, map[string]string{"a.html": "", "z.md": ""}, nil)
+	for _, cause := range []string{"denied", "denied", "too many files"} {
+		h.refuse = errors.New(cause)
+		h.after(t, scanInterval)
+	}
+	h.refuse = nil
+	h.after(t, scanInterval)
+	h.after(t, scanInterval)
+	if refused, resumed := len(h.logged(logScanRefused)), len(h.logged(logScanResumed)); refused != 2 || resumed != 1 {
+		t.Errorf("the log has %d refusals and %d ends, want 2 and 1", refused, resumed)
+	}
+
+	edits := 0
+	build := func(fail bool, want int, when string) {
+		t.Helper()
+		edits++
+		h.write(t, "z.md", strings.Repeat("x", edits))
+		h.fail["a.html"] = fail
+		h.rescan(t.Context())
+		if got := len(h.logged(logSourceUnavailable)); got != want {
+			t.Errorf("%s: %d refusals logged, want %d", when, got, want)
+		}
+	}
+	build(true, 1, "the first refusal")
+	build(true, 1, "the same again")
+	build(false, 1, "read")
+	build(true, 2, "refused anew")
+}
+
+// TestProgress holds what a page waiting for the first build is told: how many
+// files of how many, and in which folder.
+func TestProgress(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	writeNote(t, root, "Maps/Path.md", "---\ntype: study-path\n---\n## Course {sequence=primary}\n- [[Ghost]]\n")
-	store, err := New(
-		t.Context(),
-		openReader(t, root),
-		discardLogger(),
-		nil,
-		schema.Unreadable(errors.New("toml: line 42: expected a key separator")),
-	)
-	if err != nil {
+	writeNotes(t, root, map[string]string{"A.md": "", "go/B.md": "", "go/deep/C.md": ""})
+	h := newHarness(t, root, nil)
+	progress := new(Progress)
+	h.onRead = func(rel string) {
+		done, total := progress.Files()
+		folder := path.Dir(rel)
+		if folder == "." {
+			folder = ""
+		}
+		if done != len(h.reads)-1 || total != 3 || progress.Folder() != folder {
+			t.Errorf("reading %s: %d of %d in %q", rel, done, total, progress.Folder())
+		}
+	}
+	if _, err := New(t.Context(), h, slog.New(h), nil, schema.Ungoverned(), progress); err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	snap := store.Current()
-
-	if !snap.Navigation().ArtifactClosure().Closed() {
-		t.Error("instance projections stayed open under a contract that could not be read")
-	}
-	if got := len(snap.Navigation().KnowledgeNotes()); got != 1 {
-		t.Errorf("KnowledgeNotes = %d, want 1: plain reading survives an unreadable contract", got)
-	}
-	if snap.Navigation().KnowledgeScoped() {
-		t.Error("KnowledgeScoped() = true under an unreadable contract; the layer is that contract's own claim")
-	}
-	if len(snap.Navigation().Paths()) != 0 {
-		t.Error("study paths were projected from a contract that could not be read")
-	}
-	if len(snap.Navigation().Folders()) == 0 {
-		t.Error("ordinary folder browsing closed with the contract")
+	if done, total := progress.Files(); len(h.reads) != 3 || done != 3 || total != 3 || progress.Folder() != "" {
+		t.Errorf("after %d reads: %d of %d in %q, want 3 of 3 and no folder", len(h.reads), done, total, progress.Folder())
 	}
 }
 
-// TestReadersRunBesideRescans reads the published generation from several
-// goroutines while rescans replace it, so the race detector sees every handoff
-// from the reconciliation loop to a reader.
+// TestReadersRunBesideRescans gives the race detector the handoff from the loop
+// to a page.
 func TestReadersRunBesideRescans(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	const rel = "Concepts/Alpha.md"
-	body := func(i int) string { return strings.Repeat("edit ", i+1) + "\n" }
-	writeNote(t, root, rel, body(0))
-	store, _ := newTestStore(t, root, nil)
 
+	h := open(t, map[string]string{"A.md": ""}, nil)
 	ctx, cancel := context.WithCancel(t.Context())
-	var readers sync.WaitGroup
-	for range 4 {
-		readers.Go(func() {
-			for ctx.Err() == nil {
-				gen := store.Current()
-				_, _ = gen.Note(rel)
-				_ = gen.Search().Len()
-				_ = gen.Freshness()
-			}
-		})
-	}
-	// Each edit changes the note's size, so each rescan publishes.
-	const edits = 5
-	for i := 1; i <= edits; i++ {
-		writeNote(t, root, rel, body(i))
-		store.rescan(t.Context())
-	}
-	cancel()
-	readers.Wait()
-
-	if note, ok := store.Current().Note(rel); !ok || note.Body != body(edits) {
-		t.Errorf("Note(%q) after %d rescans = %+v, present %t; want the last edit published", rel, edits, note, ok)
-	}
-}
-
-// TestBuildGenerationIndexesNotesOnly pins that the text corpus holds notes and
-// nothing else: a file a reader can open as characters is not found by search,
-// whatever it holds and wherever it sits.
-func TestBuildGenerationIndexesNotesOnly(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	writeNote(t, root, "Concepts/Note.md", "---\ntype: concept\n---\n\nfindable body\n")
-	writeNote(t, root, "Notes/todo.txt", "findable body\n")
-	writeNote(t, root, "Notes/page.html", "<p>findable body</p>\n")
-	writeNote(t, root, "Diagrams/drawing.svg", `<svg xmlns="http://www.w3.org/2000/svg"><text>findable body</text></svg>`)
-	// A lesson sidecar is read for its practice panel and a PDF gets a viewer;
-	// neither is shown as text, so neither is searched.
-	writeNote(t, root, "System/slots/L01.yaml", "sentences:\n  - text: findable body\n")
-	writeNote(t, root, "paper.pdf", "%PDF-1.4\n1 0 obj\n<< /Title (findable body) >>\nendobj\n%%EOF\n")
-
-	contract := testContract(t, root)
-	store, _ := newTestStore(t, root, contract)
-
-	got := make([]string, 0, 1)
-	for _, result := range snapshotSearch(t, store.Current().Search(), "findable body") {
-		got = append(got, result.RelPath)
-	}
-	if diff := cmp.Diff([]string{"Concepts/Note.md"}, got); diff != "" {
-		t.Errorf("indexed entries mismatch (-want +got):\n%s", diff)
-	}
-	if n := store.Current().Search().Len(); n != 1 {
-		t.Errorf("the index holds %d entries, want the one note", n)
-	}
-}
-
-func searchPaths(t *testing.T, store *Store, query string) []string {
-	t.Helper()
-	results := snapshotSearch(t, store.Current().Search(), query)
-	out := make([]string, len(results))
-	for i := range results {
-		out[i] = results[i].RelPath
-	}
-	return out
-}
-
-func writeNeedlePair(t *testing.T, root string) {
-	t.Helper()
-	writeNote(t, root, "System/early.md", "---\ntype: system\n---\nneedle in a template\n")
-	writeNote(t, root, "Writing/late.md", "---\ntype: writing\n---\nneedle in a note\n")
-	writeNote(t, root, "AAA.md", "---\ntype: guide\n---\nneedle at the root\n")
-}
-
-// TestSearchRanksAKnowledgeLayerNoteAboveASystemFile plumbs OutsideKnowledge
-// from the contract's KnowledgeScope. Writing/ is in the layer; System/ and a
-// vault-root file are not. The System path and the root file both sort first,
-// so path order cannot pass this. Nothing leaves the index.
-func TestSearchRanksAKnowledgeLayerNoteAboveASystemFile(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	writeNeedlePair(t, root)
-	store, _ := newTestStore(t, root, testContract(t, root))
-
-	got := searchPaths(t, store, "needle")
-	want := []string{"Writing/late.md", "AAA.md", "System/early.md"}
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("Search(needle) order mismatch (-want +got):\n%s", diff)
-	}
-}
-
-// TestSearchKeepsReadingOrderWhenNoKnowledgeLayerIsDeclared is the undeclared
-// polarity through the same three files: Includes reports everything, so the
-// flag stays off and the vault's reading order stands.
-func TestSearchKeepsReadingOrderWhenNoKnowledgeLayerIsDeclared(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	writeNeedlePair(t, root)
-	contract := writeContract(t, root, replacing(t, `checked = ["Concepts", "Sources", "Maps", "Writing", "Synthesis", "Inbox"]`, `checked = []`))
-	if contract.KnowledgeScope().Available() {
-		t.Fatal("the undeclared fixture still claims a knowledge layer")
-	}
-	store, _ := newTestStore(t, root, contract)
-
-	got := searchPaths(t, store, "needle")
-	want := []string{"AAA.md", "System/early.md", "Writing/late.md"}
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("Search(needle) order mismatch (-want +got):\n%s", diff)
-	}
-}
-
-// TestBuildGenerationStillResolvesWikilinksToFiles guards the hole the widening most
-// plausibly opens. Every vault file has to reach the link resolver whether or
-// not its bytes are read, so a note pointing at a picture keeps resolving.
-func TestBuildGenerationStillResolvesWikilinksToFiles(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	writeNote(t, root, "Concepts/Note.md", "---\ntype: concept\n---\n\nsee [[drawing.svg]]\n")
-	writeNote(t, root, "Diagrams/drawing.svg", `<svg xmlns="http://www.w3.org/2000/svg"></svg>`)
-	contract := testContract(t, root)
-	store, _ := newTestStore(t, root, contract)
-
-	note, ok := store.Current().Note("Concepts/Note.md")
-	if !ok {
-		t.Fatal("the linking note is absent from the generation")
-	}
-	result := store.Current().Render("Concepts/Note.md", note.Body, wording.ZhHant)
-	if !strings.Contains(result.HTML, "/notes/Diagrams/drawing.svg") {
-		t.Errorf("a wikilink to a file no longer resolves; html = %q", result.HTML)
-	}
-	if len(result.Diagnostics) != 0 {
-		t.Errorf("resolving a link to a file produced diagnostics: %+v", result.Diagnostics)
-	}
-}
-
-// TestOneUnreadableFigureDoesNotFreezeTheFolder covers the difference between
-// a file the reading surface is made of and a figure, which only lends its page
-// its measurements. A note that cannot be read holds the generation back until
-// it can be; a figure that is permanently unreadable — a mode-000 export,
-// something another process holds — would hold the folder forever, and every
-// note written after it would be a 404 in a folder that is otherwise fine.
-func TestOneUnreadableFigureDoesNotFreezeTheFolder(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	const figure = "Diagrams/figure.html"
-	writeNote(t, root, "Concepts/Alpha.md", "---\ntype: concept\n---\nalpha\n")
-	writeNote(t, root, figure, "<p>figure</p>\n")
-	source := newRecordingSource(t, root)
-	source.fail[figure] = 1 << 30
-	store := buildStore(t, source, discardLogger(), testContract(t, root))
-	if source.reads[figure] == 0 {
-		t.Fatal("the build never read the figure, so nothing below is under test")
-	}
-	if store.retry || !store.Current().Freshness().Complete {
-		t.Fatal("an unreadable figure held the generation back; every later change would stop being published")
-	}
-
-	const added = "Concepts/Beta.md"
-	writeNote(t, root, added, "---\ntype: concept\n---\nbeta\n")
-	store.rescan(t.Context())
-	if _, ok := store.Current().Note(added); !ok {
-		t.Error("a note written after the unreadable figure never reached a published generation")
-	}
-}
-
-// TestPermanentReadFailureBoundsRebuildWork pins the cost of a read that never
-// succeeds. Every rescan tick keeps its cheap metadata scan, but the expensive
-// full rebuild — re-reading every file and rebuilding every projection — backs
-// off exponentially while the vault's metadata holds still, and any
-// metadata-visible change retries immediately. Without the bound, one
-// permanently unreadable note re-reads the whole folder every two seconds,
-// forever, with stderr as the only evidence.
-//
-// The schedule is the same whether or not an attempt publishes: past the
-// degrade threshold the folder publishes what each of these same attempts
-// could read, and that neither adds an attempt nor moves one.
-func TestPermanentReadFailureBoundsRebuildWork(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	const failing = "Concepts/Alpha.md"
-	writeNote(t, root, failing, "---\ntype: concept\n---\nalpha\n")
-	writeNote(t, root, "Concepts/Base.md", "---\ntype: concept\n---\nbase\n")
-	contract := testContract(t, root)
-	store, source := newRecordingStore(t, root, contract)
-	complete := store.Current()
-	base := time.Now()
-	clock := base
-	store.now = func() time.Time { return clock }
-
-	// The note is edited — its size changes, so the next rescan rebuilds — and
-	// from now on every read of it fails.
-	writeNote(t, root, failing, "---\ntype: concept\n---\nalpha, now a different size\n")
-	source.fail[failing] = 1 << 30
-
-	// One rescan per scan interval, as the ticker would drive it. The cheap
-	// metadata scan runs on every tick; the expensive rebuild follows the
-	// doubling schedule, capped at one minute.
-	var attemptTicks []int
-	last := source.reads[failing]
-	for tick := range 62 {
-		clock = base.Add(time.Duration(tick) * scanInterval)
-		store.rescan(t.Context())
-		if source.reads[failing] > last {
-			attemptTicks = append(attemptTicks, tick)
-			last = source.reads[failing]
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for ctx.Err() == nil {
+			gen := h.Current()
+			_, _ = gen.Note("A.md")
+			_, _ = gen.Freshness(), gen.Search().Len()
 		}
-	}
-	// Ticks are two seconds apart: attempts at 0s, 2s, 6s, 14s, 30s, 62s and
-	// then the capped interval, 122s. Unbounded retry attempts on all 62.
-	if diff := cmp.Diff([]int{0, 1, 3, 7, 15, 31, 61}, attemptTicks); diff != "" {
-		t.Errorf("rebuild attempt ticks mismatch (-want +got):\n%s", diff)
-	}
-	if store.Current() == complete {
-		t.Error("the folder never left its last whole generation, so every change after the failure stayed invisible")
-	}
-	if fresh := store.Current().Freshness(); fresh.Complete {
-		t.Errorf("the published generation calls itself whole: %+v", fresh)
-	}
-
-	// A metadata-visible change — here the fixed permission the operator just
-	// made — retries immediately rather than waiting out the delay.
-	if err := os.Chmod(filepath.Join(root, filepath.FromSlash(failing)), 0o400); err != nil {
-		t.Fatalf("Chmod(%s): %v", failing, err)
-	}
-	before := source.reads[failing]
-	store.rescan(t.Context())
-	if got := source.reads[failing] - before; got != 1 {
-		t.Errorf("rebuild attempts after a metadata change = %d, want an immediate 1", got)
-	}
-	// The change also restarts the schedule: the next attempt after this new
-	// failure waits one interval again rather than the capped minute.
-	clock = clock.Add(scanInterval)
-	before = source.reads[failing]
-	store.rescan(t.Context())
-	if got := source.reads[failing] - before; got != 1 {
-		t.Errorf("rebuild attempts one interval after the restarted schedule = %d, want 1", got)
-	}
-}
-
-// TestAnUnreadableNoteHoldsTheFolderBackUntilItDegrades pins both sides of
-// the degrade threshold. A read that fails once and works on the next attempt
-// must never publish half a folder, so the last whole generation is held. Held
-// without a bound, every note written after one file stopped being readable is
-// a 404, so after degradeAfter incomplete attempts in a row the folder
-// publishes what it could read, carries the last copy of what it could not,
-// and says it is not whole until a read succeeds again.
-func TestAnUnreadableNoteHoldsTheFolderBackUntilItDegrades(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	const (
-		carried = "Concepts/Carried.md"
-		never   = "Concepts/Never.md"
-		added   = "Concepts/Added.md"
-	)
-	writeNote(t, root, carried, "---\ntype: concept\n---\nthe words read before the file shut\n")
-	store, source := newRecordingStore(t, root, testContract(t, root))
-	whole := store.Current()
-	base := time.Now()
-	clock := base
-	store.now = func() time.Time { return clock }
-
-	// The read note is edited to a different size, so the next rescan builds;
-	// a note arrives that is never readable, and one that reads fine.
-	writeNote(t, root, carried, "---\ntype: concept\n---\nwords written after the file shut\n")
-	writeNote(t, root, never, "---\ntype: concept\n---\nnever read\n")
-	writeNote(t, root, added, "---\ntype: concept\n---\nadded\n")
-	source.fail[carried] = 1 << 30
-	source.fail[never] = 1 << 30
-
-	// One rescan per scan interval, as the ticker drives it. The backoff puts
-	// the attempts on ticks 0, 1 and 3, so ticks 0 to 2 carry two of them.
-	rescanAt := func(tick int) {
-		clock = base.Add(time.Duration(tick) * scanInterval)
-		store.rescan(t.Context())
-	}
-	for tick := range 3 {
-		rescanAt(tick)
-	}
-	if store.Current() != whole {
-		t.Fatal("a failure that has not yet outlasted the threshold published half a folder")
-	}
-
-	rescanAt(3)
-	degraded := store.Current()
-	if degraded == whole {
-		t.Fatal("the folder never degraded: every change after the failure stayed invisible")
-	}
-	if _, ok := degraded.Note(added); !ok {
-		t.Error("a note written while two files were unreadable never reached a published generation")
-	}
-	fresh := degraded.Freshness()
-	if fresh.Complete {
-		t.Error("a generation published without two of its sources calls itself complete")
-	}
-	if !fresh.LastComplete.Equal(whole.Freshness().BuiltAt) {
-		t.Errorf("LastComplete = %v, want the last whole read at %v", fresh.LastComplete, whole.Freshness().BuiltAt)
-	}
-	blocked := make([]string, 0, len(fresh.Blocked))
-	for _, source := range fresh.Blocked {
-		blocked = append(blocked, source.Path)
-	}
-	slices.Sort(blocked)
-	if diff := cmp.Diff([]string{carried, never}, blocked); diff != "" {
-		t.Errorf("blocked sources mismatch (-want +got):\n%s", diff)
-	}
-
-	// A note read once keeps that copy, marked stale, and answers searches for
-	// the words its page shows.
-	kept, ok := degraded.Note(carried)
-	if !ok || !kept.Stale || !strings.Contains(kept.Body, "the words read before the file shut") {
-		t.Errorf("carried note = %+v, present %t; want the last copy read, marked stale", kept, ok)
-	}
-	if found := snapshotSearch(t, degraded.Search(), "the words read before the file shut"); len(found) != 1 || found[0].RelPath != carried {
-		t.Errorf("searching the carried copy's own words = %+v, want %s", found, carried)
-	}
-	// A note never read has no copy, but stays a file, so its page can say it
-	// could not be read rather than that nothing is there.
-	if unread, ok := degraded.Note(never); ok {
-		t.Errorf("a file never read was published with a body: %+v", unread)
-	}
-	if _, ok := degraded.Entry(never); !ok {
-		t.Error("the generation does not hold the unread file's identity")
-	}
-	// The carried copy replaces the resolver stub rather than joining it.
-	if collisions := degraded.Health().Collisions; len(collisions) != 0 {
-		t.Errorf("degraded generation reports name collisions %+v; the carried copy was registered twice", collisions)
-	}
-
-	// Recovery is the ordinary path: the files read again and every degraded
-	// fact clears.
-	source.fail[carried] = 0
-	source.fail[never] = 0
-	rescanAt(20)
-	recovered := store.Current()
-	if fresh := recovered.Freshness(); !fresh.Complete || len(fresh.Blocked) != 0 {
-		t.Errorf("recovered freshness = %+v, want whole with nothing blocked", fresh)
-	}
-	if note, ok := recovered.Note(carried); !ok || note.Stale || !strings.Contains(note.Body, "words written after the file shut") {
-		t.Errorf("recovered note = %+v, present %t; want the edited body read afresh", note, ok)
-	}
-	for _, rel := range []string{never, added} {
-		if _, ok := recovered.Note(rel); !ok {
-			t.Errorf("Note(%q) missing from the recovered generation", rel)
-		}
-	}
-}
-
-// TestAFolderBeingWrittenInStillDegrades pins which of the two failure counts
-// decides. The retry backoff restarts whenever the folder's files change,
-// because a changed folder deserves an immediate attempt rather than the
-// remains of the previous wait. Counting those restarts toward the degrade
-// threshold as well would mean a folder somebody is writing in never reaches
-// it — and that is precisely the folder where holding every new note back
-// costs the most.
-func TestAFolderBeingWrittenInStillDegrades(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	const unreadable = "Concepts/Alpha.md"
-	writeNote(t, root, unreadable, "---\ntype: concept\n---\nalpha\n")
-	contract := testContract(t, root)
-	store, source := newRecordingStore(t, root, contract)
-	whole := store.Current()
-	base := time.Now()
-	clock := base
-	store.now = func() time.Time { return clock }
-
-	writeNote(t, root, unreadable, "---\ntype: concept\n---\nalpha, edited and now unreadable\n")
-	source.fail[unreadable] = 1 << 30
-
-	// A note arrives before every attempt, so the file domain differs each
-	// time and the backoff restarts on each one.
-	for tick := range degradeAfter {
-		writeNote(t, root, "Concepts/Beta-"+strconv.Itoa(tick)+".md",
-			"---\ntype: concept\n---\nbeta\n")
-		clock = base.Add(time.Duration(tick) * scanInterval)
-		store.rescan(t.Context())
-	}
-	if store.Current() == whole {
-		t.Fatal("a folder being written in never degraded, so none of the new notes were published")
-	}
-	last := "Concepts/Beta-" + strconv.Itoa(degradeAfter-1) + ".md"
-	if _, ok := store.Current().Note(last); !ok {
-		t.Errorf("the degraded generation is missing %s, the note written before the attempt that published it", last)
-	}
-}
-
-// TestFreshnessReportsStartupIncompletenessAndRetainedStaleness pins the two
-// degraded states the freshness record exists for. A startup view published
-// with a source missing says so; and when later rebuilds fail, the retained —
-// still published — generation reports the blocked sources and the running
-// failure count through the same record, without its own build facts moving.
-func TestFreshnessReportsStartupIncompletenessAndRetainedStaleness(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	const blocked = "Concepts/Alpha.md"
-	writeNote(t, root, blocked, "---\ntype: concept\n---\nalpha\n")
-	contract := testContract(t, root)
-	source := newRecordingSource(t, root)
-	source.fail[blocked] = 1
-	store := buildStore(t, source, discardLogger(), contract)
-
-	fresh := store.Current().Freshness()
-	if fresh.Complete {
-		t.Error("a startup generation that lost a note reports itself complete")
-	}
-	if len(fresh.Blocked) != 1 || fresh.Blocked[0].Path != blocked {
-		t.Errorf("startup Blocked = %+v, want the one lost note", fresh.Blocked)
-	}
-	if fresh.BuiltAt.IsZero() {
-		t.Error("startup freshness carries no build time")
-	}
-	if fresh.FailedRetries != 0 {
-		t.Errorf("startup FailedRetries = %d, want 0", fresh.FailedRetries)
-	}
-
-	// The read failure was transient, so the first retry publishes a complete
-	// generation and the record follows it.
-	store.rescan(t.Context())
-	fresh = store.Current().Freshness()
-	if !fresh.Complete || len(fresh.Blocked) != 0 || fresh.FailedRetries != 0 {
-		t.Fatalf("recovered freshness = %+v, want complete with nothing blocked", fresh)
-	}
-	builtAt := fresh.BuiltAt
-
-	// The note is edited — so the next rescan rebuilds — and now never reads.
-	// The retained generation is the one being served, and it is the view
-	// that must be able to say it has gone stale.
-	clock := time.Now()
-	store.now = func() time.Time { return clock }
-	retained := store.Current()
-	writeNote(t, root, blocked, "---\ntype: concept\n---\nalpha, edited to a different size\n")
-	source.fail[blocked] = 1 << 30
-	store.rescan(t.Context())
-	if store.Current() != retained {
-		t.Fatal("an incomplete rebuild published a generation")
-	}
-	fresh = retained.Freshness()
-	if !fresh.Complete {
-		t.Error("the retained generation stopped reporting its own complete build")
-	}
-	if len(fresh.Blocked) != 1 || fresh.Blocked[0].Path != blocked {
-		t.Errorf("retained Blocked = %+v, want the unreadable note", fresh.Blocked)
-	} else if !strings.Contains(fresh.Blocked[0].Reason, "injected read failure") {
-		t.Errorf("Blocked reason = %q, want the read error", fresh.Blocked[0].Reason)
-	}
-	if fresh.FailedRetries != 1 {
-		t.Errorf("FailedRetries after one failed rebuild = %d, want 1", fresh.FailedRetries)
-	}
-	if !fresh.BuiltAt.Equal(builtAt) {
-		t.Errorf("failed attempts moved BuiltAt from %v to %v", builtAt, fresh.BuiltAt)
-	}
-
-	clock = clock.Add(scanInterval)
-	store.rescan(t.Context())
-	if got := retained.Freshness().FailedRetries; got != 2 {
-		t.Errorf("FailedRetries after two failed rebuilds = %d, want 2", got)
-	}
-}
-
-// TestSupersededGenerationKeepsItsOwnBuildFacts pins which way the freshness
-// record is allowed to be wrong. A request captures a generation and renders
-// its content; a rebuild can replace that generation while the response is
-// still being written. The record read beside the content then has to describe
-// the generation the reader is looking at — the one that never read a source
-// stays incomplete and keeps naming it — because the alternative direction
-// tells the reader that a folder they cannot see is whole and current.
-func TestSupersededGenerationKeepsItsOwnBuildFacts(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	const blocked = "Concepts/Alpha.md"
-	writeNote(t, root, blocked, "---\ntype: concept\n---\nalpha\n")
-	contract := testContract(t, root)
-	source := newRecordingSource(t, root)
-	source.fail[blocked] = 1
-	store := buildStore(t, source, discardLogger(), contract)
-
-	// The generation a request would be holding: published for availability at
-	// startup without the note it could not read.
-	superseded := store.Current()
-	startup := superseded.Freshness()
-	if startup.Complete || len(startup.Blocked) != 1 {
-		t.Fatalf("startup freshness = %+v, want incomplete with the lost note", startup)
-	}
-
-	// The read failure was transient, so the next attempt publishes a complete
-	// generation — while the earlier one is still being rendered.
-	clock := store.now().Add(time.Hour)
-	store.now = func() time.Time { return clock }
-	store.rescan(t.Context())
-	if store.Current() == superseded {
-		t.Fatal("the recovering rebuild published no generation")
-	}
-
-	after := superseded.Freshness()
-	if after.Complete {
-		t.Error("a generation that never read a source calls itself complete once a later one did")
-	}
-	if !after.BuiltAt.Equal(startup.BuiltAt) {
-		t.Errorf("BuiltAt moved from %v to %v: a later generation's build time was reported beside this one's content", startup.BuiltAt, after.BuiltAt)
-	}
-	if len(after.Blocked) != 1 || after.Blocked[0].Path != blocked {
-		t.Errorf("Blocked = %+v, want the source this generation never read", after.Blocked)
-	}
-	if current := store.Current().Freshness(); !current.Complete || len(current.Blocked) != 0 {
-		t.Errorf("published freshness = %+v, want the new generation reported complete and whole", current)
-	}
-}
-
-// TestMetadataInvisibleEditIsEventuallyRepublished pins the slow half of the
-// freshness contract. The fast path trusts identity and metadata, so an
-// in-place edit that preserves inode, mode, size, and mtime is invisible to
-// it — deliberately, and the companion scanner test states that boundary. What
-// keeps that from meaning "stale forever in a quiescent folder" is the slow
-// reconciliation cycle: the first tick a reconcilePeriod after the last
-// rebuild skips the short-circuit, so the changed bytes are republished within
-// the period.
-func TestMetadataInvisibleEditIsEventuallyRepublished(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	const relPath = "Concepts/Alpha.md"
-	const oldBody = "---\ntype: concept\n---\nMARKER_OLD_XYZ\n"
-	const newBody = "---\ntype: concept\n---\nMARKER_NEW_ABC\n"
-	if len(oldBody) != len(newBody) {
-		t.Fatalf("fixture bodies differ in size (%d vs %d); this would prove nothing", len(oldBody), len(newBody))
-	}
-	writeNote(t, root, relPath, oldBody)
-	contract := testContract(t, root)
-	store, _ := newTestStore(t, root, contract)
-	first := store.Current()
-	entry, ok := first.Entry(relPath)
-	if !ok {
-		t.Fatalf("Entry(%s) missing from the initial generation", relPath)
-	}
-
-	// Rewrite the bytes in place — same inode, same size — and put the mtime
-	// back where the scanner observed it.
-	full := filepath.Join(root, filepath.FromSlash(relPath))
-	file, err := os.OpenFile(full, os.O_WRONLY, 0) // #nosec G304 -- a path inside this test's own TempDir
-	if err != nil {
-		t.Fatalf("OpenFile(%s): %v", relPath, err)
-	}
-	if _, err := file.WriteAt([]byte(newBody), 0); err != nil {
-		t.Fatalf("WriteAt(%s): %v", relPath, err)
-	}
-	if err := file.Close(); err != nil {
-		t.Fatalf("Close(%s): %v", relPath, err)
-	}
-	if err := os.Chtimes(full, entry.ModTime(), entry.ModTime()); err != nil {
-		t.Fatalf("Chtimes(%s): %v", relPath, err)
-	}
-
-	// The store's clock starts where New left lastRebuild, so each tick can
-	// advance wall-clock time the same way the scanner does.
-	clock := store.now()
-	store.now = func() time.Time { return clock }
-
-	// One ordinary rescan keeps the fast path honest: metadata is unchanged,
-	// so nothing is re-read and the generation stands.
-	store.rescan(t.Context())
-	if store.Current() != first {
-		t.Fatal("a metadata-invisible edit was picked up by the fast path; this test no longer covers the slow cycle")
-	}
-
-	// Driving the loop through one reconciliation period republishes the
-	// changed bytes even though no metadata ever moved.
-	for range int(reconcilePeriod / scanInterval) {
-		clock = clock.Add(scanInterval)
-		store.rescan(t.Context())
-	}
-	note, ok := store.Current().Note(relPath)
-	if !ok {
-		t.Fatalf("Note(%s) missing after the reconciliation period", relPath)
-	}
-	if !strings.Contains(note.Body, "MARKER_NEW_ABC") {
-		t.Errorf("note body after the reconciliation period still carries the old bytes: %q", note.Body)
-	}
-}
-
-// TestReconciliationDefersToFailureBackoff pins how the two cadences meet:
-// while rebuilds are failing, the reconciliation clock is ignored and never
-// forces the expensive path. The backoff owns the rebuild cadence there, and
-// every retry attempt is already a full re-read, so a forced rebuild would
-// only bypass the bound the backoff exists to hold.
-func TestReconciliationDefersToFailureBackoff(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	const failing = "Concepts/Alpha.md"
-	writeNote(t, root, failing, "---\ntype: concept\n---\nalpha\n")
-	contract := testContract(t, root)
-	store, source := newRecordingStore(t, root, contract)
-	// The clock never advances, so the backoff delay never expires.
-	clock := time.Now()
-	store.now = func() time.Time { return clock }
-
-	writeNote(t, root, failing, "---\ntype: concept\n---\nalpha, now a different size\n")
-	source.fail[failing] = 1 << 30
-	store.rescan(t.Context())
-	if !store.retry {
-		t.Fatal("the failed rebuild did not latch a retry")
-	}
-
-	before := source.reads[failing]
-	for range int(reconcilePeriod/scanInterval) + 10 {
-		store.rescan(t.Context())
-	}
-	if got := source.reads[failing] - before; got != 0 {
-		t.Errorf("reconciliation forced %d rebuild attempts past the failure backoff, want 0", got)
-	}
-}
-
-// TestAnOverCapNoteIsASkipNotARead pins that a note past the source bound is
-// a published skip, under the ceiling every other file has: the generation
-// never reads it, holds nothing of it, and does not hold the folder back for
-// it. Its name stays, so a citation lands on it and the health page lists it.
-func TestAnOverCapNoteIsASkipNotARead(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	const needle = "rarespelunker"
-	writeNote(t, root, "small.md", "---\ntype: concept\n---\n"+needle+" sits here; see [[huge]].\n")
-	huge := "---\ntype: concept\n---\n" + needle + " sits here too.\n" +
-		strings.Repeat("padding padding padding\n", render.MaxSourceBytes/24+1)
-	writeNote(t, root, "huge.md", huge)
-	store, source := newRecordingStore(t, root, testContract(t, root))
-	if store.retry {
-		t.Fatal("an over-cap note held the generation back; one oversized file would wedge the folder")
-	}
-	if got := source.reads["huge.md"]; got != 0 {
-		t.Fatalf("the over-cap note was read %d times, want 0", got)
-	}
-
-	gen := store.Current()
-	if note, ok := gen.Note("huge.md"); ok {
-		t.Fatalf("the over-cap note was retained in the generation; body length = %d", len(note.Body))
-	}
-	if _, isFile := gen.Entry("huge.md"); !isFile {
-		t.Fatal("the over-cap note vanished from the scan; the page would look like a missing file")
-	}
-	want := []Skipped{{Path: "huge.md", Reason: overSourceBound, Size: int64(len(huge))}}
-	if diff := cmp.Diff(want, gen.Skipped()); diff != "" {
-		t.Errorf("Skipped() mismatch (-want +got):\n%s", diff)
-	}
-	if got := searchPaths(t, store, needle); !slices.Equal(got, []string{"small.md"}) {
-		t.Errorf("Search(%q) = %v, want the note under the bound alone", needle, got)
-	}
-	if resolved := gen.Graph().Resolve("huge"); resolved.Kind != graph.KindUnique || resolved.RelPath != "huge.md" {
-		t.Errorf("Resolve(huge) = %+v, want unique huge.md", resolved)
-	}
-	small, ok := gen.Note("small.md")
-	if !ok {
-		t.Fatal("the note under the bound is absent from the generation")
-	}
-	if html := gen.Render("small.md", small.Body, wording.ZhHant).HTML; !strings.Contains(html, "/notes/huge.md") {
-		t.Errorf("a wikilink to the over-cap note no longer resolves; html = %q", html)
-	}
-
-	writeNote(t, root, "later.md", "---\ntype: concept\n---\nlater\n")
-	store.rescan(t.Context())
-	if _, ok := store.Current().Note("later.md"); !ok {
-		t.Error("a note written after the over-cap skip never reached a published generation")
-	}
-}
-
-// One Store drives one reconciliation loop, and eight of its fields — the
-// previous scan, the retry flag, the backoff schedule and the two incomplete
-// counts — are that loop's alone. Run is exported, so nothing but this stops a
-// caller starting a second loop over them; the race detector finds it at
-// lastRebuild, and the answer a page reads afterwards is whatever the two
-// loops left behind.
-func TestASecondReconciliationLoopIsRefused(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	writeNote(t, root, "Concepts/Alpha.md", "---\ntype: concept\n---\nbody\n")
-	contract := testContract(t, root)
-	store, _ := newTestStore(t, root, contract)
-
-	// A cancelled context makes Run claim the loop and return at once, so the
-	// second call is reached without either loop having to be timed.
-	stopped, cancel := context.WithCancel(t.Context())
-	cancel()
-	store.Run(stopped)
-
-	recovered := func() (value any) {
-		defer func() { value = recover() }()
-		store.Run(stopped)
-		t.Error("a second Run returned instead of stopping, leaving two loops free to advance the same fields")
-		return nil
 	}()
-
-	if recovered == nil {
-		t.Fatal("Store.Run can be called twice without saying so")
+	for i := range 5 {
+		h.write(t, "A.md", strings.Repeat("x", i+1))
+		h.after(t, 0)
 	}
-}
-
-// TestMissingFileTellsAnAbsentPathFromAnUnseenOne holds the distinction the
-// reading page's picture mark rests on. The scan does not walk a path with a
-// hidden segment, so that path is absent from every generation — and answering
-// "missing" there would have a note's own page report this reader's boundary as
-// a file somebody lost. The rule is the one the judging side already applies to
-// a dead path reference, and it lives here because only this side knows where
-// the scan looks.
-func TestMissingFileTellsAnAbsentPathFromAnUnseenOne(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	writeNote(t, root, "Concepts/Alpha.md", "---\ntype: concept\n---\nbody\n")
-	writeNote(t, root, "Concepts/there.png", "not really a picture\n")
-	// Written composed, the way a vault holds a name.
-	writeNote(t, root, "Concepts/\u00e9.png", "not really a picture\n")
-	contract := testContract(t, root)
-	store, _ := newTestStore(t, root, contract)
-	view := store.Current()
-
-	tests := []struct {
-		name string
-		path string
-		want bool
-	}{
-		{name: "a file the scan observed", path: "Concepts/there.png"},
-		{name: "a file nothing there answers to", path: "Concepts/gone.png", want: true},
-		{name: "under a hidden directory, which the scan never walks", path: ".attachments/gone.png"},
-		{name: "a hidden segment deeper in", path: "Concepts/.drafts/gone.png"},
-		// A vault holds its names composed and a note's own text can carry
-		// either spelling, so the decomposed form of a file that is there must
-		// answer the same as the composed one — the route that serves the bytes
-		// composes before it looks, and a page calling this missing would be
-		// reporting its own reading of the name as somebody's lost file.
-		{name: "the decomposed spelling of a file the scan observed", path: "Concepts/e\u0301.png"},
-		{name: "the decomposed spelling of a file nothing answers to", path: "Concepts/gone\u0301.png", want: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := view.MissingFile(tt.path); got != tt.want {
-				t.Errorf("MissingFile(%q) = %v, want %v", tt.path, got, tt.want)
-			}
-		})
-	}
-}
-
-// TestIsDirectoryTellsAFolderFromAFileAndFromNothing holds the answer a link to
-// a folder is routed by: a directory the scan walked is one, a regular file is
-// not, and a path nothing answers to is not.
-func TestIsDirectoryTellsAFolderFromAFileAndFromNothing(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	writeNote(t, root, "Concepts/Alpha.md", "---\ntype: concept\n---\nbody\n")
-	writeNote(t, root, "Concepts/lab/code/main.go", "package main\n")
-	writeNote(t, root, "Concepts/\u00e9/x.txt", "x\n")
-	contract := testContract(t, root)
-	store, _ := newTestStore(t, root, contract)
-	view := store.Current()
-
-	tests := []struct {
-		name string
-		path string
-		want bool
-	}{
-		{name: "a folder holding a file", path: "Concepts/lab/code", want: true},
-		{name: "a folder holding only a folder", path: "Concepts/lab", want: true},
-		{name: "a regular file", path: "Concepts/lab/code/main.go"},
-		{name: "a note", path: "Concepts/Alpha.md"},
-		{name: "nothing there", path: "Concepts/gone"},
-		{name: "the decomposed spelling of a folder", path: "Concepts/e\u0301", want: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := view.IsDirectory(tt.path); got != tt.want {
-				t.Errorf("IsDirectory(%q) = %v, want %v", tt.path, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestAnswerRoleIsFixedAtStartAcrossRescans(t *testing.T) {
-	root := t.TempDir()
-	contract := writeContract(t, root, func(text string) string {
-		text = replacing(t, "[types.thought]\nrole = \"thought\"\n", "[types.thought]\n")(text)
-		return replacing(t, "[types.writing]\n", "[types.writing]\nrole = \"thought\"\n")(text)
-	})
-	store, _ := newTestStore(t, root, contract)
-	if got := store.Current().NavigationRoles().AnswerType(); got != "writing" {
-		t.Fatalf("answer role at start = %q, want %q", got, "writing")
-	}
-	// The declaration is withdrawn on disk and the vault changes, so the next
-	// scan rebuilds. Like the course and map roles, the role holds until the
-	// next start.
-	testContract(t, root)
-	writeNote(t, root, "Later.md", "# Later\n\nlater\n")
-	store.rescan(t.Context())
-	if _, ok := store.Current().Note("Later.md"); !ok {
-		t.Fatal("the rescan did not publish a new generation, so it proves nothing")
-	}
-	if got := store.Current().NavigationRoles().AnswerType(); got != "writing" {
-		t.Errorf("answer role after a rescan = %q, want it fixed at %q until the next start", got, "writing")
+	cancel()
+	<-done
+	if note, _ := h.Current().Note("A.md"); note.Body != "xxxxx" {
+		t.Errorf("after the last edit the note reads %q", note.Body)
 	}
 }

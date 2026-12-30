@@ -16,7 +16,6 @@ type Course struct {
 	Title   string
 	RelPath string
 	Domain  string
-	Type    string
 	// Groups are the top-level branches in document order.
 	Groups []*PathGroup
 	// Planned is the course total: the main line's accepted entries, resolved
@@ -73,53 +72,13 @@ type branchExit struct {
 	anchor NoteRef
 	// onward is the main-line lesson after the anchor, zero when there is none.
 	onward NoteRef
-	// anchored is whether the branch hangs from a row at all. A branch a heading
-	// opened hangs from nothing, so it has no lesson to go back to or on to.
-	anchored bool
-}
-
-// clone is a Path a caller may hold, with the whole branch tree copied so
-// nothing it does reaches the shared model. The walkable sequences are shared
-// rather than copied: no caller outside this package can name them, and the
-// walk reads them off the model rather than off a clone.
-func (p *Course) clone() Course {
-	out := *p
-	out.Groups = cloneGroups(p.Groups)
-	out.Diagnostics = slices.Clone(p.Diagnostics)
-	return out
-}
-
-func cloneGroups(groups []*PathGroup) []*PathGroup {
-	if groups == nil {
-		return nil
-	}
-	out := make([]*PathGroup, 0, len(groups))
-	for _, g := range groups {
-		copied := *g
-		copied.Items = make([]PathItem, 0, len(g.Items))
-		for _, item := range g.Items {
-			switch {
-			case item.Entry != nil:
-				entry := *item.Entry
-				entry.Candidates = slices.Clone(item.Entry.Candidates)
-				copied.Items = append(copied.Items, PathItem{Entry: &entry})
-			case item.Group != nil:
-				copied.Items = append(copied.Items, PathItem{Group: cloneGroups([]*PathGroup{item.Group})[0]})
-			}
-		}
-		out = append(out, &copied)
-	}
-	return out
 }
 
 // PathGroup is one branch of a study path as navigation sees it. Every verdict
 // is copied from the sequence interpretation, never re-derived here.
 type PathGroup struct {
-	Name  string
-	Level int
-	Role  sequence.Role
-	// Container is true for a branch opened by a nested list row.
-	Container bool
+	Name string
+	Role sequence.Role
 	// Projectable is the grammar's first verdict: only a declared primary or
 	// local branch free of structural error projects.
 	Projectable bool
@@ -129,10 +88,9 @@ type PathGroup struct {
 	// Invalid is its structural-error verdict. An invalid branch keeps its rows
 	// for the author; nothing projects from it.
 	Invalid bool
-	// AnchorTarget and AnchorSpan identify the entry a local branch hangs from;
-	// the span tells two rows naming the same note apart.
-	AnchorTarget string
-	AnchorSpan   sequence.Span
+	// AnchorSpan is where the entry a local branch hangs from is written, which
+	// tells two rows naming the same note apart.
+	AnchorSpan sequence.Span
 	// Planned is how many accepted entries this branch itself lists.
 	Planned int
 	// Items hold everything the branch lists in source order, so a renderer
@@ -179,11 +137,9 @@ type PathEntry struct {
 	// the alias its author wrote, else by the note's own title, else by the
 	// link text; a row that resolved to nothing keeps its link text, since no
 	// note was read to say better.
-	Name   string
-	Target string
-	Line   int
-	Span   sequence.Span
-	State  sequence.EntryState
+	Name  string
+	Span  sequence.Span
+	State sequence.EntryState
 	// Gloss is what the author wrote after the row's link: the sentence a
 	// course prints beside the lesson's name, as they typed it. It is read off
 	// the row whether or not the row resolved, since it is the author's own
@@ -193,16 +149,15 @@ type PathEntry struct {
 	// Number is the row's position in the sequence its branch projects: the
 	// main line counts on through every primary branch, each side branch counts
 	// its own rows from one, and a warning row keeps its number. Zero means the
-	// walk never reaches the row's branch. Line is a source location instead.
+	// walk never reaches the row's branch.
 	Number int
 
 	Kind    EntryKind
 	RelPath string
 	// Draft is whether the note the row reaches declares itself unfinished,
 	// the one note a row marks.
-	Draft      bool
-	Language   string
-	Candidates []string
+	Draft    bool
+	Language string
 }
 
 // Openable reports whether this row is a lesson a reader can walk to: an
@@ -224,7 +179,6 @@ func buildPath(
 		Title:       graph.TitleOf(n),
 		RelPath:     n.RelPath,
 		Domain:      n.Domain,
-		Type:        n.Type(),
 		Diagnostics: doc.Diagnostics,
 	}
 	for _, g := range doc.Groups {
@@ -242,7 +196,7 @@ func buildPath(
 		if len(local.stops) == 0 {
 			continue
 		}
-		exit := &branchExit{anchored: local.anchored, anchor: local.anchor}
+		exit := &branchExit{anchor: local.anchor}
 		if local.anchored && local.after < len(main.stops) {
 			exit.onward = main.stops[local.after]
 		}
@@ -267,15 +221,12 @@ func buildPathGroup(
 	out := &PathGroup{
 		// The grammar reads structure; what a branch is called is still read in
 		// the vault's own heading dialect, as a map's branches are.
-		Name:         headingLabel(g.Name),
-		Level:        g.Level,
-		Role:         g.Role,
-		Container:    g.Container,
-		Projectable:  g.Projectable(),
-		Carries:      g.Carries(),
-		Invalid:      g.Invalid,
-		AnchorTarget: g.AnchorTarget,
-		AnchorSpan:   g.AnchorSpan,
+		Name:        headingLabel(g.Name),
+		Role:        g.Role,
+		Projectable: g.Projectable(),
+		Carries:     g.Carries(),
+		Invalid:     g.Invalid,
+		AnchorSpan:  g.AnchorSpan,
 	}
 	for _, item := range g.Items {
 		switch {
@@ -318,12 +269,10 @@ func buildPathEntry(
 	policy schema.ArtifactPolicy,
 ) *PathEntry {
 	entry := &PathEntry{
-		Name:   linkText(candidateLink(c)),
-		Target: c.Target,
-		Line:   c.Line,
-		Span:   c.Span,
-		State:  c.State,
-		Gloss:  c.Gloss,
+		Name:  linkText(candidateLink(c)),
+		Span:  c.Span,
+		State: c.State,
+		Gloss: c.Gloss,
 	}
 	if c.State != sequence.EntryAccepted {
 		return entry
@@ -336,9 +285,6 @@ func buildPathEntry(
 		entry.Draft = known.draft
 		entry.Language = known.language
 		entry.Name = rowName(candidateLink(c), known.title)
-	}
-	if entry.Kind == EntryAmbiguous {
-		entry.Candidates = slices.Clone(res.Candidates)
 	}
 	return entry
 }
@@ -431,7 +377,7 @@ func (w *stopWalk) walk(g *PathGroup) {
 		// Reached here a side branch has no row it hangs from: a heading
 		// opened it. One a list row opened is handed to local by the part
 		// that lists the row.
-		w.branched += g.Planned
+		w.branched += sideRows(g)
 		w.locals = append(w.locals, localBranch{stops: localStops(g), part: w.part})
 	case g.Carries:
 		w.descend(g)
@@ -492,7 +438,7 @@ type rowPlace struct {
 // lesson that can be opened is not a component, so it hands nothing over; one
 // whose row is not among the rows passed is recorded as hanging from nothing.
 func (w *stopWalk) local(g *PathGroup, rows map[sequence.Span]rowPlace) {
-	w.branched += g.Planned
+	w.branched += sideRows(g)
 	branch := localBranch{stops: localStops(g), part: w.part}
 	if row, ok := rows[g.AnchorSpan]; ok {
 		branch.anchored = true
@@ -503,6 +449,18 @@ func (w *stopWalk) local(g *PathGroup, rows map[sequence.Span]rowPlace) {
 		}
 	}
 	w.locals = append(w.locals, branch)
+}
+
+// sideRows is how many rows a side branch lists, those of the side branches
+// written under it included.
+func sideRows(g *PathGroup) int {
+	rows := g.Planned
+	for _, item := range g.Items {
+		if item.Group != nil && item.Group.Projectable && item.Group.Role == sequence.RoleLocal {
+			rows += sideRows(item.Group)
+		}
+	}
+	return rows
 }
 
 // pointAt makes the main stop at index a place that points at a side branch
@@ -572,7 +530,7 @@ func placeGroup(index map[string][]Placement, pathRel string, g *PathGroup, chai
 			}
 			index[item.Entry.RelPath] = append(index[item.Entry.RelPath], Placement{
 				MapRelPath: pathRel,
-				Headings:   slices.Clone(here),
+				Headings:   here,
 			})
 		case item.Group != nil:
 			placeGroup(index, pathRel, item.Group, here)

@@ -4,28 +4,22 @@ import (
 	"fmt"
 	"slices"
 	"time"
-)
 
-// NoCourse is the course of a bookmark set while reading outside any course.
-const NoCourse = ""
+	"github.com/koopa0/yomihon/internal/mark/machinemarks"
+)
 
 // stamp is the time the reader's own acts are kept at: UTC and to the
 // millisecond a page's clock can say, so that a time sent round a page and back
 // is the time that was kept.
 func stamp() time.Time { return time.Now().UTC().Truncate(time.Millisecond) }
 
-// The bounds on what progress.json holds. A reader bookmarks in a few courses
-// and finishes a few thousand notes in a long reading.
-const (
-	// maxBookmarks is one for each course the reader has bookmarked in, and one
-	// for none.
-	maxBookmarks = 1000
-	maxFinished  = 10000
-)
+// maxFinished bounds what progress.json holds: a reader finishes a few thousand
+// notes in a long reading.
+const maxFinished = 10000
 
 // Bookmark is the place a reader deliberately left off at. It is a position and
 // nothing more: no judgement about the note, no history, and no second one in
-// the same course.
+// the vault.
 type Bookmark struct {
 	// RelPath is the note, as a vault-relative slash path in NFC.
 	RelPath string `json:"path"`
@@ -69,43 +63,35 @@ func validateFinished(f *Finished) error {
 	return nil
 }
 
-// validateBookmark reports whether b is a bookmark these files may hold for
-// course, naming the part it refuses.
-func validateBookmark(course string, b *Bookmark) error {
-	if course != NoCourse {
-		if err := validatePath(course); err != nil {
-			return err
-		}
-	}
+// validateBookmark reports whether b is a bookmark progress.json may hold,
+// naming the part it refuses.
+func validateBookmark(b *Bookmark) error {
 	if err := validatePath(b.RelPath); err != nil {
 		return err
 	}
-	if err := ValidateAnchor(b.Anchor); err != nil {
-		return err
+	if err := machinemarks.CheckAnchor(b.Anchor); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	switch {
 	case b.Offset < 0 || b.Offset > maxOffset:
 		return fmt.Errorf("%w: the offset is outside one document", ErrInvalid)
-	case !isContentIdentity(b.Identity):
+	case !machinemarks.ValidIdentity(b.Identity):
 		return fmt.Errorf("%w: the identity is not a content identity", ErrInvalid)
+	case b.At.IsZero():
+		return fmt.Errorf("%w: kept at no time", ErrInvalid)
 	}
 	return nil
 }
 
-// Bookmark reports the bookmark kept for course, and whether there is one. A
-// file that cannot be read is an error and not an absent bookmark: the reader
-// is told, and the file is left for them to recover.
-func (s *Store) Bookmark(course string) (Bookmark, bool, error) {
+// Bookmark reports the bookmark kept, and whether there is one. A file that
+// cannot be read is an error and not an absent bookmark: the reader is told, and
+// the file is left for them to recover.
+func (s *Store) Bookmark() (Bookmark, bool, error) {
 	held, err := s.loadProgress()
-	if err != nil {
+	if err != nil || held.bookmark == nil {
 		return Bookmark{}, false, err
 	}
-	for i := range held.bookmarks {
-		if held.bookmarks[i].Course == course {
-			return held.bookmarks[i].Bookmark, true, nil
-		}
-	}
-	return Bookmark{}, false, nil
+	return *held.bookmark, true, nil
 }
 
 // Expectation is what a caller who puts a bookmark back says it expects to
@@ -116,23 +102,30 @@ type Expectation struct {
 	At *time.Time
 }
 
-// MoveBookmark replaces the bookmark kept for course with b and answers the
-// one it replaced, so a page can say where the bookmark was and put it back. had
-// is false where the course had none. expect is nil for a move that expects
-// nothing in particular. A refused bookmark, or one that did not find what was
-// expected, changes nothing.
-func (s *Store) MoveBookmark(course string, b *Bookmark, expect *Expectation) (previous Bookmark, had bool, err error) {
-	err = validateBookmark(course, b)
-	if err != nil {
-		return Bookmark{}, false, err
+// check is nil where held, nil for none, is the bookmark e expects, and where e
+// is nil, which expects nothing in particular.
+func (e *Expectation) check(held *Bookmark) error {
+	if e == nil || (e.At == nil && held == nil) || (e.At != nil && held != nil && held.At.Equal(*e.At)) {
+		return nil
+	}
+	return fmt.Errorf("%w: the bookmark kept is not the one expected", ErrChanged)
+}
+
+// MoveBookmark replaces the bookmark kept with b and answers the one it
+// replaced, so a page can say where the bookmark was and put it back. had is
+// false where there was none. expect is nil for a move that expects nothing in
+// particular. A refused bookmark, or one that did not find what was expected,
+// changes nothing.
+func (s *Store) MoveBookmark(b *Bookmark, expect *Expectation) (previous Bookmark, had bool, err error) {
+	if invalid := validateBookmark(b); invalid != nil {
+		return Bookmark{}, false, invalid
 	}
 	// A move that expects what is not kept changes nothing, so it is refused from
 	// an unlocked read, as asking a store that holds nothing takes no lock: its
 	// directory would be left behind. The locked read decides whenever it is taken.
 	if held, loadErr := s.loadProgress(); loadErr == nil {
-		err = expect.check(held.bookmarks, course)
-		if err != nil {
-			return Bookmark{}, false, err
+		if checkErr := expect.check(held.bookmark); checkErr != nil {
+			return Bookmark{}, false, checkErr
 		}
 	}
 	err = s.exclusive(func() error {
@@ -140,20 +133,13 @@ func (s *Store) MoveBookmark(course string, b *Bookmark, expect *Expectation) (p
 		if loadErr != nil {
 			return loadErr
 		}
-		checkErr := expect.check(held.bookmarks, course)
-		if checkErr != nil {
+		if checkErr := expect.check(held.bookmark); checkErr != nil {
 			return checkErr
 		}
-		kept, at := bookmarkIn(held.bookmarks, course)
-		previous, had = kept, at >= 0
-		switch {
-		case had:
-			held.bookmarks[at].Bookmark = *b
-		case len(held.bookmarks) >= maxBookmarks:
-			return fmt.Errorf("%w: %d bookmarks are already kept", ErrInvalid, len(held.bookmarks))
-		default:
-			held.bookmarks = append(held.bookmarks, courseBookmark{Course: course, Bookmark: *b})
+		if held.bookmark != nil {
+			previous, had = *held.bookmark, true
 		}
+		held.bookmark = b
 		return s.saveProgress(held)
 	})
 	if err != nil {
@@ -162,59 +148,22 @@ func (s *Store) MoveBookmark(course string, b *Bookmark, expect *Expectation) (p
 	return previous, had, nil
 }
 
-// bookmarkIn is the bookmark held for course and where it is, at -1 where there
-// is none.
-func bookmarkIn(held []courseBookmark, course string) (kept Bookmark, at int) {
-	at = slices.IndexFunc(held, func(b courseBookmark) bool { return b.Course == course })
-	if at >= 0 {
-		kept = held[at].Bookmark
-	}
-	return kept, at
-}
-
-// check is nil where the bookmark held for course is the one e expects, and
-// where e is nil, which expects nothing in particular.
-func (e *Expectation) check(held []courseBookmark, course string) error {
-	if e == nil {
-		return nil
-	}
-	kept, at := bookmarkIn(held, course)
-	if e.At == nil && at < 0 || e.At != nil && at >= 0 && kept.At.Equal(*e.At) {
-		return nil
-	}
-	return fmt.Errorf("%w: the bookmark kept is not the one expected", ErrChanged)
-}
-
-// ClearBookmark removes the bookmark kept for course and answers it, so it can
-// be set back; had is false where there was none. Nothing is written where there
-// was none, so asking a store that has never kept anything leaves no directory
-// behind.
-func (s *Store) ClearBookmark(course string) (removed Bookmark, had bool, err error) {
-	if course != NoCourse {
-		err = validatePath(course)
-		if err != nil {
-			return Bookmark{}, false, err
-		}
-	}
+// ClearBookmark removes the bookmark kept and answers it, so it can be set back;
+// had is false where there was none. Nothing is written where there was none, so
+// asking a store that has never kept anything leaves no directory behind.
+func (s *Store) ClearBookmark() (removed Bookmark, had bool, err error) {
 	// Asking a store that holds nothing takes no lock: its directory would be
 	// left behind. The locked read below decides whenever there is something.
-	if held, loadErr := s.loadProgress(); loadErr == nil && !slices.ContainsFunc(held.bookmarks, func(b courseBookmark) bool { return b.Course == course }) {
+	if held, loadErr := s.loadProgress(); loadErr == nil && held.bookmark == nil {
 		return Bookmark{}, false, nil
 	}
 	err = s.exclusive(func() error {
 		held, loadErr := s.loadProgress()
-		if loadErr != nil {
+		if loadErr != nil || held.bookmark == nil {
 			return loadErr
 		}
-		for _, b := range held.bookmarks {
-			if b.Course == course {
-				removed, had = b.Bookmark, true
-			}
-		}
-		if !had {
-			return nil
-		}
-		held.bookmarks = slices.DeleteFunc(held.bookmarks, func(b courseBookmark) bool { return b.Course == course })
+		removed, had = *held.bookmark, true
+		held.bookmark = nil
 		return s.saveProgress(held)
 	})
 	if err != nil {
@@ -252,20 +201,6 @@ func (s *Store) SetFinished(note string, finished bool) error {
 		}
 		return s.saveProgress(held)
 	})
-}
-
-// FinishedAt reports when the reader finished note, and whether they have.
-func (s *Store) FinishedAt(note string) (time.Time, bool, error) {
-	held, err := s.loadProgress()
-	if err != nil {
-		return time.Time{}, false, err
-	}
-	for i := range held.finished {
-		if held.finished[i].RelPath == note {
-			return held.finished[i].At, true, nil
-		}
-	}
-	return time.Time{}, false, nil
 }
 
 // FinishedNotes lists every note the reader has finished, the first they

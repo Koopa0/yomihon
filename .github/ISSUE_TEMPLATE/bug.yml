@@ -11,8 +11,9 @@ body:
         the text under it, a control you cannot reach from the keyboard, a page
         that prints its navigation — is a wish, not a bug. Use the wish form.
 
-        **yomihon changed something in a note other than its `status` value, or
-        made a network connection.** Report that through
+        **yomihon changed a note, wrote anywhere in the vault outside
+        `reader-notes/.yomihon/marks/`, or made a network connection.** Report
+        that through
         [GitHub's private advisory form](https://github.com/koopa0/yomihon/security/advisories/new),
         never in a public issue.
 
@@ -70,18 +71,18 @@ body:
     attributes:
       label: Which build
       description: >-
-        Whichever of these you have: the name of the release file you
-        downloaded, the commit you built from, or the `mod` line from
-        `go version -m "$(command -v yomihon)"`.
-      placeholder: yomihon_v0.3.0_darwin_arm64
+        What `yomihon --version` prints. v0.3.0 and earlier do not have it: give
+        the name of the release file you downloaded, or the commit you built
+        from.
+      placeholder: yomihon v0.4.0 darwin/arm64
 
   - type: textarea
-    id: contract
+    id: rules-file
     attributes:
-      label: Contract snippet
+      label: Rules file snippet
       description: >-
         The part of your `System/schemas/vault-schema.toml` the bug touches, if
-        it touches one. Trim it to that part — a contract names your folders.
+        it touches one. Trim it to that part — a rules file names your folders.
       render: toml
 
   - type: textarea

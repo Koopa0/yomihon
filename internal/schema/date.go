@@ -22,7 +22,7 @@ func (c *Contract) AuthoredDate() AuthoredDate {
 	if c == nil {
 		return AuthoredDate{}
 	}
-	return AuthoredDate{declared: slices.Contains(c.common, FieldCreated)}
+	return AuthoredDate{declared: slices.Contains(c.declared.Fields.Common, FieldCreated)}
 }
 
 // Declared reports whether the contract gave a date field authority.

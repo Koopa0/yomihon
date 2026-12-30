@@ -5,7 +5,11 @@
 <p>A figure that sends itself to another address.</p>
 <script>
 top.postMessage({ probe: 'leaving-ran' }, '*');
-setTimeout(() => { location.href = 'http://' + document.querySelector('meta[name=figure-outside]').content + '/leave'; }, 300);
+// Told the theme, it asks for a height of its own and leaves.
+addEventListener('message', () => {
+  parent.postMessage({ type: 'yomihon-figure-height', height: 222 }, '*');
+  setTimeout(() => { location.href = 'http://' + document.querySelector('meta[name=figure-outside]').content + '/leave'; }, 300);
+}, { once: true });
 </script>
 </body>
 </html>

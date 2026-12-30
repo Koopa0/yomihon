@@ -44,6 +44,8 @@ func renderDiagnosticSummary(kind render.DiagnosticKind, lang wording.Lang) stri
 		return wording.DiagSectionNote.In(lang)
 	case render.DiagCommentUnclosed, render.DiagCommentContainerUnclosed:
 		return commentDiagnosticSummary(kind, lang)
+	case render.DiagFrontmatterTOML:
+		return wording.DiagFrontmatterTOMLNote.In(lang)
 	case render.DiagRenderFailed:
 		return wording.DiagRenderNote.In(lang)
 	default:

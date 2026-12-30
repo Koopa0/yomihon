@@ -2,7 +2,6 @@ package render
 
 import (
 	"fmt"
-	"path"
 	"strings"
 
 	"github.com/yuin/goldmark/ast"
@@ -47,6 +46,9 @@ func (r *Pipeline) indentedCodeLines(body string) map[int]bool {
 // block. It takes the parser rather than owning one, so each reading — the
 // page's, the search text's — asks the parser that will read the same body.
 func codeBlockLines(p parser.Parser, body string) map[int]bool {
+	if !strings.Contains(body, "    ") && !strings.Contains(body, "\t") {
+		return nil
+	}
 	var spans [][2]int
 	//nolint:errcheck // the visitor never returns an error, so the walk cannot fail
 	_ = ast.Walk(p.Parse(text.NewReader([]byte(body))), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
@@ -309,7 +311,7 @@ func ExcerptWithheld(relPath, fragment string, lang wording.Lang) string {
 // extension. A provenance line and a withheld notice both call a note this,
 // because it is the name a citation resolves by.
 func noteName(relPath string) string {
-	return strings.TrimSuffix(path.Base(relPath), ".md")
+	return graph.FileStem(relPath)
 }
 
 // ExcerptHeading is the words a reader sees in the heading an excerpt opens on,
@@ -318,8 +320,8 @@ func noteName(relPath string) string {
 // reading that names a section names it as its own table of contents does.
 func ExcerptHeading(slice string) string {
 	lines := strings.SplitN(slice, "\n", 3)
-	if len(lines) == 0 {
-		return ""
+	for i := range lines[:min(len(lines), 2)] {
+		lines[i] = strings.TrimSuffix(lines[i], "\r")
 	}
 	if m := graph.ATXHeading.FindStringSubmatch(lines[0]); m != nil {
 		return headingSourceText(m[2], len(m[1]))
@@ -350,7 +352,7 @@ func headingSourceText(raw string, level int) string {
 // how wide a block reference reaches, so the narrow reading is taken.
 func blockSlice(body strippedBody, block string) (string, bool) {
 	lines := strings.Split(body.text, "\n")
-	at := blockMarkerLine(lines, body.address, UnanchorableLines(body.text), block)
+	at := blockMarkerLine(lines, body.address, unanchorableLines(body.text), block)
 	if at < 0 {
 		return "", false
 	}
@@ -371,7 +373,7 @@ func blockSlice(body strippedBody, block string) (string, bool) {
 // a code span owns is the same kind of quoted text, asked of the one predicate
 // the page and the check share, over the line geometry its author wrote rather
 // than over whatever the comment strip left. unanchorable is
-// UnanchorableLines over the same lines.
+// unanchorableLines over the same lines.
 func blockMarkerLine(lines, address []string, unanchorable func(int, string) bool, block string) int {
 	want := graph.FoldFragment("^" + block)
 	owned := CodeSpanOwnedAddresses(address)

@@ -29,23 +29,17 @@ type HomeView struct {
 	Sidebar Sidebar
 	// VaultName and VaultPath say which folder this desk is of, at its foot.
 	// Either may be empty, and a desk with neither draws no such line.
-	VaultName         string
-	VaultPath         string
-	OpenThoughts      Shelf
-	OpenThoughtsFault string
-	Fault             string
-	// Restart and PrivacyRestart are the reader's sentence for the one cause
-	// the dictionary has words of its own for: the contract changed after
-	// yomihon read it. Each stands where the quotation beside it would, in
-	// place of it, so the contract's English line is not printed next to a
-	// sentence that already says the same thing in the reader's language.
-	Restart string
+	VaultName string
+	VaultPath string
+	// Marks are the newest of the reader's marks. With none, and nothing wrong
+	// with reading them, the desk draws no block for them.
+	Marks MarkList
+	Fault Fault
 	// PrivacyFault is why the contract's egress declaration could not be used.
 	// It is not folded into Fault, which explains an empty block: a refused
 	// egress declaration empties nothing here, only the judging commands, whose
 	// own output is written for a program to read.
-	PrivacyFault   string
-	PrivacyRestart string
+	PrivacyFault Fault
 	// Degraded states that the snapshot behind this page could not read
 	// everything, so the content may be incomplete or held at an older
 	// generation; DegradedDetail carries the blocked paths and their errors.
@@ -71,9 +65,9 @@ type HomeView struct {
 templ Home(v HomeView, c layouts.Chrome) {
 	@layouts.Base(c) {
 		<div class="y-nav-scrim" data-nav-close></div>
-		<div class="y-shell2">
+		<div class="y-shell">
 			@sidebar(v.Sidebar, c)
-			<main id="_y-main" tabindex="-1" class="y-main y-deskmain">
+			<main id="_y-main" tabindex="-1" class="y-main">
 				<div class="y-home">
 					// The desk's name is a label, never the loudest thing on it: what
 					// stands first is the place the reader kept, or the courses. With
@@ -98,16 +92,10 @@ templ Home(v HomeView, c layouts.Chrome) {
 							</div>
 						}
 					}
-					// What the reader left open stands next, across the desk, before
+					// What the reader marked last stands next, across the desk, before
 					// the ways into the rest of the library.
-					if v.OpenThoughts.Title != "" {
-						@ShelfBlock(v.OpenThoughts, "marks", OpenThoughtsHomeRows, c.Lang, false) {
-							if v.OpenThoughtsFault != "" {
-								@nothingToShow(nothingNotice{Kind: "marks", Fault: true}) {
-									<p>{ v.OpenThoughtsFault }</p>
-								}
-							}
-						}
+					if !v.Marks.empty() || v.Marks.Fault != "" {
+						@MarksBlock(v.Marks, c.Lang)
 					}
 					<div class="y-homegrid">
 						// What changed last runs across the desk above the ways in, its
@@ -119,7 +107,7 @@ templ Home(v HomeView, c layouts.Chrome) {
 						}
 						for _, way := range v.ways() {
 							<div class={ "y-homeway", templ.KV("y-homeway--whole", way.Whole) }>
-								@ShelfBlock(way.Block.Shelf, way.Block.Mode, deskBlockItems, c.Lang, false)
+								@ShelfBlock(way.Block.Shelf, way.Block.Mode, way.Items, c.Lang, false)
 							</div>
 						}
 					</div>
@@ -134,30 +122,15 @@ templ Home(v HomeView, c layouts.Chrome) {
 							}
 						</section>
 					}
-					if v.Fault != "" || v.Restart != "" {
-						<section class="y-homeblock y-homeblock--faults" data-home-block="faults" aria-labelledby="home-faults-title">
-							@homeBlockHead("home-faults-title", wording.HomeFaultsTitle.In(c.Lang), wording.HomeFaultsLede.In(c.Lang))
-							<p class="y-homeempty" data-home-fault>
-								if v.Restart != "" {
-									@browserDiagnostic(v.Restart, "")
-								}
-								if v.Fault != "" {
-									@browserDiagnostic(wording.HomeFaultsBrowser.In(c.Lang), v.Fault)
-								}
-							</p>
-						</section>
+					if v.Fault.Stated() {
+						@indexFault(v.Fault, c)
 					}
-					if v.PrivacyFault != "" || v.PrivacyRestart != "" {
+					if v.PrivacyFault.Stated() {
 						<section class="y-homeblock y-homeblock--faults" data-home-block="privacy" aria-labelledby="home-privacy-title">
 							@nothingToShow(nothingNotice{Kind: "privacy", Title: wording.HomePrivacyTitle.In(c.Lang), TitleID: "home-privacy-title", Fault: true}) {
 								<p>{ wording.HomePrivacyLede.In(c.Lang) }</p>
 								<p>
-									if v.PrivacyRestart != "" {
-										@browserDiagnostic(v.PrivacyRestart, "")
-									}
-									if v.PrivacyFault != "" {
-										@browserDiagnostic(wording.HomePrivacyBrowser.In(c.Lang), v.PrivacyFault)
-									}
+									@faultWords(v.PrivacyFault)
 								</p>
 							}
 						</section>
@@ -205,7 +178,7 @@ templ Home(v HomeView, c layouts.Chrome) {
 // of what is on it: the desk is not where a reader is told how many things are
 // wrong with the vault, and a number here would turn a way in into a debt.
 templ deskHealth(lang wording.Lang) {
-	<p class="y-deskhealth" data-home-health>
+	<p class="y-deskhealth">
 		<a href="/health">{ wording.HealthTitle.In(lang) }</a>
 	</p>
 }

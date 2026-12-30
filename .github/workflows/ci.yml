@@ -32,12 +32,9 @@ concurrency:
 env:
   GOLANGCI_LINT_VERSION: v2.15.0
   GOLANGCI_LINT_SHA256: 9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea
-  GOSEC_VERSION: v2.30.0
-  STATICCHECK_VERSION: v0.8.2
   ACTIONLINT_VERSION: v1.7.12
   GOVULNCHECK_VERSION: v1.9.0
   DEADCODE_VERSION: v0.52.0
-  BENCHSTAT_VERSION: v0.0.0-20261009192801-be2c69fb417e
   SHELLCHECK_VERSION: v0.11.0
   SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
   NODE_VERSION: 22.23.5
@@ -55,24 +52,20 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Prove the trailer check fails closed
-        run: sh tools/check-commit-attribution-trailers.sh --self-test
-
       - name: Fail commits that carry an attribution trailer
         run: |
-          base="${{ github.event.pull_request.base.sha }}"
-          head="${{ github.event.pull_request.head.sha }}"
-          sh tools/check-commit-attribution-trailers.sh "${base}..${head}"
+          range="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+          found=$(git log --format='%h %s' -i -E --grep='^[[:space:]]*(co-authored-by|signed-off-by|co-committed-by)[[:space:]]*:' "$range")
+          [ -z "$found" ] || { printf 'these commits carry an attribution trailer:\n%s\n' "$found" >&2; exit 1; }
 
-  # Mirrors the local gate: build, vet, lint, and race-enabled tests in the
-  # same order a developer runs before pushing.
+  # The stages of make verify that have no job of their own below.
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
 
@@ -82,14 +75,10 @@ jobs:
           cache: npm
           cache-dependency-path: .github/package-lock.json
 
-      - name: Install pinned Go analysis and generation tools
+      - name: Install the pinned Go tools
         run: |
-          go install "github.com/securego/gosec/v2/cmd/gosec@${GOSEC_VERSION}"
-          go install "honnef.co/go/tools/cmd/staticcheck@${STATICCHECK_VERSION}"
           go install "github.com/rhysd/actionlint/cmd/actionlint@${ACTIONLINT_VERSION}"
-          go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
           go install "golang.org/x/tools/cmd/deadcode@${DEADCODE_VERSION}"
-          go install "golang.org/x/perf/cmd/benchstat@${BENCHSTAT_VERSION}"
 
       - name: Install golangci-lint v2 (pinned)
         run: |
@@ -118,7 +107,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
 
@@ -138,7 +127,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
 
@@ -168,9 +157,9 @@ jobs:
   # The full analysis, generation, race, and fuzz gates run once on Linux. A
   # real Darwin runner also executes the complete suite. Windows builds and
   # vets every package, compiles every test, runs the configuration
-  # directory's tests, whose lock is its own code there, and the ledger's and
-  # the machine file's, whose appends, renames, folder flushes and killed
-  # writers behave differently there, then
+  # directory's tests, whose lock is its own code there, and those of the marks,
+  # whose renames, folder flushes and killed writers behave differently there,
+  # then
   # drives its product-specific contract: the reading server answers every
   # route and writes into the vault only under reader-notes/.yomihon/marks/.
   portable-core:
@@ -183,7 +172,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
 
@@ -195,15 +184,15 @@ jobs:
 
       - name: Race-test every package
         if: runner.os != 'Windows'
-        run: go test -race ./... -count=1
+        run: make test
 
       - name: Compile every test package on Windows
         if: runner.os == 'Windows'
         run: go test ./... -run '^$' -count=1
 
-      - name: Run the configuration directory's, the ledger's, the machine file's and the marks routes' tests on Windows
+      - name: Run the tests of the marks and the configuration directory on Windows
         if: runner.os == 'Windows'
-        run: go test ./internal/mark ./internal/mark/confdir ./internal/mark/ledger ./internal/mark/machinefile/... ./internal/mark/machinemarks/... -count=1 -v
+        run: go test ./internal/mark/... -count=1 -v
 
       - name: Run the reader folder's boundary tests on Windows
         if: runner.os == 'Windows'
@@ -224,8 +213,6 @@ jobs:
           done
           go test ./cmd/yomihon -run '^(TestReadsWriteNothingInTheVault|TestNoRouteWritesIntoTheVaultOutsideTheMarksFolder)$' -count=1
 
-
-
   # Regenerating the checked-in generated files must produce no change. A
   # difference means a generated file was edited by hand, or a source changed
   # without its output being regenerated.
@@ -235,7 +222,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
 
@@ -268,69 +255,46 @@ jobs:
       - name: Lint the frontend sources
         run: make frontend-check
 
-  # Builds the server, drives each reading face against a small fixture vault,
-  # and checks the live listening socket is bound to loopback and nothing else.
+  # Checks that the live listening socket is bound to loopback and nothing else.
   e2e-http:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
 
-      - name: Drive the HTTP and loopback contract
+      - name: Check the listening socket
         run: make e2e-http-check
 
-  # Runs a fixed-work fuzz pass over every target in the module and smoke-runs
-  # the benchmarks, so a crash or invariant break at any raw-byte boundary
-  # surfaces on a pull request rather than in a later run. The seed corpus
-  # already runs under race in the verify job; this job explores 10,000 inputs
-  # per target without it. Go takes one fuzz pattern per invocation, so the
-  # targets are looped with a fixed per-target execution budget.
-  #
-  # The targets are asked for rather than written down. A pattern that matches
-  # no target is not an error to Go and may exit 0 without exploring anything,
-  # so a written-down name that a rename left behind would quietly fuzz nothing
-  # and the job would stay green over the loss. Listing them means a renamed
-  # target keeps being fuzzed and a new one is fuzzed the day it lands. The
-  # older toolchain warning is refused too when present.
+  # Runs every fuzz target in the module for 10,000 inputs, so a crash at a
+  # raw-byte boundary surfaces on a pull request.
   fuzz:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
 
       - name: Discover and fuzz every target for 10,000 executions
         run: make fuzz-smoke
 
-      - name: Smoke-run the benchmarks
-        run: make performance-smoke
-
-  # Drives the runner's system Chrome with the locked playwright-core package
-  # (no downloaded browser and no pixel comparison) against the fixture vault
-  # and locks live reading
-  # behaviors that plain HTTP assertions cannot see: Home starts at the top and
-  # stays a plain GET form; /search and ⌘K debounce input without weakening
-  # native GET; the command palette opens centered and opaque; the sidebar filter is revealed
-  # by the document's own inline script rather than the deferred one, and stays
-  # hidden with JavaScript off; and content-derived Paths, Maps, and Journal
-  # preserve grouping and wayfinding.
+  # Drives the runner's own Chrome over the fixture vault, for behaviour only a
+  # browser shows.
   e2e-behavior:
     runs-on: ubuntu-latest
-    # Measured 8 to 9 minutes on main on 2026-10-07, and three branches were
-    # cancelled at 10 with every probe that had run passing. A cancelled run is
-    # no verdict at all, so the ceiling must sit well above the measured length.
+    # A cancelled run is no verdict at all, so the ceiling sits well above the
+    # length of a run.
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
 

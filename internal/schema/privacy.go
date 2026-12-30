@@ -1,14 +1,10 @@
 package schema
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"slices"
 	"strings"
 	"sync/atomic"
-
-	"github.com/koopa0/yomihon/internal/vault"
 )
 
 // undeclaredPrivacyDiagnostic is said only about a contract that exists and
@@ -18,40 +14,33 @@ const undeclaredPrivacyDiagnostic = "the rules file declares no privacy policy; 
 
 const stalePrivacyDiagnostic = "vault privacy policy source changed after startup; agent-facing output disabled until restart"
 
-type privacySection struct {
-	NeverEgressDirs []string `toml:"never_egress_dirs"`
-}
-
 // PrivacyPolicy is the vault contract's fail-closed egress capability. Its zero
 // value is unavailable, and callers ask the positive EgressAllowed question so
 // a missing or invalid policy cannot be mistaken for permission. It is the one
 // capability where an unclaimed declaration and a rejected one behave alike;
 // only the reporting differs.
 //
-// What it binds is the agent-facing output — the check, coverage, exists and
-// marks commands, which are its only consumers. The reading pages serve
-// every note the folder holds and never ask this question, so a note withheld
-// from a command is still served to the reader at the keyboard. Binding the
-// pages too would be a different decision, not a repair to this one.
+// What it binds is what leaves for somewhere else: the output of the check,
+// coverage, exists and marks commands, and the text a page hands the clipboard
+// with its source, which is written to be pasted. Reading is not that. The pages
+// serve every note the folder holds, so a note withheld here is still served to
+// the reader at the keyboard, without the control that copies it. Binding the
+// reading too would be a different decision, not a repair to this one.
 type PrivacyPolicy struct {
 	state *privacyPolicyState
 }
 
 type privacyPolicyState struct {
 	neverEgressDirs []string
-	source          policySource
+	source          *policySource
 	claim           Claim
 	// undeclared marks the one rejection whose repair can be named without
 	// quoting the contract: the section is missing, so there is nothing of the
 	// vault's own to quote.
 	undeclared bool
-	// absence is the reader that found no rules file, set only on the policy
-	// of a folder that carries none. It is what ValidateSource asks again.
-	absence *vault.Reader
-	stale   atomic.Bool
-	// nearby is set with stale when the policy was withdrawn because a walk of
-	// the folder entered one that holds a rules file.
-	nearby atomic.Bool
+	// withoutRules marks the policy of a folder that carries no rules file.
+	withoutRules bool
+	stale        atomic.Bool
 }
 
 // Claim reports how far the privacy declaration got.
@@ -74,20 +63,7 @@ func (p PrivacyPolicy) Available() bool {
 // section out. It is the one refusal a command may explain in full, since the
 // repair — declaring the section — quotes nothing the vault wrote.
 func (p PrivacyPolicy) Undeclared() bool {
-	return p.state != nil && p.state.undeclared && !p.state.stale.Load()
-}
-
-// RulesFileNearby reports whether the policy was withdrawn because a folder the
-// command read holds a rules file, which the policy was taken without knowing:
-// the withheld ground it names is in the output already. It is the one
-// withdrawal a command may name, since it quotes nothing the vault wrote.
-func (p PrivacyPolicy) RulesFileNearby() bool {
-	return p.state != nil && p.state.nearby.Load()
-}
-
-// Trustworthy reports whether the never-egress set may be reasoned over.
-func (p PrivacyPolicy) Trustworthy() bool {
-	return p.Claim().Trustworthy()
+	return p.state != nil && p.state.undeclared
 }
 
 // Diagnostic explains why the privacy policy could not be honoured. It is empty
@@ -147,51 +123,19 @@ func sameDirs(a, b []string) bool {
 	return slices.EqualFunc(a, b, SameDirName)
 }
 
-// PrivacyWithoutRules is the policy of a folder in which reader found no rules
-// file: nothing is withheld, so every path may be said. It is not the zero
-// value, which stays unavailable for every other way a policy can be missing —
-// a rules file that could not be read withholds ground this process never
-// learned, and must go on withholding all of it. Only a reader's own lookup
-// finding nothing at the rules path may make this, and ValidateSource looks
-// again, so a rules file that appears while a command runs withdraws it.
-func PrivacyWithoutRules(reader *vault.Reader) PrivacyPolicy {
-	return PrivacyPolicy{state: &privacyPolicyState{claim: heldClaim(), absence: reader}}
+// privacyWithoutRules is the policy of a folder known to carry no rules file:
+// nothing is withheld, so every path may be said. It is not the zero value,
+// which stays unavailable for every other way a policy can be missing: a rules
+// file that could not be read may withhold ground this process never learned.
+func privacyWithoutRules() PrivacyPolicy {
+	return PrivacyPolicy{state: &privacyPolicyState{claim: heldClaim(), withoutRules: true}}
 }
 
 // WithoutRules reports whether p is the policy of a folder that carries no
 // rules file, so a command can say that nothing is withheld because nothing was
 // declared.
 func (p PrivacyPolicy) WithoutRules() bool {
-	return p.state != nil && p.state.absence != nil && p.Available()
-}
-
-// revalidateAbsence asks again whether the rules file is still not there, at
-// the root and in every folder the reader's walks have entered since: those
-// walks are what the output was read from, so a vault moved in after the first
-// look and before they reached it is found here, in the listing that found its
-// notes.
-func (p PrivacyPolicy) revalidateAbsence() PrivacyPolicy {
-	_, err := p.state.absence.Lookup(ContractRelPath)
-	switch {
-	case err == nil:
-		// A rules file has appeared since this policy was taken. What it
-		// withholds is not known here, so nothing may go out under a policy that
-		// came before it.
-		p.state.stale.Store(true)
-		return p
-	case errors.Is(err, fs.ErrNotExist):
-	default:
-		return PrivacyPolicy{state: &privacyPolicyState{claim: unreadableClaim(err)}}
-	}
-	held, watchErr := p.state.absence.Watched()
-	switch {
-	case held:
-		p.state.nearby.Store(true)
-		p.state.stale.Store(true)
-	case watchErr != nil:
-		return PrivacyPolicy{state: &privacyPolicyState{claim: unreadableClaim(watchErr)}}
-	}
-	return p
+	return p.state != nil && p.state.withoutRules
 }
 
 // ValidateSource returns p only while the contract source it was derived from
@@ -199,17 +143,15 @@ func (p PrivacyPolicy) revalidateAbsence() PrivacyPolicy {
 // consumer observes drift all agent-facing output stays unavailable. A source
 // that cannot be read at all withholds this caller's answer and nothing more:
 // it is no evidence the declaration was withdrawn, and the next caller reads
-// the file again.
+// the file again. The policy of a folder with no rules file has no source, and
+// whether one has appeared is asked with LoadForAgents.
 func (p PrivacyPolicy) ValidateSource() PrivacyPolicy {
-	if p.state == nil || !p.state.claim.held() || p.state.stale.Load() {
+	if p.state == nil || !p.state.claim.held() || p.state.stale.Load() || p.state.withoutRules {
 		return p
-	}
-	if p.state.absence != nil {
-		return p.revalidateAbsence()
 	}
 	same, err := p.state.source.reread()
 	if err != nil {
-		return PrivacyPolicy{state: &privacyPolicyState{claim: unreadableClaim(err)}}
+		return PrivacyPolicy{state: &privacyPolicyState{claim: outOfReachClaim(err)}}
 	}
 	if !same {
 		p.state.stale.Store(true)
@@ -217,32 +159,6 @@ func (p PrivacyPolicy) ValidateSource() PrivacyPolicy {
 	return p
 }
 
-func derivePrivacyPolicy(section *privacySection, dirsDefined bool, source policySource) PrivacyPolicy {
-	// An existing contract that omits the section left an input out; a folder
-	// with no contract yields the silent zero value.
-	if section == nil {
-		return PrivacyPolicy{state: &privacyPolicyState{claim: Rejected(undeclaredPrivacyDiagnostic), undeclared: true}}
-	}
-	if !dirsDefined {
-		return PrivacyPolicy{state: &privacyPolicyState{claim: Rejected(`invalid privacy policy: missing required key "never_egress_dirs"`)}}
-	}
-	dirs := make([]string, 0, len(section.NeverEgressDirs))
-	for _, original := range section.NeverEgressDirs {
-		normalized, ok := normalizeDeclaredDir(original)
-		if !ok {
-			return invalidPrivacyPolicy(original)
-		}
-		dirs = append(dirs, normalized)
-	}
-	return PrivacyPolicy{state: &privacyPolicyState{
-		neverEgressDirs: dirs,
-		source:          source,
-		claim:           heldClaim(),
-	}}
-}
-
-func invalidPrivacyPolicy(value string) PrivacyPolicy {
-	return PrivacyPolicy{state: &privacyPolicyState{
-		claim: Rejected(fmt.Sprintf("invalid privacy policy: never_egress_dirs contains %q", value)),
-	}}
+func invalidPrivacyPolicy(format string, args ...any) PrivacyPolicy {
+	return PrivacyPolicy{state: &privacyPolicyState{claim: Rejected(fmt.Sprintf("invalid privacy policy: "+format, args...))}}
 }

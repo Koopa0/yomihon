@@ -10,12 +10,14 @@ import (
 // text nodes in document order, with a space where a block ends so two
 // paragraphs never run into one word. It is made from the sanitised HTML the
 // page is served as, never from the Markdown, because a selection is made from
-// the page. PlainText is the search index's text and differs at code spans,
-// math, ruby and the markers a footnote adds.
+// the page. PlainText is a note's own words alone, read before any other note
+// or an interface word joins them.
 //
 // A script, a style and a template are not words. Neither is a ruby reading or
 // the bracket around it: the page does not let a reading be selected, so what a
 // reader selects across a ruby is its base text, with the reading shown or not.
+// Nor is what the page adds to the author's words, which differs with the
+// language of the page and with the notes around this one.
 func TextContent(fragment string) string {
 	var words wordReader
 	tokens := html.NewTokenizer(strings.NewReader(fragment))
@@ -59,7 +61,7 @@ func (r *wordReader) opens(token *html.Token, hasContents bool) {
 		if token.Data == r.skipping && hasContents {
 			r.depth++
 		}
-	case hidesItsWords[token.Data] && hasContents:
+	case hasContents && (hidesItsWords[token.Data] || ofTheInterface[attribute(token, "class")]):
 		r.skipping, r.depth = token.Data, 1
 	case endsALine[token.Data]:
 		r.text.WriteByte(' ')
@@ -100,4 +102,55 @@ var endsALine = map[string]bool{
 	"li": true, "main": true, "nav": true, "ol": true, "p": true, "pre": true,
 	"section": true, "summary": true, "table": true, "tbody": true, "td": true,
 	"tfoot": true, "th": true, "thead": true, "tr": true, "ul": true,
+}
+
+// CodeAt is the block of code that holds the words from start to end, which are
+// offsets into TextContent of the same fragment: those words as the block writes
+// them, line ends and indentation and all, and the language the block is marked
+// with. ok is false for words that are not all inside one block.
+func CodeAt(fragment string, start, end int) (code, language string, ok bool) {
+	var words wordReader
+	opened := -1
+	tokens := html.NewTokenizer(strings.NewReader(fragment))
+	for {
+		kind := tokens.Next()
+		if kind == html.ErrorToken {
+			return "", "", false
+		}
+		token := tokens.Token()
+		words.take(kind, token)
+		switch {
+		case kind == html.StartTagToken && token.Data == "pre":
+			opened = words.text.Len()
+		case kind == html.StartTagToken:
+			language = blockLanguage(&token, language)
+		case kind == html.EndTagToken && token.Data == "pre" && start < words.text.Len():
+			if start < opened || end > words.text.Len() {
+				return "", "", false
+			}
+			return words.text.String()[start:end], language, true
+		}
+	}
+}
+
+// blockLanguage is the language of the block of code being entered once a tag is
+// read: none as its box opens, and the one the box's head names.
+func blockLanguage(token *html.Token, was string) string {
+	switch attribute(token, "class") {
+	case codeFigureClass:
+		return ""
+	case codeLanguageClass:
+		return attribute(token, "data-text")
+	default:
+		return was
+	}
+}
+
+func attribute(token *html.Token, name string) string {
+	for _, a := range token.Attr {
+		if a.Key == name {
+			return a.Val
+		}
+	}
+	return ""
 }

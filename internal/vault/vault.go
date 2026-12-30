@@ -1,12 +1,12 @@
 // Package vault is the vault on disk: path identity, the note model, and the
 // read capability that pins one directory. It splits frontmatter from body,
-// reads frontmatter values, and holds the one order vault paths sort by. The read face answers what is
-// under the pin, what each file was when observed, and what its bytes are now;
-// it never writes. Every read descends the recorded path component by
-// component and refuses the moment an object stops being the one observed, so
-// a rename under a reader's feet costs the read rather than yielding bytes.
-// Broken frontmatter is recorded on the note itself rather than returned as
-// an error. Frontmatter is decoded here and nowhere else.
+// reads frontmatter values, and holds the one order vault paths sort by. The
+// read face answers what is under the pin, what each file was when observed,
+// and what its bytes are now; it never writes. It follows no symbolic link, and
+// refuses a file that is no longer the one observed, so a rename under a
+// reader's feet costs the read rather than yielding other bytes. Broken
+// frontmatter is recorded on the note itself rather than returned as an error,
+// and frontmatter is decoded here and nowhere else.
 package vault
 
 import (
@@ -27,6 +27,9 @@ type Note struct {
 	// fields and Frontmatter stays nil.
 	HasFrontmatter bool
 	Frontmatter    map[string]any
+	// TOMLFrontmatter is whether the bytes opened with a block of TOML fields.
+	// None of them is read, and Body begins after the block.
+	TOMLFrontmatter bool
 	// Domain is the first folder below a root the contract derives domains
 	// from, empty for a note outside every root. A note never writes it, so
 	// Parse leaves it empty and whoever reads a vault against its contract
@@ -55,7 +58,8 @@ func Parse(rel string, data []byte) *Note {
 // the author wrote it, and whether a value is a scalar or a list. It is the one
 // place a note's frontmatter is decoded, so the map and the tree describe one
 // document. They do not type a bare scalar alike: the map types it as yaml.v3
-// does, so a date is a time, and the tree leaves the typing to its reader.
+// does, so a date is a time, and the tree leaves the typing to its reader. The
+// values of aliases are the exception: both views hold them as text.
 //
 // The tree is nil for a note with no block and for a block that is not YAML. It
 // is set for any block that is, including one whose document is not a mapping:
@@ -68,6 +72,9 @@ func ParseWithTree(rel string, data []byte) (*Note, *yaml.Node) {
 	n.Body = string(block.Body)
 	n.BodyLine = block.BodyStartLine
 	if !found {
+		if rest, line, toml := skipTOMLFrontmatter(block.Body); toml {
+			n.Body, n.BodyLine, n.TOMLFrontmatter = string(rest), line, true
+		}
 		return n, nil
 	}
 	n.HasFrontmatter = true
@@ -88,6 +95,7 @@ func ParseWithTree(rel string, data []byte) (*Note, *yaml.Node) {
 	if doc.Kind == 0 {
 		return n, &doc
 	}
+	namesAreText(&doc)
 	var fields map[string]any
 	if err := doc.Decode(&fields); err != nil {
 		n.FrontmatterDiagnostic = fmt.Sprintf("frontmatter is not valid YAML: %v", err)
@@ -95,6 +103,30 @@ func ParseWithTree(rel string, data []byte) (*Note, *yaml.Node) {
 	}
 	n.Frontmatter = fields
 	return n, &doc
+}
+
+// namesAreText has the values of aliases read as the text the author wrote,
+// whatever YAML would type them as: a name spelled as a date or a number is
+// still the name a link writes. A null stays the absence it is.
+func namesAreText(doc *yaml.Node) {
+	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		return
+	}
+	pairs := doc.Content[0].Content
+	for i := 0; i+1 < len(pairs); i += 2 {
+		if pairs[i].Value != "aliases" {
+			continue
+		}
+		names := pairs[i+1 : i+2]
+		if names[0].Kind == yaml.SequenceNode {
+			names = names[0].Content
+		}
+		for _, name := range names {
+			if name.Kind == yaml.ScalarNode && name.ShortTag() != "!!null" {
+				name.Tag = "!!str"
+			}
+		}
+	}
 }
 
 // Text reads one frontmatter value the vault writes as text, reporting
@@ -182,10 +214,21 @@ func (n *Note) Slug() string {
 	return s
 }
 
-// IsMarkdown reports whether relPath ends in the exact extension ".md". The
-// match is case-sensitive, so "Note.MD" names a resource rather than a note.
+// IsMarkdown reports whether relPath names a Markdown file: one ending in .md
+// or .markdown, in any letter case.
 func IsMarkdown(relPath string) bool {
-	return strings.HasSuffix(relPath, ".md")
+	return Stem(relPath) != relPath
+}
+
+// Stem is relPath without the extension that makes it Markdown, and any other
+// path whole, since a file of another kind is named with its extension.
+func Stem(relPath string) string {
+	for _, extension := range [...]string{".md", ".markdown"} {
+		if at := len(relPath) - len(extension); at >= 0 && strings.EqualFold(relPath[at:], extension) {
+			return relPath[:at]
+		}
+	}
+	return relPath
 }
 
 // FrontmatterSplit is the byte-level split of one note. Content is the YAML

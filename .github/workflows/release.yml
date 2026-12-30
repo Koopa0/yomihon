@@ -58,23 +58,24 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
 
       # The templ-generated Go under internal/ui is committed source, kept
       # current by the gate job's assets-drift check, and the stylesheets are
       # embedded as written, so building the released binary needs no
-      # generation step here — only the four published platforms, cross-compiled
-      # without cgo the same way `make portable-build-check` already does.
+      # generation step here, only the four published platforms, cross-compiled
+      # without cgo.
       #
       # -trimpath keeps the runner's checkout path out of each binary, so a
       # rebuild of the tagged commit from a clean checkout in any directory,
       # with the same Go toolchain, yields the published SHA-256 (a modified
       # tree changes the VCS stamp Go records, and another toolchain changes
       # the code and the version it records). -ldflags="-s -w" drops the
-      # symbol table and DWARF data, which a downloaded binary never uses.
-      # TestTheReleaseBuildTrimsPathsAndStripsSymbols holds the build to both.
+      # symbol table and DWARF data, which a downloaded binary never uses. A
+      # binary that still spells the runner's home directory, which holds the
+      # checkout and the module cache, stops the release.
       - name: Cross-build the published platforms
         env:
           TAG: ${{ github.ref_name }}
@@ -93,6 +94,10 @@ jobs:
             out="dist/yomihon_${TAG}_${goos}_${goarch}${ext}"
             echo "building $out"
             CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath -ldflags="-s -w" -o "$out" ./cmd/yomihon
+            if grep -qF "$HOME/" "$out"; then
+              echo "refusing release: $out holds a path of the machine that built it" >&2
+              exit 1
+            fi
           done
 
           ( cd dist && sha256sum -- * > SHA256SUMS )

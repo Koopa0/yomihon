@@ -15,15 +15,15 @@ writes `frontmatter_optional = true`, so an unframed note draws nothing and
 the only findings left are about the links — and run `check` over it:
 
 ```markdown
-1. [[The vault contract]]
-2. [[The vault contract.md]]
-3. [[Notes/The vault contract]]
-4. [[Notes/The vault contract.md]]
-5. [[tHe VaUlT cOnTrAcT]]
-6. [[The Vault Contract]]
-7. [[  The vault contract  ]]
-8. [[contract]]
-9. [[The contract]]
+1. [[The rules file]]
+2. [[The rules file.md]]
+3. [[Notes/The rules file]]
+4. [[Notes/The rules file.md]]
+5. [[tHe RuLeS fIlE]]
+6. [[The Rules File]]
+7. [[  The rules file  ]]
+8. [[vault-schema]]
+9. [[The schema]]
 ```
 
 `check` prints exactly one finding, for the ninth link. (Give that note
@@ -31,18 +31,24 @@ frontmatter that leaves out `type` instead and you will also collect a
 `schema.required` for it, which is a true answer to a different question.) Eight
 resolve: lines 1–4 are the four forms of the note's location; 5–7 are the same
 key after the fold — trimmed, NFC, compared without regard to case; 8 is one of
-the aliases that note declares in its frontmatter (`aliases: [contract,
-vault-schema, An older approach]`; the last is the name of a note that was
+the aliases that note declares in its frontmatter (`aliases: [vault-schema,
+An older approach]`; the last is the name of a note that was
 deleted and replaced by this one). Only the ninth is a name no file answers to.
 
 Two consequences are easy to miss. Because the fold happens before the
 comparison, two files whose names differ only in case collide with each other
 on any filesystem, not only on a case-insensitive one. And nearly every note in
 this example vault is titled exactly what it is filed under, which is why
-nothing above shows the title trap. A note's title is its first `#` heading, so
+nothing above shows the title trap. A note's title is its first `#` heading,
+else the `title` in its frontmatter, else its file name, so
 link `Maps/Japanese here.md` by its heading, `[[日文閱讀]]`, and you get
 `link.title_not_alias`, a finding that names the note you meant and offers the
 two repairs.
+
+A note is a file ending in `.md` or `.markdown`, in any letter case, and its
+name without the extension is a key either way. `Plan.md` beside
+`Plan.markdown` therefore share the key `plan`: `[[Plan]]` is ambiguous, and
+`[[Plan.markdown]]` is not.
 
 ## Parent folders can distinguish a filename
 
@@ -64,7 +70,8 @@ convert backslashes or fold fullwidth letters. A title remains outside link
 resolution. A suffix is a lookup fallback, not a new alias or collision key.
 
 `yomihon exists` keeps its wider metadata answers: filename, title (the first
-`#` heading, never the file name standing in for one) and aliases. A slash
+`#` heading, else the `title` in the frontmatter, never the file name standing in
+for one) and aliases. A slash
 query also uses the shared location resolver;
 a readable public note with no existing exact field row gets `field: "path"`,
 with both `path` and `value` holding its canonical full captured path. An
@@ -103,9 +110,9 @@ a `#` behaves the way you would want and not the other way round.
 | Written | What happens when the fragment misses |
 |---|---|
 | `[[Note\|shown words]]` | — |
-| `[[Note#Heading]]` | the note still links **and the address is kept**: the rendered link is `…/Note.md#heading`, pointing at an anchor that is not there. `link.section_missing`, with `resolved_to` naming the note |
+| `[[Note#Heading]]` | the note still links **and the address is kept**: the rendered link is `…/Note.md#heading`, pointing at an anchor that is not there. `link.section_missing`, with `resolved_to` naming the note, unless the note embeds one that is withheld or could not be read: the heading may be in there, and the check does not say |
 | `[[Note#^block-id]]` | the fragment is **withdrawn**: the rendered link is `…/Note.md` with nothing after it, and leads to the whole note. `link.block_missing` |
-| `[shown](Note.md#Heading)`, `[shown](#Heading)` | read by the same lookup as `[[Note#Heading]]`, so the heading's words, GitHub's spelling and `#^block-id` all land; one that misses keeps its address, and `link.section_missing` or `link.block_missing`; neither is said where the note, or a note it embeds at any depth, is withheld or could not be read |
+| `[shown](Note.md#Heading)`, `[shown](#Heading)` | read by the same lookup as `[[Note#Heading]]`, so the heading's words, GitHub's spelling and `#^block-id` all land; one that misses keeps its address, and `link.section_missing` or `link.block_missing`, said where the two rows above say them |
 
 That asymmetry is deliberate and is worth remembering, because the two failures
 look identical in the source and behave differently in the browser.
@@ -175,15 +182,16 @@ stand in for the authored relative path. The raw query and fragment retain
 their authored spelling; encoded delimiters remain filename characters.
 
 An existing Markdown note target leads to `/notes/`; an existing resource leads
-to `/raw/`. Embedded bodies use their own source directory. No Markdown link
-adds a wikilink graph edge.
+to `/raw/`. Embedded bodies use their own source directory. A Markdown link to
+a note is a citation of it: the note lists the one that links to it, and the
+Health page does not call it a note no other note links to. It does not place a
+lesson on a course, or a note on a map; those rows are wikilinks.
 
 The page and `check` diagnose valid relative Markdown-note paths only. A missing
-target draws `link.broken.path`; a valid `.md` path climbing out of the vault
-retains its informational finding. Malformed escapes, non-note resources,
-site-absolute paths and uppercase `.MD` targets remain outside that diagnostic
-domain. Findings retain the authored target spelling, line and fingerprint.
-Private source findings are filtered before full or scoped CLI output; target
+target draws `link.broken.path`; a valid note path climbing out of the vault
+retains its informational finding. Malformed escapes, non-note resources and
+site-absolute paths remain outside that diagnostic domain. Findings retain the
+authored target spelling, line and fingerprint. Private source findings are filtered before full or scoped CLI output; target
 authorization and scan exclusions precede membership. An unrelated private
 same-named file does not influence a local reference. Remote destinations are
 never fetched. Backticked `Notes/Some note.md` tokens retain their separate
@@ -231,8 +239,10 @@ before the file exists, and that link is tracked, not broken. Two ways to say
 so, and both drop the finding from `warn` to `info`:
 
 **Under a heading containing a gap word.** The softening runs from that heading
-down to the next heading at the same or a higher level, and the plain-text
-names listed under it become planned names for the whole vault. The finding
+down to the next heading at the same or a higher level, and the names listed
+under it become planned names for the whole vault. A list row names its entry
+in plain text or as `[[links]]`, and a task row's `[ ]` or `[x]` is not part
+of the name. The finding
 changes its `evidence` as well as its severity, to *a tracked forward-reference
 (under a gap heading or listed as a planned concept)*.
 
@@ -264,10 +274,10 @@ Three things about this that a reader gets wrong:
   line's links.
 - **A course entry is softened by position and never by name.** Listing a name
   under a gap heading marks it planned for every ordinary link in the vault —
-  but a study path that promises that same note still reports `warn`, because a
+  but a course that promises that same note still reports `warn`, because a
   course is answered where the course made the promise. Putting the entry
   *inside* a gap branch of the path itself does soften it, to `info`;
-  [`study-paths.md`](study-paths.md) owns how a course declares a gap.
+  [`courses.md`](courses.md) owns how a course declares a gap.
 
 ## If a link is missing and you cannot see why
 

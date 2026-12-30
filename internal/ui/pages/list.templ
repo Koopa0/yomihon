@@ -1,10 +1,6 @@
 package pages
 
-import (
-	"strconv"
-
-	"github.com/koopa0/yomihon/internal/wording"
-)
+import "github.com/koopa0/yomihon/internal/wording"
 
 // ListBar is the toolbar over a list, closed by the double rule a threshold
 // takes: what heads the list when one group's heading has risen into it, the
@@ -40,7 +36,13 @@ templ ListBar(l List, lang wording.Lang) {
 templ listSwitch(s ListSwitch) {
 	<span class="y-seg" role="group">
 		for _, c := range s.Choices {
-			<a href={ templ.URL(c.Href) } data-list-link aria-pressed={ strconv.FormatBool(c.Pressed) }>{ c.Text }</a>
+			<a
+				href={ templ.URL(c.Href) }
+				data-list-link
+				if c.Pressed {
+					aria-current="true"
+				}
+			>{ c.Text }</a>
 		}
 	</span>
 }
@@ -63,7 +65,13 @@ templ listFilter(f *ListFilter, lang wording.Lang) {
 // ListBody is the groups of a list, or what it says when there are none. It is
 // the part a filter replaces, so it stands alone.
 templ ListBody(l List, lang wording.Lang) {
-	<div class={ "y-listbody", templ.KV("y-listbody--wide", l.Wide) } data-list-body>
+	<div
+		class={ "y-listbody", templ.KV("y-listbody--wide", l.Wide) }
+		data-list-body
+		if l.Filter != nil {
+			data-list-said={ l.Said }
+		}
+	>
 		for _, g := range l.Groups {
 			@listGroup(g)
 		}
@@ -89,6 +97,9 @@ templ ListView(l List, lang wording.Lang) {
 		}
 		@ListBar(l, lang)
 		@ListBody(l, lang)
+		if l.Filter != nil {
+			<p class="y-offscreen y-offscreen--block" role="status" data-list-status></p>
+		}
 	</div>
 }
 

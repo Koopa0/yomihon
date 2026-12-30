@@ -30,9 +30,6 @@ var (
 	// inner HTML — the one input that would make ttsParagraph's non-greedy match
 	// stop at the wrong close. The `[>\s]` guard keeps it off inline SVG's <path>.
 	nestedParaOpen = regexp.MustCompile(`<p[>\s]`)
-	// ttsTag matches any remaining tag, reducing a segment's inner HTML to its
-	// text: the <ruby> wrappers, emphasis, links and the rest fall away.
-	ttsTag = regexp.MustCompile(`<[^>]+>`)
 	// footnoteReference is one citation mark as goldmark writes it: the mark's
 	// own id and a link down to the note's footnote list.
 	footnoteReference = regexp.MustCompile(`<sup id="[^"]*"><a href="#[^"]*" class="footnote-ref"[^>]*>([^<]*)</a></sup>`)
@@ -120,7 +117,7 @@ func eachMarkedParagraph(htmlOut string, replace func(inner, spoken, tag string)
 		if nestedParaOpen.MatchString(inner) {
 			return marked
 		}
-		spoken := spokenText(inner)
+		spoken := headingInnerText(footnoteReference.ReplaceAllString(inner, ""))
 		if spoken == "" {
 			return `<p lang="` + tag + `">` + inner + `</p>`
 		}
@@ -145,16 +142,6 @@ func readAloudLanguage(marker string) (string, bool) {
 func readAloudBlock(inner, spoken, tag string, lang wording.Lang) string {
 	return `<div class="y-reading" lang="` + tag + `">` + speakButton(spoken, lang) +
 		`<p lang="` + tag + `">` + inner + `</p></div>`
-}
-
-// spokenText reduces a segment's inner HTML to its spoken form: the ruby
-// readings (<rt>/<rp>) removed so only the base characters remain, every tag
-// stripped, HTML entities decoded, and the result trimmed. A block address
-// leaves an empty span, so it is never in the words; a caret the author shows
-// in a code span, escaped, or spelled as an entity is their text and stays.
-func spokenText(inner string) string {
-	s := ttsTag.ReplaceAllString(rubyReading.ReplaceAllString(inner, ""), "")
-	return strings.TrimSpace(html.UnescapeString(s))
 }
 
 // speakButton emits the read-aloud control for an opted-in paragraph. text is

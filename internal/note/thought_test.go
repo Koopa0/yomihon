@@ -1,80 +1,35 @@
-package note
+package note_test
 
 import (
 	"strings"
 	"testing"
-
-	"github.com/koopa0/yomihon/internal/snapshot"
-	"github.com/koopa0/yomihon/internal/wording"
 )
 
-func TestThoughtMarkdownContainsOnlyTheTypeTheDraftFlagAndTheSource(t *testing.T) {
-	t.Parallel()
-	for _, sourceType := range []string{"", "lesson"} {
-		t.Run(sourceType, func(t *testing.T) {
-			t.Parallel()
-			source := &snapshot.Reading{
-				RelPath: "Sources/Book.md", Type: sourceType, Domain: "japanese",
-				Title: "Do not copy this title", Body: "Do not copy this prompt or answer",
-			}
-			got := thoughtMarkdown("writing", source, "Chapter one", wording.ZhHant, false)
-			const want = "---\ntype: \"writing\"\ndraft: true\nbased_on: \"[[Sources/Book#Chapter one]]\"\n---\n"
-			if got != want {
-				t.Errorf("thoughtMarkdown() = %q, want %q", got, want)
-			}
-		})
+// Beside the section a thought cites stands its opening sentence.
+func TestTheNoteShowsTheThoughtsThatCiteItsSections(t *testing.T) {
+	files := map[string]string{
+		"Marked.md":   markedNote,
+		"On whole.md": "---\ntype: writing\ncreated: 2026-11-02\nbased_on: \"[[Marked]]\"\n---\nI have not grasped the split. Nor this.\n",
+		"Lesson.md":   "---\ntype: lesson\nbased_on: \"[[Marked#First]]\"\n---\nNot a thought.\n",
 	}
-}
-
-// TestThoughtMarkdownStartsUnfinished pins the stub's one claim about the
-// thought's progress: it starts as a draft, which is what puts it on the shelf
-// of what the reader left open. The flag is the product's own, so it is
-// written whatever the contract lists, and no status line is written.
-func TestThoughtMarkdownStartsUnfinished(t *testing.T) {
-	t.Parallel()
-	got := thoughtMarkdown("writing", &snapshot.Reading{RelPath: "Source.md"}, "", wording.ZhHant, false)
-	if !strings.Contains(got, "\ndraft: true\n") {
-		t.Errorf("thoughtMarkdown() = %q, want draft: true written", got)
+	thoughts := map[string][2]string{
+		"zh":     {"我原本以為 cancel() 之後就停了。後來才知道不是。", "我原本以為 cancel() 之後就停了。"},
+		"number": {"Go 1.26 did this. It did not.", "Go 1.26 did this."},
+		"asked":  {"Who closes it? The sender.", "Who closes it?"},
+		"markup": {"I **think** this is `wrong`. Maybe.", "I think this is wrong."},
+		"open":   {"an unfinished thought", "an unfinished thought"},
+		"long":   {strings.Repeat("字", 200) + "。", strings.Repeat("字", 120) + "…"},
 	}
-	if strings.Contains(got, "status:") {
-		t.Errorf("thoughtMarkdown() = %q, want no status line", got)
+	for name, thought := range thoughts {
+		files[name+".md"] = "---\ntype: writing\ncreated: 2026-10-31\nbased_on: \"[[Marked#First]]\"\n---\n" + thought[0] + "\n"
 	}
-}
-
-// TestThoughtMarkdownWritesNoTitleOrDomain holds the stub to the fields a note
-// writes itself: the title is the name the file is saved under and the domain
-// is the folder it lands in, so neither is a line of the frontmatter.
-func TestThoughtMarkdownWritesNoTitleOrDomain(t *testing.T) {
-	t.Parallel()
-	got := thoughtMarkdown("writing", &snapshot.Reading{RelPath: "Source.md", Domain: "japanese", Title: "A title"}, "", wording.ZhHant, false)
-	for _, line := range []string{"title:", "domain:"} {
-		if strings.Contains(got, line) {
-			t.Errorf("thoughtMarkdown() = %q, want no %s line", got, line)
-		}
+	h, _ := keepingMarks(t, sources(t, writeNotes(t, files), thoughtRules(t)), t.TempDir())
+	title, first, second := sectionsOf(t, page(t, h, "/notes/Marked.md"))
+	for name, thought := range thoughts {
+		holds(t, "the first section", first, `<time datetime="2026-10-31"></time> <a class="y-margin__opening" href="/notes/`+name+`.md" aria-label="`+thought[1]+`"`)
 	}
-}
-
-func TestThoughtMarkdownWritesHeadingTextNotItsID(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct{ heading, want string }{
-		{"Chapter one", `[[Source#Chapter one]]`},
-		{"日本語の 章", `[[Source#日本語の 章]]`},
-		{"A | B # C [x] ^d", `[[Source#A B C x d]]`},
-		{"", `[[Source]]`},
-	} {
-		got := thoughtMarkdown("writing", &snapshot.Reading{RelPath: "Source.md"}, tc.heading, wording.ZhHant, false)
-		if !strings.Contains(got, `based_on: "`+tc.want+`"`) {
-			t.Errorf("heading %q: thoughtMarkdown() = %q, want based_on %s", tc.heading, got, tc.want)
-		}
-	}
-}
-
-func TestThoughtMarkdownQuotesSourceWithoutInjectingFrontmatter(t *testing.T) {
-	t.Parallel()
-	source := &snapshot.Reading{RelPath: "Sources/quote\" and & plus+.md"}
-	got := thoughtMarkdown("writing", source, "", wording.ZhHant, false)
-	const want = "---\ntype: \"writing\"\ndraft: true\nbased_on: \"[[Sources/quote\\\" and & plus+]]\"\n---\n"
-	if got != want {
-		t.Errorf("thoughtMarkdown() = %q, want %q", got, want)
-	}
+	holds(t, "the question of the first section", first, "看答案前，可以先試著回答", `data-section-thought data-section-anchor="first"`)
+	holds(t, "the title", title, `<a class="y-margin__opening" href="/notes/On%20whole.md" aria-label="I have not grasped the split."`)
+	lacks(t, "the title and the first section", title+first, "Not a thought", "Lesson.md")
+	lacks(t, "the second section", second, "y-margin__opening", "看答案前")
 }

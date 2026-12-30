@@ -40,15 +40,17 @@ explicit ruling from the maintainer on the issue.
    differently the reader is shown the newest, every value stays in the files,
    and a value of this computer's own that a later change replaces while it is
    hidden (a change made on a page that was shown the other computer's value) is
-   first set aside whole in the local ledger, which is not in the vault. The
+   first set aside whole in the ledger, which is not in the vault. The
    other computer's value stays in that computer's file, which this one never
    writes.
    The
-   rest of the reader's state (bookmarks, the local backup, caches) lives in the
+   rest of the reader's state (the bookmark, the ledger, caches) lives in the
    platform's configuration directory, outside the vault. `internal/mark` is the
    only package allowed to write at all, and inside a vault only through
    `internal/mark/machinefile`; a test in `internal/archlock` reads every
-   shipped file and fails on a write anywhere else.
+   shipped package and fails on a use of a name of the standard library or of
+   `golang.org/x/sys` that changes a file anywhere else, and on code it cannot
+   read.
 2. **Loopback only, no network call.** The listener binds `127.0.0.1` and only
    the port varies, through `YOMIHON_PORT`. The home directory, which
    `os.UserHomeDir` takes from `HOME` (`USERPROFILE` on Windows), is read in
@@ -58,12 +60,15 @@ explicit ruling from the maintainer on the issue.
    in logs. When no home directory can be found, the full path is shown.
    `os.UserConfigDir` already reads the same variable indirectly to find the
    configuration directory. Adding another variable, or another use of these
-   two, needs a ruling. A test in `cmd/yomihon` parses
-   every file the binary is built from, on each supported platform, and fails on
-   any other reach for the environment. The process opens no outbound
-   connection of any kind. A figure the owner approved runs scripts in the
-   browser that can reach the network; that is the one browser-side exception,
-   decided on 2026-11-12, and the threat model bounds it.
+   two, needs a ruling. A test in `internal/archlock` reads every shipped
+   package, on each system the release is built for, and fails on any other
+   read of the environment through `os`, `syscall` or `os/user`. The process
+   opens no outbound connection of any kind; the same test holds `net`,
+   `net/http` and `crypto/tls` to the names the server is built from, and
+   refuses a package that dials on its own. A figure the owner approved runs
+   scripts in the browser that can reach the network; that is the one
+   browser-side exception, decided on 2026-11-12, and the threat model bounds
+   it.
 3. **Withheld ground stays withheld.** What a rules file's `[privacy]` section
    withholds never reaches the output of a command an AI reads: `check`,
    `coverage`, `exists` and `marks`.
@@ -74,11 +79,9 @@ The interface speaks Traditional Chinese and English, and a reader chooses
 between them with one cookie. A sentence a reader sees is therefore not written
 where it is used: it lives in `internal/wording`, built from both languages at
 once with `both(zhHant, en)`, and resolved with `In` by the surface that knows
-who is reading. Three tests in `internal/archlock` hold that shape. One turns
-red when a response carries a sentence written in its own source rather than
-taken from `internal/wording`; one when a phrase picks its language before the
-request says which; and one when a script carries Chinese or Japanese text of
-its own.
+who is reading. Two checks in `internal/archlock` hold that shape. One turns
+red when a phrase picks its language before the request says which, and one when
+a script carries Chinese or Japanese text of its own.
 
 ## Build and run it
 
@@ -107,7 +110,8 @@ For tests and the full gate, bring the following in addition to Go:
     bin/yomihon examples/vault
     ```
 
-3.  Open `http://127.0.0.1:9610` in a browser.
+3.  Open the address it prints, `http://127.0.0.1:9610` when it is your first
+    vault, in a browser.
 
 `examples/vault` is a small vault with a rules file, a course, and a few
 deliberate faults, so most reading and diagnostic behavior is reachable without
@@ -120,7 +124,7 @@ vaults, every one on a port of its own that it keeps; while a yomihon is
 running, `yomihon <dir>` hands it the folder and prints the address, and
 `yomihon vaults` lists them.
 
-The command line has eight commands. `yomihon --help` lists them, and
+The command line has nine commands. `yomihon --help` lists them, and
 `yomihon check --help` documents the flags, the output shapes, and the exit
 codes:
 
@@ -164,10 +168,9 @@ Beyond those, the gate needs:
 templ needs no installation. It is a tool directive in `go.mod`, so
 `go tool templ` is already the version this module builds with.
 
-Three stages reach the network: `mod-check`, `vuln`, which fetches the
-vulnerability database, and `frontend-check`, which runs `npm ci`. One stage
-drives a browser: `browser-check`, which installs those npm dependencies first
-and leaves the lint to `frontend-check`.
+Four stages reach the network: `mod-check`; `vuln`, which fetches the
+vulnerability database; and `frontend-check` and `browser-check`, which run
+`npm ci`. Only `browser-check` drives a browser.
 
 Read its exit code, not its last screen. `make verify | tail` reports the exit
 code of `tail`, and a gate whose red you piped away has told you nothing. If you
@@ -179,8 +182,8 @@ than reporting the gap.
 ## File an issue
 
 Use the bug form for anything that is broken. It asks what happened, what you
-expected, how to reproduce it from a clean start, and which build you ran. There
-is no `--version` flag yet, so give the commit you built from.
+expected, how to reproduce it from a clean start, and which build you ran:
+give what `yomihon --version` prints.
 
 Four of its fields are optional. Three of them decide whether a
 report about vault behavior can be reproduced at all:
@@ -189,9 +192,9 @@ report about vault behavior can be reproduced at all:
 - the smallest folder that reproduces it;
 - the output of `yomihon check --root <vault>` against that folder.
 
-Anything that is not a bug — a reading experience that is worse than it should
-be, a wording that misleads, a proposal — goes in a blank issue. Say what
-yomihon does now, what it should do instead, and how you would know the change
+Something that reads worse than it should, or a proposal, goes in the wish form;
+text that is wrong or missing goes in the documentation form. Say what yomihon
+does now, what it should do instead, and how you would know the change
 worked. Do not send vault content you would not publish: reports, issues, and
 fixtures are public.
 
@@ -213,19 +216,18 @@ When you work from an issue:
 
 Three proposals are worth pricing before you write them:
 
-- **A new dependency.** `go.mod` names twelve direct requirements and each
+- **A new dependency.** `go.mod` names eleven direct requirements and each
   earned its place: goldmark and chroma to render, a goldmark extension that
   lets emphasis close beside CJK punctuation, templ for the templates, a TOML
   decoder for the rules file, a YAML decoder for frontmatter, two
   `golang.org/x` libraries for runtime behavior, `golang.org/x/sys` for the
   Windows file lock that keeps two writers of the configuration directory
-  apart, and go-cmp, `golang.org/x/mod` and `golang.org/x/tools` for the
-  tests. The client side is vanilla
-  JavaScript in flat native modules, with one exception: the Mermaid renderer,
-  vendored under `assets/js/mermaid` as pre-built modules with their own license
-  and checksums. That is the bar for a third-party client library, and the only
-  one in the tree. There is no database, no bundler, and no JavaScript
-  framework. A new dependency is a conversation, not a commit.
+  apart, and go-cmp and `golang.org/x/tools` for the tests. The client side is
+  vanilla JavaScript in flat native modules, with one exception: the Mermaid
+  renderer, vendored under `assets/js/mermaid` as pre-built modules with their
+  own license and checksums. That is the bar for a third-party client library,
+  and the only one in the tree. There is no database, no bundler, and no
+  JavaScript framework. A new dependency is a conversation, not a commit.
 - **A new package.** yomihon is organized by feature, not by layer. There are no
   `services`, `models`, `handlers`, or `util` directories and there will not be.
   A package earns its name from the domain concept it owns.
@@ -282,7 +284,7 @@ is enough:
 
 - No proof that the test goes red.
 - No browser probe unless the behavior exists only in a browser and a Go test
-  cannot reach it. A new probe needs no self-test mode.
+  cannot reach it.
 - No test for wording, comments, documents or tooling.
 
 When a redesign breaks a test that is not a promise test, and the old behavior
@@ -343,10 +345,10 @@ When you want to write a list of note types, domains, or marks, it is already
 declared somewhere. `internal/schema` is the only package that reads
 `System/schemas/vault-schema.toml`, and the only importer of a TOML decoder; do
 not copy its enums or field lists anywhere else. A test in `internal/archlock`
-fails when a word the rules file owns — `lesson`, `concept`, `inbox`, `draft`,
-`ready`, `published` — stands as a whole string literal in the Go or templates
-this repository ships, outside `internal/schema`. When you feel the urge to
-write `if noteType == "lesson"`, the answer is already in `internal/schema`.
+fails when a word the rules file owns — `lesson`, `concept`, `draft` — stands
+as a whole string literal in the Go or templates this repository ships, outside
+`internal/schema`. When you feel the urge to write `if noteType == "lesson"`,
+the answer is already in `internal/schema`.
 
 ### Delete what your change made dead
 
@@ -381,17 +383,8 @@ it by hand: edit the source, regenerate, and commit the output with it:
 | --- | --- | --- |
 | `internal/ui/**/*_templ.go` | the matching `.templ` file | `make gen` |
 
-The stylesheets under `assets/css/` are not generated, except `art.css`:
-`internal/asset` joins them as they are, so editing one needs no regeneration.
-
-The pictures under `assets/icons` and `assets/art`, and `assets/css/art.css`
-that names them, are generated too but sit outside the table, because CI cannot
-regenerate them: they are cut from the design team's PNGs, which are not in
-version control. `go run .github/art-import/main.go <art-in directory>` makes
-them, and `.github/art-import/inputs.sha256` names the bytes it made them from.
-`go test ./assets` holds the committed files to the `SHA256SUMS` list beside
-them, so a hand edit is caught there. Rerunning on the same inputs writes the
-same bytes.
+The stylesheets under `assets/css/` are not generated: `internal/asset` joins
+them as they are, so editing one needs no regeneration.
 
 Continuous integration regenerates everything in the table and fails on any
 difference, so a hand edit is caught, not merged. `make fmt` formats the
@@ -399,7 +392,7 @@ templates, regenerates, and formats the Go in one step.
 
 The judge's output — the JSON Lines fields, their order, and the reason
 strings — is recorded in the golden files under `internal/judge/testdata/`, and
-its exit codes in the test tables in `internal/judge` that read those goldens.
+its exit codes in the tests of `internal/judge` and `cmd/yomihon`.
 That output may change when the change is intended: regenerate the goldens, and
 in the pull request explain each changed line by the fixture and the rule that
 produced it. An unintended difference is a defect, not a golden to regenerate.
@@ -424,10 +417,9 @@ ends your part. Your branch does not have to be up to date with `main` to merge,
 but a branch that is behind can pass a gate `main` would fail, so rebase before
 you ask.
 
-Commit messages follow the conventional shape the history uses — `fix`, `feat`,
-`refactor`, `test`, `docs`, `chore`, `perf` — with a lowercase imperative
-description and no trailing period. The body explains why; the diff already
-shows what.
+The first line of a commit message is a plain sentence saying what changes for
+the reader, in the imperative and with no trailing period. The body explains
+why; the diff already shows what.
 
 Keep attribution trailers out of the commits on your branch, and do not say
 which tool wrote a change in a commit, a pull request, or a comment. A change
@@ -450,6 +442,9 @@ Check that:
   disposable `GOBIN`, `GOMODCACHE` and `GOCACHE` installs the module you expect,
   without touching your own binary;
 - the example vault comes from the same revision as the binary;
+- if anything under `skills/` changed since the last release, `version` went up in
+  both `.claude-plugin/plugin.json` and `skills/yomihon/SKILL.md`: an installed
+  plugin updates only when it does;
 - every behaviour a screenshot shows still happens at that commit, and the
   images were regenerated with `make screenshots`.
 

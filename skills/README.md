@@ -27,7 +27,7 @@ nothing here repeats it.
   names every decision; it does not carry every subject.
 - [`yomihon/references/`](yomihon/references/) — seven files, one per subject,
   each the authority for what it covers: the frontmatter rules file, how a name
-  resolves, the study-path grammar, how a map works, the diagnostics, how to
+  resolves, the course grammar, how a map works, the diagnostics, how to
   write for the person who reads the note, and the worked example at length.
   Each opens by saying which question it answers.
 
@@ -57,10 +57,9 @@ rules file decides and the code never guesses.
 ## Installing it
 
 You will need a `yomihon` on your `PATH` as well as the skill: its closing
-checklist is mostly commands, and it has no `--version` to introduce itself
-with. The skill's "Prove your instrument" section is the substitute, and a
-narrow one — it asks a single rule whether this binary can see it, which tells
-you the course rules are alive and nothing about the other forty.
+checklist is mostly commands. `yomihon --version` says which one you have, and
+the skill's "Prove your instrument" section shows whether that one can see the
+course rules.
 
 To try the skill without placing anything, point Claude Code at the clone:
 
@@ -142,7 +141,7 @@ declared aliases, never the title, which is the note's first heading.
 For the third, any two of these are right, and the third of them is the one the
 skill calls the fault most worth fearing when you are adding a lesson:
 
-- **the study path's own type does not hold the `course` role** — note that
+- **the course's own type does not hold the `course` role** — note that
   it is the *path's* type that has to hold it, never the lesson's, so "the
   lesson's type does not hold the role" is a wrong answer that sounds like a
   right one;

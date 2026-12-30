@@ -57,15 +57,14 @@ type HealthView struct {
 	UnmappedConcepts []nav.NoteRef
 	EmptyBranches    []snapshot.HealthEmptyBranch
 	// InstanceScopeUnknown and SchemaScopeUnknown are why a group of the lists
-	// above could not be worked out, empty where it could: an empty list under
+	// above could not be worked out, unstated where it could: an empty list under
 	// a silent heading reads as "nothing found", which is a different and here
 	// a false statement. They are filled in different places because the facts
 	// are met in different places — which files are instances is settled while
 	// a generation is built, whether the vocabulary can be read is settled per
-	// request. Each carries the diagnostic of the claim that actually failed,
-	// never a sentence chosen in advance.
-	InstanceScopeUnknown string
-	SchemaScopeUnknown   string
+	// request.
+	InstanceScopeUnknown Fault
+	SchemaScopeUnknown   Fault
 	// LastComplete is when the folder was last read whole, which is not always
 	// when this page's generation was built: a reading that lost some sources
 	// carries the last copy of each. Empty means no whole read since startup.
@@ -81,14 +80,13 @@ type HealthView struct {
 }
 
 // HealthNoteFindings is one note the schema had something to say about: how
-// many things it said, and how heavy the heaviest of them was. What it said
-// stays on that note's own page, except the enum vocabulary needed for repair.
+// many things it said, how heavy the heaviest of them was, and what they were.
 type HealthNoteFindings struct {
 	Note     nav.NoteRef
 	Severity judge.Severity
 	Count    int
-	// EnumNotices names the actual field vocabularies for enum faults.
-	EnumNotices [][]wording.SchemaPart
+	// Says is one sentence for each, as the note's own page words it.
+	Says [][]wording.SchemaPart
 }
 
 // HealthBlockedSource is one path the snapshot build could not read, with the
@@ -101,16 +99,17 @@ type HealthBlockedSource struct {
 
 // HealthSkippedSource is one path the generation saw and did not index, with
 // what it is instead of a captured note. Size is set for a note refused
-// because it is over the source bound; a scan skip has no size to report.
+// because it is over the source bound; a scan skip has no size to report. Says,
+// where it is set, stands in the reader's language in place of Reason.
 type HealthSkippedSource struct {
 	Path   string
 	Reason string
+	Says   string
 	Size   int64
 }
 
 // HealthIslandGroup is one folder's uncited notes.
 type HealthIslandGroup struct {
-	Dir   string
 	Name  string
 	Notes []nav.NoteRef
 }
@@ -128,7 +127,7 @@ type HealthCollision struct {
 templ Health(v HealthView, c layouts.Chrome) {
 	@layouts.Base(c) {
 		<div class="y-nav-scrim" data-nav-close></div>
-		<div class="y-shell2">
+		<div class="y-shell">
 			@sidebar(v.Sidebar, c)
 			<main id="_y-main" tabindex="-1" class="y-main">
 				// A sheet of findings, a table to each kind, each a row of four
@@ -140,13 +139,17 @@ templ Health(v HealthView, c layouts.Chrome) {
 					<h1 class="y-title">{ wording.HealthTitle.In(c.Lang) }</h1>
 					if v.clean() {
 						@nothingToShow(nothingNotice{Kind: "health"}) {
-							<p>{ wording.HealthAllClear.In(c.Lang) }<code lang="en">yomihon check</code>{ wording.HealthAllClearAfterCommand.In(c.Lang) }</p>
+							<p>{ wording.HealthAllClear.In(c.Lang) }</p>
 						}
 						@healthCoverage(v, c)
 					} else {
-						<p class="y-healthlede">{ wording.HealthReportsOnly.In(c.Lang) }</p>
-						@templ.Join(healthNotices(v.Notices), healthUnknown(wording.HealthInstanceScopeUnknown.In(c.Lang), v.InstanceScopeUnknown))
-						@healthUnknown(wording.HealthSchemaScopeUnknown.In(c.Lang), v.SchemaScopeUnknown)
+						@healthNotices(v.Notices)
+						if v.InstanceScopeUnknown == v.SchemaScopeUnknown {
+							@healthUnknown(wording.HealthScopesUnknown.In(c.Lang), v.SchemaScopeUnknown)
+						} else {
+							@healthUnknown(wording.HealthInstanceScopeUnknown.In(c.Lang), v.InstanceScopeUnknown)
+							@healthUnknown(wording.HealthSchemaScopeUnknown.In(c.Lang), v.SchemaScopeUnknown)
+						}
 						@healthFindings(v, c)
 					}
 				</article>
@@ -223,9 +226,15 @@ templ healthGroupSection(v HealthView, group healthGroup, c layouts.Chrome) {
 			<thead>
 				<tr>
 					for _, col := range healthColumns {
-						<th scope="col" class={ "y-findings__head", "y-findings__head--" + string(col) } { healthSortedAttrs(col, v.Sort)... }>
-							<a class="y-findings__sort" href={ templ.URL(col.href()) }>{ col.name(c.Lang) }</a>
-						</th>
+						if group.Kind.answers(col) {
+							<th scope="col" class={ "y-findings__head", "y-findings__head--" + string(col) } { healthSortedAttrs(col, v.Sort)... }>
+								<a class="y-findings__sort" href={ templ.URL(col.href()) }>{ col.name(c.Lang) }</a>
+							</th>
+						} else if col == HealthByFinding {
+							<th scope="col" class="y-findings__head">{ group.Kind.detailColumn(c.Lang) }</th>
+						} else {
+							<td class="y-findings__head"></td>
+						}
 					}
 				</tr>
 			</thead>
@@ -239,7 +248,7 @@ templ healthGroupSection(v HealthView, group healthGroup, c layouts.Chrome) {
 								<span class="y-findings__path">{ row.FilePath }</span>
 							}
 						</td>
-						<td data-col={ wording.HealthColumnFinding.In(c.Lang) }>
+						<td data-col={ group.Kind.detailColumn(c.Lang) }>
 							if len(row.Detail) > 0 {
 								<span class="y-findings__detail">
 									for i, detail := range row.Detail {
@@ -256,7 +265,11 @@ templ healthGroupSection(v HealthView, group healthGroup, c layouts.Chrome) {
 								@healthSeverityBadge(row.Severity, row.Kind == healthBlocked)
 							}
 						</td>
-						<td class="y-findings__count" data-col={ wording.HealthColumnCount.In(c.Lang) }>{ strconv.Itoa(row.Count) }</td>
+						<td class="y-findings__count" data-col={ wording.HealthColumnCount.In(c.Lang) }>
+							if group.Kind.answers(HealthByCount) {
+								{ strconv.Itoa(row.Count) }
+							}
+						</td>
 					</tr>
 				}
 			</tbody>
@@ -367,14 +380,14 @@ templ healthNotice(n FolderNotice) {
 }
 
 // healthUnknown states that a group of findings could not be worked out, and
-// why, rendering nothing where the group was evaluated. The reason is the
-// diagnostic of whatever claim failed, shown as written: rewording it would put
-// this page's guess in front of the account the contract gave.
-templ healthUnknown(title, reason string) {
-	if reason != "" {
+// why, rendering nothing where the group was evaluated.
+templ healthUnknown(title string, fault Fault) {
+	if fault.Stated() {
 		<section class="y-healthsection">
 			<h2 class="y-healthsection__title">{ title }</h2>
-			<p class="y-healthsection__lede">{ reason }</p>
+			<p class="y-healthsection__lede">
+				@faultWords(fault)
+			</p>
 		</section>
 	}
 }

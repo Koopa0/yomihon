@@ -23,30 +23,30 @@ import (
 // it. What the reader types or does here is another matter: a sentence the
 // control earns is a real text node, and arrives only after they acted.
 //
-// "Not sure yet" is one fixed name for one toggle: the pressed state says
-// whether the section is marked, and the name never changes with it. A page
+// "Mark as question" and the section are one fixed name for one toggle: the
+// pressed state says whether the section is marked, and the name never changes
+// with it. A page
 // with no script cannot keep a mark, so a section that is not marked draws no
-// button there (the stylesheet hides it until the document says it can run), and
-// a marked one still shows the mark and its day beside a button that does
-// nothing yet.
+// button there (the stylesheet hides it until the document says it can run).
+// Where the page draws the reader's marks the question itself stands beside the
+// button; a page that draws none says its day and answers here.
 templ sectionMargin(id string, m *SectionMargin, p *SectionPlan) {
 	<div class="y-margin" lang={ p.Lang.Tag() } data-section-margin>
 		if p.Marks {
-			<button type="button" class="y-margin__act" data-section-mark data-section-anchor={ trimID(id, p.IDPrefix) } aria-pressed={ strconv.FormatBool(m.Marked) } aria-label={ wording.QuestionControl.In(p.Lang) } data-text={ wording.QuestionControl.In(p.Lang) } disabled></button>
-			<time class="y-margin__date" data-section-date hidden?={ !m.Marked } datetime={ dateOf(m.MarkedOn) }></time>
+			<button type="button" class="y-margin__act" data-section-mark data-section-anchor={ trimID(id, p.IDPrefix) } aria-pressed={ strconv.FormatBool(m.Marked) } aria-label={ fmt.Sprintf(wording.QuestionControlFmt.In(p.Lang), m.Text) } data-text={ wording.QuestionControl.In(p.Lang) } disabled></button>
+			if !p.Own {
+				<time class="y-margin__date" data-section-date hidden?={ !m.Marked } datetime={ dateOf(m.MarkedOn) }></time>
+			}
 		}
 		if p.Own {
-			// A thought on this section is written here, in a field beside it, and the
-			// link that opened a draft for an editor is not offered beside it.
+			// A thought on this section is written here, in a field beside it.
 			<button type="button" class="y-margin__act" data-section-thought data-section-anchor={ trimID(id, p.IDPrefix) } aria-label={ fmt.Sprintf(wording.MarksWriteThoughtFmt.In(p.Lang), m.Text) } data-text={ wording.MarksWriteThought.In(p.Lang) } disabled></button>
-		} else if p.Door {
-			<a class="y-margin__act" href={ templ.URL(thoughtHref(p.RelPath, trimID(id, p.IDPrefix))) } aria-label={ fmt.Sprintf(wording.ThoughtSectionFmt.In(p.Lang), m.Text) } data-text={ wording.ThoughtDoor.In(p.Lang) }></a>
 		}
 		for i := range m.Thoughts {
 			@thoughtLine(&m.Thoughts[i], p.Lang)
 		}
 		<p class="y-margin__bookmark" data-section-bookmark hidden?={ id != p.place } data-text={ wording.BookmarkKeptHere.In(p.Lang) }></p>
-		if p.Marks {
+		if p.Marks && !p.Own {
 			@layouts.Reply("y-margin__said", templ.Attributes{"data-section-said": ""}) {
 			}
 		}
@@ -80,8 +80,28 @@ templ thoughtLine(t *ThoughtLine, lang wording.Lang) {
 
 // predictPrompt is said directly above a question that starts closed. It names
 // when a guess is honest — before the answer is open — and offers the one way to
-// write it down. It asks for nothing: the line is there whether or not the
-// reader answers, and reading on is the same as ever.
-templ predictPrompt(href string, lang wording.Lang) {
-	<p class="y-predict" lang={ lang.Tag() }>{ wording.PredictHint.In(lang) } <a href={ templ.URL(href) }>{ wording.PredictThought.In(lang) }</a></p>
+// write it down, about the section the question is in, whose anchor and heading
+// it is given. It asks for nothing: the line is there whether or not the reader
+// answers, and reading on is the same as ever.
+templ predictPrompt(anchor, heading string, p *SectionPlan) {
+	<p class="y-predict" lang={ p.Lang.Tag() }>
+		{ wording.PredictHint.In(p.Lang) }
+		@writeThought("y-predict__act", anchor, heading, p.Lang)
+	</p>
+}
+
+// writeThought opens a field where it stands for a thought about one place: a
+// section, or the note itself where the anchor is empty.
+templ writeThought(class, anchor, name string, lang wording.Lang) {
+	<button
+		type="button"
+		class={ class }
+		lang={ lang.Tag() }
+		data-section-thought
+		data-section-anchor={ anchor }
+		if name != "" {
+			aria-label={ fmt.Sprintf(wording.MarksWriteThoughtFmt.In(lang), name) }
+		}
+		disabled
+	>{ wording.MarksWriteThought.In(lang) }</button>
 }

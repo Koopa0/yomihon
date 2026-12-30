@@ -24,7 +24,7 @@ func (h *Handler) page(w http.ResponseWriter, r *http.Request) {
 	// and that entry read one value.
 	chrome.ReturnTo = returnAddress(r)
 	if err := pages.Preferences(view(&chrome), chrome).Render(r.Context(), w); err != nil {
-		h.deps.Log.Error("write preferences page", "error", err)
+		h.log.Error("write preferences page", "error", err)
 	}
 }
 

@@ -29,8 +29,9 @@ import (
 //
 // address, heading and block carry the fragment half, read the way the reading
 // page reads it — heading after "#", block after "^" or "#^", address the whole
-// addressing text without a display alias. target keeps the frozen stripping;
-// the fragment split is the resolver's, so the two faces cannot disagree.
+// addressing text without a display alias. target is the name stripTarget
+// leaves; the fragment split is the resolver's, so the two faces cannot
+// disagree.
 type wikiLink struct {
 	target          string
 	address         string
@@ -38,7 +39,6 @@ type wikiLink struct {
 	block           string
 	embed           bool
 	offset          int
-	start, end      int
 	line            int
 	underGapHeading bool
 }
@@ -132,60 +132,41 @@ func inspectBody(body string, headingMarks []string) bodyStructure {
 	}
 }
 
-// rawLink is one [[...]] pair from the raw scan: the byte offset of the opening
-// bracket, the inner text between the brackets, and the whole token's bytes, an
-// embed's "!" included.
-type rawLink struct {
-	offset     int
-	inner      string
-	start, end int
-}
-
 // extractWikilinks returns every [[target]] in body, skipping those inside code
 // or comment zones, those the author escaped to show rather than to follow, and
 // dropping bare same-file anchors, each with its 1-based file line and
 // gap-section context. bodyStartLine is the file line the body begins on.
-func extractWikilinks(body string, bodyStartLine int) []wikiLink {
-	return extractWikilinksWith(body, bodyStartLine, defaultPlannedMarks().heading)
-}
-
-func extractWikilinksWith(body string, bodyStartLine int, headingMarks []string) []wikiLink {
-	facts := inspectBody(body, headingMarks)
-	return extractWikilinksFrom(body, bodyStartLine, &facts)
-}
-
-func extractWikilinksFrom(body string, bodyStartLine int, facts *bodyStructure) []wikiLink {
+func extractWikilinks(body string, bodyStartLine int, facts *bodyStructure) []wikiLink {
 	headings, skip := facts.headings, facts.skip
 	var links []wikiLink
-	for _, raw := range rawWikilinks(body) {
-		if graph.In(skip, raw.offset) || graph.EscapedWikilinkAt(body, raw.offset) {
+	for _, token := range graph.WikilinkTokens(body) {
+		offset := token.Open()
+		if graph.In(skip, offset) || graph.EscapedWikilinkAt(body, offset) {
 			continue
 		}
-		target, ok := stripTarget(raw.inner)
+		target, ok := stripTarget(token.Inner)
 		if !ok {
 			continue // a bare anchor like [[#heading]]
 		}
-		parsed, _ := graph.ParseWikilink(raw.inner)
+		parsed, _ := graph.ParseWikilink(token.Inner)
 		links = append(links, wikiLink{
 			target:          target,
-			address:         writtenAddress(raw.inner),
+			address:         writtenAddress(token.Inner),
 			heading:         parsed.Heading,
 			block:           parsed.Block,
-			embed:           raw.offset > 0 && body[raw.offset-1] == '!',
-			offset:          raw.offset,
-			start:           raw.start,
-			end:             raw.end,
-			line:            bodyStartLine + strings.Count(body[:raw.offset], "\n"),
-			underGapHeading: inGapSection(headings, raw.offset),
+			embed:           token.Embed,
+			offset:          offset,
+			line:            bodyStartLine + strings.Count(body[:offset], "\n"),
+			underGapHeading: inGapSection(headings, offset),
 		})
 	}
 	return links
 }
 
-// extractReferencesFrom returns the body's path references, its Markdown
+// extractReferences returns the body's path references, its Markdown
 // images and its unused link reference definitions from one parse, each outside
 // the comment zones with its file line.
-func extractReferencesFrom(body string, bodyStartLine int, comments []byteRange) ([]pathRef, []imageRef, []linkDefinition) {
+func extractReferences(body string, bodyStartLine int, comments []byteRange) ([]pathRef, []imageRef, []linkDefinition) {
 	src := []byte(body)
 	doc := mdParser.Parse(text.NewReader(src))
 	var refs []pathRef
@@ -297,25 +278,11 @@ func (l *definitionLedger) unused() []linkDefinition {
 	return out
 }
 
-// extractPlannedNames returns the concept names listed as planned under a gap
-// heading anywhere in body, plus the targets of [[X]] links beside an inline
-// planned marker. These are tracked forward-references: a broken link to one of
-// them is planned, not missing.
-func extractPlannedNames(body string) []string {
-	marks := defaultPlannedMarks()
-	return extractPlannedNamesWith(body, marks)
-}
-
-// extractPlannedNamesWith harvests only where the author is speaking: a marker
+// extractPlannedNames harvests only where the author is speaking: a marker
 // or a target inside code is quoted syntax and one inside an Obsidian comment
 // is content the author took back, exactly as the link extraction reads them,
 // so a declaration that is merely shown cannot soften another note's link.
-func extractPlannedNamesWith(body string, marks plannedMarks) []string {
-	facts := inspectBody(body, marks.heading)
-	return extractPlannedNamesFrom(body, marks, &facts)
-}
-
-func extractPlannedNamesFrom(body string, marks plannedMarks, facts *bodyStructure) []string {
+func extractPlannedNames(body string, marks plannedMarks, facts *bodyStructure) []string {
 	headings := facts.headings
 	spoken := blankZones(body, facts.skip)
 	var names []string
@@ -346,7 +313,7 @@ func advancePlannedItem(item *string, names []string, line string, inGap bool) (
 		if item != nil {
 			names = pushPlannedNames(*item, names)
 		}
-		started := strings.TrimSpace(trimmed[2:])
+		started := withoutTaskMarker(strings.TrimSpace(trimmed[2:]))
 		return &started, names
 	case inGap && isContinuation:
 		joined := *item + " " + trimmed
@@ -358,14 +325,34 @@ func advancePlannedItem(item *string, names []string, line string, inGap bool) (
 	}
 }
 
+// withoutTaskMarker drops the checkbox a task row opens with, "[ ] ", "[x] " or
+// "[X] ", which marks the row's state rather than naming anything.
+func withoutTaskMarker(item string) string {
+	for _, box := range []string{"[ ]", "[x]", "[X]"} {
+		if rest, ok := strings.CutPrefix(item, box); ok && (rest == "" || rest[0] == ' ' || rest[0] == '\t') {
+			return strings.TrimSpace(rest)
+		}
+	}
+	return item
+}
+
 // inlinePlannedTargets appends the [[X]] targets on a line beside an inline
 // planned marker.
 func inlinePlannedTargets(line string, names, inlineMarks []string) []string {
 	if !containsAnySubstring(line, inlineMarks) {
 		return names
 	}
-	for _, r := range rawWikilinks(line) {
-		if target, ok := stripTarget(r.inner); ok {
+	return appendLinkTargets(names, line)
+}
+
+// appendLinkTargets appends the target of every wikilink in s the author did
+// not escape to show rather than to follow.
+func appendLinkTargets(names []string, s string) []string {
+	for _, token := range graph.WikilinkTokens(s) {
+		if graph.EscapedWikilinkAt(s, token.Open()) {
+			continue
+		}
+		if target, ok := stripTarget(token.Inner); ok {
 			names = append(names, target)
 		}
 	}
@@ -426,6 +413,30 @@ func structure(body string, headingMarks []string) ([]byteRange, []heading) {
 	return codeZones, headings
 }
 
+// fenceTracker follows fenced code down a body line by line, with a quote's
+// markers taken off first, the way the page's line rules read a fence.
+type fenceTracker struct {
+	open   bool
+	marker byte
+	length int
+}
+
+// fenced reports whether line opens a fence, closes one, or lies inside one.
+func (f *fenceTracker) fenced(line string) bool {
+	unquoted := graph.QuotePrefix.ReplaceAllString(line, "")
+	if f.open {
+		if graph.FenceCloses(unquoted, f.marker, f.length) {
+			f.open = false
+		}
+		return true
+	}
+	if marker, n, ok := graph.FenceOpens(unquoted); ok {
+		f.open, f.marker, f.length = true, marker, n
+		return true
+	}
+	return false
+}
+
 // walkNodes visits every node of doc in document order, calling visit as each
 // node is entered. The visitor cannot fail, so neither can the traversal.
 func walkNodes(doc ast.Node, visit func(ast.Node)) {
@@ -435,18 +446,6 @@ func walkNodes(doc ast.Node, visit func(ast.Node)) {
 		}
 		return ast.WalkContinue, nil
 	})
-}
-
-// rawWikilinks lists the wikilinks of body with the byte offset of each
-// opening bracket and its inner text, by the scan the reading page uses, so the
-// two cannot disagree about what is a link.
-func rawWikilinks(body string) []rawLink {
-	tokens := graph.WikilinkTokens(body)
-	out := make([]rawLink, len(tokens))
-	for i, token := range tokens {
-		out[i] = rawLink{offset: token.Open(), inner: token.Inner, start: token.Start, end: token.End}
-	}
-	return out
 }
 
 // writtenAddress is the author's whole addressing text: everything before a
@@ -501,10 +500,14 @@ func inGapSection(headings []heading, offset int) bool {
 	return gapLevel >= 0
 }
 
-// pushPlannedNames splits one gap-list entry into concept names — dropping
-// (...) / （...） annotations, then splitting on the enumeration comma 、 and
-// " / " — and appends the non-empty ones.
+// pushPlannedNames appends the concept names one gap-list entry declares. An
+// entry written with wikilinks declares the names it links. Any other entry is
+// split into names — dropping (...) / （...） annotations, then splitting on
+// the enumeration comma 、 and " / " — and the non-empty ones are appended.
 func pushPlannedNames(entry string, out []string) []string {
+	if linked := appendLinkTargets(nil, entry); len(linked) > 0 {
+		return append(out, linked...)
+	}
 	for part := range strings.SplitSeq(stripParens(entry), "、") {
 		for piece := range strings.SplitSeq(part, " / ") {
 			if name := strings.TrimSpace(piece); name != "" {
@@ -701,19 +704,14 @@ func quotesCommandLine(t string) bool {
 	return i >= 0 && !strings.Contains(t[:i], "/")
 }
 
-// isRelativeMdRef reports whether path is a plain relative .md file reference
-// checked as a code token: it names a Markdown note by the vault's extension test
-// and is not a URL, a site-absolute or home path, a glob or placeholder, or
-// percent-encoded. An uppercase spelling such as "Note.MD" names a resource
-// here as it does to every other reader; a private fold on this one path made
-// the judge count references no other face called notes.
+// isRelativeMdRef reports whether path is a plain relative Markdown file reference
+// checked as a code token: it names a Markdown note by the vault's extension
+// test and is not a URL, a site-absolute or home path, a glob or placeholder,
+// or percent-encoded.
 func isRelativeMdRef(path string) bool {
-	return !strings.Contains(path, "%") && isMarkdownPathRef(path)
-}
-
-func isMarkdownPathRef(path string) bool {
 	return path != "" &&
 		vault.IsMarkdown(path) &&
+		!strings.Contains(path, "%") &&
 		!strings.HasPrefix(path, "/") &&
 		!strings.HasPrefix(path, "~") &&
 		!strings.Contains(path, "://") &&

@@ -19,9 +19,9 @@ templ Syllabus(v PathView, c layouts.Chrome) {
 	{{ c.Diagrams = render.CarriesDiagrams(v.OpeningHTML) }}
 	@layouts.Base(c) {
 		<div class="y-nav-scrim" data-nav-close></div>
-		<div class="y-shell2">
+		<div class="y-shell">
 			@sidebar(v.Sidebar, c)
-			<main id="_y-main" tabindex="-1" class="y-main">
+			<main id="_y-main" tabindex="-1" class="y-main" { finishedAttrs(v.FinishedAddress)... }>
 				<div class="y-syl">
 					@syllabusHead(v, c.Ruby == "on", c.Lang)
 					if len(v.Branches) == 0 {
@@ -75,7 +75,7 @@ templ syllabusHead(v PathView, rubyOn bool, lang wording.Lang) {
 		// here.
 		if note := v.DraftsNote(lang); note != "" {
 			<span aria-hidden="true">·</span>
-			<span class="y-syl-drafts" data-course-drafts>{ note }</span>
+			<span class="y-syl-drafts">{ note }</span>
 		}
 	</div>
 	// The ways in belong to a path that has something to walk. The condition is
@@ -179,7 +179,6 @@ templ refRow(l PathEntryView, lang wording.Lang) {
 	} else {
 		<span
 			class="y-ref y-ref--broken"
-			data-resolution={ entryResolutionCode(l.Kind) }
 			title={ entryResolutionTitle(l.Kind, lang) }
 		>
 			<span class="y-ref__title" { authoredLanguageAttrs(l.Language)... }>{ l.Name }</span>
@@ -291,10 +290,11 @@ templ moduleHeadingContent(sec PathBranchView, lang wording.Lang) {
 // point on the line, and to a reader who is listening as the current location —
 // the location and not the page, because the page is the whole course. The
 // words beside the point are unchanged by it; where the reader stands is not a
-// claim about what they have finished.
+// claim about what they have finished, which has a sign of its own that takes
+// the point's place.
 //
-// The draft label at the row's far end is the exception: a finished lesson
-// prints none. The bookmark beside it is the reader's own, and marks the
+// The draft label at the row's far end is the exception: a lesson its author has
+// finished prints none. The bookmark beside it is the reader's own, and marks the
 // one lesson they left off in.
 templ entryRow(l PathEntryView, lang wording.Lang) {
 	if l.Kind == nav.EntryResolved {
@@ -304,6 +304,7 @@ templ entryRow(l PathEntryView, lang wording.Lang) {
 				<span class="y-lesson__title" { authoredLanguageAttrs(l.Language)... }>{ l.Name }</span>
 				@glossRunIn(l)
 			</span>
+			@finishedSign(l.RelPath, l.Finished, lang)
 			if l.Kept || l.Draft {
 				<span class="y-lesson__aside">
 					if l.Kept {
@@ -318,7 +319,6 @@ templ entryRow(l PathEntryView, lang wording.Lang) {
 	} else {
 		<span
 			class="y-lesson y-lesson--broken"
-			data-resolution={ entryResolutionCode(l.Kind) }
 			title={ entryResolutionTitle(l.Kind, lang) }
 		>
 			<span class="y-navmark y-navmark--warn" aria-hidden="true">!</span>

@@ -5,11 +5,10 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"strconv"
+	"strings"
 
 	"github.com/a-h/templ"
 
-	"github.com/koopa0/yomihon/internal/asset"
 	"github.com/koopa0/yomihon/internal/origin"
 	"github.com/koopa0/yomihon/internal/wording"
 )
@@ -37,9 +36,6 @@ type Chrome struct {
 	// before a vault can be asked what it is called.
 	TitleAlone bool
 	Nonce      string // per-response nonce for application-owned scripts
-	// Assets selects the version values in static resource addresses. Its
-	// zero value binds them to the real registered bytes.
-	Assets asset.Versions
 	// Theme is the reader's stored choice: "light", "dark", or "" when they
 	// never made one. A choice is stamped on the root so the first paint is
 	// already right; no choice leaves the root unstamped and the stylesheet's
@@ -66,13 +62,15 @@ type Chrome struct {
 	// the first paint is already the column the reader left; it has no effect
 	// where the column is a drawer, whose open state is never stored.
 	Rail string
-	// SectionButtons is when the buttons beside a section are drawn: "always"
-	// or "hover". The root carries it, so a stylesheet answering it needs no
-	// script and the first paint is already as the reader left it.
-	SectionButtons string
+	// Apple is whether the reader's computer is one whose shortcuts are held
+	// with ⌘ rather than Ctrl, so that a key is named as it is on their keyboard.
+	Apple bool
 	// MarkKeys is whether the keys of the reader's own marks are listed in the
 	// keyboard help: only a page that can keep a mark answers them.
 	MarkKeys bool
+	// CopyKey is whether the key that copies with the source is listed among
+	// them: a note the rules keep from being handed out offers no copy.
+	CopyKey bool
 	// Marks is whether the reader's own marks are drawn in the text: "show" or
 	// "hide". The root carries it so the first paint is already as they left it.
 	Marks string
@@ -156,12 +154,22 @@ type ReadingNote struct {
 // an address with no identity keeps a place in a note that may since have been
 // rewritten, and neither is worth anything without somewhere to send it.
 // Kept is whether the place already kept is in this very note, which the
-// control draws as the reader's own mark.
+// control draws as the reader's own mark, and Moves whether one is kept at all,
+// in this note or another, which a press then moves.
 type MarkOffer struct {
 	Path     string
 	Identity string
 	Endpoint string
 	Kept     bool
+	Moves    bool
+}
+
+// markControlWords is what the bookmark's control does when it is pressed.
+func markControlWords(mark *MarkOffer, lang wording.Lang) string {
+	if mark.Moves {
+		return wording.BookmarkMoveControl.In(lang)
+	}
+	return wording.BookmarkSetControl.In(lang)
 }
 
 // documentTitle is the text of the document's <title>: the page's title, then
@@ -223,22 +231,6 @@ func headLanguage(tag string) templ.Attributes {
 	return templ.Attributes{"lang": tag}
 }
 
-// paperPressed answers whether the header's paper switch draws an option as
-// chosen, as far as the server can tell. A stored dark theme is the night
-// lamp; a stored light theme is the stored paper. A reader following the
-// system is answered false for all three, because only the browser knows the
-// system's answer; the script sets the one it is before anyone can press, and
-// the stylesheet lights it without one.
-func paperPressed(theme, paper, option string) string {
-	switch theme {
-	case "dark":
-		return strconv.FormatBool(option == "dark")
-	case "light":
-		return strconv.FormatBool(option == paper)
-	}
-	return "false"
-}
-
 // ChromeFromRequest builds the page chrome from the request: the page title
 // plus the reading choices the browser carries, so the root element renders
 // the correct state on the first byte (no FOUC). Every one of those choices is
@@ -266,7 +258,6 @@ func ChromeFromRequest(r *http.Request, title string) Chrome {
 		TextSize:                  read(r, textSizeChoice),
 		Font:                      read(r, fontChoice),
 		Rail:                      read(r, railChoice),
-		SectionButtons:            read(r, sectionButtonsChoice),
 		Position:                  read(r, positionChoice),
 		Marks:                     read(r, marksChoice),
 		Paper:                     read(r, paperChoice),
@@ -279,7 +270,18 @@ func ChromeFromRequest(r *http.Request, title string) Chrome {
 		// afterwards.
 		ReturnTo: returnableAddress(r),
 		Path:     r.URL.Path,
+		// Every browser of a Mac, an iPad or an iPhone says so in these words.
+		Apple: strings.Contains(r.Header.Get("User-Agent"), "Mac OS X"),
 	}
+}
+
+// modifier is the key a shortcut is held with, written as it stands before the
+// key it is held for.
+func (c *Chrome) modifier() string {
+	if c.Apple {
+		return "⌘"
+	}
+	return "Ctrl "
 }
 
 // destinationAttrs marks a header link to one of the interface's own pages,

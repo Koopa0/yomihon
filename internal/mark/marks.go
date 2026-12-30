@@ -2,10 +2,11 @@ package mark
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"time"
 
@@ -16,22 +17,24 @@ import (
 
 // The reasons a 409 gives, which the page tells apart: a page that is old, a
 // send that came after a newer send of the same edit, and a mark that is not
-// there.
+// there; and the two a 422 gives: a passage that cannot be told from another,
+// and no room for one more mark.
 const (
 	reasonStale      = "stale"
 	reasonSuperseded = "superseded"
 	reasonGone       = "gone"
+	reasonPlace      = "place"
+	reasonLimit      = "limit"
 )
 
 // placedMark is a mark as a route answers with it: the mark as it is kept, where
-// it stands in its note now, and what the page now has read of it, which is what
-// a change made from it says it was made on top of. Placement is the server's
-// word and is not read from what comes in.
+// it stands in its note now, and the name of the value it is, which a change
+// made from it sends back.
 type placedMark struct {
 	machinemarks.Mark
 
-	Placement string            `json:"placement"`
-	Seen      machinemarks.Seen `json:"seen"`
+	Placement string `json:"placement"`
+	Seen      string `json:"seen"`
 	// Note is the mark as the reading page draws it in the margin, in the words
 	// of the page's language, for a page that has just kept or changed it. It is
 	// left out of a mark that is deleted, and where nothing draws one.
@@ -48,9 +51,9 @@ type NoteDrawer interface {
 	Note(ctx context.Context, m *machinemarks.Mark, placement string, lang wording.Lang) string
 }
 
-// keepRequest is what a page sends to leave a mark. The id, the time and the
+// addRequest is what a page sends to leave a mark. The id, the time and the
 // identity are not in it: the server makes them.
-type keepRequest struct {
+type addRequest struct {
 	// ID is an id the page made for this mark, 32 lowercase hex digits, and is
 	// optional. A page that sends one can send the same request again when an
 	// answer never reached it: the mark with that id is the answer, and nothing
@@ -63,15 +66,17 @@ type keepRequest struct {
 	Before string            `json:"before"`
 	After  string            `json:"after"`
 	Body   string            `json:"body"`
+	// Edit is the sitting the words were written in, optional: a later send of it
+	// under the same id puts its words on the mark.
+	Edit *machinemarks.Edit `json:"edit"`
 }
 
 // reviseRequest is what a page sends to change a mark: what it had read of the
-// mark, which editing session this send is of, and the words or the resolution
-// that are new. A field it leaves out is left as it is, except seen, which is
-// what the change says it was made on top of and is not optional.
+// mark, which sitting this send is of, and the words or the resolution that are
+// new. A field it leaves out is left as it is.
 type reviseRequest struct {
-	Seen *machinemarks.Seen `json:"seen"`
-	Edit *machinemarks.Edit `json:"edit"`
+	baseRequest
+
 	// Kind is the state the mark is turned into. A mark keeps its id and its
 	// words through a change of state; what the new state does not hold is
 	// refused.
@@ -80,165 +85,91 @@ type reviseRequest struct {
 	Resolved *bool              `json:"resolved"`
 }
 
-// baseRequest is what a page sends to delete a mark, or to undo that.
+// baseRequest is what a page sends to delete a mark, or to undo that, and with
+// every other change. Seen is the seen it was answered with last, and is not
+// optional.
 type baseRequest struct {
-	Seen *machinemarks.Seen `json:"seen"`
+	Seen string             `json:"seen"`
 	Edit *machinemarks.Edit `json:"edit"`
 }
 
-// conflictBody is what a 409 says.
-type conflictBody struct {
-	Reason string            `json:"reason"`
-	Seen   machinemarks.Seen `json:"seen,omitempty"`
+// refusalBody is a refusal a page tells apart from the others.
+type refusalBody struct {
+	Reason string `json:"reason"`
+	Seen   string `json:"seen,omitempty"`
 }
 
 // refuseWrite answers a write the reader folder cannot take, which a page does
-// not offer and a request that was made by hand is told: 422, in the words every
-// refused mark is told, and why in the log, not in the answer.
+// not offer and a request that was made by hand is told. Why is for the log.
 func (h *Handler) refuseWrite(w http.ResponseWriter, r *http.Request) bool {
-	why := h.kept.Writable()
-	if why == WritableOK {
+	err := h.vaultMarks.Writable()
+	if err == nil {
 		return false
 	}
-	h.log.Warn("a mark was refused: the reader folder cannot be written to", "why", why, "directory", h.store.Dir())
+	h.log.Warn("a mark was refused: the reader folder cannot be written to", "error", err)
 	http.Error(w, wording.MarkNotKept.In(origin.Language(r)), http.StatusUnprocessableEntity)
 	return true
 }
 
-// keepMark keeps a mark of any kind, at a place in a note this vault holds and on
+// addMark keeps a mark of any kind, at a place in a note this vault holds and on
 // words the note has. A highlight or a question already kept in that place is the
 // answer, and is not kept twice; a thought is always new.
-func (h *Handler) keepMark(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) addMark(w http.ResponseWriter, r *http.Request) {
+	const doing = "keep a mark"
 	w.Header().Set("Cache-Control", "no-store")
-	lang := origin.Language(r)
-	var request keepRequest
-	if !h.decode(w, r, &request, maxMarkBytes) {
+	var request addRequest
+	if !h.decode(w, r, &request, maxMarkBytes) || h.refuseWrite(w, r) {
 		return
 	}
-	if h.refuseWrite(w, r) {
-		return
-	}
-	page, readable := h.places.Reading(request.Path, lang)
+	page, readable := h.places.Reading(request.Path, origin.Language(r))
 	if !readable {
-		h.refuse(w, r, fmt.Errorf("%w: not a note this vault holds", machinemarks.ErrInvalidMark), "keep a mark")
+		h.refuse(w, r, fmt.Errorf("%w: not a note this vault holds", machinemarks.ErrInvalid), doing)
 		return
 	}
-	id, err := markID(request.ID)
-	if err != nil {
-		h.refuse(w, r, err, "keep a mark")
-		return
-	}
-	if request.ID != "" && h.answerKept(w, r, id) {
-		return
-	}
-	candidate := machinemarks.Mark{
-		ID: id, Kind: request.Kind, Path: request.Path, Anchor: request.Anchor,
+	m := machinemarks.Mark{
+		ID: request.ID, Kind: request.Kind, Path: request.Path, Anchor: request.Anchor,
 		Quote: request.Quote, Before: request.Before, After: request.After,
-		Identity: page.Identity, Body: request.Body, At: time.Now(),
+		Identity: page.Identity, Body: request.Body, At: stamp(),
 	}
-	if err = askedForWhatKindHolds(&candidate); err != nil {
-		h.refuse(w, r, err, "keep a mark")
+	if m.ID == "" {
+		m.ID = newID()
+	}
+	if err := m.Validate(); err != nil {
+		h.refuse(w, r, err, doing)
 		return
 	}
-	stored, res, status, err := h.keepCandidate(writeContext(r), &candidate, &page)
-	if err = h.landed(err, "keep a mark"); err != nil {
-		// A send of the same id that was still on its way when this one came
-		// has written the mark: that mark is the answer.
-		if request.ID != "" && errors.Is(err, machinemarks.ErrNoBase) && h.answerKept(w, r, id) {
-			return
+	view, err := h.vaultMarks.View()
+	if err != nil {
+		h.refuse(w, r, err, doing)
+		return
+	}
+	// A mark that is there already stands, whatever became of the note since.
+	if len(view.Values(m.ID)) == 0 && !h.standsIn(&m, &page) {
+		err = errNotOnePlace
+		if m.Quote == "" {
+			err = fmt.Errorf("%w: not a section of the note", machinemarks.ErrInvalid)
 		}
-		h.refuse(w, r, err, "keep a mark")
+		h.refuse(w, r, err, doing)
 		return
 	}
-	h.send(w, r, status, &stored, res.Seen, lang)
-}
-
-// keepCandidate writes the mark, or finds the one already kept in its place, and
-// says which status the answer carries.
-func (h *Handler) keepCandidate(ctx context.Context, candidate *machinemarks.Mark, page *Page) (stored machinemarks.Mark, res machinemarks.Result, status int, err error) {
-	marks, err := h.kept.Marks()
+	line, added, err := h.vaultMarks.Add(&m, request.Edit)
 	if err != nil {
-		return stored, res, 0, err
+		h.refuse(w, r, err, doing)
+		return
 	}
-	admit := func(m *machinemarks.Mark) bool { return h.standsIn(m, page) }
-	status = http.StatusCreated
-	if candidate.Kind == machinemarks.Thought {
-		stored = *candidate
-		res, err = h.keepThought(ctx, marks, &stored, admit)
-		return stored, res, status, err
+	status := http.StatusOK
+	if added {
+		status = http.StatusCreated
 	}
-	same := func(other *machinemarks.Mark) bool { return sameAct(other, candidate) }
-	out, err := marks.Keep(ctx, candidate, same, admit, h.kept.gate)
-	if err == nil && !out.Written {
-		status = http.StatusOK
-	}
-	return out.Mark, out.Result, status, err
+	h.send(w, r, status, &line)
 }
 
-// markID is the id a mark is kept under: the one the page made, when it is one,
-// and a new one when the page made none.
-func markID(sent string) (string, error) {
-	if sent == "" {
-		return newID()
-	}
-	if !isID(sent) {
-		return "", fmt.Errorf("%w: the id is not 32 lowercase hex digits", machinemarks.ErrInvalidMark)
-	}
-	return sent, nil
-}
-
-// answerKept answers a request to keep a mark with an id the page made, when a
-// mark of that id is kept already: the same send again, which keeps nothing
-// twice. It reports whether it answered.
-func (h *Handler) answerKept(w http.ResponseWriter, r *http.Request, id string) bool {
-	view, err := h.kept.View()
-	if err != nil {
-		return false
-	}
-	entry, ok := view.Entry(id, h.kept.gate)
-	if !ok {
-		return false
-	}
-	shown := entry.Mark()
-	h.send(w, r, http.StatusOK, &shown, entry.Seen, origin.Language(r))
-	return true
-}
-
-// keepThought writes a thought. A thought is always new, with an id nobody has,
-// so nothing a lock would protect is read first: the place is judged before it
-// is written.
-func (h *Handler) keepThought(ctx context.Context, marks *machinemarks.Marks, thought *machinemarks.Mark, admit func(*machinemarks.Mark) bool) (machinemarks.Result, error) {
-	if !admit(thought) {
-		return machinemarks.Result{}, fmt.Errorf("%w: the place is not one this vault renders", machinemarks.ErrInvalidMark)
-	}
-	return marks.Put(ctx, thought, nil, nil, h.kept.gate)
-}
-
-// askedForWhatKindHolds refuses what a kind does not carry: a highlight is a
-// passage and says nothing of its own, and a thought says something.
-func askedForWhatKindHolds(m *machinemarks.Mark) error {
-	switch {
-	case m.Kind == machinemarks.Highlight && (m.Quote == "" || m.Body != ""):
-		return fmt.Errorf("%w: a highlight is a passage and carries no words of its own", machinemarks.ErrInvalidMark)
-	case m.Kind == machinemarks.Thought && m.Body == "":
-		return fmt.Errorf("%w: a thought says something", machinemarks.ErrInvalidMark)
-	}
-	return nil
-}
-
-// sameAct reports whether a mark that is there already is the same act of the
-// reader's as b: one kind in one place, which for a passage is the words and the
-// words around them, with the same reason of their own for a question, and not one that was resolved, which asking again
-// opens anew. Words that differ are a new mark: nothing the reader wrote is
-// answered with an earlier mark that says something else.
-func sameAct(a, b *machinemarks.Mark) bool {
-	if a.Kind != b.Kind || a.Path != b.Path || a.Anchor != b.Anchor || a.Quote != b.Quote ||
-		a.Body != b.Body || !a.Resolved.IsZero() {
-		return false
-	}
-	// The same words in another place are another mark: the words around them are
-	// what tell the places apart.
-	return a.Quote == "" || (a.Before == b.Before && a.After == b.After)
+// newID makes the name of a new mark: 128 random bits, which two marks never
+// share.
+func newID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:]) // crypto/rand.Read never returns an error
+	return hex.EncodeToString(b[:])
 }
 
 // standsIn reports whether m can be kept in the note page is: the anchor is a
@@ -250,115 +181,76 @@ func (h *Handler) standsIn(m *machinemarks.Mark, page *Page) bool {
 	if !h.places.HasPlace(m.Path, m.Anchor) {
 		return false
 	}
-	old := fromMachine(m)
-	found := Locate(page.Text, []string{m.Anchor}, &old)
+	found := Locate(page.Text, []string{m.Anchor}, m)
 	if m.Quote == "" {
 		return found.Status == SectionOnly
 	}
 	return found.Status == Found && found.Exact
 }
 
-// readable finds the mark a request names, and answers for one that is not
-// there. A request that is to change it is write. A mark the gate withholds is answered exactly as one that is not there.
-func (h *Handler) readable(w http.ResponseWriter, r *http.Request, write bool) (machinemarks.Entry, bool) {
-	id := r.PathValue("id")
-	if !isID(id) {
-		h.absent(w, r)
-		return machinemarks.Entry{}, false
-	}
-	view, err := h.kept.View()
-	if err != nil {
-		h.refuse(w, r, fmt.Errorf("%w: %w", ErrUnreadable, err), "read a mark")
-		return machinemarks.Entry{}, false
-	}
-	if write && h.kept.Holds(view, id) {
-		// A change addressed to a mark that only the earlier file has takes the
-		// earlier marks in first, as the first write of any kind does, and is
-		// then made on what was taken in.
-		if err = h.kept.TakeIn(writeContext(r)); err != nil {
-			h.refuse(w, r, err, "take in the earlier marks")
-			return machinemarks.Entry{}, false
-		}
-		if view, err = h.kept.View(); err != nil {
-			h.refuse(w, r, fmt.Errorf("%w: %w", ErrUnreadable, err), "read a mark")
-			return machinemarks.Entry{}, false
-		}
-	}
-	entry, ok := view.Entry(id, h.kept.gate)
-	if !ok {
-		h.absent(w, r)
-		return machinemarks.Entry{}, false
-	}
-	return entry, true
-}
-
-// getMark answers a mark as it is read now: the value that counts, which is the
-// newest live one where computers changed it differently (the others stay in the
-// files and are not told here), and what a page that shows it has read, which a change
-// is sent on top of. A deleted mark is answered too, with deleted set, so that
-// what was deleted can be put back.
+// getMark answers a mark as it is now: the value that counts, and what names it,
+// which a change is sent on top of. A deleted mark is answered too, with deleted
+// set, so that what was deleted can be put back.
 func (h *Handler) getMark(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	entry, ok := h.readable(w, r, false)
-	if !ok {
+	view, err := h.vaultMarks.View()
+	if err != nil {
+		h.refuse(w, r, err, "read a mark")
 		return
 	}
-	lang := origin.Language(r)
-	current := entry.Mark()
-	answer := h.placed(r.Context(), &current, entry.Seen, lang)
-	h.reply(w, r, &answer, "send a mark")
-}
-
-// reviseMark changes the words of a thought or of a question, or resolves or
-// reopens a question. It is made on top of what the page had read, which it
-// says.
-func (h *Handler) reviseMark(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	lang := origin.Language(r)
-	var request reviseRequest
-	if !isID(r.PathValue("id")) {
+	values := view.Values(r.PathValue("id"))
+	if len(values) == 0 {
 		h.absent(w, r)
 		return
 	}
-	if !h.decode(w, r, &request, maxMarkBytes) {
+	h.send(w, r, http.StatusOK, &values[0])
+}
+
+// reviseMark changes the words of a thought or of a question, turns a mark into
+// another state, or resolves or reopens a question.
+func (h *Handler) reviseMark(w http.ResponseWriter, r *http.Request) {
+	var request reviseRequest
+	h.change(w, r, &request, &request.baseRequest, "change a mark", func(was machinemarks.Mark) (machinemarks.Mark, error) {
+		return revised(&was, &request, stamp())
+	})
+}
+
+// removeMark deletes a mark and answers with it as it was, deleted. The words
+// stay in the mark's line, so that it can be put back.
+func (h *Handler) removeMark(w http.ResponseWriter, r *http.Request) {
+	var request baseRequest
+	h.change(w, r, &request, &request, "delete a mark", func(was machinemarks.Mark) (machinemarks.Mark, error) {
+		if was.Deleted {
+			return was, ErrGone
+		}
+		was.Deleted = true
+		return was, nil
+	})
+}
+
+// putBack puts back a mark that was deleted, with the words it was deleted with.
+// It takes back the deletion the page names and no later one.
+func (h *Handler) putBack(w http.ResponseWriter, r *http.Request) {
+	var request baseRequest
+	h.change(w, r, &request, &request, "put a mark back", func(was machinemarks.Mark) (machinemarks.Mark, error) {
+		was.Deleted = false
+		return was, nil
+	})
+}
+
+// change reads request, whose base is in it, gives the mark the value next makes
+// of it, and answers with it.
+func (h *Handler) change(w http.ResponseWriter, r *http.Request, request any, base *baseRequest, doing string, next func(machinemarks.Mark) (machinemarks.Mark, error)) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !h.decode(w, r, request, maxMarkBytes) || h.refuseWrite(w, r) {
 		return
 	}
-	if request.Seen == nil {
-		h.refuse(w, r, machinemarks.ErrNoBase, "change a mark")
-		return
-	}
-	if h.refuseWrite(w, r) {
-		return
-	}
-	entry, ok := h.readable(w, r, true)
-	if !ok {
-		return
-	}
-	// The change is made on the value the page read, which its seen says, and not
-	// on the newest there is: a value that another computer wrote and the page
-	// never showed is not the page's to copy over what it showed.
-	page := pageValue(entry, *request.Seen)
-	if entry.Deleted() || page.Mark.Deleted {
-		h.refuse(w, r, machinemarks.ErrGone, "change a mark")
-		return
-	}
-	was := page.Mark
-	next, err := revised(&was, &request, time.Now())
+	line, err := h.vaultMarks.Change(r.PathValue("id"), Base{Seen: base.Seen, Edit: base.Edit}, next)
 	if err != nil {
-		h.refuse(w, r, err, "change a mark")
+		h.refuse(w, r, err, doing)
 		return
 	}
-	marks, err := h.kept.Marks()
-	if err != nil {
-		h.refuse(w, r, err, "change a mark")
-		return
-	}
-	res, err := marks.Put(writeContext(r), &next, *request.Seen, request.Edit, h.kept.gate)
-	if err = h.landed(err, "change a mark"); err != nil {
-		h.refuse(w, r, err, "change a mark")
-		return
-	}
-	h.sendNow(w, r, http.StatusOK, &next, res.Seen, lang)
+	h.send(w, r, http.StatusOK, &line)
 }
 
 // revised is the mark m with what a request changes of it, which only a mark of
@@ -369,19 +261,17 @@ func (h *Handler) reviseMark(w http.ResponseWriter, r *http.Request) {
 // reopening it clears the time.
 func revised(was *machinemarks.Mark, r *reviseRequest, now time.Time) (machinemarks.Mark, error) {
 	m := *was
+	if m.Deleted {
+		return machinemarks.Mark{}, ErrGone
+	}
 	if r.Body == nil && r.Resolved == nil && r.Kind == nil {
-		return machinemarks.Mark{}, fmt.Errorf("%w: nothing to change", machinemarks.ErrInvalidMark)
+		return machinemarks.Mark{}, fmt.Errorf("%w: nothing to change", machinemarks.ErrInvalid)
 	}
 	if r.Kind != nil {
-		switch *r.Kind {
-		case machinemarks.Highlight, machinemarks.Thought, machinemarks.Question:
-			m.Kind = *r.Kind
-		default:
-			return machinemarks.Mark{}, fmt.Errorf("%w: %q is not a state a mark is in", machinemarks.ErrInvalidMark, string(*r.Kind))
-		}
+		m.Kind = *r.Kind
 	}
 	if r.Resolved != nil && m.Kind != machinemarks.Question {
-		return machinemarks.Mark{}, fmt.Errorf("%w: only a question is resolved", machinemarks.ErrInvalidMark)
+		return machinemarks.Mark{}, fmt.Errorf("%w: only a question is resolved", machinemarks.ErrInvalid)
 	}
 	if r.Body != nil {
 		m.Body = *r.Body
@@ -394,166 +284,39 @@ func revised(was *machinemarks.Mark, r *reviseRequest, now time.Time) (machinema
 			m.Resolved = now
 		}
 	}
-	if err := askedForWhatKindHolds(&m); err != nil {
+	if err := m.Validate(); err != nil {
 		return machinemarks.Mark{}, err
 	}
 	return m, nil
 }
 
-// removeMark deletes a mark and answers with it as it was, deleted. The words
-// stay in the mark's line, so that it can be put back.
-func (h *Handler) removeMark(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	lang := origin.Language(r)
-	if !isID(r.PathValue("id")) {
-		h.absent(w, r)
-		return
-	}
-	var request baseRequest
-	if !h.decode(w, r, &request, maxMarkBytes) {
-		return
-	}
-	if request.Seen == nil {
-		h.refuse(w, r, machinemarks.ErrNoBase, "delete a mark")
-		return
-	}
-	if h.refuseWrite(w, r) {
-		return
-	}
-	entry, ok := h.readable(w, r, true)
-	if !ok {
-		return
-	}
-	marks, err := h.kept.Marks()
-	if err != nil {
-		h.refuse(w, r, err, "delete a mark")
-		return
-	}
-	res, err := marks.Delete(writeContext(r), entry.Mark().ID, *request.Seen, request.Edit, h.kept.gate)
-	if err = h.landed(err, "delete a mark"); err != nil {
-		h.refuse(w, r, err, "delete a mark")
-		return
-	}
-	gone := pageValue(entry, *request.Seen).Mark
-	gone.Deleted = true
-	h.sendNow(w, r, http.StatusOK, &gone, res.Seen, lang)
-}
+// errNotOnePlace means a passage is not in its note, or is there more than once
+// with nothing to say which was meant.
+var errNotOnePlace = errors.New("the passage does not stand at one place")
 
-// putBack puts a mark that was deleted back, as it was deleted: its words are
-// those of the line that deleted it. A mark that is not deleted is answered as
-// it is and nothing is written, so that putting back twice is putting back once.
-func (h *Handler) putBack(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	lang := origin.Language(r)
-	if !isID(r.PathValue("id")) {
-		h.absent(w, r)
-		return
+// statusOf is the one place a refusal of the marks becomes a status and the
+// reason, where there is one a page tells apart.
+func statusOf(err error) (status int, reason, seen string) {
+	if stale, ok := errors.AsType[*StaleError](err); ok {
+		return http.StatusConflict, reasonStale, stale.Seen
 	}
-	var request baseRequest
-	if !h.decode(w, r, &request, maxMarkBytes) {
-		return
-	}
-	if request.Seen == nil {
-		h.refuse(w, r, machinemarks.ErrNoBase, "put a mark back")
-		return
-	}
-	if h.refuseWrite(w, r) {
-		return
-	}
-	entry, ok := h.readable(w, r, true)
-	if !ok {
-		return
-	}
-	// What is put back is the value the page read deleted, which its seen says.
-	// A page that read a value that is not deleted has nothing to put back, and is
-	// answered with the mark as it is now.
-	current := pageValue(entry, *request.Seen).Mark
-	if !current.Deleted {
-		shown := entry.Mark()
-		h.send(w, r, http.StatusOK, &shown, entry.Seen, lang)
-		return
-	}
-	marks, err := h.kept.Marks()
-	if err != nil {
-		h.refuse(w, r, err, "put a mark back")
-		return
-	}
-	current.Deleted = false
-	res, err := marks.Put(writeContext(r), &current, *request.Seen, request.Edit, h.kept.gate)
-	if err = h.landed(err, "put a mark back"); err != nil {
-		h.refuse(w, r, err, "put a mark back")
-		return
-	}
-	h.sendNow(w, r, http.StatusOK, &current, res.Seen, lang)
-}
-
-// landed says a change whose line is in the ledger is kept, whether or not the
-// vault took the file just now: the ledger is the commit point, the mark is read
-// from it at once, and the next page that reads the marks puts it in the vault.
-// The failure is the log's and not the reader's, and a retry is not asked for,
-// which would keep a thought twice. Any other error is returned as it is.
-func (h *Handler) landed(err error, doing string) error {
-	if errors.Is(err, machinemarks.ErrNotInVault) {
-		h.log.Warn("a mark is kept in the local backup and not yet in the vault", "doing", doing, "error", err)
-		return nil
-	}
-	return err
-}
-
-// pageValue is the value of a mark that a page showed, which is the first value
-// its seen covers; a seen that covers none is a page that read nothing in
-// particular, and gets the value that counts.
-func pageValue(entry machinemarks.Entry, seen machinemarks.Seen) machinemarks.Value {
-	for i := range entry.Values {
-		if entry.Values[i].Rev <= seen[entry.Values[i].Writer] {
-			return entry.Values[i]
-		}
-	}
-	return entry.Values[0]
-}
-
-// sendNow answers a change with the mark as the reader will see it now, which is
-// the newest live value of it: where another computer's value, which the page had
-// not read, is newer or live, that is what the reader sees, not the value that
-// was just written. fallback is what is answered when the mark cannot be read
-// back.
-func (h *Handler) sendNow(w http.ResponseWriter, r *http.Request, status int, fallback *machinemarks.Mark, seen machinemarks.Seen, lang wording.Lang) {
-	if view, err := h.kept.View(); err == nil {
-		if entry, ok := view.Entry(fallback.ID, h.kept.gate); ok {
-			shown := entry.Mark()
-			// What the page has read is what it is shown: the value that counts is
-			// covered, so that the next change is built on it, and no value that is
-			// not shown is.
-			if top := &entry.Values[0]; seen[top.Writer] < top.Rev {
-				seen = maps.Clone(seen)
-				seen[top.Writer] = top.Rev
-			}
-			h.send(w, r, status, &shown, seen, lang)
-			return
-		}
-	}
-	h.send(w, r, status, fallback, seen, lang)
-}
-
-// statusOf is the one place a refusal of the marks becomes a status and, for a
-// 409, the reason a page tells apart.
-func statusOf(err error) (status int, reason string, seen machinemarks.Seen) {
 	switch {
-	case errors.Is(err, machinemarks.ErrNoBase):
-		return http.StatusBadRequest, "", nil
-	case errors.Is(err, machinemarks.ErrStale):
-		if stale, ok := errors.AsType[*machinemarks.StaleError](err); ok {
-			return http.StatusConflict, reasonStale, stale.Seen
-		}
-		return http.StatusConflict, reasonStale, machinemarks.Seen{}
-	case errors.Is(err, machinemarks.ErrSuperseded):
-		return http.StatusConflict, reasonSuperseded, nil
-	case errors.Is(err, machinemarks.ErrGone):
-		return http.StatusConflict, reasonGone, nil
-	case errors.Is(err, machinemarks.ErrInvalidMark), errors.Is(err, machinemarks.ErrLimit):
-		return http.StatusUnprocessableEntity, "", nil
+	case errors.Is(err, ErrNoBase):
+		return http.StatusBadRequest, "", ""
+	case errors.Is(err, ErrNoMark):
+		return http.StatusNotFound, "", ""
+	case errors.Is(err, ErrSuperseded):
+		return http.StatusConflict, reasonSuperseded, ""
+	case errors.Is(err, ErrGone):
+		return http.StatusConflict, reasonGone, ""
+	case errors.Is(err, ErrFull):
+		return http.StatusUnprocessableEntity, reasonLimit, ""
+	case errors.Is(err, errNotOnePlace):
+		return http.StatusUnprocessableEntity, reasonPlace, ""
+	case errors.Is(err, machinemarks.ErrInvalid):
+		return http.StatusUnprocessableEntity, "", ""
 	default:
-		return http.StatusInternalServerError, "", nil
+		return http.StatusInternalServerError, "", ""
 	}
 }
 
@@ -562,20 +325,24 @@ func statusOf(err error) (status int, reason string, seen machinemarks.Seen) {
 func (h *Handler) refuse(w http.ResponseWriter, r *http.Request, err error, doing string) {
 	lang := origin.Language(r)
 	status, reason, seen := statusOf(err)
+	if status == http.StatusUnprocessableEntity {
+		h.log.Warn("a mark was refused", "doing", doing, "error", err)
+	}
 	switch {
 	case reason != "":
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(status)
-		body := conflictBody{Reason: reason, Seen: seen}
+		body := refusalBody{Reason: reason, Seen: seen}
 		if encodeErr := json.NewEncoder(w).Encode(&body); encodeErr != nil {
-			h.log.Log(r.Context(), origin.WriteFailureLevel(r, encodeErr), "send a conflict", "error", encodeErr)
+			h.log.Log(r.Context(), origin.WriteFailureLevel(r, encodeErr), "send a refusal", "error", encodeErr)
 		}
+	case status == http.StatusNotFound:
+		h.absent(w, r)
 	case status == http.StatusBadRequest:
 		http.Error(w, wording.RequestUnreadable.In(lang), status)
 	case status == http.StatusUnprocessableEntity:
-		h.log.Warn("a mark was refused", "doing", doing, "error", err)
 		http.Error(w, wording.MarkNotKept.In(lang), status)
-	case errors.Is(err, ErrUnreadable), errors.Is(err, machinemarks.ErrOwnFileUnreadable), errors.Is(err, machinemarks.ErrLegacy):
+	case errors.Is(err, ErrUnreadable):
 		h.log.Error("read the marks", "doing", doing, "directory", h.store.Dir(), "error", err)
 		http.Error(w, wording.QuestionUnavailable.In(lang), status)
 	default:
@@ -584,24 +351,19 @@ func (h *Handler) refuse(w http.ResponseWriter, r *http.Request, err error, doin
 	}
 }
 
-// send answers with m, where it stands in its note now, and what the page has
-// read of it.
-func (h *Handler) send(w http.ResponseWriter, r *http.Request, status int, m *machinemarks.Mark, seen machinemarks.Seen, lang wording.Lang) {
+// send answers with the mark of a line, where it stands in its note now, and what
+// names the line.
+func (h *Handler) send(w http.ResponseWriter, r *http.Request, status int, line *machinemarks.Line) {
+	lang, m := origin.Language(r), &line.Mark
+	answer := placedMark{Mark: *m, Placement: h.placement(m, lang), Seen: line.Seen()}
+	if drawer, ok := h.places.(NoteDrawer); ok && !m.Deleted {
+		answer.Note = drawer.Note(r.Context(), m, answer.Placement, lang)
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
-	placed := h.placed(r.Context(), m, seen, lang)
-	if err := json.NewEncoder(w).Encode(&placed); err != nil {
+	if err := json.NewEncoder(w).Encode(&answer); err != nil {
 		h.log.Log(r.Context(), origin.WriteFailureLevel(r, err), "send a mark", "error", err)
 	}
-}
-
-// placed is m as a route answers with it.
-func (h *Handler) placed(ctx context.Context, m *machinemarks.Mark, seen machinemarks.Seen, lang wording.Lang) placedMark {
-	answer := placedMark{Mark: *m, Placement: h.placement(m, lang), Seen: seen}
-	if drawer, ok := h.places.(NoteDrawer); ok && !m.Deleted {
-		answer.Note = drawer.Note(ctx, m, answer.Placement, lang)
-	}
-	return answer
 }
 
 // placement says where m stands in its note as the note is now.
@@ -614,8 +376,7 @@ func (h *Handler) placement(m *machinemarks.Mark, lang wording.Lang) string {
 	if h.places.HasPlace(m.Path, m.Anchor) {
 		sections = []string{m.Anchor}
 	}
-	old := fromMachine(m)
-	switch Locate(page.Text, sections, &old).Status {
+	switch Locate(page.Text, sections, m).Status {
 	case Found:
 		return placedFound
 	case SectionOnly:

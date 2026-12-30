@@ -30,7 +30,7 @@ type ScanningView struct {
 // and a module would join the import map every other page carries.
 templ Scanning(v ScanningView, c layouts.Chrome) {
 	@layouts.Base(c) {
-		<div class="y-shell2">
+		<div class="y-shell">
 			<main id="_y-main" tabindex="-1" class="y-main">
 				<article class="y-recovery" lang={ c.Lang.Tag() } aria-labelledby="scanning-title" data-scanning>
 					@nothingToShow(nothingNotice{Kind: "scanning", Mark: wording.ScanningKicker.In(c.Lang), Title: v.VaultName, TitleID: "scanning-title", Page: true}) {

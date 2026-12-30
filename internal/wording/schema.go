@@ -19,7 +19,8 @@ type SchemaPart struct {
 // SchemaSentence is what a page says about one schema finding, given the rule
 // that fired and whatever that rule named: the frontmatter field at fault and
 // the value it carried. For schema.frontmatter, target is the captured parser
-// diagnostic; empty means the required frontmatter block is absent.
+// diagnostic; empty means the required frontmatter block is absent. For
+// schema.provenance it is the fields the rules file asks for.
 //
 // The finding carries a sentence of its own, and this is deliberately not it.
 // That one is written once, in one language, for a format other programs read;
@@ -59,10 +60,7 @@ func SchemaSentence(lang Lang, ruleID, field, target string) []SchemaPart {
 	case "schema.type_dependent":
 		return []SchemaPart{code(field), text(schemaWrittenAs), code(target), text(schemaTypeDependent)}
 	case "schema.provenance":
-		return []SchemaPart{
-			text(schemaProvenanceStart), code("based_on"),
-			text(schemaProvenanceMiddle), code("source_locator"), text(schemaProvenanceEnd),
-		}
+		return []SchemaPart{text(schemaProvenanceStart), code(target), text(schemaProvenanceEnd)}
 	}
 	return []SchemaPart{text(schemaUnknownRuleStart), code(ruleID), text(schemaUnknownRuleEnd)}
 }
@@ -112,20 +110,20 @@ var (
 
 	schemaWrittenAs = both(" 寫的 ", " is written as ")
 
-	schemaNotInList = both("不在 schema 的允許清單裡。", ", which is not in the schema's list.")
+	schemaNotInList = both(" 不在規則檔的允許清單裡。", ", which is not in the rules file's list.")
 
 	schemaNotALanguageTag = both(
-		"不是合法的語言標籤（BCP 47）。",
+		" 不是合法的語言標籤（BCP 47）。",
 		", which is not a valid BCP 47 language tag.")
 
 	schemaNotASlug = both(
-		"不符合 schema 給 slug 的格式。",
-		", which is not the shape the schema gives a slug.")
+		" 不符合規則檔給 slug 的格式。",
+		", which is not the shape the rules file gives a slug.")
 
-	schemaRequiredStart = both("schema 要求這種筆記寫 ", "The schema requires ")
+	schemaRequiredStart = both("規則檔要求這種筆記寫 ", "The rules file requires ")
 	schemaRequiredEnd   = both("，這篇沒有。", " on a note of this kind, and this one has none.")
 
-	schemaUnknownKey = both(" 不是 schema 認得的欄位。", " is not a field the schema knows.")
+	schemaUnknownKey = both(" 不是規則檔認得的欄位。", " is not a field the rules file knows.")
 
 	schemaReferenceNestedSequence = both(
 		"{field} 裡有一項被 YAML 讀成巢狀清單，沒有讀成引用。請替連結加上引號，例如 ",
@@ -134,14 +132,13 @@ var (
 	schemaReferenceEnd = both("。", ".")
 
 	schemaTypeDependent = both(
-		"不是有效的類型；類型限定欄位要等 type 有效後才能判斷。",
+		" 不是有效的類型；只屬於某些類型的欄位，要等 type 有效後才能判斷。",
 		", which is not valid; type-only fields cannot be judged until type is valid.")
 
-	schemaProvenanceStart  = both("這篇 concept 既沒寫 ", "This concept has neither ")
-	schemaProvenanceMiddle = both(" 也沒寫 ", " nor ")
-	schemaProvenanceEnd    = both("。", ".")
+	schemaProvenanceStart = both("這篇 concept 沒寫任何一個說明出處的欄位：", "This concept has none of the fields that say where it came from: ")
+	schemaProvenanceEnd   = both("。", ".")
 
-	schemaUnknownRuleStart = both("schema 對這篇報了一項 ", "The schema reported ")
+	schemaUnknownRuleStart = both("檢查對這篇報了一項 ", "The check reported ")
 	schemaUnknownRuleEnd   = both("，而這個頁面還沒有它的說法。", " about this note, and this page has no words for it yet.")
 )
 
@@ -162,12 +159,18 @@ var (
 		"These notes' frontmatter could not be read: it is not valid YAML, or it opens with --- on line 1 and the closing --- never comes. The body still reads and the links still resolve, but nothing they declare could be judged.")
 
 	HealthSchemaTitle = both(
-		"不符合 schema 的筆記",
-		"Notes that don't meet the schema")
+		"不符合規則檔的筆記",
+		"Notes that don't follow the rules file")
 
 	HealthSchemaLede = both(
-		"這些筆記的 frontmatter 讀得出來，但有 schema 不接受的地方。每一篇的細節在它自己的頁面上。",
-		"These notes' frontmatter reads, and something in it is not what the schema accepts. Each note's own page says which.")
+		"這些筆記的 frontmatter 讀得出來，但有規則檔不接受的地方。",
+		"These notes' frontmatter reads, and something in it is not what the rules file accepts.")
+
+	// HealthFrontmatterUnclosed is one row's account of a note whose block
+	// never ends. The note's own page says what went unread because of it.
+	HealthFrontmatterUnclosed = both(
+		"第一行是 ---，後面沒有結尾的 ---。",
+		"It opens with --- on line 1, and the closing --- never comes.")
 )
 
 // AllowedEnumValues names a field's whole declared vocabulary as text pieces.

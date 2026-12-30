@@ -3,6 +3,7 @@ package layouts
 import (
 	"strconv"
 
+	"github.com/koopa0/yomihon/internal/asset"
 	"github.com/koopa0/yomihon/internal/wording"
 )
 
@@ -21,7 +22,6 @@ templ Base(c Chrome) {
 		data-ruby={ c.Ruby }
 		data-textsize={ c.TextSize }
 		data-rail={ c.Rail }
-		data-sectionbuttons={ c.SectionButtons }
 		data-position={ c.Position }
 		data-marks={ c.Marks }
 		data-paper={ c.Paper }
@@ -33,6 +33,7 @@ templ Base(c Chrome) {
 			data-font={ c.Font }
 		}
 		data-single-key-shortcuts={ singleKeyShortcutsState(c.SingleKeyShortcutsEnabled) }
+		data-modifier={ c.modifier() }
 	>
 		<head>
 			<meta charset="utf-8"/>
@@ -78,7 +79,7 @@ templ Base(c Chrome) {
 			// this note will open at: a note nothing is kept for is never held.
 			// The way in decides it with the same three questions the module that
 			// puts the place back asks. The setting is on; the address names no
-			// section, because a fragment is where the reader asked to go; and
+			// section and no words, because either is where the reader asked to go; and
 			// the document was opened afresh, because Back, Forward and a reload
 			// are put back by the browser itself. The module reveals the column
 			// whatever it finds, and the stylesheet does after a delay if the
@@ -89,7 +90,7 @@ templ Base(c Chrome) {
 						try {
 							const d = document.documentElement;
 							const way = performance.getEntriesByType("navigation")[0];
-							if (d.dataset.position === "on" && !location.hash && way && way.type === "navigate") {
+							if (d.dataset.position === "on" && !location.hash && way && way.type === "navigate" && !way.name.includes(":~:")) {
 								const kept = JSON.parse(localStorage.getItem("yomihon.positions") || "[]");
 								if (kept.some((p) => p.vault === d.dataset.noteVault && p.path === d.dataset.notePath)) d.dataset.arrival = "kept";
 							}
@@ -113,7 +114,7 @@ templ Base(c Chrome) {
 						try {
 							const d = document.documentElement;
 							const kept = JSON.parse(sessionStorage.getItem("yomihon.diagramHeights") || "null");
-							const layout = [innerWidth, d.dataset.textsize, d.dataset.font, d.dataset.rail, d.dataset.sectionbuttons].join("|");
+							const layout = [innerWidth, d.dataset.textsize, d.dataset.font, d.dataset.rail].join("|");
 							if (kept && kept.layout === layout) {
 								const rules = Object.entries(kept.heights)
 									.filter(([key, px]) => /^[0-9a-f]+$/.test(key) && Number.isFinite(px))
@@ -130,15 +131,6 @@ templ Base(c Chrome) {
 					}
 				</script>
 			}
-			// Every page change is a whole new document, so the wait between a
-			// press and the page is the server's render time plus the trip. These
-			// rules let the browser spend that time before the press: it fetches
-			// the pages a reader is likely to open next, and the response waits
-			// until a navigation asks for exactly that address. The rules are
-			// data, not script, but a page that forbids inline code still wants
-			// them signed. A browser that does not know the type ignores the
-			// element.
-			@speculationScript(c.Nonce)
 			// Every page change is a whole new document, and a browser may paint
 			// the header and the rail before the column they frame has arrived,
 			// which reads as an empty column for a frame. This holds the first
@@ -146,13 +138,12 @@ templ Base(c Chrome) {
 			// not know the relation ignores it and paints as it always did.
 			<link rel="expect" href="#_y-main" blocking="render"/>
 			<title>{ documentTitle(c.Title, c.Vault, c.TitleAlone) }</title>
-			<link rel="icon" type="image/svg+xml" href={ templ.URL(c.Assets.URL("yomihon-mark-on-paper.svg")) }/>
-			<link rel="preload" as="font" type="font/woff2" href={ templ.URL(c.Assets.URL("fonts/Geist-Variable.woff2")) } crossorigin/>
-			<link rel="preload" as="font" type="font/woff2" href={ templ.URL(c.Assets.URL("fonts/GeistMono-Variable.woff2")) } crossorigin/>
-			<link rel="preload" as="font" type="font/woff2" href={ templ.URL(c.Assets.URL("fonts/Newsreader-Latin-Variable.woff2")) } crossorigin/>
-			<link rel="stylesheet" href={ templ.URL(c.Assets.URL("app.css")) }/>
-			<link rel="stylesheet" href={ templ.URL(c.Assets.URL("chroma.css")) }/>
-			@importMapScript(c.Nonce, c.Assets)
+			<link rel="icon" type="image/svg+xml" href={ templ.URL(asset.URL("yomihon-mark-on-paper.svg")) }/>
+			<link rel="preload" as="font" type="font/woff2" href={ templ.URL(asset.URL("fonts/Geist-Variable.woff2")) } crossorigin/>
+			<link rel="preload" as="font" type="font/woff2" href={ templ.URL(asset.URL("fonts/GeistMono-Variable.woff2")) } crossorigin/>
+			<link rel="preload" as="font" type="font/woff2" href={ templ.URL(asset.URL("fonts/Newsreader-Latin-Variable.woff2")) } crossorigin/>
+			<link rel="stylesheet" href={ templ.URL(asset.URL("app.css")) }/>
+			@importMapScript(c.Nonce)
 		</head>
 		<body>
 			<a class="y-skiplink" href="#_y-main">{ wording.SkipToContent.In(c.Lang) }</a>
@@ -163,18 +154,16 @@ templ Base(c Chrome) {
 				@keyboardHelp(c)
 				{ children... }
 			</div>
-			<script nonce={ c.Nonce } type="module" src={ templ.URL(c.Assets.URL("yomihon.js")) }></script>
+			<script nonce={ c.Nonce } type="module" src={ templ.URL(asset.URL("yomihon.js")) }></script>
 		</body>
 	</html>
 }
 
 // header is the shared top chrome, and it carries only what reading needs: the
-// wordmark and the folder's name, the control for keeping a reading place on a note that offers one,
-// the ⌘K search entry, the way to the reading choices, and the button that
-// opens and folds the left column. The theme, the text size, the language and
-// the single-key shortcuts are set on that page, beside the sentence that says
-// what each one does; the whole-folder view is reached from the desk; the
-// keyboard help is opened by its own key.
+// wordmark and the folder's name, the controls for a bookmark and the file's
+// path on a note that offers them, the ⌘K search entry, the ways to the
+// reader's marks and to the reading choices, and the button that opens and
+// folds the left column.
 //
 // The two controls a page may or may not draw stand next to the spacer, so the
 // search entry and the way to the choices hold the same place on every page and
@@ -222,7 +211,7 @@ templ header(c Chrome) {
 		// depend on the width. The folder's name leads to the reading desk until
 		// there is a card for the folder to open instead.
 		<div class="y-brand">
-			<a class="y-brand__name" href="/" aria-labelledby="_y-brand-word"><img class="y-brand__mark" src={ templ.URL(c.Assets.URL("yomihon-mark.svg")) } width="20" height="20" alt="" aria-hidden="true"/><span class="y-brand__word" id="_y-brand-word">yomihon</span></a>
+			<a class="y-brand__name" href="/" aria-labelledby="_y-brand-word"><img class="y-brand__mark" src={ templ.URL(asset.URL("yomihon-mark.svg")) } width="20" height="20" alt="" aria-hidden="true"/><span class="y-brand__word" id="_y-brand-word">yomihon</span></a>
 			if c.Vault != "" {
 				<span class="y-brand__rule" aria-hidden="true"></span>
 				<a class="y-brand__vault" href="/">{ c.Vault }</a>
@@ -239,12 +228,12 @@ templ header(c Chrome) {
 		// ordinary GET form to the search page, which needs no script, and a
 		// list that drops under it as the reader types where there is one. It
 		// is not a dialog, so nothing covers the page the reader is searching
-		// from (D94); Escape closes the list and a press outside it does too.
+		// from; Escape closes the list and a press outside it does too.
 		<search class="y-searchfield" data-live-search data-live-search-endpoint="/search/results">
 			<form class="y-searchfield__form" method="get" action="/search" data-live-search-form>
 				<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
 				<input type="search" name="q" value={ c.SearchQuery } placeholder={ wording.SearchNotesPrompt.In(c.Lang) } aria-label={ wording.SearchNotes.In(c.Lang) } enterkeyhint="search" autocomplete="off" spellcheck="false" data-live-search-input/>
-				<span class="ui-kbd" aria-hidden="true">⌘K</span>
+				<span class="ui-kbd" aria-hidden="true">{ c.modifier() }K</span>
 			</form>
 			@LiveSearchStatus(c.Lang)
 			<div class="y-searchfield__panel" data-live-search-panel hidden></div>
@@ -271,36 +260,29 @@ templ header(c Chrome) {
 		if c.FilePath != "" {
 			@headerPath(c.FilePath, c.Lang)
 		}
-		@paperSwitch(c)
 		// The page of what the reader has left in the notes, by its name, as
 		// the settings link beside it is.
-		<a class="y-headerlink" href="/marks" { destinationAttrs(c.Path, "/marks")... }>{ wording.OpenThoughtsTitle.In(c.Lang) }</a>
+		<a class="y-headerlink" href="/marks" { destinationAttrs(c.Path, "/marks")... }>{ wording.MarksTitle.In(c.Lang) }</a>
 		// The way to the reading choices. It carries the page the reader is on,
 		// so applying a choice returns them to it. Where the row is narrow the
 		// word gives way to a mark of three sliders — not a gear, which promises
-		// a machine, where what is behind this is seven sentences — and the
+		// a machine, where what is behind this is how a page reads — and the
 		// link keeps the word as its name.
-		<a class="y-prefslink" href={ templ.URL(preferencesHref(c.ReturnTo)) } aria-label={ wording.PreferencesLink.In(c.Lang) } data-carry-position { destinationAttrs(c.Path, "/preferences")... }>
+		<a class="y-prefslink" href={ templ.URL(preferencesHref(c.ReturnTo)) } aria-label={ wording.PreferencesLink.In(c.Lang) } { destinationAttrs(c.Path, "/preferences")... }>
 			<svg class="y-prefslink__mark" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"></path><circle cx="16" cy="7" r="2"></circle><circle cx="10" cy="17" r="2"></circle></svg>
 			<span class="y-prefslink__label" aria-hidden="true">{ wording.PreferencesLink.In(c.Lang) }</span>
 		</a>
-		// How far through the note the reader is, along the row's bottom edge.
-		// Only a page reading a note draws it: a list or a form has no start
-		// and end to be part way through.
-		if c.Reading != nil {
-			<span class="y-readline" aria-hidden="true"></span>
-		}
 	</header>
 }
 
 // runningHead is the head a book prints over each page: the section the reader
-// is in, its number where the page counts the sections, and a press that opens
-// the note's contents under it, to go to another. It is drawn only once the
-// reader is in the note's first section: over the note's own head, and over
-// whatever the note says before its first section, there is no section to
-// name. And only where the row has room left beside its other controls,
-// which the stylesheet asks of the room itself rather than of the window,
-// since the words of the row are wider in one language than in the other.
+// is in, and a press that opens the note's contents under it, to go to another.
+// It is drawn only once the reader is in the note's first section: over the
+// note's own head, and over whatever the note says before its first section,
+// there is no section to name. And only where the row has room left beside its
+// other controls, which the stylesheet asks of the room itself rather than of
+// the window, since the words of the row are wider in one language than in the
+// other.
 //
 // It is a press that names a native popover and leaves the opening, the
 // dismissal by Escape or a press outside, and the return of focus to the
@@ -308,11 +290,9 @@ templ header(c Chrome) {
 // is being read, so the stylesheet draws none of it until the script says it
 // is ready; the page reads exactly as it always did without it.
 //
-// The press is named by the section's own words, which are what it shows; the
-// number beside them is the picture of the count in the margin, which a screen
-// reader is not given there either. Its tooltip, which is also its
-// description, says what it opens. The list is the contents' anatomy, so the
-// entry being read is marked by the same script, in the same way, as the
+// The press is named by the section's own words, which are what it shows. Its
+// tooltip, which is also its description, says what it opens. The list is the
+// contents' anatomy, so the entry being read is marked by the same script, in the same way, as the
 // contents in the left column.
 templ runningHead(head *RunningHead, lang wording.Lang) {
 	<button
@@ -323,7 +303,6 @@ templ runningHead(head *RunningHead, lang wording.Lang) {
 		title={ wording.OnThisPage.In(lang) }
 		data-running-head
 	>
-		<span class="y-runhead__num" aria-hidden="true" data-running-head-num></span>
 		<span class="y-runhead__title" { headLanguage(head.Language)... } data-running-head-title></span>
 		<svg class="y-runhead__mark" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
 	</button>
@@ -332,7 +311,7 @@ templ runningHead(head *RunningHead, lang wording.Lang) {
 		<div class="y-toc__list" { headLanguage(head.Language)... } data-running-contents>
 			for _, section := range head.Sections {
 				<div class="y-toc__row">
-					<a href={ templ.URL("#" + section.ID) } data-level="2"><span class="y-contentspop__num" aria-hidden="true"></span><span class="y-contentspop__title">{ section.Text }</span></a>
+					<a href={ templ.URL("#" + section.ID) } data-level="2">{ section.Text }</a>
 				</div>
 			}
 		</div>
@@ -341,17 +320,15 @@ templ runningHead(head *RunningHead, lang wording.Lang) {
 
 // headerMark is the control for keeping a place: a bookmark with its words
 // beside it where the row has the width, and the bookmark alone where it does
-// not, its words then being its name. Its pressed state says whether the place
-// already kept is in this very note, and a press on it while pressed keeps the
-// place again, where the reader now is.
+// not, its words then being its name. It is filled where the bookmark is in this
+// very note, and its words say whether a press adds the one bookmark there is or
+// moves it to where the reader now is.
 //
 // The sentence a press earns is a small label that hangs under the row, or over
-// the wordmark where the row is narrow, and stays until the reader's next press
-// or key.
+// the wordmark where the row is narrow, with the undo of the press beside it,
+// and stays until the reader's next press or key.
 // It is positioned out of the row's flow, so it neither covers the title nor
-// moves the search entry beside it, and it is said once here: the sentence about
-// a place living on one machine is said on the desk, beside the place it
-// describes, where the reader is asking the question it answers.
+// moves the search entry beside it.
 templ headerMark(mark *MarkOffer, lang wording.Lang) {
 	<div
 		class="y-headermark"
@@ -359,13 +336,30 @@ templ headerMark(mark *MarkOffer, lang wording.Lang) {
 		data-mark-path={ mark.Path }
 		data-mark-identity={ mark.Identity }
 		data-mark-endpoint={ mark.Endpoint }
+		data-mark-add={ wording.BookmarkSetControl.In(lang) }
+		data-mark-move={ wording.BookmarkMoveControl.In(lang) }
+		data-mark-here={ wording.BookmarkKeptHere.In(lang) }
 		data-mark-saved={ wording.BookmarkSaved.In(lang) }
+		data-mark-moved={ wording.BookmarkMoved.In(lang) }
+		data-mark-undo={ wording.MarksUndo.In(lang) }
+		data-mark-restored={ wording.BookmarkRestored.In(lang) }
+		data-mark-removed={ wording.BookmarkRemoved.In(lang) }
+		data-mark-elsewhere={ wording.BookmarkMovedElsewhere.In(lang) }
 		data-mark-failed={ wording.BookmarkNotStored.In(lang) }
 		data-mark-kept?={ mark.Kept }
 	>
-		<button class="y-iconbtn y-headermark__button" type="button" data-mark-button aria-pressed={ strconv.FormatBool(mark.Kept) } aria-label={ wording.BookmarkSetControl.In(lang) } title={ wording.BookmarkSetControl.In(lang) }>
+		<button
+			class="y-iconbtn y-headermark__button"
+			type="button"
+			data-mark-button
+			aria-label={ markControlWords(mark, lang) }
+			title={ markControlWords(mark, lang) }
+			if mark.Kept {
+				aria-description={ wording.BookmarkKeptHere.In(lang) }
+			}
+		>
 			<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M6 3h12v18l-6-4.5L6 21z"></path></svg>
-			<span class="y-headermark__label" aria-hidden="true">{ wording.BookmarkSetControl.In(lang) }</span>
+			<span class="y-headermark__label" aria-hidden="true" data-mark-label>{ markControlWords(mark, lang) }</span>
 		</button>
 		@Reply("y-headermark__said", templ.Attributes{"data-mark-said": true})
 	</div>
@@ -399,67 +393,67 @@ templ headerPath(path string, lang wording.Lang) {
 // to, and the way to the page where the single keys are switched on and off.
 // It is a popover of its own rather than a part of the header, because what
 // opens it is a key and not a control in the row, and a key works on every
-// page wherever the reader's focus is.
+// page wherever the reader's focus is. Opening it puts the keyboard in it, so
+// that it is read out and scrolls, and closing it puts the keyboard back.
 templ keyboardHelp(c Chrome) {
-	<div id="_y-kbd-help" popover class="y-kbdhelp" aria-label={ wording.KeyboardHelp.In(c.Lang) }>
+	<div id="_y-kbd-help" popover autofocus tabindex="-1" role="dialog" class="y-kbdhelp" aria-label={ wording.KeyboardHelp.In(c.Lang) }>
 		<h2 class="y-kbdhelp__title">{ wording.KeyboardHelp.In(c.Lang) }</h2>
-		@keyboardKeys(c.Lang, c.MarkKeys)
+		@keyboardKeys(c, c.MarkKeys, c.CopyKey)
 		// A reader who opened this panel came looking for how the interface
 		// behaves, and the rest of that answer, the switch for the single keys
 		// included, is one page away.
-		<a class="y-kbdhelp__prefs" href={ templ.URL(preferencesHref(c.ReturnTo)) } data-carry-position>{ wording.PreferencesLink.In(c.Lang) }</a>
+		<a class="y-kbdhelp__prefs" href={ templ.URL(preferencesHref(c.ReturnTo)) }>{ wording.PreferencesLink.In(c.Lang) }</a>
 	</div>
 }
 
-// KeyboardKeys is what the keyboard answers to, each key paired with what
-// pressing it does. It is a component of its own so that a surface naming
-// these keys names them from here: a second copy of the list would keep
+// KeyboardKeys is every key the interface answers to on some page, each paired
+// with what pressing it does. It is a component of its own so that a surface
+// naming these keys names them from here: a second copy of the list would keep
 // promising a key the day that key moves, and a promise the keyboard does not
 // keep is worse than no help panel.
-templ KeyboardKeys(lang wording.Lang) {
-	@keyboardKeys(lang, false)
+templ KeyboardKeys(c Chrome) {
+	@keyboardKeys(c, true, true)
 }
 
-// keyboardKeys is the list, with the keys of the reader's own marks added on a
+// keyboardKeys is the list, with the keys of the reader's own marks in it on a
 // page that can keep them. A page that cannot keep a mark answers none of them,
-// so it does not promise them.
-templ keyboardKeys(lang wording.Lang, marks bool) {
+// so it does not promise them. The keys pressed on their own are a group under
+// the name of the setting that turns them off.
+templ keyboardKeys(c Chrome, marks, copies bool) {
 	<dl class="y-kbdhelp__list">
-		<dt><span class="ui-kbd">⌘K</span> / <span class="ui-kbd">Ctrl K</span></dt>
-		<dd>{ wording.ShortcutSearch.In(lang) }</dd>
-		<dt><span class="ui-kbd">Esc</span></dt>
+		@keyRow(c.modifier()+"K", wording.ShortcutSearch.In(c.Lang))
 		if marks {
-			<dd>{ wording.KeysEscape.In(lang) }</dd>
+			@keyRow("Esc", wording.KeysEscape.In(c.Lang))
+			@keyRow(c.modifier()+"↵", wording.KeysDone.In(c.Lang))
+			@keyRow(c.modifier()+"Z", wording.KeysUndo.In(c.Lang))
 		} else {
-			<dd>{ wording.ShortcutCloseSearchOrFilter.In(lang) }</dd>
-		}
-		<dt><span class="ui-kbd">/</span></dt>
-		<dd>{ wording.ShortcutJumpToFilter.In(lang) }</dd>
-		<dt><span class="ui-kbd">[</span></dt>
-		<dd>{ wording.ShortcutToggleSidebar.In(lang) }</dd>
-		<dt><span class="ui-kbd">?</span></dt>
-		<dd>{ wording.ShortcutOpenHelp.In(lang) }</dd>
-		if marks {
-			<dt><span class="ui-kbd">h</span></dt>
-			<dd>{ wording.KeysHighlight.In(lang) }</dd>
-			<dt><span class="ui-kbd">q</span></dt>
-			<dd>{ wording.KeysQuestion.In(lang) }</dd>
-			<dt><span class="ui-kbd">Enter</span></dt>
-			<dd>{ wording.KeysEnter.In(lang) }</dd>
-			<dt><span class="ui-kbd">⌘↵</span></dt>
-			<dd>{ wording.KeysDone.In(lang) }</dd>
-			<dt><span class="ui-kbd">Delete</span></dt>
-			<dd>{ wording.KeysDelete.In(lang) }</dd>
-			<dt><span class="ui-kbd">⌘Z</span></dt>
-			<dd>{ wording.KeysUndo.In(lang) }</dd>
-			<dt><span class="ui-kbd">r</span></dt>
-			<dd>{ wording.KeysResolve.In(lang) }</dd>
-			<dt><span class="ui-kbd">{ "{" }</span> <span class="ui-kbd">{ "}" }</span></dt>
-			<dd>{ wording.KeysNeighbour.In(lang) }</dd>
-			<dt><span class="ui-kbd">m</span></dt>
-			<dd>{ wording.KeysShowMarks.In(lang) }</dd>
+			@keyRow("Esc", wording.ShortcutCloseSearchOrFilter.In(c.Lang))
 		}
 	</dl>
+	<h3 class="y-kbdhelp__group">{ wording.PrefShortcuts.In(c.Lang) }</h3>
+	<dl class="y-kbdhelp__list">
+		@keyRow("/", wording.ShortcutJumpToFilter.In(c.Lang))
+		@keyRow("[", wording.ShortcutToggleSidebar.In(c.Lang))
+		@keyRow("?", wording.ShortcutOpenHelp.In(c.Lang))
+		if marks {
+			@keyRow("h", wording.KeysHighlight.In(c.Lang))
+			@keyRow("q", wording.KeysQuestion.In(c.Lang))
+			if copies {
+				@keyRow("c", wording.KeysCopy.In(c.Lang))
+			}
+			@keyRow("Enter", wording.KeysEnter.In(c.Lang))
+			@keyRow("Delete", wording.KeysDelete.In(c.Lang))
+			@keyRow("r", wording.KeysResolve.In(c.Lang))
+			<dt><span class="ui-kbd">{ "{" }</span> <span class="ui-kbd">{ "}" }</span></dt>
+			<dd>{ wording.KeysNeighbour.In(c.Lang) }</dd>
+			@keyRow("m", wording.KeysShowMarks.In(c.Lang))
+		}
+	</dl>
+}
+
+templ keyRow(key, does string) {
+	<dt><span class="ui-kbd">{ key }</span></dt>
+	<dd>{ does }</dd>
 }
 
 // searchDialog is the phone's search surface: a native <dialog> (top layer,
@@ -488,38 +482,4 @@ templ searchDialog(lang wording.Lang) {
 		@LiveSearchStatus(lang)
 		<div class="y-searchsurface__panel" data-live-search-panel></div>
 	</dialog>
-}
-
-// paperSwitch is the row's grounds: the three light papers and the night
-// lamp. Each is its own small form posting what it sets to the page that
-// stores reading choices, so it works with no script: a paper sets the light
-// theme and itself together, the night lamp sets dark and
-// leaves the paper kept for the day. Following the system is chosen on the
-// settings page.
-//
-// Which option is lit is the stylesheet's to draw, from the root's theme and
-// paper and, for a reader following the system, from the system's own
-// preference, so the row is never left with none lit and follows the system
-// as it changes without a script. The script keeps aria-pressed saying the
-// same thing to a screen reader.
-templ paperSwitch(c Chrome) {
-	<div class="y-paperswitch" role="group" aria-label={ wording.PrefAppearance.In(c.Lang) }>
-		@paperOption(c, "stone", wording.PrefPaperStone.In(c.Lang))
-		@paperOption(c, "washi", wording.PrefPaperWashi.In(c.Lang))
-		@paperOption(c, "white", wording.PrefPaperWhite.In(c.Lang))
-		@paperOption(c, "dark", wording.PrefAppearanceDark.In(c.Lang))
-	</div>
-}
-
-templ paperOption(c Chrome, option, label string) {
-	<form class="y-paperswitch__form" method="post" action="/preferences">
-		if option == "dark" {
-			<input type="hidden" name="theme" value="dark"/>
-		} else {
-			<input type="hidden" name="theme" value="light"/>
-			<input type="hidden" name="paper" value={ option }/>
-		}
-		<input type="hidden" name="next" value={ c.ReturnTo }/>
-		<button class="y-paperswitch__option" type="submit" data-paper-option={ option } aria-pressed={ paperPressed(c.Theme, c.Paper, option) }>{ label }</button>
-	</form>
 }

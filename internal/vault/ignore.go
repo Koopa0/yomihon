@@ -33,9 +33,7 @@ const venvMarker = "pyvenv.cfg"
 // ignoreRules is the vault root's .gitignore, read the way git reads it for the
 // root directory: the last matching rule decides, and a leading "!" re-includes.
 // A rule file nested in a subfolder is not read.
-type ignoreRules struct {
-	rules []ignoreRule
-}
+type ignoreRules []ignoreRule
 
 type ignoreRule struct {
 	match   *regexp.Regexp
@@ -52,13 +50,13 @@ func (r *Reader) readIgnoreRules(ctx context.Context) (ignoreRules, error) {
 	switch {
 	case err == nil:
 	case errors.Is(err, fs.ErrNotExist), errors.Is(err, ErrSymbolicLink), errors.Is(err, ErrNotRegular):
-		return ignoreRules{}, nil
+		return nil, nil
 	default:
-		return ignoreRules{}, err
+		return nil, err
 	}
-	data, err := r.readPrefix(ctx, entry, maxIgnoreBytes, nil)
+	data, err := r.ReadPrefix(ctx, entry, maxIgnoreBytes)
 	if err != nil {
-		return ignoreRules{}, err
+		return nil, err
 	}
 	if len(data) >= maxIgnoreBytes {
 		// A last line cut in the middle would read as a shorter, broader rule.
@@ -99,7 +97,7 @@ func (w *sourceWalk) leavesOut(raw, canonical string, d fs.DirEntry) bool {
 // isVirtualEnv reports whether the folder at raw carries a pyvenv.cfg, asked
 // through the pinned root without following a link.
 func (w *sourceWalk) isVirtualEnv(raw string) bool {
-	info, err := w.root.Lstat(path.Join(raw, venvMarker))
+	info, err := w.reader.root.Lstat(path.Join(raw, venvMarker))
 	return err == nil && info.Mode().IsRegular()
 }
 
@@ -110,7 +108,7 @@ func parseIgnoreRules(data []byte) ignoreRules {
 	var rules ignoreRules
 	for line := range strings.Lines(strings.ReplaceAll(string(data), "\r\n", "\n")) {
 		if rule, ok := parseIgnoreRule(strings.TrimSuffix(line, "\n")); ok {
-			rules.rules = append(rules.rules, rule)
+			rules = append(rules, rule)
 		}
 	}
 	return rules
@@ -271,7 +269,7 @@ func classToken(runes []rune, i int) (expression string, width int) {
 // matches folders only. The last rule that matches decides.
 func (r ignoreRules) ignored(canonical string, isDir bool) bool {
 	left := false
-	for _, rule := range r.rules {
+	for _, rule := range r {
 		if rule.dirOnly && !isDir {
 			continue
 		}

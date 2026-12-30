@@ -4,7 +4,7 @@ created: 2026-09-22
 lang: en
 ---
 
-A note says it is still being written with one field, `draft: true`. yomihon defines the field itself, so [[The vault contract]] does not list it, and nothing else in a note records how far along it is.
+A note says it is still being written with one field, `draft: true`. yomihon defines the field itself, so [[The rules file]] does not list it, and nothing else in a note records how far along it is.
 
 ```mermaid
 flowchart LR

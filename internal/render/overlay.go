@@ -41,7 +41,8 @@ type Note struct {
 // A note after a paragraph, a heading, a preformatted block or a table; at the
 // end of a list item or a block that holds the words directly; and never inside
 // a paragraph, where a block is not allowed and the parser would cut the
-// paragraph in two.
+// paragraph in two. A note about the title of a fold stands after the fold, where
+// it is seen with the fold closed.
 func Overlay(fragment string, spans []Span, notes []Note, tail string) string {
 	if len(spans) == 0 && len(notes) == 0 && tail == "" {
 		return fragment
@@ -65,8 +66,13 @@ func Overlay(fragment string, spans []Span, notes []Note, tail string) string {
 // open is an element the cursor is inside.
 type open struct {
 	name string
-	// notes wait here for the element's end tag.
-	notes []string
+	// frame is whether it is the box a table scrolls in or a block of code is
+	// drawn in, which a note about what is in it stands after.
+	frame bool
+	// notes wait here for the element's end tag, and after for it to be written:
+	// a fold holds the notes about its body and is followed by those about its
+	// title.
+	notes, after []string
 }
 
 type overlay struct {
@@ -93,7 +99,7 @@ func (o *overlay) take(kind html.TokenType, token html.Token, raw []byte) {
 	case html.StartTagToken:
 		o.out.Write(raw)
 		if !voidTag[token.Data] {
-			o.stack = append(o.stack, open{name: token.Data})
+			o.stack = append(o.stack, open{name: token.Data, frame: isFrame(token.Attr)})
 		}
 	case html.EndTagToken:
 		o.close(token.Data, raw)
@@ -124,39 +130,35 @@ func (o *overlay) close(name string, raw []byte) {
 	}
 	// Anything above the element it closes was left open by the markup, and has
 	// nothing to say any more.
-	var waiting []string
+	var inside, after []string
 	for _, e := range o.stack[at:] {
-		waiting = append(waiting, e.notes...)
+		inside = append(inside, e.notes...)
+		after = append(after, e.after...)
 	}
 	o.stack = o.stack[:at]
-	if len(waiting) == 0 {
-		o.out.Write(raw)
-		return
-	}
 	if placedAfter[name] {
-		o.out.Write(raw)
-		for _, n := range waiting {
-			o.out.WriteString(n)
-		}
-		return
+		inside, after = nil, append(inside, after...)
 	}
-	for _, n := range waiting {
+	for _, n := range inside {
 		o.out.WriteString(n)
 	}
 	o.out.Write(raw)
+	for _, n := range after {
+		o.out.WriteString(n)
+	}
 }
 
 // placedAfter are the carriers a note stands after and not inside.
 var placedAfter = map[string]bool{
 	"p": true, "h1": true, "h2": true, "h3": true, "h4": true, "h5": true, "h6": true,
-	"pre": true, "table": true, "dd": true, "dt": true, "figcaption": true, "summary": true,
+	"pre": true, "table": true, "dd": true, "dt": true, "figcaption": true,
 }
 
 // carriers are the elements a note can wait on: the nearest of them above the
 // words, and for a cell of a table the table.
 var carriers = map[string]bool{
 	"p": true, "h1": true, "h2": true, "h3": true, "h4": true, "h5": true, "h6": true,
-	"pre": true, "li": true, "dd": true, "dt": true, "figcaption": true, "summary": true,
+	"pre": true, "li": true, "dd": true, "dt": true, "figcaption": true,
 	"blockquote": true, "div": true, "section": true, "article": true, "aside": true,
 	"details": true, "td": true, "th": true,
 }
@@ -181,6 +183,43 @@ func (o *overlay) carrier() int {
 	return -1
 }
 
+// wait hands a note about words inside the innermost open element to the element
+// it stands at.
+func (o *overlay) wait(note string) {
+	if i := o.fold(); i >= 0 {
+		o.stack[i].after = append(o.stack[i].after, note)
+		return
+	}
+	i := o.carrier()
+	switch {
+	case i > 0 && o.stack[i-1].frame:
+		o.stack[i-1].after = append(o.stack[i-1].after, note)
+	case i >= 0:
+		o.stack[i].notes = append(o.stack[i].notes, note)
+	}
+}
+
+func isFrame(attributes []html.Attribute) bool {
+	return slices.ContainsFunc(attributes, func(a html.Attribute) bool {
+		return a.Key == "class" && (a.Val == codeFigureClass || a.Val == tableWrapClass)
+	})
+}
+
+// fold is the index in the stack of the fold whose title the cursor is in, or -1.
+func (o *overlay) fold() int {
+	for i := range slices.Backward(o.stack) {
+		switch o.stack[i].name {
+		case "details":
+			return -1
+		case "summary":
+			if i > 0 && o.stack[i-1].name == "details" {
+				return i - 1
+			}
+		}
+	}
+	return -1
+}
+
 // text writes one piece of the words, wrapped where a span runs through it, and
 // hands the notes whose stretch ends in it to the block that holds it. start is
 // where the piece begins in TextContent's count.
@@ -197,12 +236,10 @@ func (o *overlay) text(data string, start int, raw []byte) {
 	}
 	for _, n := range o.notes {
 		if n.At > start && n.At <= end {
-			if i := o.carrier(); i >= 0 {
-				o.stack[i].notes = append(o.stack[i].notes, n.HTML)
-			}
+			o.wait(n.HTML)
 		}
 	}
-	if len(covering) == 0 {
+	if len(covering) == 0 || o.betweenCells(data) {
 		o.out.Write(raw)
 		return
 	}
@@ -215,6 +252,15 @@ func (o *overlay) text(data string, start int, raw []byte) {
 	cuts = slices.Compact(cuts)
 	o.wrap(data, start, covering, cuts)
 }
+
+// betweenCells says the text is the space the source leaves between the parts of
+// a table, where an element that is not a part of one has no place: a browser
+// puts it before the table, or makes a cell of it.
+func (o *overlay) betweenCells(data string) bool {
+	return len(o.stack) > 0 && tableParts[o.stack[len(o.stack)-1].name] && strings.TrimSpace(data) == ""
+}
+
+var tableParts = map[string]bool{"table": true, "thead": true, "tbody": true, "tfoot": true, "tr": true}
 
 // wrap writes a piece of the words cut at the given places, each part inside the
 // marks of the spans that run through all of it.

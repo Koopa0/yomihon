@@ -16,7 +16,7 @@ import (
 // headingInline reads a heading's source with the page's own inline grammar, so
 // the marks the page hides around bold, code, links and footnote references
 // are not in the words.
-var headingInline = goldmark.New(goldmark.WithExtensions(extension.Strikethrough, extension.Footnote, cjkfriendly.CJKFriendlyEmphasis)).Parser()
+var headingInline = goldmark.New(goldmark.WithExtensions(extension.Footnote, cjkfriendly.CJKFriendlyEmphasisAndStrikethrough)).Parser()
 
 var (
 	trailingHashRun = regexp.MustCompile(`(^|[ \t])(#+)$`)

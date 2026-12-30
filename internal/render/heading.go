@@ -117,13 +117,11 @@ func NestHeadings(htmlOut string) string {
 var renderedHeadingTag = regexp.MustCompile(`</?h[1-6][ >]`)
 
 // shellHeadingLevel is the HTML heading level a body heading occupies inside
-// the note shell. The page title is already <h1 class="y-title">, so every
-// authored heading steps down one; h6 stays h6 because HTML has no h7.
-func shellHeadingLevel(level int) int {
-	if level >= 6 {
-		return 6
-	}
-	return level + 1
+// the note shell. The page title is already <h1 class="y-title">, so the
+// highest level the body uses, top, sits right under it at 2 and the others keep
+// their distance from it; h6 is the deepest there is.
+func shellHeadingLevel(level, top int) int {
+	return min(level-top+2, 6)
 }
 
 // assignHeadingIDs walks the final rendered HTML, gives each h1-h6 the id its
@@ -133,7 +131,7 @@ func shellHeadingLevel(level int) int {
 // included, while the contents list takes fewer; reserved is an id already
 // spoken for elsewhere on the page. It reads the HTML this package just wrote
 // rather than a parsed tree, because no single tree ever holds the page's
-// headings together. The tags step down one so they sit under the chrome title;
+// headings together. The tags are placed so they sit under the chrome title;
 // data-level and the contents list keep the authored level, so size, indent and
 // scroll-margin stay where the author wrote them.
 func assignHeadingIDs(htmlOut, reserved string) (string, []TOCEntry) {
@@ -150,10 +148,15 @@ func stampHeadings(htmlOut, reserved string, all *[]TOCEntry) (string, []TOCEntr
 		seen[reserved] = true
 	}
 	transcluded := embedSpans(htmlOut)
-	closed := closedCalloutSpans(htmlOut)
+	closed := closedFoldSpans(htmlOut)
 	var out strings.Builder
 	rest := 0
-	for _, m := range headingTag.FindAllStringSubmatchIndex(htmlOut, -1) {
+	headings := headingTag.FindAllStringSubmatchIndex(htmlOut, -1)
+	top := 6
+	for _, m := range headings {
+		top = min(top, int(htmlOut[m[2]]-'0'))
+	}
+	for _, m := range headings {
 		out.WriteString(htmlOut[rest:m[0]])
 		rest = m[1]
 		level := int(htmlOut[m[2]] - '0') // headingTag guarantees a single 1-6 digit
@@ -196,7 +199,7 @@ func stampHeadings(htmlOut, reserved string, all *[]TOCEntry) (string, []TOCEntr
 		}
 		seen[id] = true
 
-		rendered := shellHeadingLevel(level)
+		rendered := shellHeadingLevel(level, top)
 		if all != nil {
 			*all = append(*all, TOCEntry{Level: level, Text: text, ID: id})
 		}
@@ -279,19 +282,14 @@ func elementEnd(htmlOut string, from int, opener, closer string) int {
 	return from
 }
 
-// calloutDetailsOpener begins every foldable callout this renderer writes; the
-// bucket class and the optional open attribute follow it.
-const calloutDetailsOpener = `<details class="callout callout-`
-
-// closedCalloutSpans reports the byte ranges of callouts that start closed,
-// each running from its opening tag to the </details> that balances it. A
-// foldable callout with the open attribute is visible, so it is not listed,
-// but a closed one inside it still is. The renderer is the only source of a
-// details element here, since authored markup arrives escaped, so counting the
-// tags is sound.
-func closedCalloutSpans(htmlOut string) [][2]int {
+// closedFoldSpans reports the byte ranges of what a page starts closed, each
+// running from its opening tag to the </details> that balances it: a foldable
+// callout, or a fold the note writes. One with the open attribute is visible,
+// so it is not listed, but a closed one inside it still is. Every details
+// element here is written by the renderer and paired, so counting tags is sound.
+func closedFoldSpans(htmlOut string) [][2]int {
 	var spans [][2]int
-	for at := nextMark(htmlOut, calloutDetailsOpener, 0); at >= 0; at = nextMark(htmlOut, calloutDetailsOpener, at+len(calloutDetailsOpener)) {
+	for at := nextMark(htmlOut, closedFold, 0); at >= 0; at = nextMark(htmlOut, closedFold, at+len(closedFold)) {
 		tagEnd := strings.IndexByte(htmlOut[at:], '>')
 		if tagEnd < 0 || !strings.HasSuffix(htmlOut[at:at+tagEnd], `"`) {
 			continue

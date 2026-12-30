@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -11,10 +10,10 @@ import (
 
 	"github.com/koopa0/yomihon/internal/egress"
 	"github.com/koopa0/yomihon/internal/mark"
-	"github.com/koopa0/yomihon/internal/mark/machinefile"
 	"github.com/koopa0/yomihon/internal/mark/machinemarks"
 	"github.com/koopa0/yomihon/internal/note"
 	"github.com/koopa0/yomihon/internal/snapshot"
+	"github.com/koopa0/yomihon/internal/ui/pages"
 	"github.com/koopa0/yomihon/internal/wording"
 )
 
@@ -51,52 +50,9 @@ const (
 	exportTimeLayout = "2006-01-02 15:04 UTC"
 )
 
-// exportGroup is one of the four groups an export is made of, in the order it
-// prints them: what the reader still has to answer comes first.
-type exportGroup int
-
-const (
-	groupOpenQuestions exportGroup = iota
-	groupThoughts
-	groupHighlights
-	groupResolvedQuestions
-	groupCount
-)
-
-func (g exportGroup) heading(lang wording.Lang) string {
-	switch g {
-	case groupOpenQuestions:
-		return wording.ExportOpenQuestions.In(lang)
-	case groupThoughts:
-		return wording.ExportThoughts.In(lang)
-	case groupHighlights:
-		return wording.ExportHighlights.In(lang)
-	case groupResolvedQuestions:
-		return wording.ExportResolvedQuestions.In(lang)
-	default:
-		panic(fmt.Sprintf("main: unknown exportGroup: %d", int(g)))
-	}
-}
-
-func groupOf(m *machinemarks.Mark) exportGroup {
-	switch m.Kind {
-	case machinemarks.Question:
-		if m.Resolved.IsZero() {
-			return groupOpenQuestions
-		}
-		return groupResolvedQuestions
-	case machinemarks.Thought:
-		return groupThoughts
-	case machinemarks.Highlight:
-		return groupHighlights
-	default:
-		panic("main: unknown mark Kind: " + string(m.Kind))
-	}
-}
-
 // stateWord is what a value of a mark is, in a line that lists the values.
 func stateWord(m *machinemarks.Mark) string {
-	if groupOf(m) == groupResolvedQuestions {
+	if note.KindOf(m) == pages.MarkResolved {
 		return "resolved question"
 	}
 	return string(m.Kind)
@@ -106,181 +62,131 @@ func stateWord(m *machinemarks.Mark) string {
 // side of a conflict, and the values this computer set aside.
 type exportedMark struct {
 	mark   machinemarks.Mark
-	others []machinemarks.Value
+	others []machinemarks.Line
 }
 
-// exportMarks builds the export under the privacy gate and seals it. notices are
-// the lines that go to stderr beside it.
-func (r *openRequest) exportMarks(ctx context.Context) (payload egress.Payload, notices []string, err error) {
-	opened, err := r.openVault(ctx)
+// exportMarks writes the export. notices are the lines that go to stderr beside
+// it.
+func (r *marksRequest) exportMarks(_ context.Context, v *openedVault) (data []byte, notices []string, err error) {
+	store, err := mark.Open(r.configDir, v.source.Name())
 	if err != nil {
-		return egress.Payload{}, nil, err
+		return nil, nil, errMarksUnreadable
 	}
-	source, snap, gate := opened.source, opened.snap, opened.gate
-	defer func() {
-		if closeErr := source.Close(); closeErr != nil && err == nil {
-			payload, notices, err = egress.Payload{}, nil, errOpenScan
-		}
-	}()
-	adopted, err := r.adoptEarlier(ctx, source, snap, opened.allowed)
+	x := &exporter{snap: v.snap, gate: v.gate, lang: wording.En, cite: note.Citer(v.snap, v.allowed, wording.En)}
+	marks, incomplete, err := x.gather(mark.OpenVaultMarks(store, v.source, slog.New(slog.DiscardHandler)))
 	if err != nil {
-		return egress.Payload{}, nil, err
+		return nil, nil, errMarksUnreadable
 	}
-	if r.configDir.IsZero() {
-		reason := cmp.Or(r.noConfigDir, "the environment names none")
-		return egress.Payload{}, nil, fmt.Errorf(`no configuration directory, so the marks for this folder cannot be found: %s; nothing was listed`, reason)
-	}
-	store, err := mark.Open(r.configDir, source.Name())
-	if err != nil {
-		return egress.Payload{}, nil, errOpenMarksUnreadable
-	}
-	x := &exporter{snap: snap, gate: gate, allowed: opened.allowed, lang: wording.En, locate: note.MarkLocator(snap, wording.En)}
-	kept := mark.OpenKept(store, source, slog.New(slog.DiscardHandler), x.admit)
-	defer func() {
-		if closeErr := kept.Close(); closeErr != nil && err == nil {
-			payload, notices, err = egress.Payload{}, nil, errOpenMarksUnreadable
-		}
-	}()
-	marks, incomplete, err := x.gather(kept)
-	if err != nil {
-		return egress.Payload{}, nil, errOpenMarksUnreadable
-	}
-	if r.afterAssemble != nil {
-		r.afterAssemble()
-	}
-	// The export was assembled under the rules file read at the start; it is
-	// handed over only while that same source still stands.
-	payload, err = gate.Seal([]byte(x.write(marks)))
-	if err != nil {
-		return egress.Payload{}, nil, openRefusal(err)
-	}
-	if gate.WithoutRules() {
+	if v.gate.WithoutRules() {
 		notices = append(notices, egress.NoRulesFile)
-	}
-	if adopted {
-		notices = append(notices, openAdoptedNotice)
 	}
 	if incomplete {
 		notices = append(notices, exportIncomplete)
 	}
-	return payload, notices, nil
+	// What a terminal would act on is made visible last, once Markdown's own
+	// escapes are written.
+	return []byte(egress.Text(x.write(marks))), notices, nil
 }
 
 // exporter writes the marks of one vault under its privacy gate.
 type exporter struct {
-	snap    *snapshot.Generation
-	gate    *egress.Gate
-	allowed func(string) bool
+	snap *snapshot.Generation
+	gate *egress.Gate
 	// lang is the language the export is written in: the command line speaks
 	// English only, and a page that copies a group is handed the reader's.
-	lang   wording.Lang
-	locate func(rel, anchor string) note.MarkedLocation
+	lang wording.Lang
+	cite func(*machinemarks.Mark) (note.Citation, bool)
 }
 
 // citation is the mark as it is written out, and false when the gate withholds
-// it: its note is in withheld ground, or its title, its section, the words the
-// reader chose or the words they wrote spell withheld ground. The gate is asked
-// of the path before anything is resolved from it, and of every text that would
-// be printed.
+// it: its note is in withheld ground, the words may be those of a withheld note
+// it embeds, or its title, its section, the words the reader chose or the words
+// they wrote spell withheld ground. The gate is asked of the path before anything
+// is resolved from it, and of every text that would be printed.
 func (x *exporter) citation(m *machinemarks.Mark) (note.Citation, bool) {
-	if !x.allowed(m.Path) {
+	cite, ok := x.cite(m)
+	if !ok {
 		return note.Citation{}, false
 	}
-	located := x.locate(m.Path, m.Anchor)
-	var title, section string
-	if located.Lost != note.LostNote {
-		title = x.snap.DeclaredTitle(m.Path)
-	}
-	if located.Lost == note.LostNothing && m.Anchor != "" && located.AnchorText != title {
-		section = located.AnchorText
-	}
 	reading, _ := x.snap.Note(m.Path)
-	for _, text := range []string{title, section, m.Quote, m.Body} {
+	for _, text := range []string{cite.Title, cite.Section, cite.Quote, cite.Words} {
 		if text != "" && x.gate.Spells(text, reading.Body, x.snap) {
 			return note.Citation{}, false
 		}
 	}
-	return note.Citation{
-		Title: escapeTerminal(title), Path: escapeTerminal(m.Path), Section: escapeTerminal(section),
-		Quote: escapeText(m.Quote), Words: escapeText(m.Body),
-	}, true
-}
-
-// admit is the gate the marks are read under.
-func (x *exporter) admit(m *machinemarks.Mark) bool {
-	_, ok := x.citation(m)
-	return ok
+	return cite, true
 }
 
 // gather reads every mark the gate lets out, with the values of it that do
-// not count, in the order the groups print them. incomplete says a file of
-// marks could not be read in full.
-func (x *exporter) gather(kept *mark.Kept) (marks []exportedMark, incomplete bool, err error) {
+// not count, in the order the groups print them. A mark is withheld whole when
+// any value of it is. incomplete says a file of marks could not be read in full.
+func (x *exporter) gather(kept *mark.VaultMarks) (marks []exportedMark, incomplete bool, err error) {
 	view, err := kept.View()
 	if err != nil {
 		return nil, false, err
 	}
-	pending, err := kept.Pending(view)
-	if err != nil {
-		return nil, false, err
+	setAside, asideErr := kept.SetAside()
+	aside := map[string][]machinemarks.Line{}
+	for i := range setAside {
+		aside[setAside[i].ID] = append(aside[setAside[i].ID], setAside[i])
 	}
-	var aside []machinemarks.Value
-	hand, handErr := kept.Marks()
-	switch {
-	case handErr == nil:
-		if aside, err = hand.SetAside(); err != nil {
-			return nil, false, err
+	for _, values := range view.All() {
+		all := slices.Concat(values, aside[values[0].ID])
+		others := otherValues(all)
+		if values[0].Deleted {
+			others = wordsNotDeleted(&values[0], others)
 		}
-	case errors.Is(handErr, machinefile.ErrLink) || errors.Is(handErr, machinefile.ErrNotAFolder):
-		// The reader folder cannot be entered, so the view holds only what the
-		// earlier file does, and nothing was set aside in it.
-	default:
-		return nil, false, handErr
-	}
-	asideOf := map[string][]machinemarks.Value{}
-	for i := range aside {
-		asideOf[aside[i].Mark.ID] = append(asideOf[aside[i].Mark.ID], aside[i])
-	}
-	for _, e := range view.Entries(x.admit) {
-		if e.Deleted() {
+		if (values[0].Deleted && len(others) == 0) || x.withholds(all) {
 			continue
 		}
-		extra := asideOf[e.Mark().ID]
-		// A value set aside is a side of the mark like any other: one the gate
-		// withholds takes the whole mark with it.
-		if slices.ContainsFunc(extra, func(v machinemarks.Value) bool { return !x.admit(&v.Mark) }) {
-			continue
-		}
-		marks = append(marks, exportedMark{mark: e.Mark(), others: otherValues(e.Values, extra)})
-	}
-	for i := range pending {
-		// An earlier mark the vault already holds is shown as the vault holds
-		// it, or not at all when the gate withholds it there.
-		if _, held := view.Entry(pending[i].ID, mark.AllMarks); !held {
-			marks = append(marks, exportedMark{mark: pending[i]})
-		}
+		marks = append(marks, exportedMark{mark: values[0].Mark, others: others})
 	}
 	slices.SortStableFunc(marks, func(a, b exportedMark) int {
-		return cmp.Or(cmp.Compare(groupOf(&a.mark), groupOf(&b.mark)), a.mark.At.Compare(b.mark.At), strings.Compare(a.mark.ID, b.mark.ID))
+		return cmp.Or(cmp.Compare(exportRank(&a.mark), exportRank(&b.mark)), a.mark.At.Compare(b.mark.At), strings.Compare(a.mark.ID, b.mark.ID))
 	})
-	incomplete = view.Unreadable()+view.Damaged()+view.Newer()+view.LegacySkipped()+view.LedgerChanged() > 0 || view.OwnUnreadable()
-	return marks, incomplete, nil
+	return marks, len(view.Problems) > 0 || asideErr != nil, nil
 }
 
-// otherValues are the values of a mark that do not count, newest first: the
-// others of a conflict and the values set aside. A value that says what an
+// withholds says the gate keeps one of values in.
+func (x *exporter) withholds(values []machinemarks.Line) bool {
+	for i := range values {
+		if _, ok := x.citation(&values[i].Mark); !ok {
+			return true
+		}
+	}
+	return false
+}
+
+// exportRank is where the group of a mark stands in an export: what the reader
+// still has to answer comes first.
+func exportRank(m *machinemarks.Mark) int { return slices.Index(pages.MarkKinds, note.KindOf(m)) }
+
+// otherValues are the values of a mark that do not count, newest first, where
+// values are all of it with the one that counts first. A value that says what an
 // earlier one said, or what the mark says, is not said twice.
-func otherValues(values, aside []machinemarks.Value) []machinemarks.Value {
-	all := slices.Concat(values[1:], aside)
-	slices.SortStableFunc(all, func(a, b machinemarks.Value) int {
-		return cmp.Or(b.Time.Compare(a.Time), strings.Compare(b.Writer, a.Writer), cmp.Compare(b.Rev, a.Rev))
-	})
+func otherValues(values []machinemarks.Line) []machinemarks.Line {
+	others := slices.Clone(values[1:])
+	slices.SortStableFunc(others, func(a, b machinemarks.Line) int { return machinemarks.Compare(&b, &a) })
 	seen := map[string]bool{valueKey(&values[0].Mark): true}
-	return slices.DeleteFunc(all, func(v machinemarks.Value) bool {
-		key := valueKey(&v.Mark)
+	return slices.DeleteFunc(others, func(l machinemarks.Line) bool {
+		key := valueKey(&l.Mark)
 		defer func() { seen[key] = true }()
 		return seen[key]
 	})
+}
+
+// wordsNotDeleted is what an export prints of a deleted mark, which is nothing
+// unless one of others says words the deletion does not carry: another computer
+// may have written them before it knew of the deletion. The deletion is then
+// printed first, as a value like them.
+func wordsNotDeleted(deletion *machinemarks.Line, others []machinemarks.Line) []machinemarks.Line {
+	others = slices.DeleteFunc(others, func(l machinemarks.Line) bool {
+		return l.Deleted || l.Body == "" || l.Body == deletion.Body
+	})
+	if len(others) == 0 {
+		return nil
+	}
+	return slices.Insert(others, 0, *deletion)
 }
 
 // valueKey is what a value says, for telling one that repeats another: its
@@ -302,14 +208,14 @@ func (x *exporter) write(marks []exportedMark) string {
 		b.WriteString("\n" + exportNone + "\n")
 		return b.String()
 	}
-	for g := range groupCount {
+	for _, kind := range pages.MarkKinds {
 		first := true
 		for i := range marks {
-			if groupOf(&marks[i].mark) != g {
+			if note.KindOf(&marks[i].mark) != kind {
 				continue
 			}
 			if first {
-				b.WriteString("\n## " + g.heading(x.lang) + "\n")
+				b.WriteString("\n## " + kind.Heading().In(x.lang) + "\n")
 				first = false
 			}
 			b.WriteString("\n" + x.entry(&marks[i]) + "\n")
@@ -318,13 +224,17 @@ func (x *exporter) write(marks []exportedMark) string {
 	return b.String()
 }
 
-// entry is one mark: its citation, and the other values of it after.
+// entry is one mark: its citation, and the other values of it after. A deleted
+// one is cited without the words it was deleted with.
 func (x *exporter) entry(e *exportedMark) string {
 	cite, ok := x.citation(&e.mark)
 	if !ok {
 		// The gate was asked of this mark when it was read, and nothing it
 		// answers changes while one export is made.
 		panic("main: a mark the gate let in is withheld")
+	}
+	if e.mark.Deleted {
+		cite.Words = ""
 	}
 	text := note.Cite(&cite, x.lang, func(markdown string) string {
 		return x.snap.Render(e.mark.Path, markdown, x.lang).HTML
@@ -348,13 +258,13 @@ func (x *exporter) entry(e *exportedMark) string {
 // otherLine is one value of a mark that does not count, as an item of a list:
 // when it was written, what it is, where it stood when that is not where the
 // mark stands, and the reader's words in it.
-func (x *exporter) otherLine(v *machinemarks.Value, shown *machinemarks.Mark) string {
-	line := "- " + v.Time.UTC().Format(exportTimeLayout) + ": "
-	if v.Mark.Deleted {
+func (x *exporter) otherLine(v *machinemarks.Line, shown *machinemarks.Mark) string {
+	line := "- " + v.Written.Format(exportTimeLayout) + ": "
+	if v.Deleted {
 		return line + exportDeleted
 	}
 	line += stateWord(&v.Mark) + "."
-	if v.Mark.Path != shown.Path || v.Mark.Anchor != shown.Anchor {
+	if v.Path != shown.Path || v.Anchor != shown.Anchor {
 		// The place is written as every place is, and the gate was asked of it
 		// with the rest of the value when the mark was read.
 		cite, ok := x.citation(&v.Mark)
@@ -362,15 +272,15 @@ func (x *exporter) otherLine(v *machinemarks.Value, shown *machinemarks.Mark) st
 			panic("main: a value the gate let in is withheld")
 		}
 		place := note.Cite(&note.Citation{Title: cite.Title, Path: cite.Path, Section: cite.Section}, x.lang, func(markdown string) string {
-			return x.snap.Render(v.Mark.Path, markdown, x.lang).HTML
+			return x.snap.Render(v.Path, markdown, x.lang).HTML
 		})
 		line += " " + place
-		if words := splitWords(escapeText(v.Mark.Body)); len(words) > 0 {
+		if words := splitWords(v.Body); len(words) > 0 {
 			line += "\n  " + strings.Join(words, "\n  ")
 		}
 		return line
 	}
-	words := splitWords(escapeText(v.Mark.Body))
+	words := splitWords(v.Body)
 	if len(words) == 0 {
 		return line
 	}
@@ -379,34 +289,12 @@ func (x *exporter) otherLine(v *machinemarks.Value, shown *machinemarks.Mark) st
 	return line + " " + strings.Join(words, "\n  ")
 }
 
+// splitWords is the lines of text, whichever way each one ends.
 func splitWords(text string) []string {
+	text = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text)
 	lines := strings.Split(strings.TrimSpace(text), "\n")
 	if len(lines) == 1 && lines[0] == "" {
 		return nil
 	}
 	return lines
-}
-
-// escapeText is text the reader or the vault wrote, for a terminal: the line
-// ends are the ones Markdown knows, and what a terminal would act on is written
-// as a visible escape, as escapeTerminal writes it. A line feed and a tab stay,
-// since they are the text's own layout.
-func escapeText(text string) string {
-	text = strings.ReplaceAll(text, "\r\n", "\n")
-	text = strings.ReplaceAll(text, "\r", "\n")
-	if !strings.ContainsFunc(text, actsOnTerminal) {
-		return text
-	}
-	var b strings.Builder
-	for _, r := range text {
-		switch {
-		case r == '\n' || r == '\t':
-			b.WriteRune(r)
-		case actsOnTerminal(r):
-			fmt.Fprintf(&b, `\u%04x`, r)
-		default:
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
 }

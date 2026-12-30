@@ -1,4 +1,4 @@
-// Package report serves the shelf of reports: the Markdown files written
+// Package report serves the list of reports: the Markdown files written
 // directly in System/reports/. A report opens on the reading page like any
 // other note, so this package lists them and serves nothing else.
 package report
@@ -24,15 +24,8 @@ type Handler struct {
 	log     *slog.Logger
 }
 
-// New wires the reports feature. Every dependency must be non-nil: a nil is a
-// wiring bug that must fail here, not on the first request.
+// New wires the reports feature.
 func New(provider func() Request, log *slog.Logger) *Handler {
-	if provider == nil {
-		panic("report: New requires a non-nil Request provider")
-	}
-	if log == nil {
-		panic("report: New requires a non-nil Log")
-	}
 	return &Handler{current: provider, log: log}
 }
 

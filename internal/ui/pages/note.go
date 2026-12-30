@@ -2,7 +2,6 @@ package pages
 
 import (
 	"path"
-	"regexp"
 	"strings"
 
 	"github.com/a-h/templ"
@@ -44,6 +43,8 @@ func renderDiagLabel(kind render.DiagnosticKind, lang wording.Lang) string {
 		return wording.DiagEmbedFragmentRepeated.In(lang)
 	case render.DiagEmbedNotExpanded:
 		return wording.DiagEmbedNotExpanded.In(lang)
+	case render.DiagFrontmatterTOML:
+		return "frontmatter"
 	case render.DiagRenderFailed:
 		return wording.DiagRenderFailed.In(lang)
 	case render.DiagLinkFragmentMissing:
@@ -92,18 +93,21 @@ func fenceDiagLabel(kind render.DiagnosticKind, lang wording.Lang) string {
 	return wording.DiagRiskyFence.In(lang)
 }
 
-// factRows reports whether the colophon's foot has a fact to print: the file,
-// its type, its language or the author's checked day.
+// factRows reports whether the colophon's foot has a fact to print: the file or
+// the author's checked day.
 func (v *NoteView) factRows() bool {
-	return v.Type != "" || v.Language != "" || v.RelPath != "" || v.VerifiedOn != ""
+	return v.RelPath != "" || v.VerifiedOn != ""
 }
 
 // colophonShown reports whether the note has a colophon to end on: a way on to
 // another note, or a foot with a fact or a door in it. Every note read from the
 // vault has a path, so only a page made with nothing to say draws none.
 func (v *NoteView) colophonShown() bool {
-	return v.hasSteps() || v.factRows() || v.ObsidianHref != "" || v.ThoughtDoor
+	return v.hasSteps() || v.factRows() || v.ObsidianHref != "" || v.keepsMarks()
 }
+
+// keepsMarks reports whether the reader marks and writes on this page itself.
+func (v *NoteView) keepsMarks() bool { return v.MarksOn && v.MarkRoutes != "" }
 
 // stepRel is a step's relation to this note, written only where the link is a
 // step in the order: the ways off a side branch lead somewhere that is neither
@@ -221,23 +225,11 @@ func (v *NoteView) diagCount() int {
 	return n
 }
 
-// endShown reports whether the article has a block of what stands beside it
-// before its colophon: a note to read beside it, notes to know first, the
-// sources it declared, the notes declared on it, the notes whose text links
-// here, or what the check found in it. A note with none of them goes from its
-// text to its colophon, and the sidebar draws no row that leads to an end block
-// it does not have.
+// endShown reports whether the article has a block between its text and its
+// colophon: the notes related to it, or what the check found in it. A note with
+// neither has no row in the sidebar that leads to one.
 func (v *NoteView) endShown() bool {
-	return v.Pair.RelPath != "" || len(v.Prerequisites) > 0 || len(v.BasedOn) > 0 || len(v.DeclaredBy) > 0 || v.citedByShown() || v.diagCount() > 0
-}
-
-// endAttrs are the end block's id and its place in the tab order, which only a
-// block the sidebar leads to carries: a block no row points at needs no address.
-func (v *NoteView) endAttrs() templ.Attributes {
-	if !v.endShown() {
-		return nil
-	}
-	return templ.Attributes{"id": v.endID(), "tabindex": "-1"}
+	return len(v.Related) > 0 || v.diagCount() > 0
 }
 
 // endName is the end block's id, which the sidebar's last contents row leads
@@ -248,28 +240,12 @@ const endName = "_y-end"
 
 func (v *NoteView) endID() string { return v.IDPrefix + endName }
 
-// endLabel is the words the sidebar's last contents row carries: the first
-// heading the end block itself draws, in the order it draws them, so the row
-// and the block it leads to say the same thing. Every one of them is a string
-// the block already prints; an end with none to name has no row, so the empty
-// answer is never read.
+// endLabel is the words of the sidebar's last contents row.
 func (v *NoteView) endLabel(lang wording.Lang) string {
-	switch {
-	case v.Pair.RelPath != "":
-		return wording.CompareOffer.In(lang)
-	case len(v.Prerequisites) > 0:
-		return wording.Prerequisites.In(lang)
-	case len(v.BasedOn) > 0:
-		return wording.BasedOn.In(lang)
-	case len(v.DeclaredBy) > 0:
-		return wording.DeclaredBy.In(lang)
-	case v.citedByShown():
-		return wording.CitedBy.In(lang)
-	case v.diagCount() > 0:
-		return wording.NoteHealth.In(lang)
-	default:
-		return ""
+	if len(v.Related) > 0 {
+		return wording.RelatedNotes.In(lang)
 	}
+	return wording.NoteHealth.In(lang)
 }
 
 // sidebarWithContents is the sidebar this page draws: the one the handler
@@ -307,7 +283,24 @@ func (v *NoteView) markOffer() *layouts.MarkOffer {
 		Identity: v.ContentIdentity,
 		Endpoint: v.MarkAddress,
 		Kept:     v.PlaceKept,
+		Moves:    v.BookmarkSet,
 	}
+}
+
+// offersFinish reports whether the page ends on the control that says the note
+// is finished: an ordinary note on a page of its own. An index, a course and a
+// report are ways to other notes, and a template is not read.
+func (v *NoteView) offersFinish() bool {
+	return v.RelPath != "" && v.FinishedAddress != "" && !v.NestedTitle && v.Kind == KindNote
+}
+
+// finishedAttrs names where the page writes and reads the finished notes, which
+// the script needs both to press the control and to draw every sign again.
+func finishedAttrs(address string) templ.Attributes {
+	if address == "" {
+		return nil
+	}
+	return templ.Attributes{"data-finished-endpoint": address}
 }
 
 // carriesRibbon reports whether the note's head hangs the bookmark's ribbon.
@@ -338,43 +331,6 @@ func (v *NoteView) runningHead() *layouts.RunningHead {
 	return &layouts.RunningHead{Language: v.Language, Sections: sections}
 }
 
-// numbersSections reports whether the note's sections are given their ordinal
-// beside their headings. Only a note's own page numbers them, and only a note
-// whose sections the author did not number already: one ## heading that opens
-// on a number of its own means the author counts the sections, and a second
-// count beside the first would contradict it wherever the two disagree. It is
-// all or nothing, so a note is never half numbered by the author and half by
-// the page.
-func (v *NoteView) numbersSections() bool {
-	if v.NestedTitle {
-		return false
-	}
-	sections := 0
-	for _, entry := range v.TOC {
-		if entry.Level != 2 {
-			continue
-		}
-		if opensOnOwnNumber(entry.Text) {
-			return false
-		}
-		sections++
-	}
-	return sections > 0
-}
-
-// ownNumber is how a heading reads when its author numbered it: a digit in any
-// script ("3 Replication", "1.2", "３"), a section sign, a Chinese ordinal
-// ("第三章", "第2節"), a run of Chinese numerals closed by an enumeration
-// comma or a stop ("一、", "貳．"), or an upper-case Roman numeral closed by a
-// stop or a parenthesis ("IV. ", "II) ").
-var ownNumber = regexp.MustCompile(`^(?:\p{Nd}|§|第[\p{Nd}〇零一二三四五六七八九十百千兩]|[〇零一二三四五六七八九十百千壹貳參叁肆伍陸柒捌玖拾]+[、.．]|[IVXLC]+[.)]\s)`)
-
-// opensOnOwnNumber reports whether a heading's text begins with a number its
-// author wrote.
-func opensOnOwnNumber(text string) bool {
-	return ownNumber.MatchString(strings.TrimSpace(text))
-}
-
 // readingNote is the note as the browser keeps the reader's place in it, or nil
 // where the page cannot name both halves: a place kept against a note with no
 // vault, or a vault with no note, would be handed to whatever came next.
@@ -383,12 +339,6 @@ func (v *NoteView) readingNote() *layouts.ReadingNote {
 		return nil
 	}
 	return &layouts.ReadingNote{Vault: v.VaultID, Path: v.RelPath}
-}
-
-// citedByShown reports whether any note's text links here. None draws no
-// block, since an empty list at the end of a note is a line read for nothing.
-func (v *NoteView) citedByShown() bool {
-	return len(v.CitedBy) > 0
 }
 
 // diagnosticAddress spells an address the way its author wrote it. The

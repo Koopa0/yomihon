@@ -7,20 +7,19 @@
 // through internal/mark/confdir, which is where the promise that yomihon writes
 // only under the configuration directory is kept.
 //
-// A folder is added only by the command line, by the folder's own path. What a
-// page may ask of the list is an id, and only for the two things that act on an
-// entry already in it.
+// A folder is added and removed only by the command line. A page only has the
+// read of its own vault recorded, by the vault's id.
 package vaults
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -31,17 +30,14 @@ import (
 
 // ErrDamaged means the list exists and cannot be read as a list at all: it is
 // not the file this writes, or it is too long, or it is not a file. Nothing it
-// holds is honoured, and the next change sets it aside rather than deleting it.
+// holds is honoured, and the next change saves it in a file of its own rather
+// than deleting it.
 // An entry that is wrong on its own is not this: it is left out and the rest are
 // read.
 var ErrDamaged = errors.New("the list of vaults cannot be read")
 
 // ErrUnknown means no vault in the list has the id.
 var ErrUnknown = errors.New("no vault in the list has that id")
-
-// ErrNotRemoved means this process did not remove a vault with that id, or has
-// forgotten it. A page asking to bring a vault back is never taken at its word.
-var ErrNotRemoved = errors.New("no vault removed here is remembered under that id")
 
 // MinPort is the lowest port a vault is given: the ports below it are the
 // system's, which a reader cannot bind without more than they were given.
@@ -71,13 +67,7 @@ const (
 	// maxListBytes bounds what a read takes in. An entry is a path, a name, a
 	// time and two numbers; a file this long holds far more vaults than a
 	// reader has, and a longer one was not written here.
-	// keptAside is how many lists that could not be used are kept side by side.
-	// The first is never replaced, so what the reader first lost stays; when all
-	// are taken the last one is.
-	keptAside = 8
-
 	maxListBytes = 1 << 20
-	maxVaults    = 4096
 	maxPathBytes = 4096
 	maxNameBytes = 256
 	maxPort      = 65535
@@ -85,15 +75,11 @@ const (
 	// touchEvery is how often a vault's last-read time is written. The list
 	// shows a date, and every page load would otherwise be a write.
 	touchEvery = time.Minute
-
-	// rememberRemoved is how many removed vaults can be brought back. It is the
-	// undo window's room, not a history.
-	rememberRemoved = 32
 )
 
 // Entry is one vault the reader has opened.
 type Entry struct {
-	// ID names the vault to a page. It is the name of the vault's directory of
+	// ID names the vault. It is the name of the vault's directory of
 	// marks, so a vault added again after it was removed finds its marks where
 	// it left them, and it spells no path.
 	ID string `json:"id"`
@@ -115,16 +101,13 @@ type Entry struct {
 // against the path rather than trusted, so a hand-edited file cannot give a
 // vault another vault's marks.
 func (e *Entry) valid() error {
+	if err := validPath(e.Path); err != nil {
+		return err
+	}
 	switch {
-	case e.Path == "" || !filepath.IsAbs(e.Path) || filepath.Clean(e.Path) != e.Path:
-		return fmt.Errorf("the path %q is not a clean absolute path", e.Path)
-	case filepath.Dir(e.Path) == e.Path:
-		return fmt.Errorf("the path %q is the top of a filesystem, which is not a vault", e.Path)
-	case len(e.Path) > maxPathBytes || !utf8.ValidString(e.Path):
-		return fmt.Errorf("the path of %q is not one this list holds", e.ID)
 	case e.ID != confdir.VaultID(e.Path):
 		return fmt.Errorf("the id %q is not the id of %q", e.ID, e.Path)
-	case e.Name == "" || cleanName(e.Name, "") != e.Name:
+	case e.Name == "" || cleanName(e.Name) != e.Name:
 		return fmt.Errorf("the name %q of %q is not one this list holds", e.Name, e.ID)
 	case e.Port < MinPort || e.Port > maxPort:
 		return fmt.Errorf("the port %d of %q is not a port", e.Port, e.ID)
@@ -132,11 +115,26 @@ func (e *Entry) valid() error {
 	return nil
 }
 
+// validPath says whether the list can write path down and read the same one
+// back, which JSON does not do for bytes that are not valid text.
+func validPath(path string) error {
+	switch {
+	case path == "" || !filepath.IsAbs(path) || filepath.Clean(path) != path:
+		return fmt.Errorf("the path %q is not a clean absolute path", path)
+	case filepath.Dir(path) == path:
+		return fmt.Errorf("the path %q is the top of a filesystem, which is not a vault", path)
+	case len(path) > maxPathBytes:
+		return fmt.Errorf("the path %q is longer than %d bytes", path, maxPathBytes)
+	case !utf8.ValidString(path):
+		return fmt.Errorf("the path %q is not valid UTF-8 text", path)
+	}
+	return nil
+}
+
 // cleanName is a name as the list keeps it: one line, single spaces, valid
-// text, not longer than the list holds. An empty name is the folder's own name
-// when the path is given and empty when it is not, which is how a caller tells
-// that there was nothing to keep.
-func cleanName(name, path string) string {
+// text, not longer than the list holds. A name that comes to nothing is empty,
+// which is how a caller tells that there was nothing to keep.
+func cleanName(name string) string {
 	name = strings.ToValidUTF8(name, "�")
 	name = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
@@ -145,14 +143,23 @@ func cleanName(name, path string) string {
 		return r
 	}, name)
 	name = strings.Join(strings.Fields(name), " ")
-	if name == "" && path != "" {
-		name = filepath.Base(path)
-	}
 	for len(name) > maxNameBytes {
 		_, size := utf8.DecodeLastRuneInString(name)
 		name = name[:len(name)-size]
 	}
-	return name
+	// The cut can fall just after a space.
+	return strings.TrimSpace(name)
+}
+
+// folderName is what a vault is called by its folder. A folder whose name is
+// only blanks is called by that name in quotation marks, since a list with
+// nothing where the name goes could not be read or typed back.
+func folderName(path string) string {
+	base := filepath.Base(path)
+	if name := cleanName(base); name != "" {
+		return name
+	}
+	return cleanName(strconv.Quote(base))
 }
 
 // decode reads a list, refusing anything it would not have written. A file that
@@ -175,9 +182,6 @@ func decode(raw []byte) (list []Entry, skipped []string, err error) {
 	}
 	if file.Version != version {
 		return nil, nil, fmt.Errorf("version %d is not the version %d this reads", file.Version, version)
-	}
-	if len(file.Vaults) > maxVaults {
-		return nil, nil, fmt.Errorf("%d vaults is more than the %d this holds", len(file.Vaults), maxVaults)
 	}
 	ids, ports := map[string]bool{}, map[int]bool{}
 	for i, one := range file.Vaults {
@@ -209,7 +213,8 @@ func decodeEntry(raw json.RawMessage) (Entry, error) {
 	return e, nil
 }
 
-// encode is what a list is written as.
+// encode is what a list is written as. A list longer than a read takes in is
+// full: written, it would be set aside as damaged by the next read.
 func encode(list []Entry) ([]byte, error) {
 	if list == nil {
 		list = []Entry{}
@@ -221,14 +226,18 @@ func encode(list []Entry) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("encode the list of vaults: %w", err)
 	}
-	return append(data, '\n'), nil
+	data = append(data, '\n')
+	if len(data) > maxListBytes {
+		return nil, ErrFull
+	}
+	return data, nil
 }
 
 // recentFirst orders a list by when each vault was last read, latest first, and
 // keeps the order it was written in among vaults read at the same moment.
 func recentFirst(list []Entry) []Entry {
 	ordered := slices.Clone(list)
-	slices.SortStableFunc(ordered, func(a, b Entry) int { return cmp.Compare(b.LastRead.UnixNano(), a.LastRead.UnixNano()) })
+	slices.SortStableFunc(ordered, func(a, b Entry) int { return b.LastRead.Compare(a.LastRead) })
 	return ordered
 }
 

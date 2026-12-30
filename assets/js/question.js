@@ -1,91 +1,100 @@
+// The buttons that mark a whole place as a question: beside a heading, on a drill
+// card, and in the sheet a concept is opened in. A button is a question made or
+// taken away and nothing else, so one with words in it is never taken away by it.
+//
+// A page that draws the reader's marks shows the question itself beside the
+// place and keeps the button in step (marks.js). The columns of two notes read
+// side by side, and a concept, which is another note's text, draw none: there
+// the button asks the server what the question is and says what it did beside
+// itself.
 import { lapse } from './mark.js';
+import { send } from './marks-send.js';
+import { pageNow, whenShownAgain } from './shown.js';
 
-// The day a mark was made, as the page prints it: the stored time's own date, or
-// today's where the mark was made a moment ago.
-const dayOf = (time) => time.slice(0, 10);
 const today = () => {
   const now = new Date();
   const two = (n) => String(n).padStart(2, '0');
   return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
 };
 
-// A mark records a location, never the sentence choices currently on a card.
-export function initQuestion() {
-  const articles = [...document.querySelectorAll('[data-question-endpoint]:not([data-question-remove])')];
-  const removals = [...document.querySelectorAll('[data-question-remove]')];
-  if (articles.length === 0 && removals.length === 0) return;
-  const endpoint = (articles[0] || removals[0]).dataset.questionEndpoint;
-  const keys = new Map();
-  let controls = [];
-  let available = false;
+export function initQuestion(marks) {
+  const articles = [...document.querySelectorAll('[data-question-endpoint]')];
+  if (articles.length === 0) return;
+  const endpoint = articles[0].dataset.questionEndpoint;
   const keyOf = (path, anchor) => JSON.stringify([path, anchor]);
-  const ready = fetch(endpoint, { cache: 'no-store', headers: { Accept: 'application/json' } })
-    .then(async (response) => {
-      if (!response.ok) throw new Error('marks unavailable');
-      const marks = await response.json();
-      for (const mark of marks) keys.set(keyOf(mark.path, mark.anchor), dayOf(mark.time));
-      available = true;
-    })
-    .catch(() => {});
+  // The questions known of each place, which may have been taken away or answered
+  // since: what they are now is always asked for.
+  const asked = new Map();
+  const known = (key, id) => asked.set(key, (asked.get(key) ?? new Set()).add(id));
+  const learn = (page) => {
+    for (const article of page.querySelectorAll('[data-question-endpoint]')) {
+      for (const { path, anchor, id } of JSON.parse(article.dataset.questionAsked)) known(keyOf(path, anchor), id);
+    }
+  };
+  learn(document);
+  // Each button this page draws no mark at, to be set again when it is shown again.
+  const bound = [];
 
-  async function toggle(path, anchor) {
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      body: new URLSearchParams({ path, anchor }),
-      headers: { Accept: 'application/json' },
-    });
-    if (!response.ok) throw new Error('mark was not stored');
-    const result = await response.json();
-    if (typeof result.marked !== 'boolean') throw new Error('invalid mark response');
-    return result;
+  // questionAt is the open question of a place, null where it has none. Two
+  // computers may each have marked it, so there can be more than one.
+  async function questionAt(key) {
+    for (const id of asked.get(key) ?? []) {
+      const { status, json } = await send('GET', `${endpoint}/${id}`);
+      if (status === 404) continue;
+      if (status !== 200) throw new Error(`the question answered ${status}`);
+      if (!json.deleted && json.kind === 'question' && (json.resolved ?? '0001').startsWith('0001')) return json;
+    }
+    return null;
   }
 
-  for (const button of removals) {
-    const { questionPath: path, questionAnchor: anchor } = button.dataset;
+  // press makes the question of a place, or takes away one that says nothing. It
+  // answers whether the place has one now, and which words say what was done.
+  async function press(article, path, anchor) {
     const key = keyOf(path, anchor);
-    const said = button.parentElement.querySelector('.y-question__said');
-    controls.push({ key, button });
-    ready.then(() => {
-      button.disabled = !available || !keys.has(key);
-      if (!available) said.textContent = button.dataset.questionUnavailable;
-      else if (!keys.has(key)) location.reload();
-    });
-    button.addEventListener('click', async () => {
-      button.disabled = true;
-      try {
-        const result = await toggle(path, anchor);
-        if (result.marked) keys.set(key, today());
-        else keys.delete(key);
-        if (!result.marked) {
-          said.textContent = button.dataset.questionCleared;
-          location.reload();
-          return;
-        }
-        said.textContent = button.dataset.questionFailed;
-      } catch {
-        said.textContent = button.dataset.questionFailed;
-      }
-      button.disabled = !keys.has(key);
-    });
+    const there = await questionAt(key);
+    if (there?.body) return { open: true, said: article.dataset.questionWritten };
+    const answer = there
+      ? await send('DELETE', `${endpoint}/${there.id}`, { seen: there.seen })
+      : await send('POST', endpoint, { kind: 'question', path, anchor });
+    if (answer.status !== 200 && answer.status !== 201) throw new Error(`the change answered ${answer.status}`);
+    known(key, answer.json.id);
+    marks?.noted?.(answer.json, there);
+    if (!there) return { open: true, said: article.dataset.questionSaved };
+    return { open: Boolean(await questionAt(key)), said: article.dataset.questionCleared };
   }
 
-  function addControl(container, article, path, anchor) {
-    const words = {
-      questionLang: article.dataset.questionLang,
-      questionLabel: article.dataset.questionLabel,
-      questionUnavailable: article.dataset.questionUnavailable,
-      questionSaved: article.dataset.questionSaved,
-      questionCleared: article.dataset.questionCleared,
-      questionFailed: article.dataset.questionFailed,
+  // bind makes a button of a place this page draws no mark at.
+  function bind(article, button, path, anchor, { say, reflect }) {
+    const show = (open) => {
+      button.setAttribute('aria-pressed', String(open));
+      reflect?.(open);
     };
-    const key = keyOf(path, anchor);
+    button.addEventListener('click', async () => {
+      if (button.getAttribute('aria-disabled') === 'true') return;
+      button.setAttribute('aria-disabled', 'true');
+      try {
+        const { open, said } = await press(article, path, anchor);
+        show(open);
+        say(said);
+      } catch {
+        say(article.dataset.questionFailed);
+      } finally {
+        button.removeAttribute('aria-disabled');
+      }
+    });
+    button.disabled = false;
+    bound.push({ key: keyOf(path, anchor), button, show });
+    return show;
+  }
+
+  function build(container, article) {
     const group = document.createElement('div');
     group.dataset.questionControl = '';
-    group.lang = words.questionLang;
+    group.lang = article.dataset.questionLang;
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'y-xbtn';
-    button.textContent = words.questionLabel;
+    button.textContent = article.dataset.questionLabel;
     button.disabled = true;
     button.setAttribute('aria-pressed', 'false');
     const said = document.createElement('p');
@@ -93,91 +102,49 @@ export function initQuestion() {
     said.setAttribute('role', 'status');
     group.append(button, said);
     container.append(group);
-    controls.push({ key, button });
-    const reflect = () => {
-      button.setAttribute('aria-pressed', String(keys.has(key)));
-    };
-    ready.then(() => {
-      button.disabled = !available;
-      reflect();
-      if (!available) said.textContent = words.questionUnavailable;
-    });
-    button.addEventListener('click', async () => {
-      controls = controls.filter((control) => control.button.isConnected);
-      for (const control of controls) {
-        if (control.key === key) control.button.disabled = true;
-      }
-      try {
-        const result = await toggle(path, anchor);
-        if (result.marked) keys.set(key, today());
-        else keys.delete(key);
-        said.textContent = result.marked ? words.questionSaved : words.questionCleared;
-      } catch {
-        said.textContent = words.questionFailed;
-      } finally {
-        for (const control of controls) {
-          if (control.key !== key) continue;
-          control.button.disabled = false;
-          control.button.setAttribute('aria-pressed', String(keys.has(key)));
-        }
-      }
-    });
-  }
-
-  // Beside every section the page already drew the button, with the mark and its
-  // day where the reader left one. What is left to do is to make it work, and to
-  // set what was drawn against what the file says now.
-  function bindSection(article, button) {
-    const anchor = button.dataset.sectionAnchor;
-    const key = keyOf(article.dataset.questionPath, anchor);
-    const margin = button.closest('[data-section-margin]');
-    const said = margin.querySelector('[data-section-said]');
-    const date = margin.querySelector('[data-section-date]');
-    const reflect = () => {
-      const day = keys.get(key);
-      button.setAttribute('aria-pressed', String(day !== undefined));
-      date.hidden = day === undefined;
-      if (day !== undefined) date.dateTime = day;
-    };
-    const say = (words) => {
-      said.textContent = words;
-      lapse(said);
-    };
-    ready.then(() => {
-      button.disabled = false;
-      if (available) reflect();
-      else button.setAttribute('aria-disabled', 'true');
-    });
-    button.addEventListener('click', async () => {
-      if (button.getAttribute('aria-disabled') === 'true') {
-        if (!available) say(article.dataset.questionUnavailable);
-        return;
-      }
-      button.setAttribute('aria-disabled', 'true');
-      try {
-        const result = await toggle(article.dataset.questionPath, anchor);
-        if (result.marked) keys.set(key, today());
-        else keys.delete(key);
-        say(result.marked ? article.dataset.questionSaved : article.dataset.questionCleared);
-      } catch {
-        say(article.dataset.questionFailed);
-      } finally {
-        button.removeAttribute('aria-disabled');
-        reflect();
-      }
-    });
+    return { button, say: (words) => { said.textContent = words; } };
   }
 
   for (const article of articles) {
-    for (const button of article.querySelectorAll('[data-section-mark]')) bindSection(article, button);
+    const path = article.dataset.questionPath;
+    const prefix = article.dataset.questionPrefix;
+    for (const button of article.querySelectorAll('[data-section-mark]')) {
+      const anchor = button.dataset.sectionAnchor;
+      if (marks?.place) {
+        marks.place(anchor, button);
+        continue;
+      }
+      const margin = button.closest('[data-section-margin]');
+      const said = margin.querySelector('[data-section-said]');
+      const date = margin.querySelector('[data-section-date]');
+      bind(article, button, path, anchor, {
+        say: (words) => {
+          said.textContent = words;
+          lapse(said);
+        },
+        reflect: (open) => {
+          date.hidden = !open;
+          if (open && !date.getAttribute('datetime')) date.dateTime = today();
+        },
+      });
+    }
     for (const card of article.querySelectorAll('.y-slotcard')) {
       const heading = card.querySelector('.y-slotcard__abstract[id]');
       if (!heading) continue;
-      const prefix = article.dataset.questionPrefix;
-      const anchor = prefix && heading.id.startsWith(prefix) ? heading.id.slice(prefix.length) : heading.id;
-      addControl(card, article, article.dataset.questionPath, anchor);
+      const anchor = heading.id.slice(prefix.length);
+      const { button, say } = build(card, article);
+      if (marks?.place) marks.place(anchor, button);
+      else bind(article, button, path, anchor, { say })(asked.has(keyOf(path, anchor)));
     }
   }
+
+  whenShownAgain(async () => {
+    const now = await pageNow();
+    if (now) learn(now);
+    for (const { key, button, show } of bound) {
+      if (button.isConnected) questionAt(key).then((there) => show(Boolean(there)), () => {});
+    }
+  });
 
   // lesson.js has already opened and filled this native dialog from the link.
   document.addEventListener('click', (event) => {
@@ -189,10 +156,18 @@ export function initQuestion() {
     dialog.querySelector('[data-question-control]')?.remove();
     const address = new URL(trigger.href, location.href);
     if (address.origin !== location.origin || !address.pathname.startsWith('/notes/')) return;
+    let path;
+    let anchor;
     try {
-      addControl(body, article, decodeURIComponent(address.pathname.slice('/notes/'.length)), decodeURIComponent(address.hash.slice(1)));
+      path = decodeURIComponent(address.pathname.slice('/notes/'.length));
+      anchor = decodeURIComponent(address.hash.slice(1));
     } catch {
       // A malformed address remains a link, never a guessed mark location.
+      return;
     }
+    const { button, say } = build(body, article);
+    const show = bind(article, button, path, anchor, { say });
+    // A question of this place may have been taken back since the page came.
+    questionAt(keyOf(path, anchor)).then((there) => show(Boolean(there)), () => say(article.dataset.questionFailed));
   });
 }

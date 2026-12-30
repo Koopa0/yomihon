@@ -16,4 +16,4 @@ lang: zh-Hant
 ## 詩與朗讀
 
 - [[芭蕉の句]] — 在一首短詩裡練習讀音與停頓。
-- [[L03 Mark a paragraph to be read aloud]] — 想替自己的日文課文加振假名與朗讀段落時，查這篇寫作說明。
+- [[L03 Mark a paragraph to be read aloud]] — 想替自己的日文單元加振假名與朗讀段落時，查這篇寫作說明。

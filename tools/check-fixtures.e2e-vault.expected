@@ -6,7 +6,6 @@ link.broken	Notes/prose-type.md
 link.broken	Writing/lessons/japanese/L01.md
 link.section_missing	Notes/prose-type.md
 link.section_missing	Notes/reading-fidelity.md
-schema.enum	Notes/mark-anchors.md
 schema.enum	Notes/out-of-contract.md
 schema.provenance	Concepts/japanese/は.md
 schema.provenance	Notes/Audit cross block.md
@@ -17,4 +16,3 @@ schema.provenance	Notes/beta.md
 schema.provenance	Notes/browser-boundary.md
 schema.provenance	Notes/reading-fidelity.md
 schema.provenance	Notes/灰布帳冊.md
-schema.unknown_key	Notes/schema-notice-probe.md

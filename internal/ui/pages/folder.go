@@ -21,11 +21,7 @@ type FolderView struct {
 	// first, so a reader can climb out at any step.
 	Crumbs []nav.NoteRef
 	Title  string
-	// Count is what this level holds, already written out: the folders it has
-	// and the notes under it at every depth. Empty when the list's own heading
-	// already says it.
-	Count string
-	List  List
+	List   List
 	// Cover is the folder's README stood in front of its listing, when it has
 	// one with an opening paragraph.
 	Cover Cover
@@ -112,6 +108,21 @@ func folderCount(notes, folders int, lang wording.Lang) string {
 	return strings.Join(parts, wording.CountJoin.In(lang))
 }
 
+// shownCount says how many notes and folders a list has drawn.
+func shownCount(groups []ListGroup, lang wording.Lang) string {
+	var notes, folders int
+	for _, g := range groups {
+		for i := range g.Rows {
+			if g.Rows[i].Folder {
+				folders++
+			} else {
+				notes++
+			}
+		}
+	}
+	return folderCount(notes, folders, lang)
+}
+
 // NewFolderLevel builds one level of the tree from the list rule.
 func NewFolderLevel(in *FolderInput) FolderView {
 	notes, others := splitNotesAndFiles(in.Notes)
@@ -146,6 +157,13 @@ func NewFolderLevel(in *FolderInput) FolderView {
 	if q.Sort != SortByRecent {
 		for i := range list.Groups {
 			list.Groups[i].Split = len(list.Groups[i].Rows) > splitRows
+		}
+	}
+	list.Said = list.Count
+	if q.Filter != "" {
+		list.Said = shownCount(list.Groups, in.Lang)
+		if list.Said == "" {
+			list.Said = list.Cleared.Text
 		}
 	}
 	if folders == 0 {
@@ -220,13 +238,14 @@ func foldLoneHeading(list *List) {
 	list.Count = ""
 }
 
-// folderCrumbs is the trail above a folder: the vault, then each parent.
-func folderCrumbs(dir, vaultName string) []nav.NoteRef {
+// folderCrumbs is the trail above a folder or a file: the vault, then each
+// folder it lies in.
+func folderCrumbs(rel, vaultName string) []nav.NoteRef {
 	var crumbs []nav.NoteRef
 	if vaultName != "" {
 		crumbs = append(crumbs, nav.NoteRef{Name: vaultName, RelPath: ""})
 	}
-	return append(crumbs, Breadcrumb(dir)...)
+	return append(crumbs, Breadcrumb(rel)...)
 }
 
 // listNote reads a note as the list rule sees it.
@@ -318,16 +337,10 @@ func expandedGroups(in *FolderInput, notes []nav.NoteRef, q ListQuery) []ListGro
 	return groups
 }
 
-// foundNotes are the notes of one directory whose title holds the filter.
-type foundNotes struct {
-	dir   string
-	notes []ListNote
-}
-
 // findNotes walks the folder at every depth and keeps, per directory, the
 // notes whose title holds the word, the directories in the order first met.
-func findNotes(in *FolderInput, word string) (dirs []string, byDir map[string]*foundNotes) {
-	byDir = map[string]*foundNotes{}
+func findNotes(in *FolderInput, word string) (dirs []string, byDir map[string][]ListNote) {
+	byDir = map[string][]ListNote{}
 	add := func(dir string, refs []nav.NoteRef) {
 		for _, ref := range refs {
 			if !vault.IsMarkdown(ref.RelPath) {
@@ -337,13 +350,10 @@ func findNotes(in *FolderInput, word string) (dirs []string, byDir map[string]*f
 			if !(&ListRow{Title: n.Title}).mark(word) {
 				continue
 			}
-			f := byDir[dir]
-			if f == nil {
-				f = &foundNotes{dir: dir}
-				byDir[dir] = f
+			if byDir[dir] == nil {
 				dirs = append(dirs, dir)
 			}
-			f.notes = append(f.notes, n)
+			byDir[dir] = append(byDir[dir], n)
 		}
 	}
 	add("", in.Notes)
@@ -363,8 +373,8 @@ func findNotes(in *FolderInput, word string) (dirs []string, byDir map[string]*f
 func filterGroups(in *FolderInput, q ListQuery) []ListGroup {
 	dirs, byDir := findNotes(in, q.Filter)
 	var every []ListNote
-	for _, f := range byDir {
-		every = append(every, f.notes...)
+	for _, notes := range byDir {
+		every = append(every, notes...)
 	}
 	showDate := q.Sort == SortByRecent || datesDistinguish(every)
 	c := nameCollator()
@@ -376,9 +386,9 @@ func filterGroups(in *FolderInput, q ListQuery) []ListGroup {
 	})
 	var groups []ListGroup
 	for _, dir := range dirs {
-		f := byDir[dir]
-		orderNotes(f.notes, q.Sort)
-		rows := noteListRows(f.notes, showDate, in.Now, in.Lang)
+		notes := byDir[dir]
+		orderNotes(notes, q.Sort)
+		rows := noteListRows(notes, showDate, in.Now, in.Lang)
 		for i := range rows {
 			rows[i].mark(q.Filter)
 		}
@@ -427,10 +437,10 @@ func otherFilesGroup(files []nav.NoteRef, lang wording.Lang) []ListGroup {
 }
 
 // crumbHref is where a crumb leads: the vault's own crumb has no folder and
-// goes to the index of folders.
+// goes to the desk, where the vault's name in the header leads.
 func crumbHref(relPath string) string {
 	if relPath == "" {
-		return indexHref(folderMode)
+		return "/"
 	}
 	return folderHref(relPath)
 }

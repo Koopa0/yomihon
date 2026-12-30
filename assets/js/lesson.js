@@ -81,7 +81,8 @@ function japaneseCellSpeech(cell) {
 export function initLesson(enhanceCodeCopy) {
   let speechRate = 0.8;
   let speechGeneration = 0;
-  let activeSpeakButton = null;
+  // What the voice has been given, and the button it was asked for from.
+  let reading = null;
   let speechStatus = null;
   let voiceReadiness = null;
 
@@ -153,7 +154,6 @@ export function initLesson(enhanceCodeCopy) {
   const nextLabel = column?.dataset.readaloudNext ?? '';
   const progressTemplate = column?.dataset.readaloudProgress ?? '';
   const cellTemplate = column?.dataset.readaloudCell ?? '';
-  const limitsLabel = column?.dataset.readaloudLimits ?? '';
 
   // Reading a note through: every marked paragraph in document order, the
   // cursor on the one the voice last took, and whether the walk is still live.
@@ -187,6 +187,7 @@ export function initLesson(enhanceCodeCopy) {
 
   function refreshRunControls() {
     playAllButton?.setAttribute('aria-pressed', String(running));
+    stopButton?.closest('.y-ttsbar')?.toggleAttribute('data-running', running);
     // Refused at the ends rather than wrapping: a note read in order has a
     // first paragraph with nothing before it and a last with nothing after.
     setStep(previousButton, cursor <= 0);
@@ -212,18 +213,17 @@ export function initLesson(enhanceCodeCopy) {
   }
 
   function resetSpeakButton() {
-    if (!activeSpeakButton) return;
-    activeSpeakButton.removeAttribute('data-speaking');
+    if (!reading) return;
+    const button = reading.trigger;
+    button.removeAttribute('data-speaking');
     // The server labelled this button; putting its own label back is one
     // fewer copy of the same sentence than carrying a second one here.
-    if (activeSpeakButton.dataset.readaloudIdle) {
-      activeSpeakButton.setAttribute('aria-label', activeSpeakButton.dataset.readaloudIdle);
-    }
+    if (button.dataset.readaloudIdle) button.setAttribute('aria-label', button.dataset.readaloudIdle);
     // The colour stands for the voice this button started, so the two are let
     // go in the same breath. Left behind, it points at a paragraph nothing is
     // reading and the reader follows it.
     markReading(null);
-    activeSpeakButton = null;
+    reading = null;
   }
 
   function announce(text) {
@@ -249,7 +249,7 @@ export function initLesson(enhanceCodeCopy) {
     if (!text || !('speechSynthesis' in window)) return;
     if (!fromBar) {
       endRun();
-      if (trigger && trigger === activeSpeakButton) {
+      if (trigger && trigger === reading?.trigger) {
         stopSpeech();
         return;
       }
@@ -262,7 +262,7 @@ export function initLesson(enhanceCodeCopy) {
     utterance.lang = speechLanguage(passage);
     utterance.rate = speechRate;
     if (trigger) {
-      activeSpeakButton = trigger;
+      reading = { text, trigger, passage };
       trigger.setAttribute('data-speaking', '');
       trigger.dataset.readaloudIdle ??= trigger.getAttribute('aria-label') ?? '';
       if (stopThisLabel) trigger.setAttribute('aria-label', stopThisLabel);
@@ -317,7 +317,24 @@ export function initLesson(enhanceCodeCopy) {
     refreshRunControls();
   }
 
-  // The walk moves on when an utterance ends of its own accord.
+  const inSight = (element) => {
+    const { top, bottom } = element.getBoundingClientRect();
+    return bottom > 0 && top < innerHeight;
+  };
+
+  // Brings the paragraph about to be read into sight, where all of it is not. Its
+  // scroll margin is what the header and the bar cover.
+  function follow(button) {
+    const passage = button.closest('.y-reading') ?? button;
+    const { top, bottom } = passage.getBoundingClientRect();
+    if (top >= parseFloat(getComputedStyle(passage).scrollMarginTop) - 1 && bottom <= innerHeight) return;
+    passage.scrollIntoView({
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    });
+  }
+
+  // The walk moves on when an utterance ends of its own accord. The page goes
+  // with it unless the reader has gone to look at something else.
   function advance() {
     if (cursor + 1 >= readingButtons.length) {
       endRun();
@@ -325,7 +342,9 @@ export function initLesson(enhanceCodeCopy) {
       resetSpeakButton();
       return;
     }
+    const beside = inSight(readingButtons[cursor].closest('.y-reading') ?? readingButtons[cursor]);
     speakAt(cursor + 1, true);
+    if (beside) follow(readingButtons[cursor]);
   }
 
   // Previous and next move the reader whether a walk is live or not: mid-walk
@@ -336,6 +355,7 @@ export function initLesson(enhanceCodeCopy) {
     const target = cursor + delta;
     if (target < 0 || target >= readingButtons.length) return;
     speakAt(target, running);
+    follow(readingButtons[target]);
   }
 
   function barButton(text, className) {
@@ -374,6 +394,7 @@ export function initLesson(enhanceCodeCopy) {
     const toolbar = document.createElement('div');
     toolbar.className = 'y-ttsbar';
     toolbar.setAttribute('role', 'group');
+    toolbar.lang = document.documentElement.lang;
     toolbar.setAttribute('aria-label', controlsLabel);
     // A note's page head carries the entry; a page with no head for one, such as
     // the one that lists a whole course to be heard, gets its own in the bar.
@@ -390,6 +411,7 @@ export function initLesson(enhanceCodeCopy) {
       // voice last took, or the first when they have not started yet or are
       // standing on the last one with nothing after it.
       speakAt(cursor >= 0 && cursor < readingButtons.length - 1 ? cursor : 0, true);
+      follow(readingButtons[cursor]);
     });
     previousButton = barButton(previousLabel, 'y-ttsbar__prev');
     previousButton.addEventListener('click', () => step(-1));
@@ -402,10 +424,15 @@ export function initLesson(enhanceCodeCopy) {
     });
     if (headEntry) toolbar.append(previousButton, nextButton, stopButton);
     else toolbar.append(playAllButton, previousButton, nextButton, stopButton);
+    const speed = document.createElement('span');
+    speed.className = 'y-ttsbar__speed';
+    speed.setAttribute('role', 'group');
+    speed.setAttribute('aria-labelledby', '_y-tts-speed');
     const label = document.createElement('span');
     label.className = 'y-ttsbar__label';
+    label.id = '_y-tts-speed';
     label.textContent = speedLabel;
-    toolbar.append(label);
+    speed.append(label);
     [0.8, 1, 1.25, 1.5].forEach((rate) => {
       const rateButton = document.createElement('button');
       rateButton.type = 'button';
@@ -415,31 +442,25 @@ export function initLesson(enhanceCodeCopy) {
       rateButton.setAttribute('aria-pressed', String(rate === speechRate));
       rateButton.addEventListener('click', () => {
         speechRate = rate;
-        toolbar.querySelectorAll('button[data-speech-rate]').forEach((candidate) => {
+        speed.querySelectorAll('button[data-speech-rate]').forEach((candidate) => {
           candidate.setAttribute('aria-pressed', String(candidate === rateButton));
         });
-        endRun();
-        stopSpeech();
+        // An utterance keeps the speed it was started at, so what is being read
+        // is started again, and whether the walk goes on is left as it was.
+        if (reading) speakText(reading.text, reading.trigger, reading.passage, true);
         announce(rateTemplate.replace('{rate}', String(rate)));
       });
       rateButton.dataset.speechRate = String(rate);
-      toolbar.append(rateButton);
+      speed.append(rateButton);
     });
+    toolbar.append(speed);
     if (speechStatus) toolbar.append(speechStatus);
-    // What the voice cannot be asked for, said where a reader would look for
-    // the controls that are missing. Only a page that offers it carries the
-    // words, so a note's reading column gains no line of chrome.
-    if (limitsLabel) {
-      const limits = document.createElement('p');
-      limits.className = 'y-ttsbar__limits';
-      limits.textContent = limitsLabel;
-      toolbar.append(limits);
-    }
     // A page whose whole subject is listening says where the bar goes; a note
-    // has no such place, and the bar opens the first paragraph that speaks.
+    // has no such place, and the bar stands over the first paragraph that speaks,
+    // outside any box it is in, since the bar goes no further than its own box.
     const anchor = document.querySelector('[data-readaloud-bar]');
     if (anchor) anchor.append(toolbar);
-    else readingButtons[0].closest('.y-reading')?.before(toolbar);
+    else readingButtons[0].closest('.y-prose > *')?.before(toolbar);
     refreshRunControls();
 
     readingButtons.forEach((button) => {
@@ -565,6 +586,7 @@ export function initLesson(enhanceCodeCopy) {
     card.querySelectorAll('select[data-slot-key]').forEach((select) => {
       select.addEventListener('change', () => {
         selection[select.getAttribute('data-slot-key')] = Number(select.value) || 0;
+        quiet();
         render();
       });
     });
@@ -580,7 +602,13 @@ export function initLesson(enhanceCodeCopy) {
         card.querySelector('.y-slotoutput'),
       );
     });
+    // A sentence that is changed is no longer the one being spoken, and the next
+    // press of the speaker is for the new one.
+    function quiet() {
+      if (reading && reading.trigger === speakButton) stopSpeech();
+    }
     card.querySelector('[data-slot-action="shuffle"]')?.addEventListener('click', () => {
+      quiet();
       keys.forEach((key) => {
         const count = data.slots[key]?.fills.length || 0;
         if (!count) return;

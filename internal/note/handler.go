@@ -1,13 +1,6 @@
-// Package note owns the general reading surface — every route a reader
-// reaches that is not one of the dedicated faces. Register mounts Home, one
-// rendered note, an external-editor thought stub, two notes read side by side, one folder, the
-// maps mode page, the folders mode page, the whole-vault health page, a vault
-// file's raw bytes, the freshness poll a page keeps open on the note it is
-// showing, the excerpt a hover card shows of the note under the reader's
-// pointer, and the catch-all that
-// answers a path the vault has nothing at. The last is deliberately last: it
-// gives an unknown GET path a page with a way onward.
-// LocalizedRouter handles the mux's separate method refusal.
+// Package note owns the general reading surface: every page and answer that is
+// not a course, a search, a report or the settings. Register lists its routes.
+// The last answers an unknown path with a page that has a way onward.
 //
 // A vault file with no dedicated reader is shown here too, as an honest
 // stand-in page rather than as something this package pretends to render.
@@ -29,14 +22,15 @@ import (
 	"time"
 
 	"github.com/koopa0/yomihon/internal/drill"
+	"github.com/koopa0/yomihon/internal/egress"
 	"github.com/koopa0/yomihon/internal/judge"
 	"github.com/koopa0/yomihon/internal/mark"
 	"github.com/koopa0/yomihon/internal/mark/confdir"
+	"github.com/koopa0/yomihon/internal/mark/machinemarks"
 	"github.com/koopa0/yomihon/internal/nav"
 	"github.com/koopa0/yomihon/internal/origin"
 	"github.com/koopa0/yomihon/internal/render"
 	"github.com/koopa0/yomihon/internal/schema"
-	"github.com/koopa0/yomihon/internal/shell"
 	"github.com/koopa0/yomihon/internal/snapshot"
 	"github.com/koopa0/yomihon/internal/ui/layouts"
 	"github.com/koopa0/yomihon/internal/ui/pages"
@@ -50,12 +44,12 @@ import (
 // counts from that coherent value. Authority captures one immutable contract
 // view for the request; source changes affect the next request.
 type Sources struct {
-	// Questions reads the reader's question marks. Nil means this process has
-	// no mark storage; a read error remains visible on the desk.
-	Questions func() ([]mark.Mark, error)
-	Source    *vault.Reader
-	// Contract supplies the field vocabulary a thought stub is written from;
-	// the note type it is for comes from the snapshot's roles.
+	// Marks reads every mark the reader has made in a note. Nil means this
+	// process keeps none; a read error is said on the desk and the marks page.
+	Marks  func() ([]machinemarks.Mark, error)
+	Source *vault.Reader
+	// Contract supplies the values a field may hold, listed where a note
+	// breaks one.
 	Contract *schema.Contract
 	// VaultName is the opened folder's startup name, fixed even when the
 	// selecting pathname changes. The scanner reports divergence separately.
@@ -72,11 +66,13 @@ type Sources struct {
 	// this process keeps none — no configuration directory to hold the file.
 	// The page renders no control without it, so a reader is never invited to
 	// keep something that has nowhere to go.
-	MarkAddress     string
-	QuestionAddress string
+	MarkAddress string
+	// Finished reads the notes the reader has finished, by path. Nil means this
+	// process has nowhere to keep them, and no page offers to finish one.
+	Finished func() map[string]bool
 	// Kept is where the reader's highlights, thoughts and questions are kept, in
 	// the vault. Nil means this process has nowhere to keep any.
-	Kept *mark.Kept
+	Kept *mark.VaultMarks
 	// FigureApproved reports whether the owner approved a figure's exact
 	// bytes to run their inline scripts. Nil means this process keeps no
 	// approvals, and every figure is served without script.
@@ -99,56 +95,23 @@ type Handler struct {
 	vaultID string
 }
 
-// New wires the reading feature. It defensively copies the startup-owned
-// record so later field reassignment by the caller cannot rewire a live
-// handler. Every required reference and function must be non-nil: a wiring
-// bug fails here, not on the first request three calls deep inside show().
+// New wires the reading feature.
 func New(d *Sources) *Handler {
-	if d == nil {
-		panic("note: New requires a non-nil Sources")
-	}
-	if d.Source == nil {
-		panic("note: New requires a non-nil Source")
-	}
-	if d.Authority == nil {
-		panic("note: New requires a non-nil Authority")
-	}
-	if d.Snapshot == nil {
-		panic("note: New requires a non-nil Snapshot provider")
-	}
-	if d.Bookmark == nil {
-		panic("note: New requires a non-nil Bookmark provider")
-	}
-	if d.Log == nil {
-		panic("note: New requires a non-nil Log")
-	}
 	return &Handler{sources: *d, vaultID: confdir.VaultID(d.Source.Name())}
 }
 
-// indexesAddress is the page that lists the vault's indexes. It was served at
-// /maps before the word changed, and that address redirects here.
+// indexesAddress is the page that lists the vault's indexes.
 const indexesAddress = "/indexes"
-
-// movedTo answers a retired address with a permanent redirect to the address
-// that replaced it; the query is carried over. The target is a constant path on
-// this server.
-func movedTo(target string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		where := target
-		if r.URL.RawQuery != "" {
-			where += "?" + r.URL.RawQuery
-		}
-		http.Redirect(w, r, where, http.StatusMovedPermanently) // #nosec G710 -- where starts with a constant path on this server
-	}
-}
 
 // Register mounts the feature's routes. The bare "GET /" is the last pattern
 // a GET can match, so an unknown path keeps the reading shell. Method
 // refusals are answered separately by LocalizedRouter.
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /notes/{path...}", h.show)
-	mux.HandleFunc("GET /thought/{path...}", h.thought)
-	mux.HandleFunc("GET "+openThoughtsAddress, h.openThoughts)
+	mux.HandleFunc("GET "+pages.MarksAddress, h.marks)
+	mux.HandleFunc("GET "+pages.MarksCopyAddress, h.copyMarks)
+	mux.HandleFunc("GET "+mark.MarkPath+"/{id}/copy", h.copyMark)
+	mux.HandleFunc("POST "+pages.CiteAddress, h.citeSelection)
 	mux.HandleFunc("GET /compare/{path...}", h.compare)
 	mux.HandleFunc("GET /raw/{path...}", h.raw)
 	mux.HandleFunc("GET /embed/{path...}", h.figureDocument)
@@ -157,8 +120,6 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{$}", h.home)
 	mux.HandleFunc("GET /health", h.health)
 	mux.HandleFunc("GET "+indexesAddress, h.maps)
-	mux.HandleFunc("GET /maps", movedTo(indexesAddress))
-	mux.HandleFunc("GET /open-thoughts", movedTo(openThoughtsAddress))
 	mux.HandleFunc("GET /journal", h.journal)
 	// The mode index sits beside the subtree pattern that serves one folder.
 	// Without a pattern of its own the bare address redirects into that
@@ -259,11 +220,11 @@ func (h *Handler) showMissing(
 }
 
 // projectShell is the shell a page's sidebar is drawn from: the folder's
-// navigation and the count of what the reader left open, which the library
-// states beside its row for the marks.
+// navigation and how many marks the reader has, which the library states
+// beside its row for them.
 func (h *Handler) projectShell(authority schema.Authority, snap *snapshot.Generation) nav.Shell {
-	projected := shell.Project(h.sources.VaultName, authority, snap)
-	projected.Marks = OpenCount(snap, h.sources.Questions)
+	projected := snap.Shell(h.sources.VaultName, authority)
+	projected.Marks = MarkCount(snap, h.sources.Marks)
 	return projected
 }
 
@@ -290,7 +251,7 @@ func (h *Handler) folder(w http.ResponseWriter, r *http.Request) {
 	lang := origin.Language(r)
 	notes, cover := h.folderCover(snap, dir, notes, lang)
 	view := pages.NewFolderLevel(&pages.FolderInput{
-		Dir: dir, Name: name, VaultName: pageShell.Vault.Name,
+		Dir: dir, Name: name, VaultName: pageShell.VaultName,
 		Notes: notes, Subfolders: subfolders,
 		Model: pageShell.Nav, Query: pages.ParseListQuery(r.URL.Query()), Now: time.Now(),
 		Lang: lang, ArticleLang: articleLanguageLookup(snap),
@@ -434,8 +395,11 @@ func (h *Handler) reading(
 	} else {
 		result = snap.RenderExcerptIn("", rel, n.Body, lang)
 	}
-	declaredSources, sourceDiagnostics := snap.DeclaredSources(rel, lang)
+	sources, sourceDiagnostics := snap.DeclaredSources(rel, lang)
 	result.Diagnostics = append(result.Diagnostics, sourceDiagnostics...)
+	if n.TOMLFrontmatter {
+		result.Diagnostics = append(result.Diagnostics, render.Diagnostic{Kind: render.DiagFrontmatterTOML})
+	}
 
 	// Governed lesson bodies get the read-aloud affordance: wrap each ruby-bearing
 	// sentence with a speak button whose text has the furigana stripped
@@ -451,10 +415,11 @@ func (h *Handler) reading(
 	// calling its course members something else gets a plain page. Asking for it
 	// is what lets that stop being true in one place instead of four.
 	// render.HTML stays generic, so the decision is made here.
+	var cards []string
 	if state.instance() && authority.IsLessonType(n.Type) {
 		result.HTML = render.InjectTTS(result.HTML, lang)
 		pageChrome := layouts.ChromeFromRequest(r, n.Title)
-		result.HTML = h.injectSlotMachine(r.Context(), snap.Slots(), rel, n.Slug, result.HTML, pageChrome.Nonce, lang)
+		result.HTML, cards = h.injectSlotMachine(r.Context(), snap.Slots(), rel, n.Slug, result.HTML, pageChrome.Nonce, lang)
 		result.HTML, conceptRefs = render.InjectConceptTriggers(result.HTML, snap.Concepts().IDForPath)
 	}
 	if n.LanguageDiagnostic != "" {
@@ -473,21 +438,17 @@ func (h *Handler) reading(
 	if marked && kept.RelPath == n.RelPath {
 		heldHere = &kept
 	}
-	door := snap.NavigationRoles().AnswerType() != "" && thoughtSourceAvailable(snap, rel)
-	questionAddress, writable := h.questionAddress()
 	var titleThoughts []pages.ThoughtLine
-	var sectionNotes map[string][]string
-	// A note that stands alone on its page draws the reader's marks, and keeps
-	// them where the reader folder can be written to.
-	markable := idPrefix == "" && h.sources.Kept != nil
-	markRoutes := ""
-	if markable && questionAddress != "" {
-		markRoutes = mark.Paths.Mark
+	var placeNotes map[string][]string
+	// A note that stands alone on its page draws the reader's marks.
+	alone := idPrefix == ""
+	if alone {
+		result.HTML, placeNotes = h.markedBody(r.Context(), result.HTML, n, &result, cards, lang)
 	}
-	if idPrefix == "" {
-		result.HTML, sectionNotes = h.markedBody(r.Context(), result.HTML, n, outlineIDs(&result), lang)
-	}
-	result.HTML, titleThoughts = h.sectionsIn(r.Context(), snap, n, &result, idPrefix, lang, door, heldHere, sectionNotes)
+	asked := h.askedIn(append(slices.Clone(conceptRefs), rel))
+	result.HTML, titleThoughts = h.sectionsIn(r.Context(), snap, n, &result, &sectionRecord{
+		idPrefix: idPrefix, place: heldHere, notes: placeNotes, cards: cards, asked: asked,
+	}, lang)
 
 	// One resolved sidebar answers both the navigation and the article's own
 	// way onward, so the step under the prose and the list beside it can never
@@ -495,6 +456,11 @@ func (h *Handler) reading(
 	sidebar := pages.NewNoteSidebar(state.shell, n.RelPath, n.Domain)
 	if marked {
 		sidebar.KeptNote = kept.RelPath
+	}
+	finishedAddress := ""
+	if h.sources.Finished != nil {
+		finishedAddress = mark.FinishedPath
+		sidebar.Finished = h.sources.Finished()
 	}
 	foot := pages.FooterSequence(&sidebar, lang)
 	verifiedOn, verifiedAt := verifiedDay(n)
@@ -504,12 +470,10 @@ func (h *Handler) reading(
 		Title:             n.Title,
 		RelPath:           n.RelPath,
 		Language:          n.Language,
-		Type:              n.Type,
 		Draft:             n.Draft,
 		Kind:              noteKind(&state, snap.NavigationRoles(), n),
 		VerifiedOn:        verifiedOn,
 		VerifiedAt:        verifiedAt,
-		Prerequisites:     prerequisites(snap, rel),
 		ObsidianHref:      obsidianOpenHref(h.sources.Source, n.RelPath),
 		FilePath:          notePath(h.sources.Source, n.RelPath),
 		Diagnostic:        n.FrontmatterDiagnostic,
@@ -517,10 +481,7 @@ func (h *Handler) reading(
 		ParsePanic:        cause.ParsePanic,
 		ParseReason:       cause.Reason,
 		RenderDiagnostics: faults(result.Diagnostics, snap),
-		CitedBy:           snap.CitedBy(rel),
-		BasedOn:           declaredSources,
-		DeclaredBy:        declaredBy(snap, rel, &result, idPrefix, lang),
-		Pair:              pairOffer(snap, state.shell.Nav, n),
+		Related:           related(snap, n, &result, sources, &foot, pairOffer(snap, state.shell.Nav, n), idPrefix, lang),
 		Prev:              foot.Prev,
 		Next:              foot.Next,
 		StepsLabel:        foot.Label,
@@ -539,11 +500,13 @@ func (h *Handler) reading(
 		MarkAddress:       h.sources.MarkAddress,
 		VaultID:           h.vaultID,
 		PlaceKept:         marked && kept.RelPath == n.RelPath,
-		QuestionAddress:   questionAddress,
-		Writable:          writable,
-		ThoughtDoor:       door,
-		MarksOn:           markable,
-		MarkRoutes:        markRoutes,
+		BookmarkSet:       marked,
+		FinishedAddress:   finishedAddress,
+		Finished:          sidebar.Finished[n.RelPath],
+		MarksOn:           alone && h.sources.Kept != nil,
+		MarkRoutes:        h.markRoutes(),
+		Asked:             asked,
+		Copyable:          egress.Offered(snap.PrivacyPolicy(), authority.Governed(), n.RelPath),
 		TitleThoughts:     titleThoughts,
 		// The identity above covers the note's own bytes; what the render
 		// pulled in from other notes is bound by its own stamp, so an edit to
@@ -555,6 +518,15 @@ func (h *Handler) reading(
 		FrontmatterUnclosed: n.FrontmatterUnclosed,
 	}
 	return view, conceptRefs
+}
+
+// obsidianOpenHref is the link that opens a note in Obsidian, or "" when the
+// vault is not one Obsidian has opened.
+func obsidianOpenHref(source *vault.Reader, rel string) string {
+	if !source.HasObsidianFolder() {
+		return ""
+	}
+	return pages.ObsidianHref(source.Name(), rel)
 }
 
 // verifiedDay is the one date the note's facts print and the machine-readable
@@ -581,21 +553,6 @@ func notePath(source *vault.Reader, rel string) string {
 	return filepath.Join(root, filepath.FromSlash(rel))
 }
 
-// prerequisites are the notes the author named as ones to know first, each with
-// the language it declares so its name is read in it.
-func prerequisites(snap *snapshot.Generation, rel string) []nav.NoteRef {
-	refs := snap.Prerequisites(rel)
-	for i := range refs {
-		if refs[i].RelPath == "" {
-			continue
-		}
-		if named, ok := snap.Note(refs[i].RelPath); ok {
-			refs[i].Language = named.Language
-		}
-	}
-	return refs
-}
-
 // schemaNotices turns what the schema said about a note into sentences a
 // reader can read. The findings themselves are one program's verdict in one
 // language for another program to parse; what a page owes a reader is the same
@@ -607,9 +564,9 @@ func schemaNotices(findings []judge.Finding, reading *snapshot.Reading, lang wor
 	notices := make([]pages.SchemaNotice, 0, len(findings))
 	for i := range findings {
 		f := &findings[i]
-		// An unclosed fence already has its own notice, so the same finding is
-		// not repeated in the schema notice list.
-		if reading.FrontmatterUnclosed && f.RuleID == "schema.frontmatter" {
+		// An unclosed fence and a TOML block each have a line of their own, so
+		// the same finding is not repeated in the schema notice list.
+		if (reading.FrontmatterUnclosed || reading.TOMLFrontmatter) && f.RuleID == "schema.frontmatter" {
 			continue
 		}
 		target := deref(f.Target)
@@ -728,7 +685,7 @@ func (h *Handler) governance(
 	authority schema.Authority,
 ) governanceState {
 	return governanceState{
-		shell:     shell.Project(h.sources.VaultName, authority, snap),
+		shell:     snap.Shell(h.sources.VaultName, authority),
 		placement: classifyGovernance(authority, snap.ArtifactPolicy(), n.RelPath),
 	}
 }
@@ -738,6 +695,7 @@ func (h *Handler) governance(
 // string and inserts it after the lesson's first table — the 文型骨架 pattern
 // skeleton — matching the lesson's own pedagogy (practise the patterns before
 // the reading passages), falling back to appending when a lesson has no table.
+// It answers the ids of the cards it drew, which are places a mark can name.
 // A render failure is logged and the body returned unchanged: a broken machine
 // must never blank the page.
 func (h *Handler) injectSlotMachine(
@@ -745,22 +703,25 @@ func (h *Handler) injectSlotMachine(
 	slots drill.SlotIndex,
 	rel, slug, body, nonce string,
 	lang wording.Lang,
-) string {
+) (html string, cards []string) {
 	sc, ok := slots.Lookup(slug)
 	if !ok {
-		return body
+		return body, nil
 	}
 	var buf bytes.Buffer
 	if err := pages.SlotMachine(sc, nonce, lang).Render(ctx, &buf); err != nil {
 		h.sources.Log.Error("render slot machine", "path", rel, "slug", slug, "error", err)
-		return body
+		return body, nil
+	}
+	for i := range sc.Patterns {
+		cards = append(cards, pages.SlotPatternID(i))
 	}
 	machine := buf.String()
 	if i := strings.Index(body, "</table>"); i >= 0 {
 		end := i + len("</table>")
-		return body[:end] + machine + body[end:]
+		return body[:end] + machine + body[end:], cards
 	}
-	return body + machine
+	return body + machine, cards
 }
 
 // loadConcepts renders each referenced concept note into a sheet document. A
@@ -785,8 +746,10 @@ func loadConcepts(
 		// the page rather than from anything the process is counting.
 		region := "c" + strconv.Itoa(ordinal+1) + "-"
 		// The sheet is the concept note's words inside the lesson's page, so a
-		// figure in it is its stand-in.
-		renderBody := func(rel, body string) string { return snap.RenderExcerptIn(region, rel, body, lang).HTML }
+		// figure in it is its stand-in, and its headings go under the sheet's own.
+		renderBody := func(rel, body string) string {
+			return render.NestHeadings(snap.RenderExcerptIn(region, rel, body, lang).HTML)
+		}
 		if d, ok := snap.Concepts().Document(renderBody, rel); ok {
 			docs = append(docs, d)
 		}

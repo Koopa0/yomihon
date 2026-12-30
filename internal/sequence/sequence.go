@@ -1,4 +1,4 @@
-// Package sequence reads the declared structure of a study path: which rows a
+// Package sequence reads the declared structure of a course: which rows a
 // course lists, which branch each row belongs to, what role the author gave
 // that branch, and what could not be determined. It is the one place that
 // answers those questions, so navigation and the judge read one interpretation
@@ -590,7 +590,7 @@ func (p *parser) container(r *row, child *ast.List, group *Group, role Role, loc
 	p.readChildren(child, opened, nextDepth)
 	if group == nil {
 		p.report(RuleEntryOutsideBranch, r.line,
-			"a branch declared before the first level-2 heading belongs to no part of the course",
+			"a branch declared before the first heading under the title belongs to no part of the course",
 			strings.TrimSpace(r.own))
 		return
 	}
@@ -648,7 +648,7 @@ func (p *parser) undeclaredChildList(
 	rest.Line = cmp.Or(firstLine(rest), firstRowLine)
 	if group == nil {
 		p.report(RuleEntryOutsideBranch, rest.Line,
-			"rows nested before the first level-2 heading belong to no part of the course",
+			"rows nested before the first heading under the title belong to no part of the course",
 			"")
 		return
 	}
@@ -711,7 +711,7 @@ func (p *parser) plainRow(r *row, group *Group) {
 	}
 	if group == nil {
 		p.report(RuleEntryOutsideBranch, r.line,
-			"a unit listed before the first level-2 heading belongs to no part of the course",
+			"a unit listed before the first heading under the title belongs to no part of the course",
 			strings.TrimSpace(r.own))
 		return
 	}
