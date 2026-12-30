@@ -6,7 +6,7 @@
 // A mode's page opens on a head closed by the double rule — a firm hairline
 // over a finer one in a lighter ink, four pixels apart — as a kind of finding
 // on the findings page does, and a file's head is the note's frontispiece,
-// closed the same way. Nothing on them is boxed: a mark the reader left open
+// closed the same way. Nothing on them is boxed: a mark the reader made
 // stands on a 1.5px line down its start and on no ground; a day of the month
 // has no square round it, the weeks parted by a hairline; a finding's weight is
 // a mark and a word with no box and no ground, and an error is not drawn in
@@ -49,7 +49,7 @@ const MODES = {
   'finding-kind-without-rule': css('.y-healthgroup__title::after{content:none !important}', 'thresholds'),
   // A file's head left open onto its body.
   'file-head-without-rule': css('.y-frontis::after{content:none !important}', 'thresholds'),
-  // A mark left open laid in a box.
+  // A mark laid in a box.
   'open-mark-boxed': css('.y-list--open .y-openitem{border:1px solid var(--line) !important;background:var(--panel) !important}', 'boxes'),
   // A day of the month in a square again.
   'day-in-a-square': css('.y-month__cell{border:1px solid var(--line) !important}', 'boxes'),
@@ -198,7 +198,7 @@ try {
     return n;
   };
 
-  // The shelf of marks lists only what the reader left open, so the probe
+  // The shelf of marks lists what the reader marked, so the probe
   // leaves two of its own.
   for (const path of MARKED) {
     await askAbout(path);
@@ -236,8 +236,8 @@ try {
         // The engine snaps a border to the device's pixels, so the 1.5px line is
         // read as a line of at least one pixel and at most two.
         const start = Number.parseFloat(item.start);
-        if (!(start >= 1 && start <= 2) || item.startStyle !== 'solid') fire('boxes', `a mark left open stands on ${item.start} ${item.startStyle} at its start, want a 1.5px line`);
-        if (item.top !== '0px' || item.end !== '0px' || item.ground !== 'rgba(0, 0, 0, 0)') fire('boxes', `a mark left open is boxed: ${JSON.stringify(item)}`);
+        if (!(start >= 1 && start <= 2) || item.startStyle !== 'solid') fire('boxes', `a mark stands on ${item.start} ${item.startStyle} at its start, want a 1.5px line`);
+        if (item.top !== '0px' || item.end !== '0px' || item.ground !== 'rgba(0, 0, 0, 0)') fire('boxes', `a mark is boxed: ${JSON.stringify(item)}`);
       }
     });
     await at({ path: JOURNAL }, async (page) => {

@@ -1,5 +1,5 @@
 // The reader's own marks on a note: a passage highlighted, a thought written
-// beside it, a question left open.
+// beside it, a question.
 //
 // A mark is one thing in one of three states, and the page changes its state, its
 // words and whether it is resolved by sending the change to the server and
