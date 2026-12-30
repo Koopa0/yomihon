@@ -9529,8 +9529,8 @@ mark[data-mark] {
   order: 1;
 }
 
-.has-lit .y-mnote:not(.is-lit) {
-  opacity: 0.6;
+.has-lit .y-mnote:not(.is-lit) .y-mnote__words {
+  color: var(--fg-muted);
 }
 
 .y-mnote.is-lit {

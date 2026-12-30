@@ -249,7 +249,7 @@
   --mat: light-dark(#e8dfce, #1b1b18);
   --fg: light-dark(#221e19, #e0ded6);
   --fg-muted: light-dark(#575046, #a6a39a);
-  --fg-faint: light-dark(#70675b, #8d8a81);
+  --fg-faint: light-dark(#6e6559, #8d8a81);
 }
 
 :root[data-paper='white'],
