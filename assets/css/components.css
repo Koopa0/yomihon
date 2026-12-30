@@ -209,6 +209,17 @@ samp {
   position: relative;
 }
 
+/* A row a thumb can hit. */
+@media (pointer: coarse), (max-width: 720px) {
+  .y-rail-left {
+    --row-pad: 10px;
+  }
+
+  .y-rail-left .ui-navitem {
+    padding-block: var(--row-pad);
+  }
+}
+
 .y-rail-left .y-here > .ui-navitem {
   margin-left: var(--rail-list-inset);
 }
@@ -244,7 +255,7 @@ samp {
 /* The glyph stands on the rail's own ground where it crosses the rule. */
 .y-rail-left .y-navitem--broken > .y-navmark {
   background: var(--rail-ground);
-  inset-block-start: calc(4px + (1.5rem - 12px) / 2);
+  inset-block-start: calc(var(--row-pad, 4px) + (1.5rem - 12px) / 2);
   inset-inline-start: -4px;
   line-height: 12px;
   position: absolute;
@@ -1056,6 +1067,12 @@ html:not([data-js]) .y-toolbtn {
 
 .y-railtoc .y-toc__row--end {
   margin-top: 6px;
+}
+
+@media (pointer: coarse), (max-width: 720px) {
+  .y-railtoc .y-toc__row > :where(a:first-child) {
+    padding-block: 10px;
+  }
 }
 
 .y-where {
@@ -2462,6 +2479,15 @@ button.y-freshness__action {
   margin-bottom: 0;
 }
 
+@media (pointer: coarse), (max-width: 720px) {
+  /* stylelint-disable-next-line selector-no-qualifying-type -- as above. */
+  .y-prose details.callout > .callout-title::before {
+    content: '';
+    inset: -11px 0;
+    position: absolute;
+  }
+}
+
 /* A passage the author folds */
 .y-prose .y-fold {
   border-block: 1px solid var(--line);
@@ -2843,6 +2869,14 @@ button.y-freshness__action {
 
 .y-predict + .callout {
   margin-top: var(--sp-2);
+}
+
+@media (pointer: coarse), (max-width: 720px) {
+  .y-predict__act,
+  .y-colophon__door {
+    margin-block: -12px;
+    padding-block: 12px;
+  }
 }
 
 .y-sect--title > .y-margin {
@@ -3273,8 +3307,9 @@ button.y-freshness__action {
 
 @media (max-width: 720px) {
   .y-tts {
+    inset: auto;
     margin-right: var(--sp-2);
-    position: static;
+    position: relative;
     vertical-align: -0.15em;
   }
 }
@@ -3415,6 +3450,29 @@ button.y-freshness__action {
   color: var(--fg-muted);
   font-family: inherit;
   margin-left: auto;
+}
+
+@media (pointer: coarse), (max-width: 720px) {
+  .y-ttsbar button,
+  .y-ttsbar button[data-speech-rate] {
+    min-height: 44px;
+  }
+
+  .y-ttsbar button[data-speech-rate] {
+    min-width: 40px;
+  }
+
+  /* The press reaches past the glyph, which stays the size of the text. */
+  .y-prose li > .y-tts {
+    position: relative;
+  }
+
+  .y-tts::after,
+  .y-cellspeak::after {
+    content: '';
+    inset: -10px;
+    position: absolute;
+  }
 }
 
 /* ==== The slot machine ==== */
@@ -3629,6 +3687,13 @@ button.y-freshness__action {
 
 [data-speech] .y-slotbtn[data-slot-action='speak'] {
   display: inline-flex;
+}
+
+@media (pointer: coarse), (max-width: 720px) {
+  .y-slotbtn {
+    height: 44px;
+    width: 44px;
+  }
 }
 
 /* Each class only sets --c, which tints the swatch, the surface and the
@@ -8195,6 +8260,12 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
 
 [data-question-control] .y-xbtn:focus-visible {
   color: var(--fg);
+}
+
+@media (pointer: coarse), (max-width: 720px) {
+  [data-question-control] .y-xbtn {
+    min-height: 44px;
+  }
 }
 
 [data-question-control] .y-xbtn[aria-pressed='true'] {
