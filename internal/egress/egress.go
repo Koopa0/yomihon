@@ -5,9 +5,9 @@
 // before it reads a note, asks it before it says a path or a title, and seals
 // what it assembled through it. What the rules file's [privacy] section
 // withholds reaches none of them, and that is a property of this package rather
-// than of each command remembering it: a payload can only be written once the gate has looked at the rules file
-// again, and the archlock walk holds every caller to the same extractor and the
-// same writer.
+// than of each command remembering it: a payload can only be written once the
+// gate has looked at the rules file again, and the archlock walk holds every
+// caller to the same extractor and the same writer.
 package egress
 
 import (
