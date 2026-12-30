@@ -287,7 +287,7 @@ is enough:
 
 - No proof that the test goes red.
 - No browser probe unless the behavior exists only in a browser and a Go test
-  cannot reach it. A new probe needs no self-test mode.
+  cannot reach it.
 - No test for wording, comments, documents or tooling.
 
 When a redesign breaks a test that is not a promise test, and the old behavior
