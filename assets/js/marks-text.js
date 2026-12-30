@@ -6,10 +6,11 @@
 // selection becomes the words, and the words around them, that the server looks
 // for. Nothing the page adds for itself is a word of the note: not the margin
 // beside a heading, not the line above a closed question, not a note, a field,
-// the toolbar, the layer the notes are laid out in, or the control that copies
-// code and the empty place it is put in. A callout's label, a footnote's number
-// and way back, and what is said out of sight are not either, but a selection may
-// begin or end in one.
+// the toolbar, the layer the notes are laid out in, the control that copies code
+// and the empty place it is put in, the controls that read aloud, or the drills,
+// whose words the reader changes. A callout's label, a footnote's number and way
+// back, and what is said out of sight are not either, but a selection may begin
+// or end in one.
 
 const HIDES = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'RP', 'RT', 'RTC', 'SVG']);
 const LINES = new Set([
@@ -18,7 +19,7 @@ const LINES = new Set([
   'LI', 'MAIN', 'NAV', 'OL', 'P', 'PRE', 'SECTION', 'SUMMARY', 'TABLE', 'TBODY', 'TD',
   'TFOOT', 'TH', 'THEAD', 'TR', 'UL',
 ]);
-const OURS = '.y-margin, .y-predict, .y-mnote, .y-mfield, .y-mlayer, .y-mbar, .y-mstatus, .y-codecopy, .y-codecopy-slot, [data-mark-skip]';
+const OURS = '.y-margin, .y-predict, .y-mnote, .y-mfield, .y-mlayer, .y-mbar, .y-mstatus, .y-codecopy, .y-codecopy-slot, .y-ttsbar, .y-slotmachine, [data-mark-skip]';
 const ADDED = '.callout-type, .footnote-ref, .footnote-backref, .y-offscreen:not(.mermaid-diagram > *)';
 
 // A heading's id names the section a mark is made under.

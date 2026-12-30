@@ -202,4 +202,19 @@ assert.equal((await stored(page, guess.id)).anchor, await answer.getAttribute('d
 await noted(guess.id).focus();
 await page.keyboard.press('Delete');
 await until(async () => !(await mark(guess.id)), 'the answer is still drawn');
+
+// Words on both sides of the controls that read a lesson aloud are one passage,
+// without the controls' own words.
+await visit(page, '/notes/Writing/lessons/japanese/L01.md');
+await page.evaluate(() => {
+  const at = (words) => {
+    const walker = document.createTreeWalker(document.querySelector('.y-article > .y-prose'), NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) if (walker.currentNode.data === words) return walker.currentNode;
+  };
+  getSelection().setBaseAndExtent(at('A is B'), 0, at('第一節'), 3);
+});
+await page.click('[data-mbar="question"]');
+await until(async () => (await drawn(page)).some((each) => each.text.startsWith('A is B') && each.text.endsWith('第一節')), 'nothing is marked across the read-aloud controls');
+await page.locator('[data-mstatus-act]').click();
+await until(async () => !(await drawn(page)).length, 'the question stays after its undo');
 await done('marks-make');
