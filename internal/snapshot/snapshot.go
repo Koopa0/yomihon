@@ -52,6 +52,7 @@ const reconcilePeriod = time.Hour
 // The warnings the reconciliation loop logs about a folder it cannot fully use.
 const (
 	logScanRefused       = "vault scan unavailable; retaining previous snapshot"
+	logScanResumed       = "vault scan available again"
 	logRootChanged       = "vault root identity changed; restart required"
 	logRootUnconfirmed   = "vault root identity unconfirmed; restore access or restart"
 	logSourceUnavailable = "vault source unavailable in snapshot generation"
@@ -549,8 +550,13 @@ type Store struct {
 	// reportedWarnings belongs to the reconciliation loop, like reported, but
 	// tracks observed diagnostic episodes rather than panicking source bytes.
 	reportedWarnings map[warningKey]struct{}
-	prev             vault.Scan
-	retry            bool
+	// refusedScan is why the last scan was refused, as it was logged, and empty
+	// while scans complete. A refusal can last for hours and a scan is made every
+	// two seconds, so it is logged when it begins, when its cause changes and when
+	// it ends.
+	refusedScan string
+	prev        vault.Scan
+	retry       bool
 
 	// consecutiveIncomplete, nextRetry, and incompleteScan bound the retry loop.
 	// While attempts keep coming back incomplete over an unchanged file domain,
@@ -746,16 +752,13 @@ func (s *Store) rescan(ctx context.Context) {
 	scan, err := s.source.ScanAvailable(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
-			// The error carries the two files when the refusal is a name
-			// collision, so the line says which ones to repair.
-			s.setCollision(collidingPair(err))
-			s.log.Warn(logScanRefused, "error", err)
+			s.noteScan(err)
 		}
 		return
 	}
 	// A scan that completed is no longer being refused, whatever it goes on to
 	// find unchanged below.
-	s.setCollision(nil)
+	s.noteScan(nil)
 	// The metadata comparison cannot see an in-place edit that preserves inode,
 	// mode, size and mtime, so once a reconcilePeriod has
 	// elapsed the next tick rebuilds without the short-circuit. It never fires
@@ -798,6 +801,27 @@ func (s *Store) rescan(ctx context.Context) {
 	s.lastComplete = builtAt
 	s.nextRetry = time.Time{}
 	s.incompleteScan = vault.Scan{}
+}
+
+// noteScan keeps what the pages and the log are told of the latest scan: refused
+// for err, or complete when err is nil. The log has a line only where that differs
+// from the scan before. The error carries the two files when the refusal is a name
+// collision, so the line says which ones to repair.
+func (s *Store) noteScan(err error) {
+	s.setCollision(collidingPair(err))
+	cause := ""
+	if err != nil {
+		cause = err.Error()
+	}
+	if cause == s.refusedScan {
+		return
+	}
+	s.refusedScan = cause
+	if err != nil {
+		s.log.Warn(logScanRefused, "error", err)
+		return
+	}
+	s.log.Info(logScanResumed)
 }
 
 // collidingPair is the two files a refused scan names as colliding, as a copy

@@ -124,6 +124,40 @@ func TestACollidingPairIsNamedAndFreezesPublicationUntilOneOfThemIsGone(t *testi
 	}
 }
 
+// A folder can stay refused for as long as nobody repairs it, and a scan is made
+// every two seconds: the log has one line when that begins, one when the cause
+// is another, and one when it ends.
+func TestARefusedScanIsLoggedOnceForEachCauseAndWhenItEnds(t *testing.T) {
+	t.Parallel()
+	store, root, logged := collisionFolder(t)
+	addTheTwin(t, root)
+	for range 3 {
+		store.rescan(t.Context())
+	}
+	if refusals := refusedScanErrors(logged()); len(refusals) != 1 {
+		t.Fatalf("three scans refused for one pair logged %d lines, want 1: %q", len(refusals), refusals)
+	}
+
+	// Another pair, met first, is another thing to repair.
+	writeNote(t, root, strings.Replace(collidingComposed, "Notes/", "A/", 1), collidingBody)
+	writeNote(t, root, strings.Replace(collidingDecomposed, "Notes/", "A/", 1), collidingBody)
+	store.rescan(t.Context())
+	store.rescan(t.Context())
+	if refusals := refusedScanErrors(logged()); len(refusals) != 2 {
+		t.Errorf("a second pair made %d lines in all, want 2: %q", len(refusals), refusals)
+	}
+
+	if err := os.RemoveAll(filepath.Join(root, "A")); err != nil {
+		t.Fatal(err)
+	}
+	removeTheTwin(t, root)
+	store.rescan(t.Context())
+	store.rescan(t.Context())
+	if ended := linesWith(logged(), logScanResumed); len(ended) != 1 {
+		t.Errorf("the end of the refusal logged %d lines, want 1", len(ended))
+	}
+}
+
 // TestStartingOnACollidingPairNamesBothFiles is the same refusal at the other
 // place it is met. A server started on such a folder exits, and what it prints
 // as it goes is all anyone has to repair the folder with.
