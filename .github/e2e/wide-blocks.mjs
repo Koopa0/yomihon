@@ -46,6 +46,12 @@ try {
       await context.close();
     }
   }
+
+  // A 640px figure on its mat is wider than the text, and the longer sentence
+  // under it wraps to that width.
+  const page = await browser.newPage({ viewport: { width: 1920, height: 900 } });
+  await page.goto(`${BASE}/notes/Notes/figure-hover.md`);
+  assert.equal(await page.locator('.y-prose .figure-embed').evaluate((figure) => figure.offsetWidth), 640 + 2 * 28);
 } finally {
   await browser.close();
 }

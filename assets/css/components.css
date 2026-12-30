@@ -2325,6 +2325,11 @@ button.y-freshness__action {
   padding-top: 10px;
 }
 
+/* The words under a plate wrap to it, and never widen it. */
+.y-prose :is(figcaption, .figure-embed__note) {
+  contain: inline-size;
+}
+
 /* A hover card is a glance, not a place to scroll. */
 .y-preview .y-prose .mat {
   --mat-floor: 0%;
