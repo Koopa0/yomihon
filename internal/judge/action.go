@@ -33,7 +33,6 @@ var errWithheldUnreadable = errors.New(
 type actionHooks struct {
 	afterAuthority func()
 	afterScan      func()
-	afterNoteRead  func(string)
 	parseNote      func(rel string, data []byte, marks plannedMarks) note
 }
 
@@ -142,9 +141,6 @@ func (a *action) readNotes(ctx context.Context, hooks actionHooks) error {
 			a.unreadable = append(a.unreadable, unreadableEntry{path: relPath, cause: err})
 			continue
 		}
-		if hooks.afterNoteRead != nil {
-			hooks.afterNoteRead(relPath)
-		}
 		parsed, err := parseContained(parse, relPath, data, marks)
 		if err != nil {
 			a.unreadable = append(a.unreadable, unreadableEntry{path: relPath, cause: err})
@@ -252,13 +248,6 @@ func (a *action) seal(stdout []byte) (egress.Payload, error) {
 	return payload, nil
 }
 
-// finish is seal for a run whose output is not the point: it looks at the
-// rules file again and closes the observation.
-func (a *action) finish() error {
-	_, err := a.seal(nil)
-	return err
-}
-
 // abort ends a run that failed. The cause was built from the authority the run
 // started with, and it may name a file: the contract can have been narrowed
 // since that name was taken, in which case saying it would describe ground the
@@ -283,7 +272,7 @@ func (a *action) abort(cause error) error {
 }
 
 // close releases the vault capability once. The reader field is the idempotency
-// latch: finish closes, and an abort on the way out of a finished run closes
+// latch: seal closes, and an abort on the way out of a finished run closes
 // again, so the second call has to be a no-op rather than a double close.
 func (a *action) close() error {
 	if a.reader == nil {

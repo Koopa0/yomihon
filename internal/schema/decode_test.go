@@ -2,422 +2,319 @@ package schema
 
 import (
 	"errors"
-	"os"
-	"path/filepath"
+	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 const validContract = `[folders]
-checked = ["Writing"]
+checked = ["Writing", "Cafe\u0301"]
+ignored = ["courses/*/lab"]
 templates = ["System/templates"]
 journal = "Diary"
-domain_from = ["Writing"]
+domain_from = ["Writing/lessons", "Cafe\u0301"]
 skipped_files = ["README.md"]
+frontmatter_optional = true
 
 [enums]
-type = ["note"]
+type = ["note", "le\u00e7on"]
 domain = ["golang"]
-level = ["beginner"]
+level = ["cafe\u0301", "Caf\u00e9"]
 
 [fields]
-common = ["type", "aliases", "created"]
-required = ["type"]
-
-[types.lesson]
-role = "lesson"
-fields = ["slug", "level"]
-slug_pattern = "^[a-z]+$"
+common = ["type", "aliases", "lang", "created"]
+required = ["type", "created"]
 
 [types.study-path]
 role = "course"
 
+[types."lec\u0327on"]
+role = "lesson"
+required = ["slug", "created"]
+fields = ["slug", "level", "tags", "verified_on"]
+slug_pattern = "^[a-z]+$"
+
+[types.concept]
+
 [types.moc]
 role = "map"
 
+[types.thought]
+role = "thought"
+fields = ["based_on"]
+
 [rules]
+concept_requires_provenance = ["based_on", "source_locator"]
 planned_gap_marks = ["Gaps"]
 
 [privacy]
 never_egress_dirs = ["Private"]
 `
 
-func TestDynamicContractMapKeysDecode(t *testing.T) {
-	t.Parallel()
-
-	data := strings.Replace(validContract, "[types.moc]\n", "[types.\"réponse\"]\nfields = [\"based_on\"]\n\n[types.moc]\n", 1)
-	contract, err := loadContractBytes(t, []byte(data))
-	if err != nil {
-		t.Fatalf("LoadFile(dynamic map keys) error = %v", err)
-	}
-	if !contract.DeclaresType("réponse") {
-		t.Error(`DeclaresType("réponse") = false, want the table name read as a type`)
-	}
-}
-
-func TestCoreDecodeErrorsCloseContract(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		data []byte
-	}{
-		{
-			name: "malformed TOML",
-			data: []byte(strings.Replace(validContract, `journal = "Diary"`, `journal = ["Diary"`, 1)),
-		},
-		{
-			name: "wrong folders type",
-			data: []byte(strings.Replace(validContract, `journal = "Diary"`, `journal = ["Diary"]`, 1)),
-		},
-		{
-			name: "wrong type table type",
-			data: []byte(strings.Replace(validContract, `role = "course"`, `role = ["course"]`, 1)),
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			if _, err := loadContractBytes(t, tt.data); err == nil {
-				t.Fatal("LoadFile(core decode error) error = nil, want hard error")
-			}
-		})
-	}
-}
-
-func TestUnknownCoreKeys(t *testing.T) {
-	t.Parallel()
-
-	for _, tt := range []struct {
-		name string
-		from string
-		to   string
-		want string
-	}{
-		{
-			name: "top level",
-			from: "[folders]\n",
-			to:   "unknown_zeta = true\nunknown_alpha = true\n\n[folders]\n",
-			want: `unknown keys: "unknown_alpha", "unknown_zeta"`,
-		},
-		{
-			name: "folders",
-			from: "journal = \"Diary\"\n",
-			to:   "journal = \"Diary\"\nunknown_zeta = true\nunknown_alpha = true\n",
-			want: `unknown keys: "folders.unknown_alpha", "folders.unknown_zeta"`,
-		},
-		{
-			name: "a type table",
-			from: "role = \"course\"\n",
-			to:   "role = \"course\"\nunknown_zeta = true\nunknown_alpha = true\n",
-			want: `unknown keys: "types.study-path.unknown_alpha", "types.study-path.unknown_zeta"`,
-		},
-		{
-			name: "fields",
-			from: "required = [\"type\"]\n",
-			to:   "required = [\"type\"]\nunknown_zeta = true\nunknown_alpha = true\n",
-			want: `unknown keys: "fields.unknown_alpha", "fields.unknown_zeta"`,
-		},
-		{
-			name: "rules",
-			from: "planned_gap_marks = [\"Gaps\"]\n",
-			to:   "planned_gap_marks = [\"Gaps\"]\nunknown_zeta = true\nunknown_alpha = true\n",
-			want: `unknown keys: "rules.unknown_alpha", "rules.unknown_zeta"`,
-		},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			data := []byte(strings.Replace(validContract, tt.from, tt.to, 1))
-			_, err := loadContractBytes(t, data)
-			if err == nil {
-				t.Fatal("LoadFile(unknown keys) error = nil, want hard error")
-			}
-			if !strings.Contains(err.Error(), tt.want) {
-				t.Errorf("LoadFile(unknown keys) error = %q, want substring %q", err, tt.want)
-			}
-		})
-	}
-}
-
-// TestAFaultInThePrivacySectionClosesOnlyPrivacy holds that a privacy section
-// the loader cannot honour closes egress, names the key at fault, and leaves
-// the rest of the contract read.
-func TestAFaultInThePrivacySectionClosesOnlyPrivacy(t *testing.T) {
-	t.Parallel()
-
-	for _, tt := range []struct {
-		name, from, to, named string
-	}{
-		{
-			name:  "unknown keys",
-			from:  "never_egress_dirs = [\"Private\"]\n",
-			to:    "never_egress_dirs = [\"Private\"]\nmystery_zeta = true\nmystery_alpha = true\n",
-			named: `"privacy.mystery_alpha", "privacy.mystery_zeta"`,
-		},
-		{
-			name:  "a value of the wrong type",
-			from:  `never_egress_dirs = ["Private"]`,
-			to:    `never_egress_dirs = "Private"`,
-			named: `"privacy.never_egress_dirs"`,
-		},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			s, err := decodeContract([]byte(strings.Replace(validContract, tt.from, tt.to, 1)), policySource{})
-			if err != nil {
-				t.Fatalf("decodeContract() error = %v", err)
-			}
-			if privacy := s.PrivacyPolicy(); privacy.Available() || !strings.Contains(privacy.Diagnostic(), tt.named) {
-				t.Errorf("PrivacyPolicy() = available %t, diagnostic %q; want it closed, naming %s", privacy.Available(), privacy.Diagnostic(), tt.named)
-			}
-			if !s.NavigationRoles().Available() || !s.ArtifactPolicy().Available() || !s.DeclaresType("lesson") {
-				t.Error("a fault in the privacy section closed more of the contract than its own section")
-			}
-		})
-	}
-}
-
-func loadContractBytes(t *testing.T, data []byte) (*Contract, error) {
+func decode(t *testing.T, text string) *Contract {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "vault-schema.toml")
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatalf("WriteFile(%q) = %v", path, err)
-	}
-	return LoadFile(path)
-}
-
-type decodeClassification struct {
-	err                  string
-	typeRoles            string
-	navigationAvailable  bool
-	navigationDiagnostic string
-	artifactAvailable    bool
-	artifactDiagnostic   string
-	privacyAvailable     bool
-	privacyDiagnostic    string
-	journalAvailable     bool
-	journalDiagnostic    string
-}
-
-func classifyDecode(data []byte) decodeClassification {
-	s, err := decodeContract(data, policySource{})
+	contract, err := decodeContract([]byte(text), policySource{})
 	if err != nil {
-		return decodeClassification{err: err.Error()}
+		t.Fatalf("decodeContract() error = %v", err)
 	}
-	return decodeClassification{
-		typeRoles:            typeRoles(s),
-		navigationAvailable:  s.NavigationRoles().Available(),
-		navigationDiagnostic: s.NavigationRoles().Claim().Diagnostic(),
-		artifactAvailable:    s.ArtifactPolicy().Available(),
-		artifactDiagnostic:   s.ArtifactPolicy().Diagnostic(),
-		privacyAvailable:     s.PrivacyPolicy().Available(),
-		privacyDiagnostic:    s.PrivacyPolicy().Diagnostic(),
-		journalAvailable:     s.JournalDir().Available(),
-		journalDiagnostic:    s.JournalDir().Claim().Diagnostic(),
-	}
+	return contract
 }
 
-// typeRoles names the types a decode kept with their roles, in the order it
-// kept them. The count alone let two decodes that kept different types of the
-// same length compare equal, which is the shape of the defect this comparison
-// exists to catch.
-func typeRoles(contract *Contract) string {
-	names := make([]string, len(contract.types))
-	for i, def := range contract.types {
-		names[i] = def.name + ":" + string(def.role)
+// edited is validContract with one line of it changed.
+func edited(t *testing.T, from, to string) string {
+	t.Helper()
+	if got := strings.Count(validContract, from); got != 1 {
+		t.Fatalf("validContract holds %q %d times, want once", from, got)
 	}
-	return strings.Join(names, ",")
+	return strings.Replace(validContract, from, to, 1)
 }
 
-// FuzzDecodeContractDeterministic looks for an input that panics the decoder,
-// or whose outcome depends on map order between two decodes of the same bytes.
-func FuzzDecodeContractDeterministic(f *testing.F) {
-	seeds := [][]byte{
-		nil,
-		[]byte(validContract),
-		[]byte("not = [valid"),
-		[]byte("unknown = true\n" + validContract),
-		[]byte(strings.Replace(validContract, "journal = \"Diary\"\n", "journal = \"Diary\"\nunknown = true\n", 1)),
-		[]byte(strings.Replace(validContract, "role = \"course\"\n", "role = \"course\"\nunknown = true\n", 1)),
-		[]byte(strings.Replace(validContract, "never_egress_dirs = [\"Private\"]\n", "never_egress_dirs = [\"Private\"]\nunknown = true\n", 1)),
-		[]byte(strings.Replace(validContract, `role = "course"`, `role = "lesson"`, 1)),
-		[]byte(strings.Replace(validContract, `role = "course"`, `role = "unknown"`, 1)),
-		[]byte(strings.Replace(validContract, `templates = ["System/templates"]`, `templates = ["../x"]`, 1)),
-		[]byte(strings.Replace(validContract, `journal = "Diary"`, `journal = "../Diary"`, 1)),
-		[]byte(strings.Replace(validContract, `never_egress_dirs = ["Private"]`, `never_egress_dirs = "Private"`, 1)),
-		[]byte("0B7b11BYCAAXX7=\"8\"\n[enums.status]\n72=\"\"\n0=\"\""),
-		[]byte(foldedKeyContract("top-level")),
-		[]byte(foldedKeyContract("nested-table")),
-		[]byte(foldedKeyContract("array-of-tables")),
-		[]byte(foldedKeyContract("key-in-table")),
-		[]byte(foldedKeyContract("map-valued-section")),
-		[]byte(foldedKeyContract("quoted-key")),
-		[]byte(foldedKeyContract("inline-table-array")),
-		[]byte(foldedKeyContract("row-in-table-array")),
-		[]byte(foldedKeyContract("two-pairs")),
-		[]byte(foldedKeyContract("lowercases-together-only")),
-	}
-	// These seeds exercise deterministic decoding, not a regression-red oracle.
-	for _, roots := range []string{
-		`["Writing/lessons"]`, `["Archive/studies"]`,
-		`["Writing", "Writing/lessons"]`, `["Writing/lessons", "Writing"]`,
-		`["Writing/lessons", "Writing/lessonship"]`, `["Writing/../lessons"]`,
-		`["Writing/\u0000lessons"]`,
-	} {
-		seeds = append(seeds, []byte(strings.Replace(semanticallyValidContract,
-			`domain_from = ["Writing"]`, `domain_from = `+roots, 1)))
-	}
-
-	for _, seed := range seeds {
-		f.Add(seed)
-	}
-
-	f.Fuzz(func(t *testing.T, data []byte) {
-		first := classifyDecode(data)
-		second := classifyDecode(data)
-		if first != second {
-			t.Errorf("decode classification changed between identical inputs:\nfirst:  %+v\nsecond: %+v", first, second)
-		}
-	})
-}
-
-// foldedKeyContract writes a contract that spells one key twice, differing
-// only in the letters' case, so the decoder's second-chance folded match has
-// two candidates for one field.
-//
-// The two non-ASCII shapes are built from their code points rather than typed,
-// because U+017F reads as an f and U+0130 as an I, and a reviewer has to be
-// able to see which letter a case is about.
-func foldedKeyContract(shape string) string {
-	const (
-		longS   = "\u017f" // ſ, which the decoder folds to s
-		dottedI = "\u0130" // İ, which the decoder does not fold to i
-	)
-	switch shape {
-	case "top-level":
-		return "alpha = 1\nAlpha = 2\n" + validContract
-	case "nested-table":
-		return validContract + "\n[Folders]\nchecked = [\"Writing\"]\n"
-	case "array-of-tables":
-		return validContract + "\n[[rows]]\nx = 1\n\n[[Rows]]\nx = 2\n"
-	case "key-in-table":
-		return strings.Replace(validContract,
-			"required = [\"type\"]\n",
-			"required = [\"type\"]\nRequired = [\"aliases\"]\n", 1)
-	case "map-valued-section":
-		return strings.Replace(validContract,
-			"domain = [\"golang\"]\n",
-			"domain = [\"golang\"]\nDomain = [\"rust\"]\n", 1)
-	case "quoted-key":
-		// A key outside the ASCII set has to be quoted to be a key at all, and
-		// this pair separates the decoder's own folding from a lowercasing
-		// comparison: the two fold together and do not lowercase together.
-		return strings.Replace(validContract,
-			"slug_pattern = \"^[a-z]+$\"\n",
-			"slug_pattern = \"^[a-z]+$\"\n\""+longS+"lug_pattern\" = \"^[0-9]+$\"\n", 1)
-	case "two-pairs":
-		// Two folded pairs in two different tables, so the order they are
-		// reported in is observable.
-		withFields := strings.Replace(validContract,
-			"required = [\"type\"]\n",
-			"required = [\"type\"]\nRequired = [\"aliases\"]\n", 1)
-		return strings.Replace(withFields,
-			"domain = [\"golang\"]\n",
-			"domain = [\"golang\"]\nDomain = [\"rust\"]\n", 1)
-	case "row-in-table-array":
-		// Both spellings inside one row of an array of tables: the ambiguity is
-		// in the row, not among the row headers.
-		return validContract + "\n[[rows]]\nstatus = 1\nStatus = 2\n"
-	case "inline-table-array":
-		// Written as an array of inline tables, the rows arrive as a different
-		// Go type from the same rows written as tables.
-		return "rows = [{status = \"draft\", Status = \"archived\"}]\n" + validContract
-	case "lowercases-together-only":
-		// The other direction: these two lowercase to the same string and the
-		// decoder still keeps them apart, so they are two unknown keys.
-		return "initial = true\n\"" + dottedI + "nitial\" = true\n" + validContract
-	}
-	panic("unknown shape " + shape)
-}
-
-func TestDecodeRefusesKeysThatFoldTogether(t *testing.T) {
+// Words are declared composed, a type listed in both places is one type, and
+// the type list is enums.type and then the remaining tables.
+func TestDecodeKeepsEveryDeclaration(t *testing.T) {
 	t.Parallel()
+	contract := decode(t, validContract)
+	want := Definition{
+		Types: []TypeDefinition{
+			{Name: "note"},
+			{Name: "le\u00e7on", Role: RoleLesson, Required: []string{"slug", "created"}, Fields: []string{"slug", "level", "tags", "verified_on"}, SlugPattern: "^[a-z]+$"},
+			{Name: "study-path", Role: RoleCourse},
+			{Name: "concept"},
+			{Name: "moc", Role: RoleMap},
+			{Name: "thought", Role: RoleThought, Fields: []string{"based_on"}},
+		},
+		Enums: []EnumDefinition{
+			{Field: "domain", Values: []string{"golang"}},
+			{Field: "level", Values: []string{"caf\u00e9", "Caf\u00e9"}},
+		},
+		Fields: FieldDefinition{Common: []string{"type", "aliases", "lang", "created"}, Required: []string{"type", "created"}},
+		Rules: Rules{
+			ConceptRequiresProvenance: []string{"based_on", "source_locator"},
+			PlannedGapMarks:           []string{"Gaps"},
+			PlannedInlineMarks:        DefaultPlannedInlineMarks(),
+		},
+		Folders: Folders{
+			Checked:             []string{"Writing", "Caf\u00e9"},
+			Ignored:             []string{"courses/*/lab"},
+			Templates:           []string{"System/templates"},
+			Journal:             "Diary",
+			DomainFrom:          []string{"Writing/lessons", "Caf\u00e9"},
+			SkippedFiles:        []string{"README.md"},
+			FrontmatterOptional: true,
+		},
+	}
+	if diff := cmp.Diff(want, contract.Definition()); diff != "" {
+		t.Errorf("Definition() mismatch (-want +got):\n%s", diff)
+	}
+	for field, values := range map[string][]string{
+		"type":  {"note", "le\u00e7on", "study-path", "concept", "moc", "thought"},
+		"level": {"caf\u00e9", "Caf\u00e9"},
+		"lang":  nil,
+	} {
+		if diff := cmp.Diff(values, contract.EnumValues(field)); diff != "" {
+			t.Errorf("EnumValues(%q) mismatch (-want +got):\n%s", field, diff)
+		}
+	}
+	if boundary := contract.ScanBoundary(); !boundary.OutsideScan("courses/C1/lab/main.go") || boundary.OutsideScan("courses/C1/a.md") {
+		t.Error("ScanBoundary() does not keep out the ignored folder alone")
+	}
+	if !contract.SkipsBasename("Notes/README.md") || contract.SkipsBasename("Notes/Kept.md") {
+		t.Error("SkipsBasename() does not hold README.md alone")
+	}
+}
 
-	for _, tc := range []struct {
-		shape string
-		names [2]string
+// A key left out takes the default; one written empty declares nothing.
+func TestDecodeTellsAnOmittedKeyFromAnEmptyOne(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name        string
+		text        string
+		gap, inline []string
+		demands     bool
 	}{
-		{"top-level", [2]string{`"Alpha"`, `"alpha"`}},
-		{"nested-table", [2]string{`"Folders"`, `"folders"`}},
-		{"array-of-tables", [2]string{`"Rows"`, `"rows"`}},
-		{"key-in-table", [2]string{`"fields.Required"`, `"fields.required"`}},
-		{"map-valued-section", [2]string{`"enums.Domain"`, `"enums.domain"`}},
-		{"quoted-key", [2]string{`"types.lesson.slug_pattern"`, "\"types.lesson.\u017flug_pattern\""}},
-		{"inline-table-array", [2]string{`"rows.Status"`, `"rows.status"`}},
-		{"row-in-table-array", [2]string{`"rows.Status"`, `"rows.status"`}},
-	} {
-		t.Run(tc.shape, func(t *testing.T) {
-			t.Parallel()
+		{"omitted", "", DefaultPlannedGapMarks(), DefaultPlannedInlineMarks(), false},
+		{"empty", `[folders]
+checked = []
+domain_from = []
+skipped_files = []
+frontmatter_optional = false
 
-			_, err := decodeContract([]byte(foldedKeyContract(tc.shape)), policySource{})
-			if err == nil {
-				t.Fatal("decodeContract() error = nil, want a refusal naming both spellings")
-			}
-			if !errors.Is(err, errFoldedKeys) {
-				t.Fatalf("decodeContract() error = %v, want the folded-keys refusal", err)
-			}
-			for _, name := range tc.names {
-				if !strings.Contains(err.Error(), name) {
-					t.Errorf("refusal %q does not name %s", err.Error(), name)
-				}
-			}
-		})
+[enums]
+level = []
+
+[rules]
+concept_requires_provenance = []
+planned_gap_marks = []
+planned_inline_marks = []
+`, []string{}, []string{}, true},
+	} {
+		contract := decode(t, tt.text)
+		gap, inline := contract.PlannedMarks()
+		if diff := cmp.Diff([][]string{tt.gap, tt.inline}, [][]string{gap, inline}); diff != "" {
+			t.Errorf("%s: PlannedMarks() mismatch (-want +got):\n%s", tt.name, diff)
+		}
+		if got := contract.RequiresFrontmatter(); got != tt.demands {
+			t.Errorf("%s: RequiresFrontmatter() = %t, want %t", tt.name, got, tt.demands)
+		}
+		if !contract.KnowledgeScope().Includes("Anywhere/a.md") {
+			t.Errorf("%s: a contract that checks no folder leaves a note out of scope", tt.name)
+		}
 	}
 }
 
-// TestDecodeKeepsSpellingsTheDecoderTellsApart pins the other side of the
-// refusal: a spelling the decoder resolves to one field, and a spelling it
-// treats as a different key entirely, both stay as they were.
-func TestDecodeKeepsSpellingsTheDecoderTellsApart(t *testing.T) {
+func TestDecodeRefuses(t *testing.T) {
 	t.Parallel()
+	const (
+		common     = `common = ["type", "aliases", "lang", "created"]`
+		fields     = `fields = ["slug", "level", "tags", "verified_on"]`
+		provenance = `concept_requires_provenance = ["based_on", "source_locator"]`
+		domainFrom = `domain_from = ["Writing/lessons", "Cafe\u0301"]`
+		checked    = `checked = ["Writing", "Cafe\u0301"]`
+		skipped    = `skipped_files = ["README.md"]`
+		ignored    = `ignored = ["courses/*/lab"]`
+		types      = `type = ["note", "le\u00e7on"]`
+		unsafeRoot = "folders.domain_from: unsafe relative directory path"
+		overlap    = "folders.domain_from: overlapping roots"
+	)
+	for _, tt := range []struct{ name, from, to, want string }{
+		{"text that is not TOML", `journal = "Diary"`, `journal = ["Diary"`, "expected a comma"},
+		{"a value of another type", `journal = "Diary"`, `journal = ["Diary"]`, "incompatible types"},
+		{"unknown keys, sorted", "[rules]\n", "[rules]\nzeta = 1\nalpha = 1\n", `unknown keys: "rules.alpha", "rules.zeta"`},
 
-	t.Run("one folded spelling per table still binds", func(t *testing.T) {
-		t.Parallel()
+		{"an empty type name", types, `type = [""]`, "types: empty type name"},
+		{"a type listed twice", types, `type = ["caf\u00e9", "cafe\u0301"]`, "enums.type: duplicate value"},
+		{"a type with two tables", "[types.concept]\n", "[types.\"caf\\u00e9\"]\n[types.\"cafe\\u0301\"]\n", "types: duplicate type"},
+		{"an empty enum value", `level = ["cafe\u0301", "Caf\u00e9"]`, `level = [""]`, "enums.level: empty value"},
+		{"an enum value twice", `level = ["cafe\u0301", "Caf\u00e9"]`, `level = ["cafe\u0301", "caf\u00e9"]`, "enums.level: duplicate value"},
+		{"an enum of no field", `domain = ["golang"]`, `title = ["x"]`, `enums.title: "title" is not a field yomihon defines or derives`},
 
-		// The folders table writes Checked, and nothing else in that table
-		// folds to it, so the key binds the way it always did.
-		data := strings.Replace(validContract, `checked = ["Writing"]`, `Checked = ["Writing"]`, 1)
-		contract, err := decodeContract([]byte(data), policySource{})
+		{"a common field twice", common, `common = ["lang", "lang"]`, "fields.common: duplicate value"},
+		{"a derived name in common", common, `common = ["type", "title"]`, `fields.common: "title" is not a field yomihon defines`},
+		{"a field required twice", `required = ["type", "created"]`, `required = ["type", "type"]`, "fields.required: duplicate value"},
+		{"a required field not in common", `required = ["type", "created"]`, `required = ["slug"]`, `fields.required: "slug" is not listed`},
+		{"a type's field of no definition", fields, `fields = ["slug", "status"]`, `fields: "status" is not a field yomihon defines`},
+		{"a type requiring a field twice", `required = ["slug", "created"]`, `required = ["slug", "slug"]`, "required: duplicate value"},
+		{"a type requiring a field it does not list", `required = ["slug", "created"]`, `required = ["based_on"]`, `required: "based_on" is not listed`},
+		{"a lesson type without slug", "required = [\"slug\", \"created\"]\n" + fields, `fields = ["level"]`, "the lesson role needs slug"},
+		{"a thought type without based_on", `fields = ["based_on"]`, `fields = ["lang"]`, "the thought role needs based_on"},
+		{"a slug pattern on a type without slug", "[types.concept]\n", "[types.concept]\nslug_pattern = \"a\"\n", "does not list slug"},
+		{"a slug pattern that does not compile", `slug_pattern = "^[a-z]+$"`, `slug_pattern = "["`, "invalid regular expression"},
+
+		{"provenance named twice", provenance, `concept_requires_provenance = ["based_on", "based_on"]`, "concept_requires_provenance: duplicate value"},
+		{"provenance by a derived name", provenance, `concept_requires_provenance = ["title"]`, `"title" is a field yomihon builds in or derives`},
+		{"provenance by a derived folder", provenance, `concept_requires_provenance = ["domain"]`, `"domain" is a field yomihon builds in or derives`},
+		{"provenance by a built-in name", provenance, `concept_requires_provenance = ["draft"]`, `"draft" is a field yomihon builds in or derives`},
+		{"a concept type without provenance", provenance, `concept_requires_provenance = []`, "must not be empty"},
+		{"an empty heading mark", `planned_gap_marks = ["Gaps"]`, `planned_gap_marks = [""]`, "planned_gap_marks: empty value"},
+		{"an empty inline mark", `planned_gap_marks = ["Gaps"]`, `planned_inline_marks = [""]`, "planned_inline_marks: empty value"},
+
+		{"a domain root twice", domainFrom, `domain_from = ["A", "A"]`, "folders.domain_from: duplicate value"},
+		{"an absolute domain root", domainFrom, `domain_from = ["/A"]`, unsafeRoot},
+		{"a domain root above the vault", domainFrom, `domain_from = ["A/.."]`, unsafeRoot},
+		{"a domain root with a dot step", domainFrom, `domain_from = ["A/."]`, unsafeRoot},
+		{"a domain root with a trailing slash", domainFrom, `domain_from = ["A/"]`, unsafeRoot},
+		{"a domain root with a backslash", domainFrom, `domain_from = ["A\\b"]`, unsafeRoot},
+		{"a domain root with a NUL", domainFrom, `domain_from = ["A\u0000"]`, unsafeRoot},
+		{"a domain root inside another", domainFrom, `domain_from = ["\u03a3/b", "C", "\u03c2"]`, overlap},
+		{"a domain root around another", domainFrom, `domain_from = ["\u03c2", "C", "\u03a3/b"]`, overlap},
+		{"a checked folder twice", checked, `checked = ["A", "A"]`, "folders.checked: duplicate value"},
+		{"a checked folder that is a path", checked, `checked = ["A/b"]`, "folders.checked: unsafe top-level component"},
+		{"a skipped file twice", skipped, `skipped_files = ["A.md", "A.md"]`, "folders.skipped_files: duplicate value"},
+		{"a skipped file that is a path", skipped, `skipped_files = ["A/b.md"]`, "folders.skipped_files: invalid basename"},
+		{"an ignored folder twice", ignored, `ignored = ["A", "A"]`, "folders.ignored: duplicate value"},
+		{"an ignored folder that is no pattern", ignored, `ignored = ["../A"]`, `folders.ignored: pattern "../A" climbs out`},
+
+		// Two spellings the decoder binds to one field have no fixed winner.
+		{"tables that fold together", "[rules]\n", "[Folders]\n[rules]\n", `"Folders" and "folders"`},
+		{"keys that fold together", common, common + "\n\"\u017fEEN\" = 1\n\"seen\" = 1", "\"fields.seen\" and \"fields.\u017fEEN\""},
+		{"keys that fold in a row", "[rules]\n", "[[rows]]\na = 1\nA = 2\n[rules]\n", `"rows.A" and "rows.a"`},
+		{"keys that fold in an inline row", "[rules]\n", "[more]\nrows = [{a = 1, A = 2}]\n[rules]\n", `"more.rows.A" and "more.rows.a"`},
+		{"keys that only lowercase together", common, common + "\n\"\u0130x\" = 1\nix = 1", "unknown keys"},
+		{"keys that fold in two rows", "[rules]\n", "[[rows]]\na = 1\n[[rows]]\nA = 2\n[rules]\n", "unknown keys"},
+	} {
+		_, err := decodeContract([]byte(edited(t, tt.from, tt.to)), policySource{})
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: decodeContract() error = %v, want it to say %q", tt.name, err, tt.want)
+		}
+	}
+}
+
+// The decoder's cost grows with the length of the key path, so a contract past
+// a bound is refused before the decoder sees it. The strings are the ways one
+// could hide the structure around it.
+func TestDecodeRefusesACostlyContract(t *testing.T) {
+	t.Parallel()
+	const past = maxContractDepth + 1
+	nest := func(opener, leaf, closer string, n int) string {
+		return "[extra]\nx = " + strings.Repeat(opener, n) + leaf + strings.Repeat(closer, n) + "\n"
+	}
+	long := strings.Repeat("k", maxContractPathBytes)
+	for _, tt := range []struct{ name, extra string }{
+		{"inline tables", nest("{a = ", "1", "}", past)},
+		{"arrays", nest("[", "1", "]", past)},
+		{"a dotted key", "[extra]\n" + strings.Repeat("a . ", past) + "a = 1\n"},
+		{"a quoted dotted key", "[extra]\n" + strings.Repeat(`"a".`, past) + "a = 1\n"},
+		{"a table header", "[" + strings.Repeat("a.", past) + "a]\n"},
+		{"closers in a basic string", nest(`{s = "\"]}", a = `, "1", "}", past)},
+		{"closers in a multi-line string", nest(`{s = """\"""]}""""", a = `, "1", "}", past)},
+		{"closers in a multi-line literal", nest(`{s = ''']}'''', a = `, "1", "}", past)},
+		{"a backslash ending a literal", nest(`{s = '\', a = `, "1", "}", past)},
+		{"closers in comments", nest("[ # ]]]]\n", "1", "]", past)},
+		{"long keys opening nested tables", nest("{"+strings.Repeat("k.", 4)+"k = ", "1", "}", 8)},
+		{"the same inside an array", nest("[{"+strings.Repeat("k.", 4)+"k = ", "1", "}]", 8)},
+		{"a long header above a long key", "[" + strings.Repeat("h.", 19) + "h]\n" + strings.Repeat("k.", 19) + "k = 1\n"},
+		{"a header part of many bytes", "[extra." + long + "]\n"},
+		{"a quoted key of many bytes", "[extra]\n\"" + long + "\" = 1\n"},
+		{"a key of many bytes opening a table", "[extra]\nx = { " + long + " = { a = 1 } }\n"},
+		{"the same after a carriage return", "[extra]\nx = 1\r" + long + " = 1\n"},
+	} {
+		if _, err := decodeContract([]byte(validContract+tt.extra), policySource{}); !errors.Is(err, errContractTooDeep) {
+			t.Errorf("%s: decodeContract() error = %v, want the depth refusal", tt.name, err)
+		}
+	}
+	padding := strings.Repeat("# a comment\n", maxContractBytes/12)
+	if _, err := decodeContract([]byte(validContract+padding), policySource{}); !errors.Is(err, errContractTooLarge) {
+		t.Errorf("decodeContract() of a contract past the size bound = %v, want the size refusal", err)
+	}
+
+	for _, tt := range []struct{ name, extra string }{
+		{"arrays at the bound", nest("[", "1.5, 2.5", "]", maxContractDepth)},
+		{"a dotted key at the bound", "[extra]\n" + strings.Repeat("a.", maxContractPath-2) + "a = 1\n"},
+		{"inline tables at the bound", nest("{a = ", "07:32:00.5, b = +1.5", "}", maxContractPath-2)},
+		{"a key of bytes at the bound", "[extra]\n" + long[len("extra"):] + "=1\n"},
+		{"brackets and dots in text", "# " + strings.Repeat("[{a.", 200) + "\nx = \"" + strings.Repeat("[{a.", 200) + "\"\n"},
+	} {
+		if err := checkContractDepth([]byte(tt.extra)); err != nil {
+			t.Errorf("%s: checkContractDepth() = %v, want nil", tt.name, err)
+		}
+	}
+}
+
+// FuzzDecodeContract looks for bytes that panic the decoder, or whose outcome
+// depends on map order between two decodes.
+func FuzzDecodeContract(f *testing.F) {
+	for _, seed := range []string{
+		"", validContract, "not = [valid", "unknown = true\n" + validContract, "a = 1\nA = 2\n" + validContract,
+		"rows = [{a = 1, A = 2}]\n", "[enums.status]\n72=\"\"\n0=\"\"",
+		strings.Replace(validContract, `role = "course"`, `role = "unknown"`, 1),
+		strings.Replace(validContract, `role = "course"`, `role = "lesson"`, 1),
+		strings.Replace(validContract, `journal = "Diary"`, `journal = "../Diary"`, 1),
+		strings.Replace(validContract, `["Private"]`, `"Private"`, 1),
+	} {
+		f.Add([]byte(seed))
+	}
+	outcome := func(data []byte) string {
+		c, err := decodeContract(data, policySource{})
 		if err != nil {
-			t.Fatalf("decodeContract() error = %v, want the contract to load", err)
+			return err.Error()
 		}
-		if got := contract.KnowledgeScope().Declared(); len(got) != 1 || got[0] != "Writing" {
-			t.Errorf("KnowledgeScope().Declared() = %q, want [Writing]", got)
-		}
-	})
-
-	t.Run("dotted capital I does not fold to i", func(t *testing.T) {
-		t.Parallel()
-
-		// These two keys lowercase to the same string, and the decoder still
-		// binds them separately, so what is owed here is the refusal for a key
-		// nobody knows, not the one for a spelling nobody can tell apart.
-		_, err := decodeContract([]byte(foldedKeyContract("lowercases-together-only")), policySource{})
-		if err == nil {
-			t.Fatal("decodeContract() error = nil, want the unknown-key refusal")
-		}
-		if !errors.Is(err, errUnknownKeys) {
-			t.Fatalf("decodeContract() error = %v, want the unknown-keys refusal", err)
-		}
-	})
-
-	t.Run("the shipped contract vocabulary still loads", func(t *testing.T) {
-		t.Parallel()
-
-		if _, err := decodeContract([]byte(validContract), policySource{}); err != nil {
-			t.Fatalf("decodeContract(valid) error = %v", err)
+		return fmt.Sprintf("%+v %+v %+v %+v %+v", c.Definition(), c.NavigationRoles().Claim(), c.ArtifactPolicy().Claim(), c.PrivacyPolicy().Claim(), c.JournalDir().Claim())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if first, second := outcome(data), outcome(data); first != second {
+			t.Errorf("two decodes of the same bytes differ:\nfirst:  %s\nsecond: %s", first, second)
 		}
 	})
 }

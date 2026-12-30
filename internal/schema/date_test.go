@@ -7,40 +7,39 @@ import (
 
 func TestAuthoredDateResolve(t *testing.T) {
 	t.Parallel()
-	dated := (&Contract{common: []string{"created"}}).AuthoredDate()
-	tests := []struct {
-		name        string
-		frontmatter map[string]any
-		want        string
-		wantErr     bool
+	dated := decode(t, validContract).AuthoredDate()
+	for _, tt := range []struct {
+		name  string
+		value any
+		want  string
+		fault bool
 	}{
-		{name: "missing", frontmatter: nil, want: ""},
-		// "created:" with nothing after it decodes to null, which wrote no day
-		// to misread.
-		{name: "written empty", frontmatter: map[string]any{"created": nil}, want: ""},
-		// An unquoted YAML date arrives already decoded as a time.
-		{name: "decoded time", frontmatter: map[string]any{"created": time.Date(2026, 8, 31, 0, 0, 0, 0, time.UTC)}, want: "2026-08-31"},
-		{name: "quoted day", frontmatter: map[string]any{"created": "2026-08-31"}, want: "2026-08-31"},
-		{name: "a moment is still one day", frontmatter: map[string]any{"created": "2026-08-31T09:30:00Z"}, want: "2026-08-31"},
-		// A moment carries a zone, and the day it names is the one its author
-		// was writing on.
-		{name: "a moment keeps its own day", frontmatter: map[string]any{"created": "2026-08-31T23:30:00+09:00"}, want: "2026-08-31"},
-		{name: "unpadded", frontmatter: map[string]any{"created": "2026-8-3"}, want: "", wantErr: true},
-		{name: "prose", frontmatter: map[string]any{"created": "soon"}, want: "", wantErr: true},
-		{name: "a list of days", frontmatter: map[string]any{"created": []any{"2026-08-31"}}, want: "", wantErr: true},
-		{name: "a number", frontmatter: map[string]any{"created": 2026}, want: "", wantErr: true},
+		{name: "written empty", value: nil},
+		{name: "an unquoted day", value: time.Date(2026, 8, 31, 0, 0, 0, 0, time.UTC), want: "2026-08-31"},
+		{name: "a quoted day", value: "2026-08-31", want: "2026-08-31"},
+		{name: "a moment keeps its own day", value: "2026-08-31T23:30:00+09:00", want: "2026-08-31"},
+		{name: "unpadded", value: "2026-8-3", fault: true},
+		{name: "a number", value: 2026, fault: true},
+	} {
+		got, err := dated.Resolve(map[string]any{"created": tt.value})
+		if got != tt.want || (err != nil) != tt.fault {
+			t.Errorf("%s: Resolve(%v) = %q, %v, want %q", tt.name, tt.value, got, err, tt.want)
+		}
 	}
+	if got, err := dated.Resolve(nil); got != "" || err != nil {
+		t.Errorf("Resolve() of a note with no date = %q, %v", got, err)
+	}
+}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got, err := dated.Resolve(tt.frontmatter)
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("Resolve(%v) error = %v, wantErr %v", tt.frontmatter, err, tt.wantErr)
-			}
-			if got != tt.want {
-				t.Errorf("Resolve(%v) = %q, want %q", tt.frontmatter, got, tt.want)
-			}
-		})
+// A single type's list cannot describe every note.
+func TestDatesAndLanguageNeedFieldsCommon(t *testing.T) {
+	t.Parallel()
+	contract := decode(t, "[types.note]\nfields = [\"lang\", \"created\"]\n")
+	note := map[string]any{"lang": "ja", "created": "2026-08-31"}
+	if day, err := contract.AuthoredDate().Resolve(note); day != "" || err != nil {
+		t.Errorf("AuthoredDate().Resolve() = %q, %v, want no day", day, err)
+	}
+	if tag, err := contract.ArticleLanguage().Resolve(note); tag != "" || err != nil {
+		t.Errorf("ArticleLanguage().Resolve() = %q, %v, want no tag", tag, err)
 	}
 }

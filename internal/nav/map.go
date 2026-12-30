@@ -119,17 +119,6 @@ type branchNode struct {
 	sub     []*branchNode
 }
 
-// parseBranches builds a map's tree from the body alone: the headings that have
-// a note under them, and those notes.
-func parseBranches(
-	body string,
-	idx *graph.Index,
-	facts map[string]noteFacts,
-	policy schema.ArtifactPolicy,
-) []Branch {
-	return convertBranches(pruneBranches(buildBranchTree(body, idx, facts, policy)))
-}
-
 // buildBranchTree reads every heading of a map and the notes under each, naming
 // no file and no heading. A heading at level >= 2 opens a branch nested under
 // the nearest shallower open heading; an H1 is the document title and is
@@ -268,7 +257,7 @@ func headingLabel(text string) string {
 
 // resolveEntry classifies a live wikilink the map's scanner already admitted.
 // Unresolved, ambiguous and non-instance targets get distinct warning kinds
-// and are dropped by parseBranches; only a uniquely resolved governed row
+// and are dropped by attachLiveLinks; only a uniquely resolved governed row
 // becomes an entry the rail can follow.
 func resolveEntry(link sequence.Link, idx *graph.Index, facts map[string]noteFacts, policy schema.ArtifactPolicy) MapEntry {
 	res := idx.Resolve(link.Target)

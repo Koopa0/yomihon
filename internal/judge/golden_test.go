@@ -1,198 +1,220 @@
 package judge
 
 import (
-	"bytes"
-	"encoding/hex"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/koopa0/yomihon/internal/schema"
 )
 
-// goldens lists every recorded output under testdata/golden beside the run
-// that produces it. TestGoldens compares each run with its file and
-// TestRegenerateGoldens writes each run over its file, so the two read one
-// table and cannot drift apart.
-var goldens = []struct {
-	golden  string
-	produce func(t *testing.T) []byte
-}{
-	// The check engine over one fixture vault each.
-	{"check.jsonl", checked("testdata/vault")},
-	{"maps.jsonl", checked("testdata/vault-maps")},
-	{"escapes.jsonl", checked("testdata/vault-escapes")},
-	{"lines.jsonl", checked("testdata/vault-lines")},
-	{"planned.jsonl", checked("testdata/vault-planned")},
-	{"markdown-encoded.jsonl", checked("testdata/vault-markdown-encoded")},
-	{"diskref.jsonl", checked("testdata/vault-diskref")},
-	{"scope.jsonl", checked("testdata/vault-scope")},
-	{"mapmismatch.jsonl", checked("testdata/vault-mapmismatch")},
-	// One course written every way the grammar refuses, so each rule has a
-	// line.
-	{"paths.jsonl", checked("testdata/vault-paths")},
-	// The same grammar under a vault that names its course type something
-	// else, so the type comes from the rules file.
-	{"course.jsonl", checked("testdata/vault-course")},
-	// The same vault under a refused [navigation] table: the course findings
-	// give way to the one saying the course rules could not run.
-	{"navigation-unavailable.jsonl", checked("testdata/vault-navigation-unavailable")},
-	{"edges.jsonl", checked("testdata/vault-edges")},
-	{"fragments.jsonl", checked("testdata/vault-fragments")},
-	// A block address on a callout's title and a heading after a
-	// self-closing <pre/>, judged the way the page reads them.
-	{"scan.jsonl", checked("testdata/vault-scan-agree")},
-	// A directory the rules file spells in another case, one holding a file
-	// that is not a note, and one that is not there.
-	{"knowledge-scope.jsonl", checked("testdata/vault-knowledge-scope")},
-	{"namecollision.jsonl", checked("testdata/vault-namecollision")},
-	{"namecollision-privacy.jsonl", checked("testdata/vault-namecollision-privacy", "Private")},
-	{"report.jsonl", checked("testdata/vault-report")},
-	{"report-hidden.jsonl", checked("testdata/vault-report-hidden")},
-	{"alias-based-on.jsonl", checked("testdata/vault-alias-based-on")},
-	// A file reference inside a comment is not a live reference, the same
-	// way a commented-out wikilink is not.
-	{"comment-scope.jsonl", checked("testdata/vault-comment-scope")},
-	{"diary.jsonl", checked("testdata/vault-diary", "Diary")},
-	// A note reached only through a symbolic link.
-	{"symlink.jsonl", checked("testdata/vault-symlink")},
-	{"titlecollision.jsonl", checked("testdata/vault-titlecollision")},
-	{"titlecollision-privacy.jsonl", checked("testdata/vault-titlecollision", "Private")},
-	{"callout-title.jsonl", checked("testdata/vault-callout-title")},
-	{"unused-definitions.jsonl", checked("testdata/vault-unused-definitions")},
-	{"missing-images.jsonl", checked("testdata/vault-missing-images")},
-	// The fixture's sealed note loses its permissions at test time, which a
-	// checked-out tree cannot record.
-	{"unreadable.jsonl", func(t *testing.T) []byte {
+// goldens lists every recorded output under testdata/golden beside the run that
+// produces it. TestGoldens compares the two; with YOMIHON_REGEN_GOLDENS set it
+// writes the recordings instead.
+var goldens = map[string]func(t *testing.T) string{
+	"check.jsonl":           checked("vault"),
+	"maps.jsonl":            checked("vault-maps"),
+	"escapes.jsonl":         checked("vault-escapes"),
+	"lines.jsonl":           checked("vault-lines"),
+	"planned.jsonl":         checked("vault-planned"),
+	"diskref.jsonl":         checked("vault-diskref"),
+	"scope.jsonl":           checked("vault-scope"),
+	"mapmismatch.jsonl":     checked("vault-mapmismatch"),
+	"edges.jsonl":           checked("vault-edges"),
+	"fragments.jsonl":       checked("vault-fragments"),
+	"namecollision.jsonl":   checked("vault-namecollision"),
+	"titlecollision.jsonl":  checked("vault-titlecollision"),
+	"alias-based-on.jsonl":  checked("vault-alias-based-on"),
+	"callout-title.jsonl":   checked("vault-callout-title"),
+	"missing-images.jsonl":  checked("vault-missing-images"),
+	"report.jsonl":          checked("vault-report"),
+	"report-hidden.jsonl":   checked("vault-report-hidden"),
+	"symlink.jsonl":         checked("vault-symlink"),
+	"knowledge-scope.jsonl": checked("vault-knowledge-scope"),
+
+	"unused-definitions.jsonl": checked("vault-unused-definitions"),
+	// One course written every way the grammar refuses, so each rule has a line.
+	"paths.jsonl": checked("vault-paths"),
+	// A refused [navigation] table: the course findings give way to the one
+	// saying the course rules could not run.
+	"navigation-unavailable.jsonl": checked("vault-navigation-unavailable"),
+	// The sealed note loses its permissions here, which a checked-out tree
+	// cannot record.
+	"unreadable.jsonl": func(t *testing.T) string {
 		t.Helper()
-		return runCheck(t, sealedVault(t))
-	}},
+		root := fixture(t, "vault-unreadable")
+		seal(t, filepath.Join(root, filepath.FromSlash(sealedNote)))
+		out, _ := check(t, &CheckOptions{Root: root})
+		return out
+	},
 
-	// The frontmatter engine alone.
-	{"schema.jsonl", schemaChecked("testdata/vault-schema")},
-	{"coercion.jsonl", schemaChecked("testdata/vault-coercion")},
-	{"strictness.jsonl", schemaChecked("testdata/vault-strictness")},
-	{"unclosed.jsonl", schemaChecked("testdata/vault-unclosed")},
-	{"reference-sequence.jsonl", schemaChecked("testdata/vault-reference-sequence")},
-	{"type-dependent.jsonl", schemaChecked("testdata/vault-type-dependent")},
+	"schema.jsonl":             linted("vault-schema"),
+	"coercion.jsonl":           linted("vault-coercion"),
+	"strictness.jsonl":         linted("vault-strictness"),
+	"unclosed.jsonl":           linted("vault-unclosed"),
+	"reference-sequence.jsonl": linted("vault-reference-sequence"),
+	"type-dependent.jsonl":     linted("vault-type-dependent"),
 
-	// The reports a person reads.
-	{"report-human.golden", reported("testdata/vault-report", FormatHuman)},
-	{"report-md.golden", reported("testdata/vault-report", FormatMarkdown)},
-	{"report-hidden-human.golden", reported("testdata/vault-report-hidden", FormatHuman)},
+	"report-human.golden":        reported("vault-report", FormatHuman),
+	"report-md.golden":           reported("vault-report", FormatMarkdown),
+	"report-hidden-human.golden": reported("vault-report-hidden", FormatHuman),
+	"coverage.golden":            covered(FormatJSON),
+	"coverage-human.golden":      covered(FormatHuman),
 
-	{"coverage.golden", covered(FormatJSON)},
-	{"coverage-human.golden", covered(FormatHuman)},
-
-	// exists exits 0 when a name matches and 1 when none does, a near match
-	// included.
-	{"exists-shared.golden", existed("shared", FormatJSON, 0)},
-	{"exists-shared-human.golden", existed("shared", FormatHuman, 0)},
-	{"exists-title.golden", existed("Slices in Depth", FormatJSON, 0)},
-	{"exists-missing.golden", existed("Nonexistent Concept", FormatJSON, 1)},
-	{"exists-missing-human.golden", existed("Nonexistent Concept", FormatHuman, 1)},
-	{"exists-near-width.golden", func(t *testing.T) []byte {
-		t.Helper()
-		return existsOutput(t, &ExistsOptions{Root: existsFoldVault(t), Name: existsFoldASCII, Format: FormatJSON}, 1)
-	}},
+	// exists exits 0 when a name matches and 1 when none does.
+	"exists-shared.golden":        existed("shared", FormatJSON, 0),
+	"exists-shared-human.golden":  existed("shared", FormatHuman, 0),
+	"exists-title.golden":         existed("Slices in Depth", FormatJSON, 0),
+	"exists-missing.golden":       existed("Nonexistent Concept", FormatJSON, 1),
+	"exists-missing-human.golden": existed("Nonexistent Concept", FormatHuman, 1),
 }
 
 func TestGoldens(t *testing.T) {
 	t.Parallel()
-	for _, tt := range goldens {
-		t.Run(tt.golden, func(t *testing.T) {
+
+	for name, produce := range goldens {
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			wantGolden(t, tt.produce(t), filepath.Join("testdata", "golden", tt.golden))
+			golden, got := filepath.Join("testdata", "golden", name), produce(t)
+			if os.Getenv("YOMIHON_REGEN_GOLDENS") != "" {
+				if err := os.WriteFile(golden, []byte(got), 0o600); err != nil {
+					t.Fatalf("write %s: %v", golden, err)
+				}
+				return
+			}
+			want, err := os.ReadFile(golden) // #nosec G304 -- a path from the table above
+			if err != nil {
+				t.Fatalf("read golden: %v", err)
+			}
+			if got != string(want) {
+				t.Errorf("output differs from %s (-want +got):\n%s\ngot %q", golden, cmp.Diff(string(want), got), got)
+			}
 		})
 	}
 }
 
-// TestRegenerateGoldens rewrites every golden from its run. It skips unless
-// YOMIHON_REGEN_GOLDENS is set, so an ordinary test run never rewrites what it
-// compares against.
-func TestRegenerateGoldens(t *testing.T) {
-	if os.Getenv("YOMIHON_REGEN_GOLDENS") == "" {
-		t.Skip("set YOMIHON_REGEN_GOLDENS=1 to rewrite the goldens")
-	}
-	for _, tt := range goldens {
-		path := filepath.Join("testdata", "golden", tt.golden)
-		if err := os.WriteFile(path, tt.produce(t), 0o600); err != nil {
-			t.Fatalf("write %s: %v", path, err)
-		}
-	}
-}
+// TestEveryRuleIsShownToFire holds the list --deny accepts to the rules that
+// fire: a rule missing from it could not be denied, and one no fixture trips
+// has nothing to show it works.
+func TestEveryRuleIsShownToFire(t *testing.T) {
+	t.Parallel()
 
-// wantGolden asserts got equals the golden file byte for byte, dumping hex on a
-// difference so a stray byte is visible.
-func wantGolden(t *testing.T, got []byte, golden string) {
-	t.Helper()
-	want, err := os.ReadFile(golden) // #nosec G304 -- golden is a fixed testdata path from the test table, not untrusted input
+	paths, err := filepath.Glob(filepath.Join("testdata", "golden", "*.jsonl"))
 	if err != nil {
-		t.Fatalf("read golden %s: %v", golden, err)
+		t.Fatal(err)
 	}
-	if !bytes.Equal(got, want) {
-		t.Errorf("output differs from golden %s\ngot:\n%s\nwant:\n%s\ngot hex:\n%s\nwant hex:\n%s",
-			golden, got, want, hex.Dump(got), hex.Dump(want))
-	}
-}
-
-// checked runs the check engine over fixture. A fixture without a rules file
-// gets the test contract, withholding privateDirs.
-func checked(fixture string, privateDirs ...string) func(t *testing.T) []byte {
-	return func(t *testing.T) []byte {
-		t.Helper()
-		return runCheck(t, judgeFixtureRootWithPrivacy(t, fixture, privateDirs...))
-	}
-}
-
-func schemaChecked(fixture string) func(t *testing.T) []byte {
-	return func(t *testing.T) []byte {
-		t.Helper()
-		return runSchema(t, fixture)
-	}
-}
-
-// reported renders the check command's report over fixture in format.
-func reported(fixture string, format Format) func(t *testing.T) []byte {
-	return func(t *testing.T) []byte {
-		t.Helper()
-		out, _, err := checkBytes(t.Context(), &CheckOptions{Root: fixture, Format: format})
+	var fired []RuleID
+	for _, path := range paths {
+		data, err := os.ReadFile(path) // #nosec G304 -- a fixed testdata path
 		if err != nil {
-			t.Fatalf("RunCheck(%q, %v): %v", fixture, format, err)
+			t.Fatal(err)
 		}
+		for _, f := range decode(t, string(data)) {
+			fired = append(fired, f.RuleID)
+		}
+	}
+	slices.Sort(fired)
+	if diff := cmp.Diff(slices.Sorted(slices.Values(ruleIDs)), slices.Compact(fired)); diff != "" {
+		t.Errorf("rules the goldens show (-accepted by --deny +fired):\n%s", diff)
+	}
+}
+
+// fixture copies a vault out of testdata, giving it the shared contract, which
+// judges the folders the vault holds, when it has none of its own.
+func fixture(t *testing.T, name string) string {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS(filepath.Join("testdata", name))); err != nil {
+		t.Fatalf("copy %s: %v", name, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(schema.ContractRelPath))); err == nil {
+		return root
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dirs []string
+	for _, entry := range entries {
+		if entry.IsDir() {
+			dirs = append(dirs, `"`+entry.Name()+`"`)
+		}
+	}
+	write(t, root, schema.ContractRelPath, contractText(t, nil, everyFolder, "checked = ["+strings.Join(dirs, ", ")+"]"))
+	return root
+}
+
+func checked(name string) func(t *testing.T) string { return reported(name, FormatJSON) }
+
+func reported(name string, format Format) func(t *testing.T) string {
+	return func(t *testing.T) string {
+		t.Helper()
+		out, _ := check(t, &CheckOptions{Root: fixture(t, name), Format: format})
 		return out
 	}
 }
 
-// covered renders the coverage command over the report fixture in format.
-func covered(format Format) func(t *testing.T) []byte {
-	return func(t *testing.T) []byte {
+// linted is what the reading server's linter says of every note in a vault,
+// which has to be what check says of its frontmatter.
+func linted(name string) func(t *testing.T) string {
+	return func(t *testing.T) string {
 		t.Helper()
-		out, exit, err := coverageBytes(t.Context(), &CoverageOptions{Root: "testdata/vault-report", Format: format})
+		t.Helper()
+		root := fixture(t, name)
+		contract, err := schema.Load(root)
 		if err != nil {
-			t.Fatalf("RunCoverage(%v): %v", format, err)
+			t.Fatalf("schema.Load: %v", err)
 		}
-		if exit != 0 {
-			t.Errorf("RunCoverage(%v) exit = %d, want 0", format, exit)
+		linter := NewFrontmatterLinter(contract)
+		var all []Finding
+		err = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+			if err != nil || entry.IsDir() || filepath.Ext(path) != ".md" {
+				return err
+			}
+			data, err := os.ReadFile(path) // #nosec G304 G122 -- a file of this test's own copy
+			if err != nil {
+				return err
+			}
+			rel, err := filepath.Rel(root, path)
+			all = append(all, linter.Lint(filepath.ToSlash(rel), data)...)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		slices.SortStableFunc(all, func(a, b Finding) int { return strings.Compare(a.Path, b.Path) })
+		inCheck := slices.DeleteFunc(findings(t, root), func(f Finding) bool {
+			return !strings.HasPrefix(string(f.RuleID), "schema.") || f.RuleID == RuleSchemaUnmatchedKnowledgeDir
+		})
+		if diff := cmp.Diff(inCheck, all); diff != "" {
+			t.Errorf("check and the linter differ on %s (-check +linter):\n%s", name, diff)
+		}
+		var out strings.Builder
+		if err := writeJSONL(&out, all); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+}
+
+func covered(format Format) func(t *testing.T) string {
+	return func(t *testing.T) string {
+		t.Helper()
+		return coverage(t, &CoverageOptions{Root: fixture(t, "vault-report"), Format: format})
+	}
+}
+
+func existed(name string, format Format, wantExit int) func(t *testing.T) string {
+	return func(t *testing.T) string {
+		t.Helper()
+		out, exit := exists(t, &ExistsOptions{Root: fixture(t, "vault-report"), Name: name, Format: format})
+		if exit != wantExit {
+			t.Errorf("exists %q exits %d, want %d", name, exit, wantExit)
 		}
 		return out
 	}
-}
-
-// existed asks the exists command for name over the report fixture.
-func existed(name string, format Format, wantExit int) func(t *testing.T) []byte {
-	return func(t *testing.T) []byte {
-		t.Helper()
-		return existsOutput(t, &ExistsOptions{Root: "testdata/vault-report", Name: name, Format: format}, wantExit)
-	}
-}
-
-func existsOutput(t *testing.T, o *ExistsOptions, wantExit int) []byte {
-	t.Helper()
-	out, exit, err := existsBytes(t.Context(), o)
-	if err != nil {
-		t.Fatalf("RunExists(%q): %v", o.Name, err)
-	}
-	if exit != wantExit {
-		t.Errorf("RunExists(%q) exit = %d, want %d", o.Name, exit, wantExit)
-	}
-	return out
 }

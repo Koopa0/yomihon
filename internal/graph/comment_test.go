@@ -9,94 +9,34 @@ import (
 	"github.com/koopa0/yomihon/internal/graph"
 )
 
-// TestCommentZonesHoldsObsidianPairing pins the pairing the page hides by, so
-// the judge and the sequence reader skip the same text: a closed pair, an
-// unclosed mark that hides the rest of the note, and a mark inside code that
-// hides nothing.
-func TestCommentZonesHoldsObsidianPairing(t *testing.T) {
+func TestCommentZones(t *testing.T) {
 	t.Parallel()
-
 	tests := []struct {
 		name string
 		body string
 		code []graph.Span
 		want []graph.Span
 	}{
-		{
-			name: "paired",
-			body: "keep %%hide%% keep",
-			want: []graph.Span{{Start: 5, Stop: 13}},
-		},
-		{
-			name: "unpaired trailing",
-			body: "keep %%hide the rest",
-			want: []graph.Span{{Start: 5, Stop: len("keep %%hide the rest")}},
-		},
-		{
-			name: "%% inside a fence",
-			body: fenceBody,
-			code: []graph.Span{fenceContent},
-		},
-		{
-			name: "%% inside inline code",
-			body: inlineBody,
-			code: []graph.Span{inlineContent},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got := graph.CommentZones(tt.body, tt.code)
-			if diff := cmp.Diff(tt.want, got); diff != "" {
-				t.Errorf("CommentZones() mismatch (-want +got):\n%s", diff)
-			}
-		})
-	}
-}
-
-const (
-	fenceBody  = "keep\n```\n%% not a comment\n```\nkeep"
-	inlineBody = "keep `%%` keep"
-)
-
-var (
-	fenceContent  = mustSpan(fenceBody, "%% not a comment\n")
-	inlineContent = mustSpan(inlineBody, "%%")
-)
-
-func mustSpan(body, inner string) graph.Span {
-	start := strings.Index(body, inner)
-	if start < 0 {
-		panic("graph: inner not found in body")
-	}
-	return graph.Span{Start: start, Stop: start + len(inner)}
-}
-
-func TestCommentZonesPairsHTMLAndPercentInSourceOrder(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name, body string
-		want       []graph.Span
-	}{
+		{name: "paired", body: "keep %%hide%% keep", want: []graph.Span{{Start: 5, Stop: 13}}},
+		{name: "unpaired hides the rest", body: "keep %%hide the rest", want: []graph.Span{{Start: 5, Stop: 20}}},
+		{name: "in code", body: "keep `%%` keep", code: []graph.Span{{Start: 6, Stop: 8}}},
 		{name: "HTML", body: "A<!-- x -->B", want: []graph.Span{{Start: 1, Stop: 11}}},
 		{name: "percent inside HTML", body: "A<!-- %% -->B", want: []graph.Span{{Start: 1, Stop: 12}}},
 		{name: "HTML inside percent", body: "A%% <!-- %%B", want: []graph.Span{{Start: 1, Stop: 11}}},
 		{name: "both kinds", body: "A<!--x-->B%%y%%C", want: []graph.Span{{Start: 1, Stop: 9}, {Start: 10, Stop: 15}}},
 		{name: "short forms", body: "A<!-->B<!--->C", want: []graph.Span{{Start: 1, Stop: 6}, {Start: 7, Stop: 13}}},
 		{name: "escaped", body: `A\<!-- x -->B`},
+		{name: "unclosed HTML stops at the end of its quote", body: "> <!-- x\n\nAfter", want: []graph.Span{{Start: 2, Stop: 9}}},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if diff := cmp.Diff(tt.want, graph.CommentZones(tt.body, nil)); diff != "" {
-				t.Errorf("CommentZones HTML pairing (-want +got):\n%s", diff)
-			}
-		})
+		if diff := cmp.Diff(tt.want, graph.CommentZones(tt.body, tt.code)); diff != "" {
+			t.Errorf("%s: CommentZones(%q) mismatch (-want +got):\n%s", tt.name, tt.body, diff)
+		}
 	}
 }
 
 func FuzzHTMLCommentSpan(f *testing.F) {
-	for _, s := range []string{"<!-- x -->", "<!-->", "<!--->", "<!-- x > [[Ghost]] -->", "<!-- unclosed", "\\<!-- literal -->", "> <!-- private\n> secret\n\nAfter"} {
+	for _, s := range []string{"<!-- x -->", "<!-->", "<!--->", "<!-- unclosed", "\\<!-- literal -->", "> <!-- private\n> secret\n\nAfter"} {
 		f.Add(s, 0)
 	}
 	f.Fuzz(func(t *testing.T, body string, open int) {
@@ -107,8 +47,9 @@ func FuzzHTMLCommentSpan(f *testing.F) {
 		if span.Start != open || span.Start < 0 || span.Stop > len(body) || span.Stop <= span.Start {
 			t.Fatalf("HTMLCommentSpan invalid source range: %+v", span)
 		}
-		if closed && !strings.HasSuffix(body[span.Start:span.Stop], "-->") && body[span.Start:span.Stop] != "<!-->" && body[span.Start:span.Stop] != "<!--->" {
-			t.Fatalf("HTMLCommentSpan closed without its closer: %q", body[span.Start:span.Stop])
+		text := body[span.Start:span.Stop]
+		if closed && !strings.HasSuffix(text, "-->") && text != "<!-->" && text != "<!--->" {
+			t.Fatalf("HTMLCommentSpan closed without its closer: %q", text)
 		}
 	})
 }

@@ -198,24 +198,7 @@ const (
 	// beside it only in Unicode normalization, so both would answer to one
 	// path. The first in byte order is the one read.
 	SkipSameName
-	// skipKindEnd is one past the last member, so a walk over the set has a
-	// bound that does not depend on String() answering. A terminator that
-	// asked String() would stop at exactly the member somebody forgot to give
-	// a phrase to, which is the member a walk exists to catch.
-	skipKindEnd
 )
-
-// SkipKinds returns every member of the set, in declared order. A consumer
-// that must cover all of them asks for the set rather than keeping a list
-// beside it, the way the study-path grammar hands out its rules: a list written
-// by hand agrees with itself and with nothing else.
-func SkipKinds() []SkipKind {
-	kinds := make([]SkipKind, 0, int(skipKindEnd)-int(SkipSymlink))
-	for kind := SkipSymlink; kind < skipKindEnd; kind++ {
-		kinds = append(kinds, kind)
-	}
-	return kinds
-}
 
 // String is the phrase the scan reports this kind by. It is part of what the
 // judging commands emit, so these strings are frozen.
@@ -229,10 +212,6 @@ func (k SkipKind) String() string {
 		return "name is not UTF-8"
 	case SkipSameName:
 		return "name differs from another only in Unicode normalization"
-	case skipKindEnd:
-		// Not a member of the set: the bound a walk over it stops at, named
-		// here so the compiler's own exhaustiveness answer covers the whole
-		// type rather than the part a reader remembered.
 	}
 	return "unknown"
 }

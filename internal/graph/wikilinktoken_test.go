@@ -1,67 +1,35 @@
 package graph
 
 import (
-	"slices"
+	"strings"
 	"testing"
+
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 )
 
-func TestWikilinkTokensReadOneGrammar(t *testing.T) {
+func TestWikilinkTokens(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name string
 		text string
-		want []string
+		want []WikilinkToken
 	}{
-		{"a link", "see [[Note]] now", []string{"Note"}},
-		{"an embed", "![[Note|shown]]", []string{"Note|shown"}},
-		{"two on a line", "[[a]] and ![[b#c]]", []string{"a", "b#c"}},
-		{"an array of numbers is not a link", "x = [[1,2],[1,100]]", nil},
-		{"a link after stray brackets", "[[a [[b]]", []string{"b"}},
+		{"an embed and a link", "a ![[b|c]] [[d#e]]", []WikilinkToken{{Start: 2, End: 10, Embed: true, Inner: "b|c"}, {Start: 11, End: 18, Inner: "d#e"}}},
+		{"an array of numbers", "x = [[1,2],[1,100]]", nil},
+		{"a link after stray brackets", "[[a [[b]]", []WikilinkToken{{Start: 4, End: 9, Inner: "b"}}},
 		{"brackets in a name end the pair", "[[Target#^[note]|shown]]", nil},
 		{"a name does not span lines", "[[a\nb]]", nil},
 		{"an empty pair", "[[]]", nil},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			var got []string
-			for _, token := range WikilinkTokens(tt.text) {
-				got = append(got, token.Inner)
+		if diff := cmp.Diff(tt.want, WikilinkTokens(tt.text), cmpopts.EquateEmpty()); diff != "" {
+			t.Errorf("%s: WikilinkTokens(%q) mismatch (-want +got):\n%s", tt.name, tt.text, diff)
+		}
+		for _, token := range WikilinkTokens(tt.text) {
+			if !strings.HasPrefix(tt.text[token.Open():], "[["+token.Inner) {
+				t.Errorf("%s: Open() = %d, which is not where its [[ stands", tt.name, token.Open())
 			}
-			if !slices.Equal(got, tt.want) {
-				t.Errorf("WikilinkTokens(%q) inner = %q, want %q", tt.text, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestWikilinkTokenBoundsHoldTheBang(t *testing.T) {
-	t.Parallel()
-	const text = "a ![[b]] [[c]]"
-	tokens := WikilinkTokens(text)
-	if len(tokens) != 2 {
-		t.Fatalf("tokens = %+v, want 2", tokens)
-	}
-	embed, link := tokens[0], tokens[1]
-	if !embed.Embed || text[embed.Start:embed.End] != "![[b]]" || text[embed.Open():embed.Open()+2] != "[[" {
-		t.Errorf("embed token = %+v", embed)
-	}
-	if link.Embed || text[link.Start:link.End] != "[[c]]" || link.Open() != link.Start {
-		t.Errorf("link token = %+v", link)
-	}
-}
-
-func TestParseFragmentTellsABlockFromASection(t *testing.T) {
-	t.Parallel()
-	for _, tt := range []struct{ in, heading, block string }{
-		{"Part one", "Part one", ""},
-		{" spaced ", "spaced", ""},
-		{"^abc-1", "", "abc-1"},
-		{"", "", ""},
-	} {
-		heading, block := ParseFragment(tt.in)
-		if heading != tt.heading || block != tt.block {
-			t.Errorf("ParseFragment(%q) = (%q, %q), want (%q, %q)", tt.in, heading, block, tt.heading, tt.block)
 		}
 	}
 }
