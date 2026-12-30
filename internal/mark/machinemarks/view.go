@@ -116,7 +116,6 @@ func (m *Marks) load() (*view, error) {
 	// one writer and one rev, which only a hand makes, it is the ledger's that
 	// is read.
 	all := ledgerLines(events, &v.st)
-	ledgerNewest := newestOf(all)
 
 	var disk []*rawLine
 	for i := range files {
@@ -133,12 +132,6 @@ func (m *Marks) load() (*view, error) {
 		disk = append(disk, m.scan(v, f)...)
 	}
 	all = append(all, disk...)
-	diskNewest := newestOf(disk)
-	for key, line := range ledgerNewest {
-		if d := diskNewest[key]; d == nil || d.Rev < line.Rev || (d.Rev == line.Rev && !bytes.Equal(d.raw, line.raw)) {
-			v.missing++
-		}
-	}
 
 	v.byMark = merge(all)
 	ownLines := map[string][]*rawLine{}
@@ -147,8 +140,19 @@ func (m *Marks) load() (*view, error) {
 			ownLines[line.Mark.ID] = append(ownLines[line.Mark.ID], line)
 		}
 	}
+	onDisk := map[string]bool{}
+	for _, line := range disk {
+		onDisk[string(line.raw)] = true
+	}
 	for id, ls := range ownLines {
 		v.own[id] = resolve(ls).heads
+		// Only a line the file is to hold can be missing from it: one that a
+		// later line of this machine's replaced is in no file, as it should be.
+		for _, line := range v.own[id] {
+			if !onDisk[string(line.raw)] {
+				v.missing++
+			}
+		}
 	}
 	return v, nil
 }

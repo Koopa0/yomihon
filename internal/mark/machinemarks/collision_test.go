@@ -215,3 +215,33 @@ func TestTheLinesOfALeftIdAreKeptInTheFileOfTheNewId(t *testing.T) {
 		}
 	}
 }
+
+// A line written under an id this machine left, and replaced since by a line
+// under its new id, is in no file, as it should be: it is not a mark git took,
+// and a page view that found it missing would write the file again each time one
+// was opened.
+func TestALineReplacedUnderANewIdIsNotMissing(t *testing.T) {
+	t.Parallel()
+	b, _ := collided(t)
+	b.say(4, "B leaves")
+	b.restart()
+	b.say(2, "B under the new id")
+	if n := b.view().Missing(); n != 0 {
+		t.Fatalf("%d marks are counted missing after the change; want none, since every value is in the file", n)
+	}
+	file := filepath.Join(b.marksDir(), b.id()+".jsonl")
+	before, err := os.Stat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = b.m.Restore(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(before, after) {
+		t.Error("Restore replaced a file that held everything")
+	}
+}
