@@ -193,8 +193,7 @@ frontend-check: frontend-deps
 	npm exec --prefix .github -- biome lint --error-on-warnings assets/js/*.js .github/e2e/*.mjs .github/e2e/support/*.mjs .github/*.mjs
 	@$(MAKE) --no-print-directory stylelint-check
 
-# Retakes the README's pictures from the example vault, one in each interface
-# language over a note written in that language.
+# Capture the example note in each README's language at desktop and phone widths.
 screenshots:
 	@set -eu; \
 	tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/yomihon-shot.XXXXXX"); \

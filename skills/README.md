@@ -37,22 +37,11 @@ twice — the entry point names a great deal in a sentence each, and has to. Wha
 it should never do is explain the same rule a second way; where you find two
 explanations of one rule, one of them is the bug.
 
-Some of what the skill quotes lives outside this folder and cannot be checked
-from inside it: `examples/vault` in the repository above, which every quoted
-count and JSON line comes from, and the two tests below. A reader who has only
-the skill can still act on every rule in it; they just cannot re-derive the
-figures.
-
-The skill describes yomihon's behaviour, which lives in the Go alongside this
-folder and is pinned by that code's own tests — two of which read these files
-directly. One holds the callout vocabulary `SKILL.md` lists to the one the
-renderer answers to; the other holds every rule id named anywhere in this
-folder to the set the checks emit, in both directions, so a rule cannot be
-renamed without the mention going stale, and cannot be added without a reader
-being left with nowhere to look it up. It does not describe any particular
-vault: the types and their roles, which fields each may write, the values some
-may take and the directory layout are declared per vault in a rules file, and the skill's steady refrain is that the
-rules file decides and the code never guesses.
+The counts and JSON examples come from `examples/vault` in the matching
+release. Use that copy to reproduce them. Check the callout names against
+the renderer and the rule IDs against `docs/judge-rules.md` when updating the
+skill. The rules file in each vault defines its own types, fields, permitted
+values and folder layout.
 
 ## Installing it
 

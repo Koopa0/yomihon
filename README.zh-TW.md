@@ -6,17 +6,31 @@
 [![Go 版本](https://img.shields.io/github/go-mod/go-version/koopa0/yomihon?style=flat)](go.mod)
 [![授權條款：MIT](https://img.shields.io/badge/license-MIT-blue?style=flat)](LICENSE)
 
-**yomihon 把你整理好的 Markdown，變成好讀的讀本。**
+**把一整個資料夾的 Markdown 當成書來讀。** 讀到不懂的句子，先在旁邊留個疑問，之後從「我的標記」回到原句。想接著往下讀，閱讀桌會記住這個瀏覽器上次停下的位置。
 
-[![課程裡的一個單元：左邊是課程與目前的單元，中間是帶振假名與朗讀鈕的正文，小節旁有「標為疑問」與「寫想法」兩個按鈕](.github/media/reading-zh-TW.png)](.github/media/reading-zh-TW.png)
+<picture>
+  <source media="(max-width: 640px)" srcset=".github/media/reading-zh-TW-phone.png">
+  <img src=".github/media/reading-zh-TW.png" alt="日文課「找到書的位置」，朗讀工具下方是讀者與館員的對話，漢字上方標有假名。">
+</picture>
 
-一門課程分成幾部，也標出你讀到哪個單元。搜尋、反向連結與報告都內建。yomihon 在你的機器上執行，不改你的文字：它在你的書庫裡只寫一樣東西，就是你自己的劃線、想法與疑問，每台電腦一個檔，放在 `reader-notes/.yomihon/marks/`，由 git 帶到你的其他電腦。yomihon 本身不發出任何網路請求。圖解（筆記嵌入的互動 HTML 檔）在你核可它的確切內容之前不執行任何腳本，瀏覽器也不會自行載入它指名的任何東西（你點了其中的連結時，瀏覽器會先建立連線，頁面才擋下請求）；你核可過的圖解會在你的瀏覽器裡執行腳本，可以把資料送到任何地方。
+[桌面截圖](.github/media/reading-zh-TW.png) · [手機截圖](.github/media/reading-zh-TW-phone.png)
+
+操作示範　[桌面加書籤與搜尋（17 秒）](.github/media/reading-desktop.gif) · [手機留疑問與回到原句（19 秒）](.github/media/reading-phone.gif)
+
+兩段都是無聲 GIF。手機示範以程式模擬朗讀事件與選字。
+
+yomihon 在本機執行，保留筆記原文。書庫裡只會寫入你的劃線、想法與疑問，放在 `reader-notes/.yomihon/marks/`，每台電腦各有一個檔案。如果用 Git 追蹤這個目錄，能讀取儲存庫的人也能讀到這些標記。
+
+yomihon 本身不發出網路請求。筆記嵌入的 HTML 圖解必須由你核可該檔案的確切內容，才會執行腳本。瀏覽器不會自動抓取圖解引用的資源。點擊連結時，瀏覽器可能在頁面攔截之前就建立連線。已核可的圖解能透過腳本將資料送往任何地方。
 
 ## 線上試讀
 
 [yomihon.koopa0.dev](https://yomihon.koopa0.dev) 上執行的是本 repo 的[範例書庫](examples/README.zh-TW.md)。所有訪客共用同一份筆記。每小時還原一次。
 
 ## 安裝
+
+> [!IMPORTANT]
+> **從 v0.3.0 升級前**，先用舊版執行 `yomihon left-open --root <書庫路徑> --format md`，保存輸出並記下閱讀位置。v0.4.0 不會自動匯入舊的閱讀位置與疑問。若有規則檔，請參照[新版範例](examples/vault/System/schemas/vault-schema.toml)調整，匯出前先核對 `privacy.never_egress_dirs`。原本呼叫 `left-open` 的腳本請改用 `yomihon marks`。
 
 從最新版本[下載執行檔](https://github.com/koopa0/yomihon/releases/latest)，或用 Go 1.27 以上的版本安裝：
 

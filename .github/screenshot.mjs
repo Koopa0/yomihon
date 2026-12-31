@@ -13,6 +13,7 @@
 // default here would be a second copy of that choice, and the copy that goes
 // stale is always the one nobody passes.
 //
+// OUT names the desktop PNG. The narrow view uses the same name with -phone.
 // Env: YOMIHON_BASE, LANG_CHOICE (zh-Hant | en), OUT, PAGE_PATH.
 import { chromium } from 'playwright-core';
 
@@ -21,8 +22,8 @@ const PAGE = process.env.PAGE_PATH;
 const LANG = process.env.LANG_CHOICE || 'zh-Hant';
 const OUT = process.env.OUT;
 
-if (!OUT) {
-  console.error('screenshot: set OUT to the file to write');
+if (!OUT?.endsWith('.png')) {
+  console.error('screenshot: set OUT to the desktop .png file to write');
   process.exit(2);
 }
 
@@ -64,9 +65,14 @@ try {
     console.error(`screenshot: ${PAGE} carries note languages ${JSON.stringify(authored)}, want exactly ["${LANG}"]: the picture would show a note nobody reading this README can read`);
     process.exit(1);
   }
-  await page.evaluate(() => document.fonts.ready);
-  await page.screenshot({ path: OUT });
-  console.log(`screenshot: wrote ${OUT} (${LANG})`);
+  async function capture(path) {
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path, animations: 'disabled' });
+    console.log(`screenshot: wrote ${path} (${LANG})`);
+  }
+  await capture(OUT);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await capture(OUT.replace(/\.png$/, '-phone.png'));
 } finally {
   await browser.close();
 }

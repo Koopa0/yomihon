@@ -6,17 +6,31 @@ English | [繁體中文](README.zh-TW.md)
 [![Go](https://img.shields.io/github/go-mod/go-version/koopa0/yomihon?style=flat)](go.mod)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat)](LICENSE)
 
-**yomihon turns the Markdown you have already organised into a book that reads well.**
+**Read a folder of Markdown like a book.** Leave a question beside a sentence and come back to it from My marks. The reading desk remembers where you stopped in this browser.
 
-[![A lesson in a course: the course on the left with the current lesson marked, the lesson in the centre, and beside a section its two buttons, Mark as question and Write a thought](.github/media/reading-en.png)](.github/media/reading-en.png)
+<picture>
+  <source media="(max-width: 640px)" srcset=".github/media/reading-en-phone.png">
+  <img src=".github/media/reading-en.png" alt="A lesson on adding a rules file, with its example and a folded answer below the question.">
+</picture>
 
-A course lists its parts and marks the lesson you are on. Search, backlinks and reports are built in. yomihon runs on your machine and never edits your text: the one thing it writes into your vault is your own highlights, thoughts and questions, in a file of their own for each computer under `reader-notes/.yomihon/marks/`, which git carries to your other computers. yomihon itself makes no network request. A figure — an interactive HTML file a note embeds — runs no script unless you approve its exact bytes, and the browser fetches nothing it names on its own (a link in it that you click opens a connection before the page refuses the request); a figure you approved runs its scripts in your browser and can send data anywhere.
+[Desktop screenshot](.github/media/reading-en.png) · [Phone screenshot](.github/media/reading-en-phone.png)
+
+[Bookmarking and search on desktop (17s)](.github/media/reading-desktop.gif) · [Leaving a question and returning to the sentence on a phone (19s)](.github/media/reading-phone.gif)
+
+Both silent GIFs show the Traditional Chinese interface. The phone recording uses simulated speech and text selection.
+
+yomihon runs locally and leaves your notes unchanged. It saves your highlights, thoughts and questions in `reader-notes/.yomihon/marks/`, one file per computer. If you track that folder with Git, anyone who can read the repository can read those marks.
+
+yomihon itself makes no network requests. An embedded HTML figure runs scripts only after you approve that exact file. The browser does not fetch the resources it references automatically. Clicking a link can still open a connection before the page blocks it. Scripts in an approved figure can send data anywhere.
 
 ## Try it
 
 [yomihon.koopa0.dev](https://yomihon.koopa0.dev) runs the [example vault](examples/README.md) from this repository. Visitors share one copy of the notes. It is restored every hour.
 
 ## Install
+
+> [!IMPORTANT]
+> **Upgrading from v0.3.0?** Before replacing the old binary, save the output of `yomihon left-open --root <dir> --format md` and note where you stopped. v0.4.0 does not import your old reading position or questions. If you use a rules file, adapt the [new example](examples/vault/System/schemas/vault-schema.toml) to your vault and check `privacy.never_egress_dirs` before exporting. Update scripts that used `left-open` to use `yomihon marks`.
 
 [Download a binary](https://github.com/koopa0/yomihon/releases/latest) from the latest release, or install with Go 1.27 or newer:
 
