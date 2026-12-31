@@ -154,7 +154,7 @@ type Folders struct {
 
 type contractFile struct {
 	Folders Folders                   `toml:"folders"`
-	Enums   map[string][]string       `toml:"enums"`
+	Enums   map[string]toml.Primitive `toml:"enums"`
 	Fields  FieldDefinition           `toml:"fields"`
 	Types   map[string]TypeDefinition `toml:"types"`
 	Rules   Rules                     `toml:"rules"`
@@ -301,15 +301,29 @@ func decodeContract(data []byte, source *policySource) (*Contract, error) {
 	if err := validateDistinctKeys(tomlMeta.Keys()); err != nil {
 		return nil, err
 	}
-	// The privacy section is read first, so that what is left undecoded in it is
-	// what it does not know.
+	// TOML binds a map in arbitrary order. Decode each vocabulary in key
+	// order so a file with several wrong types always names the same one.
+	var enumTypes []string
+	var enums []EnumDefinition
+	for _, field := range slices.Sorted(maps.Keys(decoded.Enums)) {
+		var values []string
+		if err := tomlMeta.PrimitiveDecode(decoded.Enums[field], &values); err != nil {
+			return nil, err
+		}
+		if field == FieldType {
+			enumTypes = values
+		} else {
+			enums = append(enums, EnumDefinition{Field: field, Values: values})
+		}
+	}
+
 	privacy := decodePrivacy(&tomlMeta, decoded.Privacy, source)
 	if unknown := unknownKeys(&tomlMeta, false); len(unknown) > 0 {
 		return nil, fmt.Errorf("%w: %s", errUnknownKeys, formatContractKeys(unknown))
 	}
 
 	contract := &Contract{
-		declared:            Definition{Fields: decoded.Fields, Rules: decoded.Rules, Folders: decoded.Folders},
+		declared:            Definition{Fields: decoded.Fields, Rules: decoded.Rules, Folders: decoded.Folders, Enums: enums},
 		requiresFrontmatter: tomlMeta.IsDefined("folders", "frontmatter_optional") && !decoded.Folders.FrontmatterOptional,
 		privacyPolicy:       privacy,
 	}
@@ -320,14 +334,13 @@ func decodeContract(data []byte, source *policySource) (*Contract, error) {
 	if !tomlMeta.IsDefined("rules", "planned_inline_marks") {
 		declared.Rules.PlannedInlineMarks = DefaultPlannedInlineMarks()
 	}
-	foldWords(decoded.Enums[FieldType])
-	if err := validateUniqueStrings("enums.type", decoded.Enums[FieldType]); err != nil {
+	foldWords(enumTypes)
+	if err := validateUniqueStrings("enums.type", enumTypes); err != nil {
 		return nil, err
 	}
-	if err := contract.declareTypes(decoded.Types, decoded.Enums[FieldType], tomlMeta.Keys()); err != nil {
+	if err := contract.declareTypes(decoded.Types, enumTypes, tomlMeta.Keys()); err != nil {
 		return nil, err
 	}
-	contract.declareEnums(decoded.Enums)
 	foldDeclaredWords(declared)
 	if err := validateContractSemantics(contract); err != nil {
 		return nil, err
@@ -350,7 +363,7 @@ func decodeContract(data []byte, source *policySource) (*Contract, error) {
 // the word. Two tables composing one word are refused.
 func (c *Contract) declareTypes(tables map[string]TypeDefinition, enumTypes []string, keys []toml.Key) error {
 	byName := make(map[string]TypeDefinition, len(tables))
-	for raw, table := range tables {
+	for _, raw := range slices.Sorted(maps.Keys(tables)) {
 		name := NormalizeWord(raw)
 		if name == "" {
 			return errors.New("types: empty type name")
@@ -358,7 +371,7 @@ func (c *Contract) declareTypes(tables map[string]TypeDefinition, enumTypes []st
 		if _, duplicate := byName[name]; duplicate {
 			return fmt.Errorf("types: duplicate type %q", name)
 		}
-		byName[name] = table
+		byName[name] = tables[raw]
 	}
 	names := slices.Clone(enumTypes)
 	for _, key := range keys {
@@ -378,17 +391,6 @@ func (c *Contract) declareTypes(tables map[string]TypeDefinition, enumTypes []st
 		c.declared.Types = append(c.declared.Types, def)
 	}
 	return nil
-}
-
-// declareEnums keeps every vocabulary, sorted by field name so the order a
-// note's values are checked in does not depend on map iteration, leaving out
-// the type list, which the types themselves carry.
-func (c *Contract) declareEnums(enums map[string][]string) {
-	for _, field := range slices.Sorted(maps.Keys(enums)) {
-		if field != FieldType {
-			c.declared.Enums = append(c.declared.Enums, EnumDefinition{Field: field, Values: enums[field]})
-		}
-	}
 }
 
 // foldDeclaredWords folds every enum value, knowledge-layer folder and domain

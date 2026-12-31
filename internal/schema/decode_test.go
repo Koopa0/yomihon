@@ -179,6 +179,7 @@ func TestDecodeRefuses(t *testing.T) {
 	for _, tt := range []struct{ name, from, to, want string }{
 		{"text that is not TOML", `journal = "Diary"`, `journal = ["Diary"`, "expected a comma"},
 		{"a value of another type", `journal = "Diary"`, `journal = ["Diary"]`, "incompatible types"},
+		{"two enum type errors", "[enums]\n", "[enums]\nz = 1\na = 2\n", "enums.a"},
 		{"unknown keys, sorted", "[rules]\n", "[rules]\nzeta = 1\nalpha = 1\n", `unknown keys: "rules.alpha", "rules.zeta"`},
 
 		{"an empty type name", types, `type = [""]`, "enums.type: empty value"},
@@ -255,6 +256,7 @@ func FuzzDecodeContract(f *testing.F) {
 	for _, seed := range []string{
 		"", validContract, "not = [valid", "unknown = true\n" + validContract, "a = 1\nA = 2\n" + validContract,
 		"rows = [{a = 1, A = 2}]\n", "[enums.status]\n72=\"\"\n0=\"\"",
+		"[enums]\n7=\"\"\nA1=\"\"",
 		strings.Replace(validContract, `role = "course"`, `role = "unknown"`, 1),
 		strings.Replace(validContract, `role = "course"`, `role = "lesson"`, 1),
 		strings.Replace(validContract, `journal = "Diary"`, `journal = "../Diary"`, 1),
