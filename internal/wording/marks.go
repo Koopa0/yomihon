@@ -16,14 +16,16 @@ var (
 	MarksToolbar = both("對選取的字", "For the selected text")
 	// MarksHighlight and MarksAskAbout are the toolbar's two verbs; the key is
 	// drawn beside them.
-	MarksHighlight = both("劃線", "Highlight")
+	MarksHighlight = both("劃線／寫想法", "Highlight or write")
 	MarksAskAbout  = both("標為疑問", "Mark as question")
 	// MarksCopy is the toolbar's third verb. The control is drawn only where it
 	// works.
 	MarksCopy = both("複製（含出處）", "Copy with source")
 
 	// MarksWords names the field the reader writes in.
-	MarksWords = both("我的字", "My words")
+	MarksWords = both("補充疑問", "Add to question")
+	// MarksOptional explains what closing an empty field keeps.
+	MarksOptional = both("寫想法（留白只劃線）", "Write a thought (leave blank to highlight)")
 	// MarksDone and MarksCancel close the field.
 	MarksDone   = both("完成", "Done")
 	MarksCancel = both("取消", "Cancel")
@@ -49,9 +51,14 @@ var (
 	MarksNowHighlight   = both("已改成劃線", "Made a highlight")
 	MarksNowResolved    = both("已標為已解決", "Marked as resolved")
 	MarksCancelled      = both("已取消", "Cancelled")
-	MarksDeleted        = both("已刪除", "Deleted")
-	MarksNowLit         = both("已劃線", "Highlighted")
-	MarksUndo           = both("復原", "Undo")
+	// MarksHighlightKept distinguishes cancelling a thought from removing the highlight.
+	MarksHighlightKept = both("已取消想法，保留劃線", "Thought cancelled. Highlight kept.")
+	// MarksNotCancelledFmt covers a lost response as well as a failed write.
+	MarksNotCancelledFmt = both("無法確認是否已取消，已儲存的字可能還在。%s", "Could not confirm cancellation. Saved text may remain. %s")
+	MarksConfirmCancel   = both("這則想法已儲存，還要取消嗎？", "This thought was saved. Cancel it?")
+	MarksDeleted         = both("已刪除", "Deleted")
+	MarksNowLit          = both("已劃線", "Highlighted")
+	MarksUndo            = both("復原", "Undo")
 	// MarksRedo is offered beside what an undo took back, so that no undo loses
 	// what the reader wrote.
 	MarksRedo = both("重做", "Redo")
@@ -64,7 +71,7 @@ var (
 	MarksCannotRedo    = both("這一步已經不能重做了", "This step can no longer be redone")
 	// MarksNotKeptFmt is a field's own line when the words were not kept; the
 	// argument is a reason below.
-	MarksNotKeptFmt = both("剛寫的字沒有留下來：%s", "The words you just wrote were not kept: %s")
+	MarksNotKeptFmt = both("無法確認是否已儲存。%s", "Could not confirm the save. %s")
 	MarksRetry      = both("再試一次", "Try again")
 	// MarksTheirWords stands before the words another page has written in the mark
 	// while the reader was writing in it, and the two after it are the choice.
@@ -75,7 +82,7 @@ var (
 	// where no words were written.
 	MarksMarkNotKeptFmt = both("沒有留下：%s", "Not kept: %s")
 	// MarksKept is said when a field with new words in it closes.
-	MarksKept = both("留下來了", "Kept")
+	MarksKept = both("已儲存", "Saved")
 	// MarksNotDeletedFmt and MarksNotUndoneFmt answer a delete and an undo that
 	// did not happen; the argument is a reason.
 	MarksNotDeletedFmt = both("沒有刪除：%s", "Not deleted: %s")

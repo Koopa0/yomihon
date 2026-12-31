@@ -305,11 +305,11 @@ func Compare(v CompareView, c layouts.Chrome) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = compareColumn(v.A, CompareAnchorA, lang).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = compareColumn(v.A, CompareAnchorA, v.A.readsAloud(), lang).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = compareColumn(v.B, CompareAnchorB, lang).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = compareColumn(v.B, CompareAnchorB, !v.A.readsAloud() && v.B.readsAloud(), lang).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -348,7 +348,7 @@ func Compare(v CompareView, c layouts.Chrome) templ.Component {
 // alone, and the control that keeps the columns level moves one against the
 // other. A page showing one note marks nothing and both behaviours read the
 // whole document, as they always did.
-func compareColumn(v NoteView, anchor string, lang wording.Lang) templ.Component {
+func compareColumn(v NoteView, anchor string, player bool, lang wording.Lang) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -436,6 +436,12 @@ func compareColumn(v NoteView, anchor string, lang wording.Lang) templ.Component
 		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "</a></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
+		}
+		if player {
+			templ_7745c5c3_Err = readAloudBar(false, false, lang).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
 		}
 		templ_7745c5c3_Err = noteArticle(nested, lang).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {

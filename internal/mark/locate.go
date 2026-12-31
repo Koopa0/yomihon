@@ -21,9 +21,8 @@ const (
 	// SectionOnly means the mark names a section or the note as a whole, not a
 	// span of text, and the section is there.
 	SectionOnly
-	// Changed means the words are not in the note and what stood around them
-	// does not place them, or they are at several places that nothing tells
-	// apart, or the section a mark of a section names is gone.
+	// Changed means the passage cannot be placed with confidence or the
+	// section a mark names is gone.
 	Changed
 )
 
@@ -54,7 +53,8 @@ var contextSteps = [...]int{512, 96, 32}
 // A mark of a span is found by its words first. Where they occur more than once
 // the one with the most of the same words around it wins. Where several have as
 // much, nothing tells them apart and the answer is Changed, with no place
-// chosen among them. Where the words do not occur, the span between the words
+// chosen among them. A copy that belonged to the words around the passage
+// cannot stand in for it. Where the words do not occur, the span between the words
 // that stood before and after them is found instead, when exactly one such span
 // is near enough to be an edit of them: a wrong place is worse than none, so an
 // unclear answer is Changed. Runs of white space are one space throughout,
@@ -68,13 +68,21 @@ func Locate(text string, sections []string, m *machinemarks.Mark) Placement {
 		return Placement{Status: Changed}
 	}
 	v := newView(text)
-	if start, end, found, alone := v.exact(quote, squeezed(m.Before), squeezed(m.After)); found {
-		if !alone {
+	before, after := squeezed(m.Before), squeezed(m.After)
+	if start, end, found, alone := v.exact(quote, before, after); found {
+		if !alone || v.inContext(start, end, before, after) {
+			return Placement{Status: Changed}
+		}
+		// A UTF-8 character may have been dropped at the byte limit.
+		// A copy outside that window is invisible to inContext, so
+		// require the nearest words on at least one side to agree.
+		if max(len(m.Before), len(m.After)) > contextSteps[0]-utf8.UTFMax &&
+			!v.nearby(start, end, before, after) {
 			return Placement{Status: Changed}
 		}
 		return v.placed(start, end, true)
 	}
-	if start, end, ok := v.between(quote, squeezed(m.Before), squeezed(m.After)); ok {
+	if start, end, ok := v.between(quote, before, after); ok {
 		return v.placed(start, end, false)
 	}
 	return Placement{Status: Changed}
@@ -147,6 +155,51 @@ func (v *view) exact(quote, before, after string) (start, end int, found, alone 
 		}
 		from = s + 1
 	}
+}
+
+func (v *view) nearby(start, end int, before, after string) bool {
+	step := contextSteps[len(contextSteps)-1]
+	// A short side must still reach the edge. Punctuation alone could
+	// just as easily end another copy after the marked one is deleted.
+	useful := func(side string) bool {
+		return len(side) >= step || strings.ContainsFunc(side, func(r rune) bool {
+			return r != ' ' && !unicode.IsPunct(r)
+		})
+	}
+	left, right := strings.TrimSpace(v.text[:start]), strings.TrimSpace(v.text[end:])
+	return useful(before) && tail(left, step) == tail(before, step) ||
+		useful(after) && head(right, step) == head(after, step)
+}
+
+// A second copy can survive even when the marked section is deleted.
+// Check the match in reverse: do its neighbours fit a copy in the saved
+// context as well as the passage that was marked? A side still present in
+// full beside the match already accounts for its copies.
+func (v *view) inContext(start, end int, before, after string) bool {
+	quote := v.text[start:end]
+	left := strings.TrimRight(v.text[:start], " ")
+	right := strings.TrimLeft(v.text[end:], " ")
+	score := commonSuffix(left, before) + commonPrefix(right, after)
+	rival := func(side string) bool {
+		for from := 0; ; {
+			at := strings.Index(side[from:], quote)
+			if at < 0 {
+				return false
+			}
+			at += from
+			b := strings.TrimRight(side[:at], " ")
+			a := strings.TrimLeft(side[at+len(quote):], " ")
+			match := commonSuffix(left, b) + commonPrefix(right, a)
+			// Even a short side can survive intact, including a bare
+			// repetition with no words between the two copies.
+			if match >= score || match == len(b)+len(a) {
+				return true
+			}
+			from = at + 1
+		}
+	}
+	return !strings.HasSuffix(left, before) && rival(before) ||
+		!strings.HasPrefix(right, after) && rival(after)
 }
 
 // between is the span the words stood in when what stood on both sides of them

@@ -345,8 +345,7 @@ export function initMarks() {
     return element;
   }
 
-  // addActions gives a note the actions its state has. They are drawn into the
-  // note and shown while it has focus.
+  // A server-rendered note has its words before the first request for the mark.
   function addActions(note) {
     const id = note.dataset.mnote;
     note.querySelector('.y-mnote__acts')?.remove();
@@ -355,8 +354,9 @@ export function initMarks() {
     acts.lang = document.documentElement.lang;
     const kind = note.dataset.kind;
     const resolved = note.dataset.state === 'resolved';
-    const hasWords = () => (known.get(id)?.body ?? '') !== '';
-    acts.append(button(strings.edit, () => openField(id), { act: 'edit' }));
+    const hasWords = note.querySelector('.y-mnote__words:not(.y-mnote__words--quote)') !== null;
+    const emptyQuestion = note.dataset.state === 'question' && !hasWords;
+    acts.append(button(emptyQuestion ? strings.words : strings.edit, () => openField(id), { act: 'edit' }));
     if (kind === 'question') {
       acts.append(button(resolved ? strings.reopen : strings.resolve, () => resolve(id, !resolved), { act: 'resolve' }));
     } else {
@@ -370,21 +370,13 @@ export function initMarks() {
     const list = document.createElement('div');
     list.className = 'y-mnote__morelist';
     if (kind === 'question') {
-      list.append(button(strings.toThought, () => turn(id, 'thought'), { act: 'thought' }));
-      list.append(button(strings.toHighlight, () => turn(id, 'highlight'), { act: 'highlight' }));
+      if (hasWords) list.append(button(strings.toThought, () => turn(id, 'thought'), { act: 'thought' }));
+      else if (piecesOf(id).length > 0) list.append(button(strings.toHighlight, () => turn(id, 'highlight'), { act: 'highlight' }));
     }
     if (cite) list.append(button(strings.copy, () => copyMark(id), { act: 'copy' }));
     list.append(button(strings.delete, () => remove(id), { act: 'delete' }));
     more.append(list);
     acts.append(more);
-    // A question's words decide which way it can be turned.
-    note.addEventListener('focusin', () => {
-      const words = hasWords();
-      const toThought = list.querySelector('[data-act="thought"]');
-      const toHighlight = list.querySelector('[data-act="highlight"]');
-      if (toThought) toThought.hidden = !words;
-      if (toHighlight) toHighlight.hidden = words || piecesOf(id).length === 0;
-    });
     note.append(acts);
   }
 
@@ -525,13 +517,13 @@ export function initMarks() {
   };
 
   // restore makes a mark what it was, its words with it.
-  async function restore(id, to) {
-    if (to.deleted) return change('DELETE', id, {}, { exact: true });
-    if (asOf(id).deleted) {
+  async function restore(id, to, base = null) {
+    if (to.deleted) return change('DELETE', id, base ?? {}, { exact: true });
+    if (!base && asOf(id).deleted) {
       const back = await change('PUT', id, {}, { exact: true });
       if (!back.ok || same(asOf(id), to)) return back;
     }
-    const patch = { kind: to.kind, body: to.body };
+    const patch = { ...base, kind: to.kind, body: to.body };
     if (to.kind === 'question') patch.resolved = to.resolved;
     return change('PATCH', id, patch, { exact: true });
   }
@@ -773,8 +765,12 @@ export function initMarks() {
       return;
     }
     const patch = { kind };
-    // A highlight holds no words, and a mark that has been given some is not one.
-    if (kind === 'highlight') patch.body = '';
+    // Another tab may have added words since the menu opened. Never clear
+    // them to make a highlight, even if the change races the request.
+    if (kind === 'highlight' && mark.body) {
+      status.say(fmt(strings.notChanged, strings.reasonChanged), { failed: true });
+      return;
+    }
     if (kind === 'question') patch.resolved = false;
     const result = await change('PATCH', id, patch);
     if (!result.ok) {
@@ -896,7 +892,7 @@ export function initMarks() {
     const text = document.createElement('textarea');
     text.className = 'y-mfield__text';
     text.rows = 3;
-    text.setAttribute('aria-label', strings.words);
+    text.setAttribute('aria-label', name);
     text.spellcheck = false;
     const said = document.createElement('p');
     said.className = 'y-mfield__said';
@@ -934,20 +930,31 @@ export function initMarks() {
     const mark = id ? await wanted(id) : null;
     if ((id && !mark) || asked !== openings) return;
     const section = id ? !mark.quote : true;
-    const name = mark?.kind === 'question' ? strings.words : strings.writeThought;
-    const parts = buildField(section, mark?.body ? strings.editing : name);
+    const place = mark?.anchor ?? anchor;
+    const heading = document.getElementById(place);
+    let scope = strings.wholeNote;
+    if (!section) scope = fmt(strings.passage, opening(mark.quote));
+    else if (heading?.closest('.y-slotcard')) scope = strings.drill;
+    else if (place) scope = [strings.wholeSection, opening(heading?.textContent || place)].join(' · ');
+    let action = strings.writeThought;
+    if (mark?.body) action = strings.editing;
+    else if (mark?.kind === 'question') action = strings.words;
+    else if (!section) action = strings.optional;
+    const parts = buildField(section, [action, scope].join(' · '));
     const session = {
       id,
       from,
       // The highlight the field was opened with, which is all there is to say
       // where nothing is written.
       made,
-      anchor: id ? mark.anchor : anchor,
+      anchor: place,
       parts,
       edit: { id: newId(), seq: 0 },
+      confirmed: 0,
       // A thought on a section is not made yet, and is made under this id each
       // time it is tried, so that a try whose answer was lost is not a second.
       draftId: id ? null : newId(),
+      created: null,
       creating: null,
       making: null,
       // The mark as it was when the field opened, which cancelling goes back to
@@ -958,7 +965,7 @@ export function initMarks() {
       // Whether the reader has been shown words another page has written since.
       facing: false,
       timer: 0,
-      composing: false,
+      beforeComposition: null,
       failed: false,
       note: id ? noteOf(id) : null,
     };
@@ -1003,15 +1010,20 @@ export function initMarks() {
       session.timer = setTimeout(() => flush(session), TYPING_PAUSE);
     };
     text.addEventListener('input', () => {
-      if (!session.composing) settle();
+      if (session.beforeComposition === null) settle();
     });
-    text.addEventListener('compositionstart', () => { session.composing = true; });
+    text.addEventListener('compositionstart', () => {
+      clearTimeout(session.timer);
+      session.beforeComposition = text.value;
+    });
     text.addEventListener('compositionend', () => {
-      session.composing = false;
+      session.beforeComposition = null;
       settle();
     });
-    text.addEventListener('blur', () => {
-      if (!session.composing) flush(session, { keepalive: true });
+    text.addEventListener('blur', (event) => {
+      // A blur save would hide Retry and move Cancel before the click arrives.
+      if (element.contains(event.relatedTarget)) return;
+      if (session.beforeComposition === null) flush(session, { keepalive: true });
     });
     text.addEventListener('keydown', (event) => {
       if (event.isComposing) return;
@@ -1047,23 +1059,30 @@ export function initMarks() {
     });
   }
 
+  // Leaving the page does not always end an IME composition first.
+  const committed = (session) => session.beforeComposition ?? session.parts.text.value;
+
   // intended says what the field now asks for. Nothing is asked of a mark that
   // has no words yet and none written.
   function intended(session, final) {
-    const value = session.parts.text.value;
+    const value = committed(session);
     const had = known.get(session.id);
     if (!session.id) return value.trim() === '' ? null : { create: value };
-    if (had.kind === 'question') return value === (had.body ?? '') ? null : { patch: { body: value } };
+    // The last send may have succeeded even if its answer is late or lost.
+    // Returning to the displayed words then needs a newer edit number.
+    const confirmed = session.confirmed === session.edit.seq;
+    if (had.kind === 'question') return confirmed && value === had.body ? null : { patch: { body: value } };
     if (value.trim() === '') {
       if (!final) return null;
       if (!had.quote) return had.body === '' ? null : { sectionEmpty: true };
-      return had.kind === 'thought' ? { patch: { kind: 'highlight', body: '' } } : null;
+      return !confirmed || had.kind === 'thought' ? { patch: { kind: 'highlight', body: '' } } : null;
     }
-    if (had.kind === 'thought' && value === had.body) return null;
+    if (confirmed && had.kind === 'thought' && value === had.body) return null;
     return { patch: { kind: 'thought', body: value } };
   }
 
   async function flush(session, { final = false, keepalive = false, leaving = false, restored = false } = {}) {
+    if (session.closing) return { ok: true };
     // A page that is being left does not wait for a thought that is being made:
     // the words go in a send of their own, of the same id and the same edit, so
     // the server keeps them whichever of the two it is handed first.
@@ -1071,6 +1090,7 @@ export function initMarks() {
     // A thought that is being made is waited for, so that what comes after it is
     // a change of that thought and not the making of a second.
     while (session.creating) await session.creating;
+    if (session.closing) return { ok: true };
     clearTimeout(session.timer);
     const want = intended(session, final);
     if (session.facing) return { ok: false, unread: true };
@@ -1088,6 +1108,7 @@ export function initMarks() {
     const survive = keepalive && size <= TOO_LONG;
     let result;
     session.edit.seq += 1;
+    const seq = session.edit.seq;
     if (want.create !== undefined) {
       session.making = want.create;
       session.creating = keepSectionThought(session, want.create, { keepalive: survive }).finally(() => {
@@ -1098,13 +1119,13 @@ export function initMarks() {
       session.mine.add(plain(want.patch.body));
       result = await change('PATCH', session.id, { edit: { ...session.edit }, ...want.patch }, { mine: session.mine, keepalive: survive, immediate: leaving });
     }
-    if (result.silent) return { ok: true };
+    if (session.closing || result.silent) return { ok: true };
     if (result.unread) {
       face(session);
       return result;
     }
     if (!result.ok) {
-      if (result.gone && !restored && session.parts.text.value !== '') {
+      if (result.gone && !restored && committed(session) !== '') {
         return bringBack(session, { final, keepalive, leaving });
       }
       if (result.gone) {
@@ -1115,12 +1136,13 @@ export function initMarks() {
       showFieldFailure(session, result);
       return result;
     }
+    session.confirmed = Math.max(session.confirmed, seq);
     session.failed = false;
     return result;
   }
 
   async function keepWhileLeaving(session) {
-    const body = session.parts.text.value;
+    const body = committed(session);
     if (body.trim() === '' || body === session.making) return { ok: true };
     if (new Blob([body]).size > TOO_LONG) return { ok: false, status: 413 };
     session.edit.seq += 1;
@@ -1163,6 +1185,7 @@ export function initMarks() {
     if (answer.status !== 200 && answer.status !== 201) return refused(answer);
     if (hidden()) setShown(true);
     session.id = id;
+    if (answer.status === 201) session.created = answer.json.seen;
     session.parts.element.dataset.mfield = id;
     draw(answer.json);
     return { ok: true, mark: answer.json };
@@ -1209,7 +1232,7 @@ export function initMarks() {
     return finish(session);
   }
 
-  const sizeOf = (session) => new Blob([session.parts.text.value]).size;
+  const sizeOf = (session) => new Blob([committed(session)]).size;
 
   function showFieldFailure(session, result) {
     const said = session.parts.said;
@@ -1221,7 +1244,10 @@ export function initMarks() {
     retry.type = 'button';
     retry.className = 'y-mfield__retry';
     retry.textContent = strings.retry;
-    retry.addEventListener('click', () => flush(session));
+    retry.addEventListener('click', () => {
+      session.parts.text.focus({ preventScroll: true });
+      flush(session);
+    });
     said.append(retry);
   }
 
@@ -1298,25 +1324,65 @@ export function initMarks() {
     clearTimeout(session.timer);
     session.closing = true;
     if (session.creating) await session.creating;
-    const { id, before } = session;
-    if (queues.has(id)) await queues.get(id);
-    const typed = session.parts.text.value;
-    // Going back is made only on a mark that is as the field left it: another
-    // tab's change since is not written over.
-    const result = id && !same(asOf(id), before) ? await restore(id, before) : { ok: true };
+    if (queues.has(session.id)) await queues.get(session.id);
+    const { before, edit, made } = session;
+    // A save whose answer was lost may have reached the server. Send Cancel as
+    // the last of this edit, keeping the same base and number on every retry.
+    const sent = edit.seq > 0 && !session.facing;
+    const id = session.id ?? (sent ? session.draftId : null);
+    const base = { seen: before.seen ?? session.created, edit: { id: edit.id, seq: edit.seq + 1 } };
+    const cancel = { id, before, base, typed: committed(session), made };
+    const result = sent ? await cancelChange(cancel) : { ok: true };
     closeNow(session);
+    reportCancel(cancel, result);
+    leaveField(session);
+  }
+
+  async function cancelChange({ id, before, base, typed }) {
+    // A section's first send left no version to cancel. Show what was kept
+    // under its draft id and ask before taking that version away.
+    if (!base.seen) {
+      const answer = await send('GET', `${endpoint}/${id}`).catch(() => ({ status: 0 }));
+      if (answer.status === 404) return { absent: true };
+      if (answer.status !== 200 || !answer.json?.seen) return refused(answer);
+      const mark = answer.json;
+      show(mark);
+      if (mark.deleted || mark.kind !== 'thought' || mark.body !== typed) return { stale: true };
+      base.seen = mark.seen;
+      return { confirm: true };
+    }
+    const result = await restore(id, before, base);
+    if (!result.silent) return result;
+    // This number was kept already. Check what is there before offering Undo.
+    const now = await read(id).catch(() => null);
+    if (!now) return { ok: false, status: 0 };
+    return same(asOf(id), before) ? { ok: true } : { ok: false, stale: true };
+  }
+
+  function reportCancel(edit, result) {
+    const { id, before, typed, made } = edit;
     if (id && result.ok) givenBack(id, before);
-    const written = before.kind === 'question' ? { ...before, seen: undefined } : { kind: 'thought', resolved: false };
-    if (!result.ok) {
-      status.say(result.gone || result.stale ? strings.cannotUndo : fmt(strings.notUndone, reason(result)), { failed: !(result.gone || result.stale) });
+    if (result.absent) {
+      status.say(strings.cancelled);
+    } else if (result.gone || result.stale) {
+      status.say(strings.cannotUndo);
+    } else if (!result.ok) {
+      // Retry against the version we tried to cancel, even after a refresh.
+      const retry = () => inTurn(async () => {
+        status.clear();
+        reportCancel(edit, await cancelChange(edit));
+      });
+      if (result.confirm) status.say(strings.confirmCancel, { action: { label: strings.cancel, run: retry } });
+      else status.say(fmt(strings.notCancelled, reason(result)), { failed: true, action: { label: strings.retry, run: retry } });
     } else if (id && typed.trim() !== '' && typed !== (before.body ?? '')) {
-      did({ id, what: strings.whatCancel, said: strings.cancelled, before: { ...written, body: typed } });
-    } else if (session.made) {
-      sayWithUndo(session.made);
+      const written = before.kind === 'question' ? { ...before, seen: undefined } : { kind: 'thought', resolved: false };
+      const said = before.kind === 'highlight' ? strings.highlightKept : strings.cancelled;
+      did({ id, what: strings.whatCancel, said, before: { ...written, body: typed } });
+    } else if (made) {
+      sayWithUndo(made);
     } else {
       status.say(strings.cancelled);
     }
-    leaveField(session);
   }
 
   // What is typed and not yet sent goes when the page is hidden or left.

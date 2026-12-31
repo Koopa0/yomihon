@@ -4,7 +4,7 @@
 // a note stands after the paragraph it is about, where the server drew it. Where
 // the margin is there, each note is set down in it, as near the passage it
 // belongs to as the ones above it allow: in the order of the text, only ever
-// pushed down, never over one another or over the controls beside a heading.
+// pushed down, never over one another.
 //
 // The one the reader is at is set first and the others go round it: a field opens
 // beside the words it is about, and a note that is pressed shows its actions
@@ -26,8 +26,6 @@
 const MAX_DISPLACE = 160;
 const TICK_AFTER = 24;
 const GAP = 8;
-const OBSTACLE_PAD = 4;
-const LINE = 24;
 
 const NOTES = '.y-mnote, .y-mfield';
 const SET = '[data-lifted]';
@@ -94,25 +92,9 @@ export function initMarksLayout(prose) {
     return (before.matches('.y-slotcard') ? rect.top : rect.bottom) - top;
   }
 
-  // obstaclesIn are the controls that stand in the margin column already.
-  function obstacles(top) {
-    return [...prose.querySelectorAll('.y-margin')]
-      .map((margin) => margin.getBoundingClientRect())
-      .filter((rect) => rect.height > 0)
-      .map((rect) => ({ top: rect.top - top - OBSTACLE_PAD, bottom: rect.bottom - top + OBSTACLE_PAD }))
-      .sort((a, b) => a.top - b.top);
-  }
-
   // heldOf is the item the reader is at: the field, or the note with the keyboard.
   const heldOf = (items) => items.find((item) => item.matches('.y-mfield')) ?? items.find((item) => item.contains(document.activeElement));
   const idOf = (item) => item.dataset.mfield ?? item.dataset.mnote ?? '';
-
-  // heldTop is where the item the reader is at stands: where it was, or else at
-  // its words, under the controls that stand beside them.
-  function heldTop(item, target, blocks) {
-    if (pushed.has(idOf(item))) return target + pushed.get(idOf(item));
-    return blocks.reduce((y, block) => (y < block.bottom && y + LINE > block.top ? block.bottom : y), target);
-  }
 
   // setBox puts an item at a height of the text and in the column of the margin.
   // The box it is measured from is the nearest one the item is positioned in,
@@ -131,7 +113,7 @@ export function initMarksLayout(prose) {
     const items = [...prose.querySelectorAll(SET)].filter((item) => !item.hidden);
     const wants = new Map(items.map((item, index) => [item, { target: targetOf(item, top), index }]));
     items.sort((a, b) => wants.get(a).target - wants.get(b).target || wants.get(a).index - wants.get(b).index);
-    const blocks = obstacles(top);
+    let reserved;
     const place = (item, y) => {
       const push = Math.round(y - wants.get(item).target);
       setBox(item, y, top, column);
@@ -141,9 +123,9 @@ export function initMarksLayout(prose) {
     };
     const held = heldOf(items);
     if (held) {
-      const y = heldTop(held, wants.get(held).target, blocks);
+      const y = wants.get(held).target + (pushed.get(idOf(held)) ?? 0);
       place(held, y);
-      blocks.push({ top: y, bottom: y + held.offsetHeight + GAP });
+      reserved = { top: y, bottom: y + held.offsetHeight + GAP };
     }
     let cursor = 0;
     const docked = [];
@@ -152,15 +134,7 @@ export function initMarksLayout(prose) {
       const { target } = wants.get(item);
       const height = item.offsetHeight;
       let y = Math.max(target, cursor);
-      for (let moved = true; moved;) {
-        moved = false;
-        for (const block of blocks) {
-          if (y < block.bottom && y + height > block.top) {
-            y = block.bottom;
-            moved = true;
-          }
-        }
-      }
+      if (reserved && y < reserved.bottom && y + height > reserved.top) y = reserved.bottom;
       if (settling && y - target > MAX_DISPLACE) {
         docked.push(item);
         continue;

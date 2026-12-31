@@ -176,9 +176,8 @@ func TestTheChromeIsBuiltFromTheRequest(t *testing.T) {
 	if !strings.Contains(other, `<html lang="en"`) || !strings.Contains(other, `>Ctrl K</span>`) || strings.Contains(other, "y-brand__vault") {
 		t.Error("an English page of a vault with no name does not say so, or draws a name")
 	}
-	_, link, _ := strings.Cut(other, `class="y-prefslink"`)
-	settings := tag(t, `<a class="y-prefslink"`+link, "href")
-	if settings["href"] != "/preferences" || settings["aria-current"] != "page" {
+	settings := tag(t, other, "aria-current")
+	if settings[""] != "a" || settings["href"] != "/preferences" || settings["aria-current"] != "page" || settings["aria-label"] != wording.PreferencesLink.In(wording.En) {
 		t.Errorf("on the settings page the way to it is %v, want it marked as where the reader is and leading nowhere back", settings)
 	}
 }
@@ -222,6 +221,9 @@ func TestTheSidebarButtonStatesTheColumn(t *testing.T) {
 	} {
 		button := tag(t, render(t, layouts.Base(layouts.Chrome{Lang: wording.En, Rail: tt.rail, SingleKeyShortcutsEnabled: tt.keys})), "data-nav-toggle")
 		_, key := button["aria-keyshortcuts"]
+		if got, want := button["aria-label"], wording.SidebarButton.In(wording.En); got != want {
+			t.Errorf("the %s sidebar button is named %q, want %q", tt.rail, got, want)
+		}
 		if button["aria-expanded"] != tt.expanded || button["title"] != tt.title || key != tt.keys {
 			t.Errorf("the button for a column that is %s, keys %v, is %v", tt.rail, tt.keys, button)
 		}

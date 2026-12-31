@@ -8,6 +8,31 @@ import { baseUrl as BASE, done, open } from './support/open.mjs';
 const NOTE = '/notes/Notes/cutover.md';
 const page = await open(NOTE, { width: 800 });
 const button = page.locator('[data-nav-toggle]');
+const name = await button.getAttribute('aria-label');
+assert.match(name, /\S/);
+
+// Opening the drawer changes what the button reports, never its name.
+const checkToggle = async (view, expanded) => {
+  const toggle = view.locator('[data-nav-toggle]');
+  const named = view.getByRole('button', { name, exact: true, expanded });
+  assert.ok(await toggle.and(named).isVisible(), `expected “${name}” with aria-expanded=${expanded}`);
+};
+
+// The phone trades the path for the search button. Every icon still needs
+// a name and enough room for a finger.
+const checkIcons = async (view, phone) => {
+  const header = view.getByRole('banner');
+  const named = header.getByRole('button', { name: /\S/ }).or(header.getByRole('link', { name: /\S/ }));
+  for (const selector of ['[data-nav-toggle]', '[data-mark-button]', 'a[href="/marks"]', 'a[href^="/preferences"]', phone ? '[data-search-open]' : '[data-path-button]']) {
+    const icon = header.locator(selector).and(named);
+    assert.ok(await icon.isVisible(), `${selector} is missing or has no accessible name`);
+    if (phone) {
+      const { width, height } = await icon.boundingBox();
+      assert.ok(width >= 44 && height >= 44, `${selector} is only ${width} × ${height}px`);
+    }
+  }
+};
+
 const state = () => page.evaluate(() => {
   const rail = document.getElementById('_y-nav-rail');
   return {
@@ -31,9 +56,11 @@ for (const [how, go] of Object.entries(leave)) {
   await button.press('Enter');
   await settled();
   assert.deepEqual(await state(), opened, 'opened');
+  await checkToggle(page, true);
   await go();
   await settled();
   assert.deepEqual(await state(), closed, `left by ${how}`);
+  await checkToggle(page, false);
 }
 
 // Tab goes round the drawer and the button, both ways, and nowhere else.
@@ -67,11 +94,15 @@ await button.press('Enter');
 // A window made wide enough has the text back.
 await page.setViewportSize({ width: 1500, height: 800 });
 await page.waitForFunction(() => !document.getElementById('_y-main').inert);
+await checkIcons(page, false);
 
 // On a touch screen the filter is left alone: the keyboard would cover the list.
 const phone = await open(NOTE, { width: 390, hasTouch: true, isMobile: true });
+await checkIcons(phone, true);
+await checkToggle(phone, false);
 await phone.locator('[data-nav-toggle]').tap();
 await phone.waitForFunction(() => document.getElementById('_y-nav-rail').contains(document.activeElement));
+await checkToggle(phone, true);
 assert.equal(await phone.evaluate(() => document.activeElement.matches('input')), false);
 // It opens where the reader is in a long course.
 await phone.goto(`${BASE}/notes/Writing/lessons/long-rail/Rail%20lesson%2020.md`);

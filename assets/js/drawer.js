@@ -136,31 +136,8 @@ export function initDrawer() {
     else open();
   }
 
-  // One rule for every position: while the drawer is modal, Tab steps along
-  // the cycle and stops nowhere else. The edges used to be forced and the
-  // middle left to the browser, which worked only while the cycle was one
-  // contiguous subtree. With the exit button in it and the rest of the header
-  // sitting between that button and the rail, an unforced step from the
-  // button would have walked into the chrome behind the scrim — so the step
-  // itself is what this owns, and the wrap is just the step at the end.
-  //
-  // Focus the cycle does not name is the page behind the scrim, a header
-  // control beside the exit, or the rail itself holding focus because it had
-  // nothing focusable to offer: Tab enters at the near edge rather than
-  // carrying on through. The exit is in the cycle, so there is always an edge
-  // to enter by.
-  //
-  // The query builds a list of what looks focusable; only the browser knows
-  // what is. A row inside a collapsed disclosure reports a box and still
-  // refuses focus — two rail rows in three, here — and the browser skips such
-  // a row on its own, which is why leaving the middle to it used to work. Now
-  // that every step is taken here, a step onto a refused row would land
-  // nowhere, and the press after it would recompute the same position and
-  // retry the same row for as long as the reader kept pressing. So each
-  // landing is checked against the document, and a refusal moves on in the
-  // same direction. Asking who holds focus is the one test that cannot drift
-  // from the browser's rule; a list of the shapes it refuses would be a
-  // second guess at that rule, which is how this list went wrong already.
+  // Skip collapsed descendants that have a box but refuse focus. The
+  // header toggle participates even though it sits outside the drawer.
   function containFocus(event) {
     if (!isOpen() || event.key !== 'Tab') return;
     if (document.querySelector('dialog[open]')) return;
@@ -190,6 +167,18 @@ export function initDrawer() {
   rail.tabIndex = -1;
   setOpen(false);
   toggleButton.addEventListener('click', toggle);
+  // Release the destination before native fragment navigation. A repeated
+  // visit to the same heading produces no hashchange.
+  rail.addEventListener('click', (event) => {
+    if (!isOpen() || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = event.target.closest('a[href^="#"]');
+    if (!link?.hash) return;
+    const heading = document.getElementById(decodeURIComponent(link.hash.slice(1)));
+    if (!heading?.closest('main')) return;
+    setOpen(false);
+    if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  });
   document.querySelector('[data-nav-close]')?.addEventListener('click', closeAndRestoreFocus);
   window.addEventListener('keydown', containFocus);
   // What the header's search finds is drawn where the scrim lies.

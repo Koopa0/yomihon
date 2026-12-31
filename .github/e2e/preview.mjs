@@ -121,21 +121,24 @@ try {
 
   // A card is asked for each time, and one dismissed before its answer arrives
   // stays away.
-  let release;
+  let held;
   await page.route(`${BASE}/preview/**`, async (route) => {
     const response = await route.fetch();
-    if (release !== undefined) await new Promise((resolve) => { release = resolve; });
+    if (held) await held.promise;
     await route.fulfill({ response, body: (await response.text()).replace(/(<[^>]*data-preview-body[^>]*>)/, '$1<p>CHANGED SINCE</p>') }).catch(() => {});
   });
   await rest(page, material);
   assert.match(await opened(page), /CHANGED SINCE/);
   await page.keyboard.press('Escape');
   await closed(page);
-  release = null;
-  await rest(page, material);
-  await page.waitForTimeout(500);
+  held = Promise.withResolvers();
+  const [pending] = await Promise.all([
+    page.waitForRequest(`${BASE}/preview/**`, { timeout: 4000 }),
+    rest(page, material),
+  ]);
   await page.keyboard.press('Escape');
-  release();
+  held.resolve();
+  await pending.response();
   await page.waitForTimeout(300);
   assert.equal(await card(page).evaluate((it) => it.matches(':popover-open')), false, 'a dismissed card opened when its answer arrived');
   await close();

@@ -6,10 +6,12 @@ import { arrived } from './arrival.mjs';
 
 export const KEY = 'yomihon.positions';
 
-// settled waits until the fonts are in and the document has stopped growing, so
-// a place is measured against the page the reader will come back to.
-export const settled = (page) =>
-  page.evaluate(async () => {
+// A placeholder can keep its height for several frames before Mermaid loads.
+// Measure the document after its diagrams, not their placeholders, are in place.
+export const settled = async (page) => {
+  await page.waitForFunction(() => [...document.querySelectorAll('.mermaid-diagram')].every((block) =>
+    block.querySelector('svg') || block.hasAttribute('data-mermaid-error')));
+  await page.evaluate(async () => {
     await document.fonts.ready;
     let height = -1;
     while (height !== document.documentElement.scrollHeight) {
@@ -17,6 +19,7 @@ export const settled = (page) =>
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
   });
+};
 
 export const frames = (page, count = 2) =>
   page.evaluate(

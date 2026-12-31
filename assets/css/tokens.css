@@ -92,9 +92,9 @@
 
   /* Han characters share code points across languages and not shapes, so
      Japanese asks for a Japanese face first. */
-  --font-serif-ja: 'Newsreader', 'Noto Serif JP', 'Hiragino Mincho ProN', 'Noto Serif TC', 'Songti TC', Georgia, serif;
-  --font-sans-ja: 'Geist', 'Noto Sans JP', 'Hiragino Sans', 'Noto Sans TC', 'PingFang TC', system-ui, sans-serif;
-  --font-kai-ja: 'Noto Serif JP', 'Hiragino Mincho ProN', var(--font-kai);
+  --font-serif-ja: 'Newsreader', 'Noto Serif JP', 'Noto Serif CJK JP', 'Hiragino Mincho ProN', 'Noto Serif TC', 'Songti TC', Georgia, serif;
+  --font-sans-ja: 'Geist', 'Noto Sans JP', 'Noto Sans CJK JP', 'Hiragino Sans', 'Noto Sans TC', 'PingFang TC', system-ui, sans-serif;
+  --font-kai-ja: 'Noto Serif JP', 'Noto Serif CJK JP', 'Hiragino Mincho ProN', var(--font-kai);
 
   /* The names the reset reads for the page's font and for code's. */
   --default-font-family: var(--font-sans);
@@ -206,10 +206,8 @@
   --rail-w: 256px;
   --wide-read: 1040px;
 
-  /* The header's height and a control's; both change on a phone and under a
-     thumb. */
-  --hdr-h: 44px;
-  --hdr-h-phone: 48px;
+  /* The header clears a 44px touch target at every width. */
+  --hdr-h: 52px;
   --control-h: 32px;
 
   /* A notice's column. */
@@ -269,11 +267,13 @@
 }
 
 [data-theme='dark'] {
+  --brand-filter: invert(1) hue-rotate(180deg);
   color-scheme: dark;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
+    --brand-filter: invert(1) hue-rotate(180deg);
     color-scheme: dark;
   }
 }

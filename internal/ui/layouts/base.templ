@@ -38,36 +38,18 @@ templ Base(c Chrome) {
 		<head>
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
-			// The drawer and every other scripted surface are styled under
-			// data-js, and the module that would set it runs after the first
-			// frame. Waiting for it laid a narrow screen out with the rail open
-			// across the page and then slid it away on every page change. Setting
-			// the mark here, before the first style, lays the page out as it will
-			// stay. A browser with scripting off never runs this and keeps the
-			// unscripted layout.
-			//
-			// A page change plays no animation, so there is nothing else to tell
-			// a document apart by: the one other mark is for a reader returning
-			// to a kept place. That place is a distance below an anchor, carried
-			// in the query, and only script can apply it once the anchor has been
-			// measured. The mark holds the column out of sight until the page's
-			// module has scrolled to the place and removed it, so the first frame
-			// painted is the final one; the stylesheet reveals the column on a
-			// timer if the module never runs. It is written once, as a data
-			// attribute, because a condition the stylesheet worked out for itself
-			// would stop and start matching as the reader moved about the page.
-			// The way in is not called nav: the drawer already keeps that name on
-			// the root, and its first write would overwrite this one.
-			//
-			// Motion waits for the first paint. Every duration is zero until the
-			// root is marked is-ready, two frames after the first one, so the
-			// preferences the server stamped on the root never play as a
-			// transition on arrival, and a browser running no script never moves.
+			// Establish the narrow layout before first paint. A bookmark or
+			// a stored position keeps the column hidden until it is placed.
+			// Start the fallback *after* the module loads or fails: starting
+			// it at first paint can expose the top of a slow-loading lesson.
 			<script nonce={ c.Nonce }>
 				{
 					const d = document.documentElement;
 					d.dataset.js = "on";
 					if (new URLSearchParams(location.search).has("at")) d.dataset.arrival = "kept";
+					document.addEventListener("DOMContentLoaded", () => {
+						if (d.dataset.arrival) setTimeout(() => delete d.dataset.arrival, 400);
+					});
 					requestAnimationFrame(() => requestAnimationFrame(() => d.classList.add("is-ready")));
 				}
 			</script>
@@ -82,8 +64,7 @@ templ Base(c Chrome) {
 			// section and no words, because either is where the reader asked to go; and
 			// the document was opened afresh, because Back, Forward and a reload
 			// are put back by the browser itself. The module reveals the column
-			// whatever it finds, and the stylesheet does after a delay if the
-			// module never runs.
+			// whatever it finds. The fallback above covers a failed module.
 			if c.Reading != nil {
 				<script nonce={ c.Nonce }>
 					{
@@ -159,35 +140,12 @@ templ Base(c Chrome) {
 	</html>
 }
 
-// header is the shared top chrome, and it carries only what reading needs: the
-// wordmark and the folder's name, the controls for a bookmark and the file's
-// path on a note that offers them, the ⌘K search entry, the ways to the
-// reader's marks and to the reading choices, and the button that opens and
-// folds the left column.
-//
-// The two controls a page may or may not draw stand next to the spacer, so the
-// search entry and the way to the choices hold the same place on every page and
-// only the controls about the note in front of the reader come and go.
-//
-// The search entry is a press that names
-// the palette and leaves the opening to the browser, so it answers on a page
-// running no script at all; the form inside the palette is the same ordinary
-// GET to /search it always was.
+// The rail cookie describes the wide layout. syncSideButton takes over once
+// the browser knows whether the rail is a column or a drawer.
 templ header(c Chrome) {
 	<header class="y-header">
-		// First in the row, over the column it acts on, and shown at every width
-		// on a page that has a column and a script to act with: where the column
-		// stands beside the text it shows or folds it, and where the column is a
-		// drawer it opens the drawer. Its word is its name wherever the word is
-		// drawn and where a phone's row has room for a mark alone, so the name is
-		// taken by reference from a word that stays in the page. aria-expanded
-		// says whether the column, or the drawer, is open; the tooltip names
-		// what a press will do from that state, with the key that does the same
-		// while single keys are on. The first byte states the cookie's choice,
-		// which is the wide window's, and the script keeps both in step with
-		// whichever of the two the width makes it.
 		<button
-			class="y-sidebtn"
+			class="y-headbtn y-sidebtn"
 			type="button"
 			data-nav-toggle
 			data-title-hide={ wording.HideRail.In(c.Lang) }
@@ -198,40 +156,38 @@ templ header(c Chrome) {
 			if c.SingleKeyShortcutsEnabled {
 				aria-keyshortcuts="["
 			}
-			aria-labelledby="_y-sidebtn-word"
+			aria-label={ wording.SidebarButton.In(c.Lang) }
 			title={ sideButtonTitle(c.Rail, c.Lang, c.SingleKeyShortcutsEnabled) }
 		>
-			<svg class="y-sidebtn__mark" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>
-			<span class="y-sidebtn__word" id="_y-sidebtn-word">{ wording.SidebarButton.In(c.Lang) }</span>
+			<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round">
+				<rect x="2.5" y="4" width="19" height="16" rx="2.5"></rect>
+				<path class="y-sidebtn__pane" d="M5 4h4v16H5a2.5 2.5 0 0 1-2.5-2.5v-11A2.5 2.5 0 0 1 5 4Z" stroke="none" fill="currentColor"></path>
+				<path d="M9 4v16"></path>
+			</svg>
 		</button>
-		// The folder's name is the book's title and the wordmark its publisher:
-		// both from 721, and on a phone the name alone, standing where the
-		// wordmark was. The link is named by the wordmark's own text, which a
-		// reference reads whether or not the word is drawn, so its name does not
-		// depend on the width. The folder's name leads to the reading desk until
-		// there is a card for the folder to open instead.
 		<div class="y-brand">
-			<a class="y-brand__name" href="/" aria-labelledby="_y-brand-word"><img class="y-brand__mark" src={ templ.URL(asset.URL("yomihon-mark.svg")) } width="20" height="20" alt="" aria-hidden="true"/><span class="y-brand__word" id="_y-brand-word">yomihon</span></a>
+			<a class="y-brand__name" href="/" aria-labelledby="_y-brand-word"><img class="y-brand__mark" src={ templ.URL(asset.URL("yomihon-mark.svg")) } width="28" height="28" alt="" aria-hidden="true"/><span class="y-brand__word" id="_y-brand-word">yomihon</span></a>
 			if c.Vault != "" {
 				<span class="y-brand__rule" aria-hidden="true"></span>
 				<a class="y-brand__vault" href="/">{ c.Vault }</a>
 			}
 		</div>
-		// The room between the folder's name and the search, which only the
-		// running head of a note is ever drawn in.
 		<div class="y-header__spacer">
 			if c.RunningHead != nil {
 				@runningHead(c.RunningHead, c.Lang)
 			}
 		</div>
-		// The search is a field in the row where the row has room for one: an
-		// ordinary GET form to the search page, which needs no script, and a
-		// list that drops under it as the reader types where there is one. It
-		// is not a dialog, so nothing covers the page the reader is searching
-		// from; Escape closes the list and a press outside it does too.
+		// The note actions stay within reach at the current scroll position.
+		// Placing them before search keeps search and settings in place across pages.
+		if c.Mark != nil {
+			@headerMark(c.Mark, c.Lang)
+		}
+		if c.FilePath != "" {
+			@headerPath(c.FilePath, c.Lang)
+		}
 		<search class="y-searchfield" data-live-search data-live-search-endpoint="/search/results">
 			<form class="y-searchfield__form" method="get" action="/search" data-live-search-form>
-				<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+				@searchGlass()
 				<input type="search" name="q" value={ c.SearchQuery } placeholder={ wording.SearchNotesPrompt.In(c.Lang) } aria-label={ wording.SearchNotes.In(c.Lang) } enterkeyhint="search" autocomplete="off" spellcheck="false" data-live-search-input/>
 				<span class="ui-kbd" aria-hidden="true">{ c.modifier() }K</span>
 			</form>
@@ -242,37 +198,31 @@ templ header(c Chrome) {
 		// which opens the search over the whole screen. Native invokers open it
 		// without script; the script keeps a listener for engines without
 		// invokers, and the link works without either.
-		<button class="y-searchbtn" type="button" command="show-modal" commandfor="_y-search-dialog" data-search-open aria-label={ wording.SearchNotes.In(c.Lang) }>
-			<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+		<button class="y-headbtn y-searchbtn" type="button" command="show-modal" commandfor="_y-search-dialog" data-search-open aria-label={ wording.SearchNotes.In(c.Lang) } title={ wording.SearchNotes.In(c.Lang) }>
+			@searchGlass()
 		</button>
 		<noscript><a class="y-searchfallback" href="/search">{ wording.SearchTitle.In(c.Lang) }</a></noscript>
-		// The reader's own verb on the note in front of them. It is in the
-		// header because the header is the piece of the page that stays put
-		// while the note scrolls: a control the reader has to travel to records
-		// where travelling to it left them, not where they were reading. It is
-		// the page's only face of the verb, at every width.
-		if c.Mark != nil {
-			@headerMark(c.Mark, c.Lang)
-		}
-		// The note's file for the reader's own editor, beside the bookmark
-		// because both act on where the reader is now, which is why it is in
-		// the row that stays put while the note scrolls.
-		if c.FilePath != "" {
-			@headerPath(c.FilePath, c.Lang)
-		}
-		// The page of what the reader has left in the notes, by its name, as
-		// the settings link beside it is.
-		<a class="y-headerlink" href="/marks" { destinationAttrs(c.Path, "/marks")... }>{ wording.MarksTitle.In(c.Lang) }</a>
-		// The way to the reading choices. It carries the page the reader is on,
-		// so applying a choice returns them to it. Where the row is narrow the
-		// word gives way to a mark of three sliders — not a gear, which promises
-		// a machine, where what is behind this is how a page reads — and the
-		// link keeps the word as its name.
-		<a class="y-prefslink" href={ templ.URL(preferencesHref(c.ReturnTo)) } aria-label={ wording.PreferencesLink.In(c.Lang) } { destinationAttrs(c.Path, "/preferences")... }>
-			<svg class="y-prefslink__mark" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"></path><circle cx="16" cy="7" r="2"></circle><circle cx="10" cy="17" r="2"></circle></svg>
-			<span class="y-prefslink__label" aria-hidden="true">{ wording.PreferencesLink.In(c.Lang) }</span>
+		<a class="y-headbtn" href="/marks" aria-label={ wording.MarksTitle.In(c.Lang) } title={ wording.MarksTitle.In(c.Lang) } { destinationAttrs(c.Path, "/marks")... }>
+			<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+				<rect x="5" y="3" width="15" height="18" rx="2.25"></rect>
+				<path d="M3 8h4M3 16h4M10.5 8H16M10.5 12h4"></path>
+			</svg>
+		</a>
+		<a class="y-headbtn y-prefslink" href={ templ.URL(preferencesHref(c.ReturnTo)) } aria-label={ wording.PreferencesLink.In(c.Lang) } title={ wording.PreferencesLink.In(c.Lang) } { destinationAttrs(c.Path, "/preferences")... }>
+			<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round">
+				<path d="M3 7h10M18 7h3M3 17h3M11 17h10"></path>
+				<circle cx="15.5" cy="7" r="2.5"></circle>
+				<circle cx="8.5" cy="17" r="2.5"></circle>
+			</svg>
 		</a>
 	</header>
+}
+
+templ searchGlass() {
+	<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round">
+		<circle cx="10.5" cy="10.5" r="7.25"></circle>
+		<path d="m16 16 5 5"></path>
+	</svg>
 }
 
 // runningHead is the head a book prints over each page: the section the reader
@@ -318,17 +268,8 @@ templ runningHead(head *RunningHead, lang wording.Lang) {
 	</nav>
 }
 
-// headerMark is the control for keeping a place: a bookmark with its words
-// beside it where the row has the width, and the bookmark alone where it does
-// not, its words then being its name. It is filled where the bookmark is in this
-// very note, and its words say whether a press adds the one bookmark there is or
-// moves it to where the reader now is.
-//
-// The sentence a press earns is a small label that hangs under the row, or over
-// the wordmark where the row is narrow, with the undo of the press beside it,
-// and stays until the reader's next press or key.
-// It is positioned out of the row's flow, so it neither covers the title nor
-// moves the search entry beside it.
+// A filled ribbon means the one bookmark is in this note. Its action may
+// still be to move that bookmark to a different section.
 templ headerMark(mark *MarkOffer, lang wording.Lang) {
 	<div
 		class="y-headermark"
@@ -349,7 +290,7 @@ templ headerMark(mark *MarkOffer, lang wording.Lang) {
 		data-mark-kept?={ mark.Kept }
 	>
 		<button
-			class="y-iconbtn y-headermark__button"
+			class="y-headbtn y-headermark__button"
 			type="button"
 			data-mark-button
 			aria-label={ markControlWords(mark, lang) }
@@ -358,21 +299,15 @@ templ headerMark(mark *MarkOffer, lang wording.Lang) {
 				aria-description={ wording.BookmarkKeptHere.In(lang) }
 			}
 		>
-			<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M6 3h12v18l-6-4.5L6 21z"></path></svg>
-			<span class="y-headermark__label" aria-hidden="true" data-mark-label>{ markControlWords(mark, lang) }</span>
+			<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round">
+				<path d="M5.5 5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v16L12 16.5 5.5 21Z"></path>
+			</svg>
 		</button>
 		@Reply("y-headermark__said", templ.Attributes{"data-mark-said": true})
 	</div>
 }
 
-// headerPath is the control that copies the note's full path, with the line of
-// the file its current section's heading opens on where the page knows one,
-// for the reader to paste into their own editor. It is drawn as the bookmark
-// beside it is, a mark with its words, and only where the left column is a
-// column: where it is a drawer the row has no room for one more control. Its
-// reply hangs out of the row's flow as the bookmark's does. Where the browser
-// refuses the copy, the reply holds the path itself, selected, so it can be
-// copied by hand.
+// A refused clipboard write leaves the path selected in the reply.
 templ headerPath(path string, lang wording.Lang) {
 	<div
 		class="y-headerpath"
@@ -381,9 +316,12 @@ templ headerPath(path string, lang wording.Lang) {
 		data-path-copied={ wording.CodeCopied.In(lang) }
 		data-path-failed={ wording.CopyPathByHand.In(lang) }
 	>
-		<button class="y-iconbtn y-headerpath__button" type="button" data-path-button aria-label={ wording.CopyPath.In(lang) } title={ wording.CopyPath.In(lang) }>
-			<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="1.5"></rect><path d="M16 4H5.5A1.5 1.5 0 0 0 4 5.5V16"></path></svg>
-			<span class="y-headerpath__label" aria-hidden="true">{ wording.CopyPath.In(lang) }</span>
+		<button class="y-headbtn" type="button" data-path-button aria-label={ wording.CopyPath.In(lang) } title={ wording.CopyPath.In(lang) }>
+			<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+				<rect x="8" y="8" width="12.5" height="13" rx="2.25"></rect>
+				<path class="y-headerpath__check" d="m11 14.5 2.25 2.25 4.25-4.5" pathLength="1"></path>
+				<path d="M16 4a2 2 0 0 0-1.75-1H5.5a2 2 0 0 0-2 2V14a2 2 0 0 0 1 1.75"></path>
+			</svg>
 		</button>
 		@Reply("y-headerpath__said", templ.Attributes{"data-path-said": true})
 	</div>

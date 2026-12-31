@@ -24,6 +24,61 @@ const recordSends = (page) => page.addInitScript(() => {
   };
 });
 
+// Leaving a page can skip compositionend. Keep the completed words still
+// waiting for the typing pause, but leave the provisional input out.
+{
+  const { page, kept: [{ id }] } = await openMarks({ marks: [{ kind: 'thought', quote: 'Epsilon passage', body: '原文' }] });
+  await page.locator(`#mn-${id}`).focus();
+  await page.keyboard.press('Enter');
+  await field(page).fill('已確定');
+  const input = await page.context().newCDPSession(page);
+  await input.send('Input.imeSetComposition', { text: 'ㄓㄨ', selectionStart: 2, selectionEnd: 2 });
+  assert.equal(await field(page).inputValue(), '已確定ㄓㄨ');
+  await page.goto(baseUrl);
+  await holds(page, id, '已確定');
+  await reopen(page);
+  assert.equal(await saying(page, '已確定'), 1);
+  await page.context().close();
+}
+
+// Returning to the original words is still an edit if the intervening
+// autosave reached the server and only its answer was lost.
+{
+  const { page, kept: [{ id }] } = await openMarks({ marks: [{ kind: 'thought', quote: 'Epsilon passage', body: 'first words' }] });
+  await page.locator(`#mn-${id}`).focus();
+  await page.keyboard.press('Enter');
+  await field(page).waitFor();
+  await page.route('**/mark/*', async (route) => {
+    assert.equal(route.request().method(), 'PATCH');
+    assert.equal((await route.fetch()).status(), 200);
+    return route.abort('connectionreset');
+  }, { times: 1 });
+  await field(page).fill('second words');
+  await page.locator('.y-mfield__retry').waitFor();
+  assert.equal((await stored(page, id)).body, 'second words');
+  await field(page).fill('first words');
+  await finish(page);
+  assert.equal((await stored(page, id)).body, 'first words');
+  await reopen(page);
+  assert.equal(await saying(page, 'first words'), 1);
+  await page.context().close();
+}
+
+// A question can become a highlight only while it has no words of its own.
+{
+  const { page, kept: [{ id }] } = await openMarks({ marks: [{ kind: 'question', quote: 'Epsilon passage' }] });
+  const note = page.locator(`#mn-${id}`);
+  await note.locator('summary').click();
+  await elsewhere(page, id, { body: 'from another tab' });
+  await note.locator('[data-act="highlight"]').click();
+  await until(async () => (await page.locator('[data-mstatus-alert]').textContent()) !== '', 'the refused conversion was not reported');
+  assert.equal(await saying(page, 'from another tab'), 1);
+  await reopen(page);
+  assert.equal((await stored(page, id)).kind, 'question');
+  assert.equal(await saying(page, 'from another tab'), 1);
+  await page.context().close();
+}
+
 // An answer that is lost: the mark is made once, and nobody is told it failed.
 {
   const { page } = await openMarks();

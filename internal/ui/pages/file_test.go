@@ -56,11 +56,11 @@ func TestListeningReadsTheMarkedParagraphsOfEachLesson(t *testing.T) {
 	t.Parallel()
 	view := ListenView{Title: "P", PathHref: "/courses/P.md", Lessons: []ListenLesson{{Title: "One", Href: "/notes/1.md", Paragraphs: []string{`<p><ruby>a<rt>b</rt></ruby><button data-tts="a"></button></p>`}}, {Title: "Two", Href: "/notes/2.md"}}}
 	page := draw(t, Listen(view, layouts.Chrome{Lang: wording.En, Ruby: "on"}))
-	inOrder(t, page, "data-readaloud-stop=", `href="/courses/P.md"`, `data-ruby-toggle aria-pressed="true"`, "data-readaloud-bar", `href="/notes/1.md"`, `data-tts="a"`, `href="/notes/2.md"`)
+	inOrder(t, page, "data-readaloud-stopthis=", `href="/courses/P.md"`, `class="y-ttsbar"`, "data-readaloud-play ", `data-ruby-toggle aria-pressed="true"`, "data-speech-rate=", `href="/notes/1.md"`, `data-tts="a"`, `href="/notes/2.md"`)
 	view.Lessons = nil
 	page = draw(t, Listen(view, layouts.Chrome{Lang: wording.En}))
 	contains(t, page, "y-listen__none")
-	lacks(t, page, "data-readaloud-bar", "data-ruby-toggle")
+	lacks(t, page, "y-ttsbar", "data-readaloud-play", "data-ruby-toggle")
 }
 
 // The settings work without a script: a form that says where to go back to,

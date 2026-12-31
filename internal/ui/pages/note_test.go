@@ -37,7 +37,7 @@ func TestANoteIsLaidOutInReadingOrder(t *testing.T) {
 		`rel="prev"`, `rel="next"`, `href="/raw/Writing/lessons/go/L01.md"`, `<time datetime="2026-07-10">`, `href="obsidian://`, `data-section-thought`)
 	contains(t, page, `<template id="_y-concept-c1" data-title="Particle">`)
 	// What the reader is told is said in the interface's language, not the note's.
-	for _, class := range []string{"y-notewhere", "y-headnotes", "y-notetools", "y-related", "y-colophon"} {
+	for _, class := range []string{"y-notewhere", "y-headnotes", "y-ttsbar", "y-related", "y-colophon"} {
 		contains(t, between(t, page, `class="`+class+`"`, ">"), `lang="en"`)
 	}
 }
@@ -47,7 +47,7 @@ func TestABareNoteDrawsNoEmptyParts(t *testing.T) {
 	t.Parallel()
 	page := drawNote(t, &NoteView{Title: "T", BodyHTML: "<p>x</p>"})
 	contains(t, page, `<article class="y-article">`)
-	lacks(t, page, "y-headnotes", "y-notetools", "y-related", "y-colophon", "_y-end", "y-ribbon", "data-freshness-", "data-readaloud-", "data-marks-", "data-question-", "data-nothing", "_y-concept", "obsidian:")
+	lacks(t, page, "y-headnotes", "y-notetools", "y-ttsbar", "y-related", "y-colophon", "_y-end", "y-ribbon", "data-freshness-", "data-readaloud-", "data-marks-", "data-question-", "data-nothing", "_y-concept", "obsidian:")
 }
 
 func TestTheContentsLeadToWhatFollowsTheText(t *testing.T) {
@@ -100,8 +100,8 @@ func TestTheReadersControlsStandOnlyWhereTheyWork(t *testing.T) {
 		"an index is not finished":        {with(func(v *NoteView) { v.Kind = KindIndex }), nil, []string{"data-finish-control"}},
 		"nothing keeps what is written":   {with(func(v *NoteView) { v.MarkRoutes, v.FinishedAddress = "", "" }), []string{"data-marks-strings"}, []string{"data-marks-endpoint", "data-marks-toolbar", "data-question-", "data-finish-control"}},
 		"copyable":                        {with(func(v *NoteView) { v.Copyable = true }), []string{`data-mbar="copy"`, `data-marks-cite="/cite"`}, nil},
-		"something to say aloud":          {with(func(v *NoteView) { v.BodyHTML = speak }), []string{"data-readaloud-play ", "data-readaloud-stop="}, []string{"data-ruby-toggle"}},
-		"a drill speaks for itself":       {with(func(v *NoteView) { v.BodyHTML = `<button data-slot-action="speak">` }), []string{"data-readaloud-stop="}, []string{"data-readaloud-play "}},
+		"something to say aloud":          {with(func(v *NoteView) { v.BodyHTML = speak }), []string{"data-readaloud-play ", "data-readaloud-stopthis="}, []string{"data-ruby-toggle"}},
+		"a drill speaks for itself":       {with(func(v *NoteView) { v.BodyHTML = `<button data-slot-action="speak">` }), []string{"data-readaloud-stopthis="}, []string{"data-readaloud-play "}},
 		"readings":                        {with(func(v *NoteView) { v.BodyHTML = ruby }), []string{"data-ruby-toggle"}, nil},
 		"readings in a concept":           {with(func(v *NoteView) { v.Concepts = []drill.ConceptDoc{{ID: "c", HTML: ruby}} }), []string{"data-ruby-toggle", `data-title="` + wording.ConceptNote.In(wording.En) + `"`}, nil},
 	} {
@@ -205,8 +205,14 @@ func TestAComparisonIsTwoWholeNotes(t *testing.T) {
 		inOrder(t, page, `href="/notes/`+p+`.md"`, `<article class="y-article" lang="ja"`, `data-question-prefix="`+p+`"`, `<h2 class="y-title">T `+p+`</h2>`,
 			`<a href="#`+p+`h"`, `<a href="#`+p+`_y-end"`, `<h3 id="`+p+`h"`, `id="`+p+`_y-end"`)
 	}
-	contains(t, page, "data-readaloud-stop=")
-	lacks(t, page, "data-readaloud-play ", "data-finish-control", "y-ribbon", "data-running-head")
+	contains(t, page, "data-readaloud-stopthis=")
+	if strings.Count(page, "data-readaloud-play ") != 1 {
+		t.Fatal("the two columns must share a single player")
+	}
+	for _, article := range strings.Split(page, "<article ")[1:] {
+		lacks(t, strings.SplitN(article, "</article>", 2)[0], "data-readaloud-play ")
+	}
+	lacks(t, page, "data-finish-control", "y-ribbon", "data-running-head")
 }
 
 func TestAPageThatIsNotThereSaysWhichWay(t *testing.T) {

@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 
 import { done, open } from './support/open.mjs';
+import { scrollTop } from './support/position.mjs';
 
 const PAGE = '/compare/Notes/cutover.md?with=Notes%2Fcutover-zh-tw.md';
 const page = await open(PAGE, { height: 440 });
@@ -36,13 +37,36 @@ await align.click();
 await toLastHeading();
 assert.equal((await tops())[1], 0, 'the columns still move together after levelling is let go');
 
-const phone = await open(PAGE, { width: 390 });
+const phone = await open(PAGE, { width: 390, hasTouch: true });
 assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the comparison scrolls sideways on a phone');
-await phone.locator('.y-compare__tabs a').nth(1).focus();
+const tabs = phone.locator('.y-compare__tabs a');
+const read = (column) => phone.locator(`#${column} .y-prose [data-level]`)
+  .last().evaluate((heading) => {
+    heading.scrollIntoView({ block: 'center' });
+    return window.scrollY;
+  });
+const first = await read('compare-a');
+await tabs.nth(1).focus();
 await phone.keyboard.press('Enter');
 await phone.waitForFunction(() => {
   const under = Math.max(document.querySelector('.y-compare__tabs').getBoundingClientRect().bottom, document.querySelector('.y-header').getBoundingClientRect().bottom);
   const top = document.querySelector('#compare-b .y-title').getBoundingClientRect().top;
   return top >= under - 1 && top < innerHeight / 2;
 }, null, { timeout: 2000 }).catch(() => assert.fail('the tab does not bring the second note under the strip of tabs'));
+
+const second = await read('compare-b');
+await tabs.nth(0).tap();
+assert.equal(new URL(phone.url()).hash, '#compare-a');
+assert.ok(Math.abs(await scrollTop(phone) - first) <= 1,
+  'switching back lost the place in the first note');
+await tabs.nth(1).press('Enter');
+assert.equal(new URL(phone.url()).hash, '#compare-b');
+assert.ok(Math.abs(await scrollTop(phone) - second) <= 1,
+  'switching back lost the place in the second note');
+
+// Scrolling back by hand leaves the address pointing to the second note.
+await phone.evaluate((top) => window.scrollTo(0, top), first);
+await tabs.nth(1).press('Enter');
+assert.ok(Math.abs(await scrollTop(phone) - second) <= 1,
+  'following the same fragment lost the place in the second note');
 await done('compare');

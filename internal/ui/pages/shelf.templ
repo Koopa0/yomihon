@@ -32,7 +32,7 @@ templ ShelfBlock(s Shelf, id string, limit int, lang wording.Lang, lead bool) {
 				<p>{ s.Count }</p>
 			}
 			if len(s.Rows) > 0 && s.Href != "" {
-				<a class="ui-navitem y-shelfall" href={ templ.URL(s.Href) }>{ wording.ShelfAll.In(lang) }</a>
+				@shelfAll(s.Href, lang)
 			}
 		</header>
 		if len(s.Rows) == 0 {
@@ -44,7 +44,7 @@ templ ShelfBlock(s Shelf, id string, limit int, lang wording.Lang, lead bool) {
 		} else {
 			<div class="y-modeblock__rows">
 				for _, row := range shelfRows(&s, limit) {
-					@shelfRowLink(row)
+					@shelfRowLink(row, lead)
 				}
 			</div>
 		}
@@ -52,15 +52,30 @@ templ ShelfBlock(s Shelf, id string, limit int, lang wording.Lang, lead bool) {
 	</section>
 }
 
+templ shelfAll(href string, lang wording.Lang) {
+	<a class="ui-navitem y-shelfall" href={ templ.URL(href) }>
+		{ wording.ShelfAll.In(lang) }
+		<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+			<path d="M4 12h16m-6-6 6 6-6 6"></path>
+		</svg>
+	</a>
+}
+
 // shelfRowLink shows a row of the desk as a link or inert fault text: the name,
 // its day at the far end, and the line it opens with, held to two lines.
-templ shelfRowLink(row Row) {
+templ shelfRowLink(row Row, lead bool) {
 	if row.Href == "" {
 		<span class="ui-navitem" data-desk-item>
 			@shelfNarrowBody(row)
 		</span>
 	} else {
 		<a class="ui-navitem" href={ templ.URL(row.Href) } data-desk-item>
+			if lead {
+				<svg class="y-volume" aria-hidden="true" width="28" height="36" viewBox="0 0 28 36" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+					<path d="M5 2h20v26H5a3 3 0 0 0-3 3V5a3 3 0 0 1 3-3Z" fill="currentColor" fill-opacity=".08"></path>
+					<path d="M2 31a3 3 0 0 0 3 3h20M23 28v6M7 2v26M11 9h10M11 13h7"></path>
+				</svg>
+			}
 			@shelfNarrowBody(row)
 		</a>
 	}

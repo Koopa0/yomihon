@@ -19,40 +19,45 @@ export function scrollerOf(column) {
 
 const edgeOf = (scroller) => (scroller === page() ? 0 : scroller.getBoundingClientRect().top);
 
-// How far below the header the reading line is.
-const BELOW_HEADER = 24;
-
-// How far below it a link to a section puts the heading (--header-clearance).
+// How far below the header a link to a section puts the heading (--header-clearance).
 const LANDS_BELOW = 16;
 
 const anchorsIn = (scroller) => scroller.querySelectorAll('.y-article .y-prose [data-mark-anchor]');
+
+function sectionGap(scroller) {
+  const article = scroller.querySelector('.y-article') ?? document.documentElement;
+  return Number.parseFloat(getComputedStyle(article).getPropertyValue('--sp-h2')) || LANDS_BELOW;
+}
 
 // geometry is what the reading line depends on: how far under the scroller's
 // top edge it stands, the scroller's height, how far it scrolls, and the
 // scroll it moves down from.
 function geometry(scroller) {
-  const under = (document.querySelector('.y-header')?.offsetHeight ?? 0) + BELOW_HEADER;
+  // Once the preceding text has scrolled behind the header, the blank
+  // space leading to the next section belongs to that section.
+  const header = document.querySelector('.y-header')?.offsetHeight ?? 0;
+  const under = header + sectionGap(scroller);
   const view = scroller === page() ? window.innerHeight : scroller.clientHeight;
   const range = Math.max(0, scroller.scrollHeight - view);
   // Below the last scroll that brings a section up to the line, but never in
-  // less than a quarter of the view, or the short sections would pass unread.
+  // less than half the view. Otherwise a small scroll can skip a heading
+  // followed immediately by its first subheading.
   let from = 0;
   let short = false;
   for (const anchor of anchorsIn(scroller)) {
     if (anchor.getClientRects().length === 0) continue;
-    const top = depthOf(anchor, scroller) - under;
-    if (top > range) short = true;
-    else from = Math.max(from, top + BELOW_HEADER);
+    const top = depthOf(anchor, scroller);
+    if (top - under > range) short = true;
+    else from = Math.max(from, top - header);
   }
-  return { under, view, range, from: short ? Math.max(0, Math.min(from, range - view / 4)) : range };
+  return { header, under, view, range, from: short ? Math.max(0, Math.min(from, range - view / 2)) : range };
 }
 
 // readingLine is how far below the scroller's top edge the line is now. Short
 // sections at the end can never be scrolled up to the line under the header,
 // so past the last one that can, the line moves down with the scroll, and it is
 // at the bottom where the text ends.
-function readingLine(scroller) {
-  const { under, view, range, from } = geometry(scroller);
+function readingLine(scroller, { under, view, range, from }) {
   if (scroller.scrollTop <= from) return under;
   return under + (scroller.scrollTop - from) / (range - from) * (view - under);
 }
@@ -68,7 +73,14 @@ function topForPoint(point, scroller) {
   return Math.min(range, (plain + from * slope) / (1 + slope));
 }
 
-const depthOf = (element, scroller) => element.getBoundingClientRect().top - edgeOf(scroller) + scroller.scrollTop;
+// Between sections the rule starts the new section. Keep the introduction
+// until the first heading itself reaches the line.
+function startOf(element) {
+  const row = element.parentElement;
+  return (row?.matches('.y-sect ~ .y-sect') ? row : element).getBoundingClientRect().top;
+}
+
+const depthOf = (element, scroller) => startOf(element) - edgeOf(scroller) + scroller.scrollTop;
 
 // topFor is the scroll that puts the reading line that far below the element.
 export function topFor(element, below = 0, scroller = page()) {
@@ -78,19 +90,20 @@ export function topFor(element, below = 0, scroller = page()) {
 // lastRead is the lowest of the elements at or above the reading line, or null.
 // One inside a closed part of the note has no place on the page. While the
 // scroller is still where a link to one of them put it, it is that one.
-export function lastRead(elements, scroller = page()) {
-  const { under, range } = geometry(scroller);
+export function lastRead(elements, scroller = page(), layout = geometry(scroller)) {
   const named = document.querySelector(':target');
   if (named && [...elements].includes(named)) {
-    const landed = Math.min(range, depthOf(named, scroller) - under + BELOW_HEADER - LANDS_BELOW);
+    // The browser lands on the fragment itself, not the section rule.
+    const top = named.getBoundingClientRect().top - edgeOf(scroller) + scroller.scrollTop;
+    const landed = Math.min(layout.range, top - layout.header - LANDS_BELOW);
     if (Math.abs(scroller.scrollTop - landed) <= 1) return named;
   }
-  const line = edgeOf(scroller) + readingLine(scroller) + 0.5;
+  const line = edgeOf(scroller) + readingLine(scroller, layout) + 0.5;
   let last = null;
   let lastTop = Number.NEGATIVE_INFINITY;
   for (const element of elements) {
     if (element.getClientRects().length === 0) continue;
-    const { top } = element.getBoundingClientRect();
+    const top = startOf(element);
     if (top <= line && top > lastTop) {
       last = element;
       lastTop = top;
@@ -107,15 +120,25 @@ export const anchorAtReadingLine = () => lastRead(anchorsIn(page()));
 // a depth is kept at: a page of larger lines is that much longer.
 const textScale = () => (Number.parseFloat(getComputedStyle(document.querySelector('.y-article .y-prose')).fontSize) || 17) / 17;
 
+// Scale the prose past a heading, leaving its leading space alone.
+// Scaling the gap and the padding as well can hide the title on resize.
+function scaleDepth(anchor, depth, scale) {
+  if (!anchor) return depth * scale;
+  const leading = sectionGap(page()) + anchor.getBoundingClientRect().top - startOf(anchor);
+  const fixed = Math.min(depth, leading);
+  return fixed + (depth - fixed) * scale;
+}
+
 // placeAtReadingLine is the place to keep. With no anchor above the line it
 // keeps the depth alone.
 export function placeAtReadingLine() {
   const scroller = page();
-  const point = scroller.scrollTop + readingLine(scroller);
-  const anchor = anchorAtReadingLine();
+  const layout = geometry(scroller);
+  const point = scroller.scrollTop + readingLine(scroller, layout);
+  const anchor = lastRead(anchorsIn(scroller), scroller, layout);
   const depth = anchor ? point - depthOf(anchor, scroller) : point;
-  const offset = Math.max(0, Math.round(depth / textScale()));
-  return { anchor: anchor?.id ?? '', offset };
+  const saved = scaleDepth(anchor, depth, 1 / textScale());
+  return { anchor: anchor?.id ?? '', offset: Math.max(0, Math.round(saved)) };
 }
 
 // windowTopFor is where the window has to be for the reading line to stand on a
@@ -123,7 +146,17 @@ export function placeAtReadingLine() {
 // closed: a depth measured from nothing is an unrelated place.
 export function windowTopFor({ anchor, offset }) {
   if (anchor === '') return topForPoint(offset * textScale(), page());
-  const element = [...anchorsIn(page())].find((one) => one.id === anchor);
-  if (!element || element.getClientRects().length === 0) return null;
-  return topFor(element, offset * textScale());
+  const anchors = [...anchorsIn(page())].filter((one) => one.getClientRects().length > 0);
+  const at = anchors.findIndex((one) => one.id === anchor);
+  if (at === -1) return null;
+
+  // Reflow or an edit can shorten the section. Keep its last lines in
+  // view instead of reopening inside a different section.
+  let depth = scaleDepth(anchors[at], offset, textScale());
+  const next = anchors[at + 1];
+  if (next) {
+    const span = startOf(next) - startOf(anchors[at]);
+    if (depth >= span) depth = Math.max(0, span - sectionGap(page()));
+  }
+  return topFor(anchors[at], depth);
 }

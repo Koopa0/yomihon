@@ -104,6 +104,95 @@ func TestWordsThatOccurMoreThanOnceAreToldApartByWhatSurroundsThem(t *testing.T)
 	}
 }
 
+func TestAMarkDoesNotMoveToAnotherCopyOfItsWords(t *testing.T) {
+	t.Parallel()
+	const (
+		quote   = "辞書は本棚にあります。"
+		first   = "位置 第一次提問 "
+		between = " 甲說完了。 第二次提問 "
+		last    = " 乙也說完了。"
+		before  = first + quote + between
+		after   = between + quote + last
+		intro   = "一段新加的說明。\n"
+	)
+	tests := []struct {
+		name                string
+		text, before, after string
+		wantStart           int
+	}{
+		{"secondRemoved", intro + before + last, before, last, -1},
+		{"firstRemoved", first + after, first, after, -1},
+		{"secondRewritten", before + "新句子。" + last, before, last, -1},
+		{"atEnd", before, before, "", -1},
+		{"onlyTheAdjacentCopyLeft", quote + last, quote, last, -1},
+		{"stillBesideItsCopy", quote + " " + quote + " 新結尾", quote, last, len(quote + " ")},
+		{"afterInsertion", intro + before + quote + last, before, last, len(intro + before)},
+		{"otherCopyRemoved", first + between + quote + last, before, last, len(first + between)},
+		{"wholeSecondSectionRemoved", first + quote + " 甲說完了。", before, last, -1},
+		{"wholeFirstSectionRemoved", "第二次提問 " + quote + last, first, after, -1},
+		{"anotherEditAndSecondRemoved", "不同的標題 第一次提問 " + quote + between + last, before, last, -1},
+		{"bothCopiesLoseTheirContext", "新開頭 " + quote + " 新結尾", before, last, -1},
+		{"uniqueEvenBeforeTheEdit", "新開頭 " + quote + " 新結尾", first, last, len("新開頭 ")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := mark.Locate(tt.text, nil, aSpan(quote, tt.before, tt.after))
+			want := mark.Placement{Status: mark.Changed}
+			if tt.wantStart >= 0 {
+				want = mark.Placement{Status: mark.Found, Start: tt.wantStart, End: tt.wantStart + len(quote), Exact: true}
+			}
+			if diff := cmp.Diff(want, got); diff != "" {
+				t.Errorf("Locate(%q) (-want +got):\n%s", tt.text, diff)
+			}
+		})
+	}
+}
+
+// The original copy may be more than a saved context away. Once that
+// context is cut short, a shared phrase alone cannot rule out the other copy.
+func TestAMarkWithItsOtherCopyBeyondTheSavedContext(t *testing.T) {
+	t.Parallel()
+	const quote = "同一句話。"
+	const first = "甲 甲開始，" + quote + "甲結束。"
+	const second = "乙 乙開始，"
+	const end = "乙結束。"
+	gap := strings.Repeat("資料", 100)
+	before := gap + second
+	before = before[len(before)-511:] // The last 512 bytes begin inside a character.
+	m := aSpan(quote, before, end)
+	if got := mark.Locate(first, nil, m); got.Status != mark.Changed {
+		t.Errorf("after removing the second section, got %+v", got)
+	}
+	// The same punctuation can follow both copies.
+	short := aSpan("同一句話", before, "。")
+	if got := mark.Locate(first+gap, nil, short); got.Status != mark.Changed {
+		t.Errorf("after removing the last section, punctuation alone matched %+v", got)
+	}
+	text := "新開頭 " + first + gap + second + quote + end
+	if got := mark.Locate(text, nil, m); got.Status != mark.Found || got.Start != strings.LastIndex(text, quote) {
+		t.Errorf("after inserting a paragraph, got %+v", got)
+	}
+}
+
+func TestPunctuationAtTheEndDoesNotIdentifyACopy(t *testing.T) {
+	t.Parallel()
+	const quote = "同一句話"
+	const first = "甲 甲開始，" + quote + "。"
+	before := first + " " + strings.Repeat("資料", 100) + "乙 乙開始，"
+	// The last 512 bytes begin inside a character.
+	m := aSpan(quote, before[len(before)-511:], "。 ")
+	m.Anchor = "乙"
+	text := before + quote + "。"
+	want := mark.Placement{Status: mark.Found, Start: len(before), End: len(before) + len(quote), Exact: true}
+	if got := mark.Locate(text, []string{"甲", "乙"}, m); got != want {
+		t.Errorf("original: got %+v, want %+v", got, want)
+	}
+	if got := mark.Locate(first, []string{"甲"}, m); got.Status != mark.Changed {
+		t.Errorf("after removing the second section and the gap, got %+v", got)
+	}
+}
+
 // A wrong place is worse than none: words that occur at several places, with
 // nothing around them that tells the places apart, are not placed at one of them.
 func TestAQuoteAtSeveralPlacesNothingTellsApartIsNotPlaced(t *testing.T) {

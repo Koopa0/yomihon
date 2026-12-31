@@ -8,6 +8,7 @@ import { chromium } from 'playwright-core';
 import { baseUrl as BASE } from './support/base.mjs';
 import { installSpeechVoices } from './support/speech-voices.mjs';
 
+const NO_VOICE = '找不到本機語音。請先安裝對應語言的朗讀語音，再試一次。';
 const THREE = '/notes/Writing/lessons/japanese/L02.md';
 const LANGUAGES = '/notes/Writing/lessons/languages/Read%20aloud.md';
 const PRACTICE = '/notes/Writing/lessons/japanese/Practice%20only.md';
@@ -36,6 +37,11 @@ try {
   // Read through in order, with the paragraph marked and counted; the ends
   // refuse, and a new speed reads the same paragraph again and goes on.
   let page = await visit(THREE);
+  const beforeText = await page.evaluate(() => {
+    const bar = document.querySelector('.y-ttsbar');
+    return bar.getBoundingClientRect().bottom <= document.querySelector('.y-prose').getBoundingClientRect().top;
+  });
+  assert.ok(beforeText, 'playback controls interrupt the authored text');
   const previous = page.locator('.y-ttsbar__prev');
   const next = page.locator('.y-ttsbar__next');
   assert.equal(await previous.isDisabled(), true);
@@ -146,7 +152,7 @@ try {
     if (want) await waitHanded(page, 1);
     else await page.waitForTimeout(200);
     assert.equal((await handed(page))[0]?.voice.name ?? null, want, JSON.stringify(voices));
-    if (!want) await idle(page, '目前無法播放語音');
+    if (!want) await idle(page, NO_VOICE);
     await page.close();
   }
 
@@ -162,14 +168,22 @@ try {
   assert.deepEqual(await handed(page), []);
   await page.reload();
   await first.click();
-  await page.waitForFunction(() => document.querySelector('.y-ttsbar__status').textContent === '目前無法播放語音', null, { timeout: 3000 });
+  await page.waitForFunction((message) => document.querySelector('.y-ttsbar__status').textContent === message, NO_VOICE, { timeout: 3000 });
   await page.reload();
   await first.click();
   await publish();
   await waitHanded(page, 1);
-  // A voice that fails says so and lets go.
+  // An error remains visible when the reader has passed the player.
+  await page.setViewportSize({ width: 320, height: 440 });
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await page.evaluate(() => window.__speechFixture.error());
   await idle(page, '目前無法播放語音');
+  assert.ok(await page.locator('.y-ttsbar__status').evaluate((status) => {
+    const range = document.createRange();
+    range.selectNodeContents(status);
+    const box = range.getBoundingClientRect();
+    return box.top >= document.querySelector('.y-header').getBoundingClientRect().bottom && box.bottom <= innerHeight;
+  }), 'speech error appeared outside the viewport');
   await page.close();
 
   // A drill card with no marked paragraph is spoken, and refused, the same way.

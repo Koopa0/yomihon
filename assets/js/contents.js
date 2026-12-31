@@ -5,7 +5,13 @@
 // place in its headings. And what a reader selects and copies across a ruby (see
 // initRubySelection).
 
-import { lastRead, scrollerOf, topFor } from './place.js';
+import {
+  lastRead,
+  placeAtReadingLine,
+  scrollerOf,
+  topFor,
+  windowTopFor,
+} from './place.js';
 
 // onMark, where given, is told each time the mark moves, after it has; the
 // running head in the header names whichever entry of its own list is marked.
@@ -74,6 +80,44 @@ function trackReading(column, lists, onMark) {
   recompute();
 }
 
+// Stacked notes share a scroller. Keep a place for each only while the
+// comparison is open, even when there are no headings to align.
+function keepComparePlaces(columns) {
+  const tabs = document.querySelector('.y-compare__tabs');
+  const places = new Map();
+  tabs?.addEventListener('click', (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey ||
+        event.metaKey || event.altKey || event.shiftKey) return;
+    const hash = event.target.closest('a')?.hash;
+    const target = columns.find((column) => hash === `#${column.id}`);
+    if (!target || scrollerOf(target) === target) return;
+
+    // A short second note may never reach the strip.
+    const under = tabs.getBoundingClientRect().bottom;
+    const second = columns[1].getBoundingClientRect();
+    const inSecond = second.top <= under || second.bottom <= innerHeight + 1;
+    const current = inSecond ? columns[1] : columns[0];
+    if (current === target) return;
+    places.set(current, placeAtReadingLine());
+
+    const place = places.get(target);
+    if (!place) return;
+    const top = windowTopFor(place);
+    if (top === null) return;
+    const margin = target.getBoundingClientRect().top + window.scrollY - top;
+    if (margin >= under || margin + target.clientHeight <= under) return;
+
+    // Let the browser follow the fragment, changing only where it lands.
+    // Scrolling across notes by hand can leave the same fragment in the
+    // address. Another jump there scrolls but fires no hashchange.
+    target.style.scrollMarginTop = `${margin}px`;
+    const landed = location.hash === hash ? 'scroll' : 'hashchange';
+    window.addEventListener(landed, () => {
+      target.style.scrollMarginTop = '';
+    }, { once: true });
+  });
+}
+
 // initCompareAlign offers the other way of reading two notes at once. On their
 // own the columns scroll separately, which is what a reader wants while holding
 // one passage against another; pressed, moving through one column takes the
@@ -88,6 +132,7 @@ export function initCompareAlign() {
   const toggle = document.querySelector('[data-compare-align]');
   const columns = [...document.querySelectorAll('[data-note-column]')];
   if (!toggle || columns.length !== 2) return;
+  keepComparePlaces(columns);
 
   const headings = columns.map((column) => [...column.querySelectorAll('.y-prose [data-level]')]);
   // The shorter note runs out first, and beyond its last heading there is no

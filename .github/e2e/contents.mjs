@@ -22,4 +22,15 @@ for (const href of [links[1], links[2], links[1]]) await readAt(href);
 const fresh = await open(NOTE, { height: 700 });
 await fresh.keyboard.press('Space');
 await fresh.waitForFunction(() => scrollY > 0, null, { timeout: 2000 });
+// An in-page link must release the modal drawer even on a second
+// visit to the same fragment, when there is no hashchange.
+const narrow = await open(NOTE, { width: 640, height: 400 });
+for (let visit = 0; visit < 2; visit++) {
+  await narrow.locator('[data-nav-toggle]').click();
+  const link = narrow.locator('#_y-nav-rail .y-toc__list a').nth(1);
+  await link.press('Enter');
+  const target = decodeURIComponent((await link.getAttribute('href')).slice(1));
+  assert.equal(await narrow.locator('main').evaluate((main) => main.inert), false);
+  assert.equal(await narrow.evaluate(() => document.activeElement.id), target);
+}
 await done('contents');
