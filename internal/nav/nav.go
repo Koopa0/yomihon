@@ -1,0 +1,873 @@
+// Package nav turns a scanner-captured vault projection into the folder tree,
+// index and course trees, report list and recent-note summaries the sidebar
+// and Home read. Each Model is immutable after construction and published with
+// the atomic vault snapshot, so a request needs no lock and no metadata read.
+// A malformed map or unreadable note is reported, never fatal, and every
+// contract-derived value arrives from internal/schema — nav reads no contract.
+package nav
+
+import (
+	"cmp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/koopa0/yomihon/internal/graph"
+	"github.com/koopa0/yomihon/internal/schema"
+	"github.com/koopa0/yomihon/internal/vault"
+)
+
+// Closure records why a projection carries nothing. It is a reason rather than
+// a message: a projection can be withheld while a broader fault owns the only
+// sentence worth printing, and an empty projection stays distinguishable from a
+// withheld one. The zero Closure is open — the contents are the true answer.
+type Closure struct {
+	claim schema.Claim
+}
+
+// Closed reports whether the projection was withheld. An open projection whose
+// contents are empty is not closed: for a vault that declared nothing, empty is
+// the answer, not a refusal to answer.
+func (c Closure) Closed() bool { return !c.claim.Trustworthy() }
+
+// Claim is the declaration outcome the closure was built from, for a surface
+// that words the cause in its reader's language.
+func (c Closure) Claim() schema.Claim { return c.claim }
+
+// Close builds a closure from a declaration outcome.
+func Close(claim schema.Claim) Closure { return Closure{claim: claim} }
+
+// Model is the complete navigation projection, built once and read-only
+// afterward. Every request reads it at once, so a caller changes nothing in what
+// its methods return.
+type Model struct {
+	coreFaults []CoreFault
+	// navigation records whether contract-derived paths and maps were withheld,
+	// and why. It is open when navigation roles were read cleanly and open when
+	// no contract ever named a path or map type.
+	navigation Closure
+	// artifact records whether instance projections were withheld, and why.
+	artifact Closure
+
+	// folders are the top-level folders in lifecycleOrder, each holding its
+	// notes and subfolders recursively.
+	folders []Folder
+	// knowledgeScope narrows the shelf while the full tree remains available
+	// for direct folder reading. The scope belongs to this captured generation.
+	knowledgeScope schema.KnowledgeScope
+	// rootNotes are files at the vault root itself, belonging to no folder.
+	rootNotes []NoteRef
+	// paths are study paths in vault path order.
+	paths []Course
+	// maps are every other map-note tree, ordered by domain and then title.
+	maps []Map
+	// journal records whether the journal projection was withheld, and why.
+	// It is open when the directory was read cleanly and open when no
+	// contract ever named one.
+	journal Closure
+	// journalEntries is every captured journal entry, newest first, taken from
+	// the file listing rather than from any note type. It is empty when the
+	// contract declared no journal directory. The whole journal is held here
+	// because a month of it is a page of its own; a width with room for only a
+	// few takes them where it draws them.
+	journalEntries []JournalEntry
+	// reports enumerates the .md reports directly in System/reports/, newest
+	// first. A report lends its first line of prose and nothing more.
+	reports []Report
+	// knowledgeNotes are markdown notes in vault path order, carrying the
+	// scanner's captured times so rendering never stats a note. It is plain
+	// reading and is built in every contract state: a folder whose contract
+	// broke must not show less than one that never had a contract at all.
+	knowledgeNotes []NoteSummary
+
+	// placementIndex maps a note's rel-path to every map placement that lists
+	// it. Read it through Placements.
+	placementIndex map[string][]Placement
+	// dirNotes maps a directory's rel-path to every file the desk can open
+	// inside it, notes and the rest. Read it through Siblings.
+	dirNotes map[string][]NoteRef
+	// listed is what a listing says of a file beside its name, by path.
+	listed map[string]ListedFile
+}
+
+// NavigationClosure reports whether paths and maps were withheld, and why.
+func (m *Model) NavigationClosure() Closure {
+	if m == nil {
+		return Closure{}
+	}
+	return m.navigation
+}
+
+// ArtifactClosure reports whether instance projections were withheld, and why.
+func (m *Model) ArtifactClosure() Closure {
+	if m == nil {
+		return Closure{}
+	}
+	return m.artifact
+}
+
+// JournalClosure reports whether the journal projection was withheld, and why.
+func (m *Model) JournalClosure() Closure {
+	if m == nil {
+		return Closure{}
+	}
+	return m.journal
+}
+
+// DeclaredClosure is the one answer for whether the projections a contract's
+// own declarations produce — study paths and maps — were withheld, and why.
+// Either closure can withhold them, and one cause commonly trips both, so a
+// surface listing paths or maps asks here rather than keeping its own rule for
+// joining two answers.
+func (m *Model) DeclaredClosure() Closure {
+	if m == nil {
+		return Closure{}
+	}
+	if m.navigation.Closed() {
+		return m.navigation
+	}
+	return m.artifact
+}
+
+// Folders returns the top-level lifecycle folders in vault order.
+func (m *Model) Folders() []Folder {
+	if m == nil {
+		return nil
+	}
+	return m.folders
+}
+
+// ShelfFolders returns the knowledge layer's top-level folders in vault order.
+// Without a declared scope it returns every folder. Each selected folder keeps
+// all its descendants.
+func (m *Model) ShelfFolders() []Folder {
+	if m == nil {
+		return nil
+	}
+	var folders []Folder
+	for _, folder := range m.folders {
+		if m.knowledgeScope.Includes(folder.RelPath) {
+			folders = append(folders, folder)
+		}
+	}
+	return folders
+}
+
+// RootNotes returns the files that live at the vault root itself.
+func (m *Model) RootNotes() []NoteRef {
+	if m == nil {
+		return nil
+	}
+	return m.rootNotes
+}
+
+// Paths returns the study paths in vault path order.
+func (m *Model) Paths() []Course {
+	if m == nil {
+		return nil
+	}
+	return m.paths
+}
+
+// Maps returns every non-path map tree, ordered by domain and title.
+func (m *Model) Maps() []Map {
+	if m == nil {
+		return nil
+	}
+	return m.maps
+}
+
+// Journal returns every captured journal entry, newest first.
+func (m *Model) Journal() []JournalEntry {
+	if m == nil {
+		return nil
+	}
+	return m.journalEntries
+}
+
+// Reports returns the files captured below System/reports/, newest first.
+func (m *Model) Reports() []Report {
+	if m == nil {
+		return nil
+	}
+	return m.reports
+}
+
+// KnowledgeNotes returns typed Markdown notes in vault path order.
+func (m *Model) KnowledgeNotes() []NoteSummary {
+	if m == nil {
+		return nil
+	}
+	return m.knowledgeNotes
+}
+
+// WithoutInstanceProjections returns a request-local view that keeps ordinary
+// browsing surfaces but closes every artifact-policy-dependent projection; the
+// closure travels with it so a later reader can tell withheld from empty. The
+// recent-notes summary stays, being plain reading. The folder shelf returns to
+// the full tree, since the knowledge layer is the contract's own claim.
+func (m *Model) WithoutInstanceProjections(closure Closure) *Model {
+	if m == nil {
+		return &Model{artifact: closure}
+	}
+	degraded := *m
+	degraded.artifact = closure
+	degraded.paths = nil
+	degraded.maps = nil
+	degraded.knowledgeScope = schema.KnowledgeScope{}
+	degraded.placementIndex = nil
+	return &degraded
+}
+
+// NoteSummary is the navigation metadata Home needs for one knowledge note.
+// Modified is the scanner's captured time, zero only where the scan could not
+// stat a note that remained readable.
+type NoteSummary struct {
+	Title   string
+	RelPath string
+	// Draft is whether the note declares itself unfinished.
+	Draft    bool
+	Modified time.Time
+}
+
+// JournalEntry is one journal markdown file.
+type JournalEntry struct {
+	Title   string
+	RelPath string
+	// Date is the day this entry is for, as an ISO 8601 calendar date, and is
+	// empty where neither the field the contract dates a note by nor the
+	// filename carried one. A journal is read by date, so this is what the
+	// shelf orders and groups on.
+	Date string
+}
+
+// Folder is one directory in the browse tree: its display name, its
+// vault-relative path, the notes directly inside it, and its subfolders.
+type Folder struct {
+	Name       string
+	RelPath    string
+	Notes      []NoteRef
+	Subfolders []Folder
+}
+
+// NoteRef is one browsable file: a display name and the vault-relative path
+// the reading page links to.
+type NoteRef struct {
+	Name    string
+	RelPath string
+	// Language is the note's own declared BCP 47 tag when the contract gave
+	// the field authority and the frontmatter carried a valid value. Empty
+	// otherwise, so a listing inherits the page language rather than guessing.
+	Language string
+}
+
+// Report is one Markdown report written directly in System/reports/.
+type Report struct {
+	// Name is the file's name, extension included.
+	Name string
+	// Title is what the shelf calls the report, and is never empty: what the
+	// report says it is — its frontmatter title, else its first level-one
+	// heading. A report that says nothing is called by its file name without
+	// the .md, so a row always has words.
+	Title string
+	// Qualifier is the words that tell this report from the others that carry
+	// the same title, and is empty when none does. It is the report's day when
+	// that day is its own among them, and its file name otherwise, so two
+	// reports sharing a title are never left reading alike.
+	Qualifier string
+	RelPath   string
+	// Date is the day this report is for, as an ISO 8601 calendar date, and is
+	// empty where neither the field the contract dates a note by nor the
+	// filename carried one. A report is dated by nature, so this is what the
+	// shelf orders on.
+	Date string
+	// Opening is the report's own first line of prose, and is empty for a
+	// report that opens with nothing but its title.
+	Opening string
+}
+
+// lifecycleOrder is the reading order of the top-level folders. It is a
+// display ordering, not a vocabulary: vault-schema.toml carries no
+// display-order field, so there is nothing here to read it from. A folder the
+// list does not name sorts after every named one and keeps the captured path
+// order, so it stays reachable instead of vanishing from the sidebar.
+var lifecycleOrder = []string{
+	"Inbox", "Sources", "Concepts", "Maps", "Synthesis", "Writing",
+	"System", "Views", "Diagrams",
+}
+
+// lifecycleRank is a top-level folder's position in lifecycleOrder, or
+// len(lifecycleOrder) for any folder not listed (sorts last).
+func lifecycleRank(name string) int {
+	if i := slices.Index(lifecycleOrder, name); i >= 0 {
+		return i
+	}
+	return len(lifecycleOrder)
+}
+
+// New constructs a navigation model from one captured vault projection: entries
+// supply the canonical paths and observed times, and notes the
+// parsed Markdown keyed by canonical path. Every scanned path is on
+// the shelf; notes and other files are told apart when the page is built, and
+// only notes are counted. New neither enumerates nor reopens the vault.
+func New(
+	entries []vault.Entry,
+	notes map[string]*vault.Note,
+	resolver *graph.Index,
+	roles schema.NavigationRoles,
+	scope schema.KnowledgeScope,
+	policy schema.ArtifactPolicy,
+	journal schema.JournalDir,
+	articleLang schema.ArticleLanguage,
+	dated schema.AuthoredDate,
+) *Model {
+	inOrder := slices.SortedFunc(slices.Values(entries), func(a, b vault.Entry) int { return vault.ComparePaths(a.Path(), b.Path()) })
+	files := make([]capturedFile, 0, len(entries))
+	for _, entry := range inOrder {
+		files = append(files, capturedFile{path: entry.Path(), modified: entry.ModTime(), note: notes[entry.Path()]})
+	}
+	return newModel(files, resolver, roles, scope, policy, journal, articleLang, dated, coreWalkers{path: buildPath, mapping: parseMap})
+}
+
+// capturedFile is the portion of a scanner observation used by navigation.
+// note is nil when the file is not Markdown or could not be read.
+type capturedFile struct {
+	path     string
+	modified time.Time
+	note     *vault.Note
+}
+
+func newModel(
+	files []capturedFile,
+	resolver *graph.Index,
+	roles schema.NavigationRoles,
+	scope schema.KnowledgeScope,
+	policy schema.ArtifactPolicy,
+	journal schema.JournalDir,
+	articleLang schema.ArticleLanguage,
+	dated schema.AuthoredDate,
+	walkers coreWalkers,
+) *Model {
+	paths := make([]string, 0, len(files))
+	for _, file := range files {
+		paths = append(paths, file.path)
+	}
+	m := &Model{
+		reports:        buildReports(files, dated),
+		journalEntries: buildJournal(files, journal, dated),
+		knowledgeScope: scope,
+	}
+	langs := noteLanguages(files, articleLang)
+	titles := noteTitles(files)
+	m.folders, m.rootNotes = buildFolderTree(paths, langs, titles)
+	m.dirNotes = buildDirNotes(paths, langs, titles)
+	m.listed = make(map[string]ListedFile, len(files))
+	for _, file := range files {
+		listed := ListedFile{Modified: file.modified}
+		if file.note != nil {
+			listed.Draft = schema.Draft(file.note.Frontmatter)
+		}
+		m.listed[file.path] = listed
+	}
+	m.navigation = Close(roles.Claim())
+	m.artifact = Close(policy.Claim())
+	m.journal = Close(journal.Claim())
+	// The recent-notes summary is collected in every contract state; paths and
+	// maps exist only as a contract's own classification, so either closed
+	// declaration ends the build with none of them.
+	facts, mapNotes, knowledgeNotes := collectNavigationNotes(files, roles, scope, policy)
+	for p, tag := range langs {
+		known := facts[p]
+		known.language = tag
+		facts[p] = known
+	}
+	m.knowledgeNotes = knowledgeNotes
+	if m.artifact.Closed() || m.navigation.Closed() {
+		return m
+	}
+
+	for _, n := range mapNotes {
+		ref := NoteRef{Name: graph.TitleOf(n), RelPath: n.RelPath, Language: facts[n.RelPath].language}
+		if roles.IsPathType(n.Type()) {
+			// A study path reads the declared-sequence grammar, never the
+			// general-map parser.
+			var path Course
+			if fault := guardCoreWalk(ref, func() {
+				path = walkers.path(n, resolver, facts, policy)
+			}); fault != nil {
+				m.coreFaults = append(m.coreFaults, *fault)
+				continue
+			}
+			m.paths = append(m.paths, path)
+			continue
+		}
+		var mapping Map
+		if fault := guardCoreWalk(ref, func() { mapping = walkers.mapping(n, resolver, policy) }); fault != nil {
+			m.coreFaults = append(m.coreFaults, *fault)
+			continue
+		}
+		m.maps = append(m.maps, mapping)
+	}
+	slices.SortStableFunc(m.maps, func(a, b Map) int {
+		if byDomain := cmp.Compare(a.Domain, b.Domain); byDomain != 0 {
+			return byDomain
+		}
+		if byTitle := cmp.Compare(a.Title, b.Title); byTitle != 0 {
+			return byTitle
+		}
+		return vault.ComparePaths(a.RelPath, b.RelPath)
+	})
+	// Study paths are indexed first, so a note both a course and a map place
+	// answers with its course.
+	m.placementIndex = make(map[string][]Placement)
+	for i := range m.paths {
+		pathPlacements(m.placementIndex, &m.paths[i])
+	}
+	buildPlacementIndex(m.placementIndex, m.maps)
+	return m
+}
+
+// noteFacts is what a row that resolves to a note reads off it: whether it is
+// a draft, the declared article language, and the declared title a course names
+// the lesson by. Each is empty when the note declares none. They travel as one value so a builder cannot be handed one of them in
+// place of another.
+type noteFacts struct {
+	draft    bool
+	language string
+	title    string
+}
+
+// collectNavigationNotes projects already parsed notes into entry badges and
+// declared titles, Home summaries, and the map notes parsed by newModel. An
+// absent note is skipped without affecting its neighbors.
+func collectNavigationNotes(
+	files []capturedFile,
+	roles schema.NavigationRoles,
+	scope schema.KnowledgeScope,
+	policy schema.ArtifactPolicy,
+) (facts map[string]noteFacts, mapNotes []*vault.Note, knowledgeNotes []NoteSummary) {
+	facts = make(map[string]noteFacts)
+	for _, file := range files {
+		p := file.path
+		if !vault.IsMarkdown(p) || policy.IsNonInstance(p) {
+			continue
+		}
+		n := file.note
+		if n == nil {
+			continue
+		}
+		// The title the author wrote only: the title falls back to the file
+		// stem, which would name a course row by its file again.
+		title, _ := graph.WrittenTitle(n)
+		facts[p] = noteFacts{draft: schema.Draft(n.Frontmatter), title: title}
+		// Membership is the vault's own declaration, not whether a note happens
+		// to carry a type: a note without frontmatter is still one its author
+		// wrote and still the newest thing they changed.
+		if scope.Includes(p) {
+			knowledgeNotes = append(knowledgeNotes, NoteSummary{
+				Title:    graph.TitleOf(n),
+				RelPath:  p,
+				Draft:    schema.Draft(n.Frontmatter),
+				Modified: file.modified,
+			})
+		}
+		if roles.IsPathType(n.Type()) || roles.IsMapType(n.Type()) {
+			mapNotes = append(mapNotes, n)
+		}
+	}
+	return facts, mapNotes, knowledgeNotes
+}
+
+// The report projection selects by location alone, and the sidebar drawer asks
+// the same question, so the prefix is named once and reached through a
+// predicate rather than copied.
+const reportsPrefix = "System/reports/"
+
+// InReports reports whether relPath is one of the reports: a Markdown file
+// written directly in System/reports/. The shelf, the sidebar and the reading
+// rail all ask this one question, so a file in a folder below, or of another
+// kind, is a report on none of them.
+func InReports(relPath string) bool {
+	rest, ok := strings.CutPrefix(relPath, reportsPrefix)
+	return ok && !strings.Contains(rest, "/") && vault.IsMarkdown(rest)
+}
+
+// buildJournal selects markdown files below the declared journal directory
+// from the scanner's captures. Membership is by location alone, so an entry
+// carrying no frontmatter at all — which is what a journal entry usually is —
+// remains eligible. An undeclared journal is an empty projection.
+//
+// The whole journal is kept. A month of it is a page of its own, and a builder
+// that had already thrown the rest away would leave that page listing whatever
+// few entries happened to survive here.
+func buildJournal(files []capturedFile, journal schema.JournalDir, dated schema.AuthoredDate) []JournalEntry {
+	var entries []JournalEntry
+	for _, file := range files {
+		p := file.path
+		if !journal.Contains(p) || !vault.IsMarkdown(p) {
+			continue
+		}
+		_, base := splitDir(p)
+		title := displayName(base)
+		if file.note != nil {
+			title = graph.TitleOf(file.note)
+		}
+		entries = append(entries, JournalEntry{
+			Title:   title,
+			RelPath: p,
+			Date:    noteDay(file, dated),
+		})
+	}
+	slices.SortStableFunc(entries, byJournalRecency)
+	return entries
+}
+
+// byJournalRecency orders the journal the way it is read: newest first.
+//
+// The day the entry is for is the key, never the file's time: a clone stamps
+// every entry with one moment, and an entry edited today is not today's entry.
+// ISO calendar dates compare as text exactly as they compare as days, so the
+// written form is the sort key and no clock or zone enters.
+//
+// An entry with no day sorts last, and no line here puts it there: no day is
+// the empty string, which is smaller than every written one, so latest-first
+// leaves it at the end. Entries the day cannot separate fall back on their own
+// names, descending, which is what keeps two entries written on one day in a
+// settled order rather than in whichever order the scan met them.
+func byJournalRecency(a, b JournalEntry) int {
+	if byDay := strings.Compare(b.Date, a.Date); byDay != 0 {
+		return byDay
+	}
+	return vault.ComparePaths(b.RelPath, a.RelPath)
+}
+
+// buildReports enumerates the .md reports directly in System/reports/, on one
+// shelf ordered newest first. Each is called by what it says it is — see
+// Report.Title — and a report that says nothing falls back on its file name.
+// Any other file, and anything in a folder below, is not a report: it stays in
+// the folder tree and opens as any vault file does.
+func buildReports(files []capturedFile, dated schema.AuthoredDate) []Report {
+	var reports []Report
+	for _, file := range files {
+		p := file.path
+		if !InReports(p) {
+			continue
+		}
+		rest := strings.TrimPrefix(p, reportsPrefix)
+		reports = append(reports, Report{
+			Name:    rest,
+			Title:   writtenReportTitle(file, displayName(rest)),
+			RelPath: p,
+			Date:    noteDay(file, dated),
+			Opening: openingLine(file),
+		})
+	}
+	slices.SortStableFunc(reports, byRecency)
+	qualifySharedTitles(reports)
+	return reports
+}
+
+// writtenReportTitle is what a Markdown report calls itself: the first level-one
+// heading its body opens on, else the file's own name. The words travel as the
+// author typed them, collapsed onto one line, as the line a report opens with
+// does: a shelf that stripped Markdown out of a title would be a second
+// renderer.
+func writtenReportTitle(file capturedFile, stem string) string {
+	if file.note == nil {
+		return stem
+	}
+	title, _ := graph.WrittenTitle(file.note)
+	return cmp.Or(title, stem)
+}
+
+// qualifySharedTitles gives each report that shares its title with another the
+// words that tell it apart, and leaves the report alone when its title is its
+// own. Nothing is dropped and no title changes: a writer who names every
+// report the same names all of them the same.
+//
+// Titles are compared as the vault holds them, composed and case-sensitive —
+// two titles that print alike but are spelled differently are not guessed to
+// be one. A report's day tells it apart when no other report sharing its title
+// has that day; failing that, its file name does, because names in one folder
+// differ.
+func qualifySharedTitles(reports []Report) {
+	groups := make(map[string][]int, len(reports))
+	for i := range reports {
+		key := vault.NormalizeNFC(reports[i].Title)
+		groups[key] = append(groups[key], i)
+	}
+	for _, group := range groups {
+		if len(group) < 2 {
+			continue
+		}
+		sharing := make(map[string]int, len(group))
+		for _, i := range group {
+			sharing[reports[i].Date]++
+		}
+		for _, i := range group {
+			switch report := &reports[i]; {
+			case report.Date != "" && sharing[report.Date] == 1:
+				report.Qualifier = report.Date
+			default:
+				report.Qualifier = report.Name
+			}
+		}
+	}
+}
+
+// noteDay is the day one captured file is for, and it answers for every listing
+// read by date — the reports shelf and the journal both. The field the contract
+// dates a note by answers first, because a day its author declared is the
+// vault's own statement about the note. Failing that the filename answers, for
+// the vault that names a file by the day it covers; that shape is a naming
+// habit and nothing the contract declares, which is why it is asked second and
+// never contradicts a declared day. A frontmatter value of a shape no day reads
+// from leaves the file undated rather than falling through to the name, because
+// the author wrote a day there and the row should show that it did not read.
+func noteDay(file capturedFile, dated schema.AuthoredDate) string {
+	if file.note != nil {
+		day, err := dated.Resolve(file.note.Frontmatter)
+		if day != "" || err != nil {
+			return day
+		}
+	}
+	_, base := splitDir(file.path)
+	return leadingDate(base)
+}
+
+// leadingDate reads the day off the front of a filename written as one, and
+// answers with nothing for a name that does not start with one.
+func leadingDate(name string) string {
+	const iso = len("2026-09-03")
+	if len(name) < iso {
+		return ""
+	}
+	head := name[:iso]
+	for i, r := range head {
+		digit := r >= '0' && r <= '9'
+		switch i {
+		case 4, 7:
+			if r != '-' {
+				return ""
+			}
+		default:
+			if !digit {
+				return ""
+			}
+		}
+	}
+	return head
+}
+
+// openingLine is the report's own first line of prose: the first non-blank line
+// of the body that is not the heading repeating the name already shown beside
+// it. The line travels as its author wrote it — a listing that stripped
+// Markdown out of it would be a second renderer, and a shelf has no use for
+// one.
+func openingLine(file capturedFile) string {
+	if file.note == nil {
+		return ""
+	}
+	for line := range strings.Lines(file.note.Body) {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		return line
+	}
+	return ""
+}
+
+// byRecency orders the shelf the way a reader scans it: newest first, in
+// order of the day each report carries. ISO calendar dates compare as text
+// exactly as they compare as days, so the written form is the sort key and no
+// clock or zone enters.
+//
+// A report with no day sorts last, and no line here puts it there: no day is
+// the empty string, which is smaller than every written one, so latest-first
+// leaves it at the end. Two reports the comparison cannot separate — the same
+// day, or neither carrying one — keep the order the scan captured them in,
+// which is what makes the sort a stable one.
+//
+//nolint:gocritic // hugeParam: a sort comparator is handed its elements by value.
+func byRecency(a, b Report) int {
+	return strings.Compare(b.Date, a.Date)
+}
+
+// folderBuilder is the mutable tree node used only while assembling the
+// folder tree from the flat path list; it is converted to the read-only
+// Folder value type once complete.
+type folderBuilder struct {
+	name    string
+	relPath string
+	notes   []NoteRef
+	subs    []*folderBuilder
+	subIdx  map[string]*folderBuilder
+}
+
+// noteLanguages resolves each captured note's declared article language once,
+// so every NoteRef the model hands listing surfaces can stamp it without a
+// second read of the same frontmatter.
+func noteLanguages(files []capturedFile, articleLang schema.ArticleLanguage) map[string]string {
+	langs := make(map[string]string)
+	for _, file := range files {
+		if file.note == nil {
+			continue
+		}
+		if tag, err := articleLang.Resolve(file.note.Frontmatter); err == nil {
+			langs[file.path] = tag
+		}
+	}
+	return langs
+}
+
+// buildFolderTree turns a flat path list, already in the captured reading
+// order, into the top-level folder tree plus the vault-root files. A folder
+// stays on the shelf when the desk can open anything in it; a png or a
+// Makefile is still a file. It mirrors the directory structure to whatever
+// depth the vault has, inventing no level and capping none. Only the top
+// level is reordered into lifecycleOrder.
+func buildFolderTree(paths []string, langs, titles map[string]string) (folders []Folder, rootNotes []NoteRef) {
+	root := &folderBuilder{subIdx: map[string]*folderBuilder{}}
+	for _, p := range paths {
+		dir, base := splitDir(p)
+		parent := ensureFolder(root, dir)
+		parent.notes = append(parent.notes, NoteRef{Name: listName(p, base, titles), RelPath: p, Language: langs[p]})
+	}
+
+	top := slices.Clone(root.subs)
+	slices.SortStableFunc(top, func(a, b *folderBuilder) int {
+		return cmp.Compare(lifecycleRank(a.name), lifecycleRank(b.name))
+	})
+	folders = make([]Folder, 0, len(top))
+	for _, fb := range top {
+		folders = append(folders, fb.toFolder())
+	}
+	return folders, root.notes
+}
+
+// ensureFolder walks dir ("Concepts/golang") from root, creating each
+// missing segment in the order the input list first names it, and returns
+// the deepest folder. dir == "" returns root itself.
+func ensureFolder(root *folderBuilder, dir string) *folderBuilder {
+	if dir == "" {
+		return root
+	}
+	cur := root
+	var prefix string
+	for seg := range strings.SplitSeq(dir, "/") {
+		if prefix == "" {
+			prefix = seg
+		} else {
+			prefix += "/" + seg
+		}
+		child, ok := cur.subIdx[seg]
+		if !ok {
+			child = &folderBuilder{name: seg, relPath: prefix, subIdx: map[string]*folderBuilder{}}
+			cur.subIdx[seg] = child
+			cur.subs = append(cur.subs, child)
+		}
+		cur = child
+	}
+	return cur
+}
+
+// toFolder converts a builder subtree to the read-only Folder value.
+func (fb *folderBuilder) toFolder() Folder {
+	f := Folder{Name: fb.name, RelPath: fb.relPath, Notes: slices.Clone(fb.notes)}
+	if len(fb.subs) > 0 {
+		f.Subfolders = make([]Folder, 0, len(fb.subs))
+		for _, s := range fb.subs {
+			f.Subfolders = append(f.Subfolders, s.toFolder())
+		}
+	}
+	return f
+}
+
+// splitDir splits a slash path into its directory and base name; a path
+// with no slash (a vault-root file) has an empty directory.
+func splitDir(p string) (dir, base string) {
+	if before, after, found := strings.CutLast(p, "/"); found {
+		return before, after
+	}
+	return "", p
+}
+
+// displayName is a file's browse-tree label: markdown notes drop their
+// extension (as Obsidian's file explorer shows them), while other resources
+// (.base, .canvas, .html, ...) keep their extension so their kind stays
+// visible.
+func displayName(base string) string {
+	return vault.Stem(base)
+}
+
+// noteTitles is the title each readable note goes by, keyed by path. A file
+// that is not a note has none and is listed by its own name.
+func noteTitles(files []capturedFile) map[string]string {
+	titles := make(map[string]string, len(files))
+	for _, file := range files {
+		if file.note != nil {
+			titles[file.path] = graph.TitleOf(file.note)
+		}
+	}
+	return titles
+}
+
+// listName is what a listing calls the file at p: a note's title, else the
+// file's own name.
+func listName(p, base string, titles map[string]string) string {
+	if title, ok := titles[p]; ok {
+		return title
+	}
+	return displayName(base)
+}
+
+// Label names a file from its vault-relative path by its file name, for the
+// lists that name a note by what a link resolves it by.
+func Label(relPath string) string {
+	_, base := splitDir(relPath)
+	return displayName(base)
+}
+
+// ListedFile is what a listing says of a file beside its name.
+type ListedFile struct {
+	// Modified is when the file last changed on disk; zero when unknown.
+	Modified time.Time
+	// Draft is whether the note declares itself unfinished.
+	Draft bool
+}
+
+// Listed is what a listing says of the file at relPath, the zero value for a
+// path the vault does not hold.
+func (m *Model) Listed(relPath string) ListedFile { return m.listed[relPath] }
+
+// Latest is the newest change among the files folder holds at every depth,
+// zero when none carries a time.
+func (m *Model) Latest(folder *Folder) time.Time {
+	var latest time.Time
+	for _, note := range folder.Notes {
+		if at := m.listed[note.RelPath].Modified; at.After(latest) {
+			latest = at
+		}
+	}
+	for i := range folder.Subfolders {
+		if at := m.Latest(&folder.Subfolders[i]); at.After(latest) {
+			latest = at
+		}
+	}
+	return latest
+}
+
+// NoteCount is the notes folder holds at every depth.
+func (f *Folder) NoteCount() int {
+	total := 0
+	for _, note := range f.Notes {
+		if vault.IsMarkdown(note.RelPath) {
+			total++
+		}
+	}
+	for i := range f.Subfolders {
+		total += f.Subfolders[i].NoteCount()
+	}
+	return total
+}

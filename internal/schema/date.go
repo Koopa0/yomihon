@@ -1,0 +1,61 @@
+package schema
+
+import (
+	"fmt"
+	"slices"
+	"time"
+)
+
+// AuthoredDate resolves the day a note declares for itself, through the
+// created field when the vault contract gave it authority: the day the note
+// was made, which is also what dates a report. Its zero value answers with no
+// day at all, never with one taken from the filesystem, the note's path, or
+// its prose.
+type AuthoredDate struct {
+	declared bool
+}
+
+// AuthoredDate returns the contract-derived date resolver. The field is
+// authoritative only when fields.common declares it; a declaration on one type
+// cannot describe every note.
+func (c *Contract) AuthoredDate() AuthoredDate {
+	if c == nil {
+		return AuthoredDate{}
+	}
+	return AuthoredDate{declared: slices.Contains(c.declared.Fields.Common, FieldCreated)}
+}
+
+// Declared reports whether the contract gave a date field authority.
+func (d AuthoredDate) Declared() bool {
+	return d.declared
+}
+
+// Resolve returns one note's declared day as an ISO 8601 calendar date. It
+// answers with nothing where the contract gave no field authority and where the
+// note left that field out; a value of any other shape is the author's to
+// repair, and comes back empty with the reason.
+//
+// YAML hands an unquoted date over as a time and a quoted one as text, so both
+// spellings are read. What comes back is a calendar day with no time of day and
+// no zone: what a note declares is the day its author wrote, and a shelf
+// ordered on anything finer would be sorting by a precision nobody typed.
+func (d AuthoredDate) Resolve(frontmatter map[string]any) (string, error) {
+	if !d.Declared() {
+		return "", nil
+	}
+	value, ok := frontmatter[FieldCreated]
+	if !ok || value == nil {
+		return "", nil
+	}
+	switch v := value.(type) {
+	case time.Time:
+		return v.Format(time.DateOnly), nil
+	case string:
+		for _, layout := range []string{time.DateOnly, time.RFC3339} {
+			if t, err := time.Parse(layout, v); err == nil {
+				return t.Format(time.DateOnly), nil
+			}
+		}
+	}
+	return "", fmt.Errorf("frontmatter %q must be a calendar date such as 2026-09-18", FieldCreated)
+}

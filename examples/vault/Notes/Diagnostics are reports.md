@@ -1,0 +1,17 @@
+---
+type: note
+created: 2026-09-22
+lang: en
+---
+
+yomihon reports invalid fields, unresolved links and other detected problems without repairing files.
+
+## Where they appear
+
+Each note lists its findings at the end of its text. The Health page gathers vault findings, including broken links, uncited notes, ambiguous names and frontmatter the rules file does not accept.
+
+[[A note with a fault in its frontmatter]] demonstrates a value outside its declared list. [[Wikilinks in this dialect]] demonstrates a missing target and a missing section.
+
+## What a finding says
+
+A finding names the fault and its effect. For a missing section, the note still links, but the requested fragment has no matching heading. Check the heading or correct the link.

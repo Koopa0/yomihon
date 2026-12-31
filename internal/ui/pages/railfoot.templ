@@ -1,0 +1,13 @@
+package pages
+
+import "github.com/koopa0/yomihon/internal/wording"
+
+// railFoot is where a left rail ends, in all of its modes and in the drawer:
+// which folder the reader is in. It links to the desk so the foot is never a
+// dead-end label.
+templ railFoot(vaultName string, lang wording.Lang) {
+	<div class="y-railsep" aria-hidden="true"></div>
+	<div class="y-railfoot">
+		<a class="y-railfoot__name" href="/">{ libraryName(vaultName, lang) }</a>
+	</div>
+}

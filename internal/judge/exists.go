@@ -1,0 +1,224 @@
+package judge
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/koopa0/yomihon/internal/egress"
+	"github.com/koopa0/yomihon/internal/graph"
+	"github.com/koopa0/yomihon/internal/lexical"
+)
+
+// The exists oracle answers "does a note for this name, including a vault
+// path or path suffix, already exist?" for a dedup check before writing. It
+// is deliberately wider than the resolver, matching filename, path, title and
+// alias, and each hit reports which field matched. A false "no" would make a
+// caller write a duplicate, so it over-recalls. Fold-equal names — a fullwidth
+// colon beside its ASCII twin — are reported as near matches, distinct from an
+// exact hit, and do not flip the exit code.
+
+// existsMatch is one note that exposes the queried name, and the field it
+// matched on.
+type existsMatch struct {
+	Path  string `json:"path"`
+	Field string `json:"field"`
+	Value string `json:"value"`
+}
+
+// existsReport is the result of an existence query.
+type existsReport struct {
+	Query   string        `json:"query"`
+	Matches []existsMatch `json:"matches"`
+	// NearMatches are notes that answer under the search index's fold
+	// (fullwidth ASCII narrowed, then Unicode simple case folding) but not
+	// under the resolver key. They are omitted when the second pass finds
+	// nothing, so an ordinary answer carries no key for them.
+	NearMatches []existsMatch `json:"near_matches,omitempty"`
+	// Withheld says a note the contract keeps out of agent-facing output
+	// answers to the name. It carries nothing else, because the caller needs
+	// only two warnings: do not create a second note under the name, and do not
+	// assume a link to it resolves cleanly. The field is omitted when nothing
+	// was withheld.
+	Withheld bool `json:"withheld,omitempty"`
+	// NoRules is what the person at a terminal is told first about a folder
+	// with no rules file. It is not in the machine payload, whose fields a
+	// program already reads.
+	NoRules bool `json:"-"`
+}
+
+// found reports whether any note answers to the queried name, including one
+// this command may not describe. A withheld note is a note: answering "absent"
+// for one would have a caller gating on the exit code put a second,
+// describable note under a private note's own name. A near match is not an
+// answer: flipping found() for one would change the exit code a write-if-absent
+// gate already depends on.
+func (r existsReport) found() bool {
+	return len(r.Matches) > 0 || r.Withheld
+}
+
+// existsLookup looks query up across every note's filename, title and aliases.
+// The first pass keys both sides the way the resolver keys names. A second pass
+// runs the same fields through lexical.Fold, and any hit that was not already
+// exact is a near match. A note that exposes the name on more than one field
+// yields one match per field. Matches are ordered by path, then field.
+func existsLookup(notes []note, query string, authority scanAuthority) existsReport {
+	key := graph.NormalizeKey(query)
+	foldKey := lexical.Fold(query)
+	matches := []existsMatch{}
+	var near []existsMatch
+	withheld := false
+	for i := range notes {
+		n := &notes[i]
+		exact := noteMatches(n, key, graph.NormalizeKey)
+		if !authority.gate.Allows(n.path) {
+			// A contract-private note never describes itself here: no path, no
+			// field, no value. That it answers to the name is still reported,
+			// because the alternative tells the caller the name is free. A
+			// fold-only hit is not an answer and must not flip withheld: that
+			// would change the exit code the same way flipping found() would.
+			if len(exact) > 0 {
+				withheld = true
+			}
+			continue
+		}
+		matches = append(matches, exact...)
+		near = append(near, withoutExact(noteMatches(n, foldKey, lexical.Fold), exact)...)
+	}
+	sortExistsMatches(matches)
+	sortExistsMatches(near)
+	return existsReport{Query: query, Matches: matches, NearMatches: near, Withheld: withheld}
+}
+
+// appendExistsPaths projects the complete captured resolver's answer onto
+// readable notes. Selection happens before privacy filtering: removing denied
+// or unreadable claimants would manufacture an answer the vault does not give.
+// An existing field row already explains that note, so only a location-only
+// answer gains a path row. Resources and unreadable identities supply no row.
+func appendExistsPaths(report *existsReport, notes []note, idx *graph.Index, authority scanAuthority) {
+	res := idx.Resolve(report.Query)
+	var paths []string
+	switch res.Kind {
+	case graph.KindUnique:
+		paths = []string{res.RelPath}
+	case graph.KindAmbiguous:
+		paths = res.Candidates
+	case graph.KindUnresolved:
+		return
+	default:
+		panic("judge: unknown graph.Kind: " + res.Kind.String())
+	}
+	for i := range notes {
+		n := &notes[i]
+		if !slices.Contains(paths, n.path) {
+			continue
+		}
+		if !authority.gate.Allows(n.path) {
+			report.Withheld = true
+			continue
+		}
+		if slices.ContainsFunc(report.Matches, func(m existsMatch) bool { return m.Path == n.path }) {
+			continue
+		}
+		report.Matches = append(report.Matches, existsMatch{Path: n.path, Field: "path", Value: n.path})
+	}
+	sortExistsMatches(report.Matches)
+}
+
+// noteMatches returns every field of n that exposes the key: its filename stem,
+// full filename, title and each alias, each keyed by fold as the key was.
+func noteMatches(n *note, key string, fold func(string) string) []existsMatch {
+	var matches []existsMatch
+	stem := graph.FileStem(n.path)
+	if fold(stem) == key {
+		matches = append(matches, existsMatch{Path: n.path, Field: "filename", Value: stem})
+	}
+	// A full filename also matches, so a caller that built a candidate filename
+	// (with its extension) never gets a false "not found".
+	full := filename(n.path)
+	if full != stem && fold(full) == key {
+		matches = append(matches, existsMatch{Path: n.path, Field: "filename", Value: full})
+	}
+	if n.title != "" && fold(n.title) == key {
+		matches = append(matches, existsMatch{Path: n.path, Field: "title", Value: n.title})
+	}
+	for _, alias := range n.aliases {
+		if fold(alias) == key {
+			matches = append(matches, existsMatch{Path: n.path, Field: "alias", Value: alias})
+		}
+	}
+	return matches
+}
+
+func withoutExact(folded, exact []existsMatch) []existsMatch {
+	if len(folded) == 0 || len(exact) == 0 {
+		return folded
+	}
+	seen := make(map[existsMatch]struct{}, len(exact))
+	for _, m := range exact {
+		seen[m] = struct{}{}
+	}
+	var out []existsMatch
+	for _, m := range folded {
+		if _, ok := seen[m]; !ok {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func sortExistsMatches(matches []existsMatch) {
+	slices.SortStableFunc(matches, func(a, b existsMatch) int {
+		if c := strings.Compare(a.Path, b.Path); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Field, b.Field)
+	})
+}
+
+// filename is the last path segment of a vault-relative, forward-slash path.
+func filename(path string) string {
+	if _, after, found := strings.CutLast(path, "/"); found {
+		return after
+	}
+	return path
+}
+
+// notesAmong counts the notes the matches name, not the matches: one note
+// answers to a name once per field that carries it, and the reader is deciding
+// whether to write a note under that name.
+func notesAmong(matches []existsMatch) int {
+	seen := make(map[string]struct{}, len(matches))
+	for _, m := range matches {
+		seen[m.Path] = struct{}{}
+	}
+	return len(seen)
+}
+
+// renderExists renders an existence query for a terminal reader.
+func renderExists(r existsReport) string {
+	var s strings.Builder
+	query := egress.Line(r.Query)
+	if r.NoRules {
+		s.WriteString(egress.NoRulesFile + "\n")
+	}
+	if !r.found() {
+		fmt.Fprintf(&s, "\"%s\" does not exist\n", query)
+	}
+	if len(r.Matches) > 0 {
+		fmt.Fprintf(&s, "\"%s\" exists in %d note(s):\n", query, notesAmong(r.Matches))
+		for _, m := range r.Matches {
+			fmt.Fprintf(&s, "  %s (matched %s)\n", egress.Line(m.Path), m.Field)
+		}
+	}
+	if len(r.NearMatches) > 0 {
+		fmt.Fprintf(&s, "\"%s\" is near %d note(s):\n", query, notesAmong(r.NearMatches))
+		for _, m := range r.NearMatches {
+			fmt.Fprintf(&s, "  %s (matched %s)\n", egress.Line(m.Path), m.Field)
+		}
+	}
+	if r.Withheld {
+		fmt.Fprintf(&s, "\"%s\" also answers to a note in a directory this vault withholds; it cannot be named here\n", query)
+	}
+	return s.String()
+}

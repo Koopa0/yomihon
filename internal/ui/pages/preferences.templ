@@ -1,0 +1,219 @@
+package pages
+
+import (
+	"github.com/koopa0/yomihon/internal/ui/layouts"
+	"github.com/koopa0/yomihon/internal/wording"
+)
+
+// PreferencesView is the reading as this browser currently has it set: every
+// choice on offer, in the order the page shows them, and the address applying
+// them sends the reader back to.
+//
+// The values and their words are already resolved. This page decides how a
+// choice looks and nothing about what a choice is — which of them exist, what
+// each may be set to, and which is in force are all settled before the view is
+// built, so no second answer to any of those questions is reachable from here.
+type PreferencesView struct {
+	Fields []PreferenceField
+	// ReturnTo is the address every form carries, so applying a choice lands
+	// the reader back on what they were reading. It has already been checked
+	// as a path this site can return to.
+	ReturnTo string
+	// Settings is this page's own address with that same way back kept on it.
+	// A choice only the server can make sends the reader here rather than home
+	// to their article, so the visit survives the answer.
+	Settings string
+	// Reading is what the reader was holding when they came, and empty when
+	// that was this page.
+	Reading string
+}
+
+// PreferenceField is one choice: the form field it is submitted under, its
+// name, the sentence it says when a choice cannot be kept, and the options a
+// reader picks between. Options is never empty, and exactly one of them is
+// marked. Note is empty for a row whose name and options say all there is to
+// say, and its options then carry no description to point at.
+//
+// Group is the heading of the group the choice is gathered under, and empty for
+// a choice that stands ahead of every group. Choices that share a group stand
+// next to each other.
+type PreferenceField struct {
+	Name    string
+	Legend  string
+	Note    string
+	Refused string
+	Group   string
+	Options []PreferenceOption
+}
+
+// PreferenceOption is one answer a choice may be given: the value the form
+// sends, the word the reader picks it by, whether it is the answer in force for
+// this request, whether picking it stores anything, and whether it is the
+// answer a browser storing nothing here is looking at.
+//
+// The last two are what let the page be read back correctly by something other
+// than the server. Exactly one option of a choice is Unset; an option that is
+// not Stores is held by the absence of a stored value, so choosing it removes
+// one rather than writing one.
+type PreferenceOption struct {
+	Value   string
+	Label   string
+	Checked bool
+	Stores  bool
+	Unset   bool
+}
+
+// Preferences is the page a reader sets the reading on.
+//
+// It carries no folder tree. Every other page here is somewhere in the library
+// and needs the way onward; this one is reached from a control on whatever page
+// the reader was already holding, and returns them to it the moment a choice is
+// applied. A rail down the side would invite a walk this page has no business
+// starting.
+//
+// The choices are one form with one submit, so a reader who sets a size and a
+// typeface in the same visit gets both: nothing picked can be discarded,
+// because everything picked is sent. It is a plain post, so the page works with
+// no scripting at all — which is not a courtesy here but the mechanism: the
+// words on a page are written by the server, and the only honest way to change
+// them is to ask the server for the page again.
+//
+// On a wide window the choices run down the left. Beside the ones that set how a
+// page looks stands a sheet of reading drawn as they say (see preferenceSheet),
+// and beside the ones about reading, the keys. On a narrow one it is one column
+// in the order of the document.
+//
+// Where scripting is running, a choice is kept as it is picked. Each option
+// carries what that needs: whether picking it stores anything, and which option
+// answers for storing nothing. The submit is then taken off the page.
+templ Preferences(v PreferencesView, c layouts.Chrome) {
+	@layouts.Base(c) {
+		<main id="_y-main" tabindex="-1" class="y-prefs">
+			<div class="y-prefs__head">
+				<div>
+					<h1 class="y-title">{ wording.PreferencesTitle.In(c.Lang) }</h1>
+					<p class="y-prefs__lede">{ wording.PreferencesLede.In(c.Lang) }</p>
+				</div>
+				if v.Reading != "" {
+					<a class="y-prefs__apply y-prefs__return" href={ templ.URL(v.Reading) }><span aria-hidden="true">←</span> { wording.PrefReturn.In(c.Lang) }</a>
+				}
+			</div>
+			<div class="y-prefs__bench">
+				<form method="post" action="/preferences" data-prefs data-prefs-settings={ v.Settings }>
+					for i, group := range v.groups() {
+						if group.Title == "" {
+							<div class="y-prefs__group">
+								for _, field := range group.Fields {
+									@preferenceField(field)
+								}
+							</div>
+						} else {
+							<section class="y-prefs__group" aria-labelledby={ "pref-group-" + group.Fields[0].Name }>
+								<h2 id={ "pref-group-" + group.Fields[0].Name }>{ group.Title }</h2>
+								for _, field := range group.Fields {
+									@preferenceField(field)
+								}
+							</section>
+						}
+						if i == 1 {
+							@preferenceSheet(c.Lang)
+						}
+					}
+					<input type="hidden" name="next" value={ v.ReturnTo }/>
+					<button class="y-prefs__apply y-prefs__fallback" type="submit">{ wording.PrefApply.In(c.Lang) }</button>
+				</form>
+				@preferenceEnd(v, c.Lang)
+				<section class="y-prefs__shortcuts">
+					<h2>{ wording.PrefKeyboardShortcutsTitle.In(c.Lang) }</h2>
+					@layouts.KeyboardKeys(c)
+				</section>
+			</div>
+		</main>
+	}
+}
+
+// preferenceSheet is a piece of reading set beside the choices: a section's
+// heading, a paragraph with inline code and a question mark, and a Japanese
+// line with furigana so every visual setting on the page reflects live in the
+// same frame.
+templ preferenceSheet(lang wording.Lang) {
+	<div class="y-prefs__sheet" lang={ lang.Tag() } aria-hidden="true">
+		<p class="y-prefs__caption">{ wording.PrefPreview.In(lang) }</p>
+		<div class="y-prose">
+			<div class="y-sect y-sect--preview">
+				<div data-level="2">{ wording.PrefSampleHeading.In(lang) }</div>
+			</div>
+			<p>
+				{ wording.PrefSampleOpen.In(lang) }<code>{ wording.PrefSampleAddress.In(lang) }</code>{ wording.PrefSampleMiddle.In(lang) }<mark class="y-mark" data-kind="question">{ wording.PrefSampleMark.In(lang) }</mark>{ wording.PrefSampleAfterMark.In(lang) }<code>{ wording.PrefSampleKey.In(lang) }</code>{ wording.PrefSampleClose.In(lang) }
+			</p>
+			<p class="y-prefs__sampleja">
+				<span class="y-prefs__samplelabel">{ wording.PrefSampleReadingLead.In(lang) }</span>
+				<span lang="ja"><ruby>辞書<rt>じしょ</rt></ruby>は<ruby>本棚<rt>ほんだな</rt></ruby>にあります。</span>
+			</p>
+		</div>
+	</div>
+}
+
+// preferenceField is one choice, grouped under the heading that names it. It
+// carries no submit of its own: the choice is kept the moment it is picked
+// where anything is running to keep it, and where nothing is, the one control
+// at the foot of the form sends this choice along with every other, so nothing
+// picked further up the page is lost.
+//
+// The line under the options is empty on arrival and stays empty for as long as
+// the choices are being kept. It is announced rather than merely drawn, because
+// a reader who cannot see the radio go back needs to be told that it did.
+templ preferenceField(f PreferenceField) {
+	<fieldset class="y-preffield" data-pref-field={ f.Name }>
+		<legend>{ f.Legend }</legend>
+		@preferenceNote(f)
+		<div class="y-preffield__options">
+			for _, option := range f.Options {
+				<label>
+					<input
+						type="radio"
+						name={ f.Name }
+						value={ option.Value }
+						checked?={ option.Checked }
+						data-pref-stores?={ option.Stores }
+						data-pref-unset?={ option.Unset }
+						if option.Checked {
+							id={ "pref-" + f.Name }
+						}
+						if f.Note != "" {
+							aria-describedby={ "pref-note-" + f.Name }
+						}
+					/>
+					<span>
+						if f.Name == "paper" {
+							<span class="y-papersample" data-paper={ option.Value } aria-hidden="true"></span>
+						}
+						{ option.Label }
+					</span>
+				</label>
+			}
+		</div>
+		@layouts.Reply("y-preffield__status", templ.Attributes{"data-pref-status": true, "data-pref-refused": f.Refused, "data-reply-tone": "refused"})
+	</fieldset>
+}
+
+// preferenceNote is the sentence under a choice's heading, drawn only where the
+// choice has one. It is a component of its own so that leaving it out changes
+// nothing else in the bytes of the row.
+templ preferenceNote(f PreferenceField) {
+	if f.Note != "" {
+		<p class="y-preffield__note" id={ "pref-note-" + f.Name }>{ f.Note }</p>
+	}
+}
+
+// preferenceEnd holds the reset form that throws every choice away. The return
+// link sits at the top of the page so a reader never has to scroll to go back.
+templ preferenceEnd(v PreferencesView, lang wording.Lang) {
+	<div class="y-prefs__end">
+		<form method="post" action="/preferences">
+			<input type="hidden" name="next" value={ v.ReturnTo }/>
+			<button class="y-prefs__apply" type="submit" name="reset" value="1" aria-describedby="pref-note-reset">{ wording.PrefReset.In(lang) }</button>
+		</form>
+		<p class="y-preffield__note" id="pref-note-reset">{ wording.PrefResetNote.In(lang) }</p>
+	</div>
+}

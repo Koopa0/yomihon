@@ -1,0 +1,274 @@
+version: "2"
+
+run:
+  modules-download-mode: readonly
+  # The tests that read a real vault are checked here and run by hand.
+  build-tags: [realvault]
+
+issues:
+  # A gate must report the whole failure surface. The CLI defaults (50 per
+  # linter, 3 repeated messages) are useful interactively but can hide debt.
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+linters:
+  default: none
+  enable:
+    # Error handling
+    - errcheck          # Detect unchecked errors
+    - errorlint         # Error wrapping and comparison
+    - errname           # Sentinel error naming
+    - nilnesserr        # nil-check on the wrong error variable
+    - nilerr            # returning nil from an error branch needs an explicit waiver
+    - nilnil            # invalid value plus nil error is an ambiguous contract
+
+    # Static analysis
+    - staticcheck       # Comprehensive static analysis (SA*, S*, ST*, QF*)
+    - govet             # Official go vet
+    - gocritic          # Additional code checks
+
+    # Security
+    - gosec             # Security vulnerability scan
+    - bidichk           # Reject bidirectional Unicode control attacks in source
+    - asciicheck        # Package-owned identifiers stay in the Go ecosystem's ASCII naming convention
+
+    # Code quality
+    - ineffassign       # Ineffectual assignments
+    - unused            # Unused variables/functions
+    - unconvert         # Unnecessary type conversions
+    - unparam           # Unused function parameters
+    - wastedassign      # Wasted assignments
+    - makezero          # Catch append-to-pre-sized-slice mistakes
+    - durationcheck     # Catch nonsensical time.Duration arithmetic
+    - errchkjson        # Reject unsupported JSON values and unchecked encodes
+    - gocheckcompilerdirectives # Validate //go: directives before the compiler silently ignores them
+    - gomoddirectives   # Module replace/retract/exclude hygiene
+    - nosprintfhostport # net.JoinHostPort correctness, including IPv6
+    - predeclared       # Do not shadow Go's predeclared identifiers
+    - reassign          # Package-level sentinels and standard variables are not mutable aliases
+    - goprintffuncname  # Printf-like APIs advertise their formatting contract in the name
+
+    # Style
+    - misspell          # Spelling errors
+    - whitespace        # Whitespace issues
+    - recvcheck         # Receiver type consistency (no value/pointer mix)
+
+    # Go version specific
+    - copyloopvar       # Go 1.22+ loop variable copy
+    - intrange          # Go 1.22+ integer range
+    - usestdlibvars     # http.MethodGet etc. over string literals
+    - perfsprint        # fmt.Sprintf → faster stdlib equivalents
+    - modernize         # Go 1.26 stdlib and language forms
+
+    # Forbidden imports and calls
+    - depguard          # forbidden packages
+    - forbidigo         # forbidden calls (sort.Slice, errors.As, log.Print*, ...)
+
+    # Complexity
+    - gocyclo           # Cyclomatic complexity
+    - gocognit          # Cognitive complexity
+    - nestif            # Nested if depth
+
+    # Context
+    - containedctx      # context.Context stored in struct field
+    - fatcontext        # context rebuilt inside loop
+    - noctx             # HTTP calls without context
+
+    # HTTP resource hygiene
+    - bodyclose         # resp.Body must be closed
+
+    # Observability
+    - sloglint          # slog call hygiene (key naming, arg style)
+
+    # Testing
+    - thelper           # t.Helper() in test helpers, so a failure cites the caller
+    - tparallel         # t.Parallel() misuse
+    - usetesting        # t.Context()/t.TempDir()/t.Setenv() over os/context
+
+    # Interfaces
+    - iface             # identical/unused/opaque interface detection
+
+    # Concurrency
+    - embeddedstructfieldcheck  # forbid embedded sync.Mutex
+
+    # Returns
+    - nakedret          # Naked returns in long functions
+
+    # Other
+    - exhaustive        # Switch exhaustiveness
+    - nolintlint        # nolint directive format
+
+  settings:
+    errcheck:
+      check-type-assertions: true
+      check-blank: true
+
+    staticcheck:
+      checks:
+        - "all"
+
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment  # fields are ordered for a reader, not by size
+
+    gosec:
+      excludes:
+        - G104  # Handled by errcheck
+
+    gocritic:
+      enabled-tags:
+        - diagnostic
+        - style
+        - performance
+      disabled-checks:
+        - whyNoLint  # Handled by nolintlint
+
+    depguard:
+      rules:
+        main:
+          deny:
+            # The YAML decoder every note is read through, on its maintained line.
+            - pkg: gopkg.in/yaml.v3
+              desc: unmaintained; its last release panics on a merge key beside a list or a mapping — use go.yaml.in/yaml/v3
+        # The packages under internal/mark keep the reader's files and their bytes,
+        # below the routes: none of them knows a request or a page, and a rule
+        # about paths belongs in internal/vault.
+        mark-storage:
+          files: ["**/internal/mark/*/**", "!$test"]
+          deny:
+            - pkg: net/http
+              desc: the storage of the marks knows nothing of requests
+            - pkg: github.com/koopa0/yomihon/internal/origin
+              desc: presentation sits above the storage of the marks; a rule about paths belongs in internal/vault
+            - pkg: github.com/koopa0/yomihon/internal/ui
+              desc: presentation sits above the storage of the marks
+        # The marks are mark over machinemarks, the line format, and the two
+        # packages that write, confdir and machinefile, which replace a file with
+        # atomicfile.
+        mark-writers:
+          list-mode: strict
+          files: ["**/internal/mark/confdir/**", "**/internal/mark/machinefile/**", "!$test"]
+          allow:
+            - $gostd
+            - github.com/koopa0/yomihon/internal/mark/atomicfile
+            - github.com/koopa0/yomihon/internal/vault
+            - golang.org/x/sys
+        mark-atomicfile:
+          list-mode: strict
+          files: ["**/internal/mark/atomicfile/**", "!$test"]
+          allow:
+            - $gostd
+            - golang.org/x/sys
+        mark-machinemarks:
+          list-mode: strict
+          files: ["**/internal/mark/machinemarks/**", "!$test"]
+          allow:
+            - $gostd
+            - github.com/koopa0/yomihon/internal/vault
+        # The figure approvals and the list of vaults are files of their own
+        # under the configuration directory, beside the marks and not above them.
+        mark-records:
+          list-mode: strict
+          files: ["**/internal/mark/approval/**", "**/internal/mark/vaults/**", "!$test"]
+          allow:
+            - $gostd
+            - github.com/koopa0/yomihon/internal/mark/confdir
+            - github.com/koopa0/yomihon/internal/vault
+        # The contract is read before any reader asks, so it speaks no
+        # interface language.
+        schema:
+          files:
+            - "**/internal/schema/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/koopa0/yomihon/internal/wording
+              desc: the contract is loaded before a reader's language is known; wording belongs to the faces that know it
+
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^fmt\.Print(f|ln)?$
+          msg: use log/slog, which the served faces and the commands share
+        - pattern: ^print(ln)?$
+          msg: the builtins write to standard error past every gate; use log/slog
+        - pattern: ^log\.(Print(f|ln)?|Fatal(f|ln)?|Panic(f|ln)?)$
+          msg: use log/slog; the paths that exit belong in main
+        - pattern: ^sort\.Slice(Stable)?$
+          msg: use slices.SortFunc / slices.SortStableFunc (Go 1.21+)
+        - pattern: ^http\.ListenAndServe(TLS)?$
+          msg: use http.Server so the listener can be shut down in order
+        - pattern: ^errors\.As$
+          msg: use errors.AsType[T], in the standard library since Go 1.26
+
+    sloglint:
+      no-mixed-args: true
+      key-naming-case: snake
+
+    usetesting:
+      os-create-temp: true
+      os-mkdir-temp: true
+      os-setenv: true
+      os-chdir: true
+      os-temp-dir: true
+      context-background: true
+      context-todo: true
+
+    iface:
+      enable:
+        - identical
+        - unused
+        - opaque   # a constructor returns its concrete type, so a caller reads
+                   # what it got; the rare factory says why with a nolint reason
+
+    embeddedstructfieldcheck:
+      forbid-mutex: true
+
+    gocyclo:
+      min-complexity: 15
+
+    gocognit:
+      min-complexity: 20
+
+    nestif:
+      min-complexity: 4
+
+    exhaustive:
+      default-signifies-exhaustive: true
+
+    nakedret:
+      max-func-lines: 5  # Named results in functions >5 lines must not use naked return
+
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+
+  exclusions:
+    generated: strict
+    paths:
+      - ^vendor/
+      - ^node_modules/  # a frontend dev dependency ships a stray Go file; gitignored, absent in CI
+    rules:
+      # Test files allow higher complexity
+      - path: _test\.go
+        linters:
+          - gocyclo
+          - gocognit
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    gofmt:
+      rewrite-rules:
+        - pattern: interface{}
+          replacement: any
+    goimports:
+      local-prefixes:
+        - github.com/koopa0/yomihon
+  exclusions:
+    generated: strict
+    paths:
+      - ^vendor/
+      - ^node_modules/  # a frontend dev dependency ships a stray Go file; gitignored, absent in CI

@@ -1,0 +1,209 @@
+package render
+
+// Server-side syntax highlighting, as a goldmark node renderer that intercepts
+// fenced code blocks and formats them through chroma. Registration relies on
+// goldmark calling node renderers from the highest priority number down, so the
+// lowest number registers last and overwrites the default HTML renderer's own
+// fenced-code handler.
+
+import (
+	"bytes"
+	"iter"
+	"strings"
+
+	"github.com/alecthomas/chroma/v3"
+	chromahtml "github.com/alecthomas/chroma/v3/formatters/html"
+	"github.com/alecthomas/chroma/v3/lexers"
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/renderer"
+	goldmarkhtml "github.com/yuin/goldmark/renderer/html"
+	"github.com/yuin/goldmark/util"
+)
+
+// chromaFormatter writes each token's class and no style: the stylesheet colours
+// them. Format asks for a style all the same.
+var (
+	chromaFormatter = chromahtml.New(chromahtml.WithClasses(true))
+	noStyle         = chroma.MustNewStyle("none", chroma.StyleEntries{})
+)
+
+// codeCopySlot is the place a code block's copy control will take. The control
+// is script's to give, and a script that inserted it beside the block would add
+// an element to the page after the browser had already put the reader's
+// position back: the browser names where a reader left off by the elements
+// above it, counted from the top of their parent, and a count that has grown
+// since is a different place. The slot is that element, drawn by the server in
+// the block's head and replaced in kind, so the page has the same elements and
+// the same height before and after script: the head's height is the
+// stylesheet's, whatever stands in it.
+const codeCopySlot = `<div class="y-codecopy-slot"></div>`
+
+// codeBlockRenderer renders a fenced code block via chroma in place of
+// goldmark's own default plain <pre><code> output, and an indented one with the
+// default's own markup. Both stand in the box codeFigureOpen draws, under a head
+// holding a slot for the copy control.
+type codeBlockRenderer struct {
+	indented renderer.NodeRendererFunc
+}
+
+func newCodeBlockRenderer() codeBlockRenderer {
+	defaults := defaultRenderers{}
+	goldmarkhtml.NewRenderer().RegisterFuncs(defaults)
+	r := codeBlockRenderer{indented: defaults[ast.KindCodeBlock]}
+	if r.indented == nil {
+		panic("render: newCodeBlockRenderer requires a non-nil goldmark code block renderer")
+	}
+	return r
+}
+
+func (r codeBlockRenderer) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
+	reg.Register(ast.KindFencedCodeBlock, renderCodeBlock)
+	reg.Register(ast.KindCodeBlock, r.renderIndentedCodeBlock)
+}
+
+func (r codeBlockRenderer) renderIndentedCodeBlock(w util.BufWriter, source []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
+	if entering {
+		if err := writeStrings(w, codeFigureOpen("")); err != nil {
+			return ast.WalkStop, err
+		}
+		return r.indented(w, source, n, entering)
+	}
+	status, err := r.indented(w, source, n, entering)
+	if err != nil {
+		return status, err
+	}
+	return status, writeStrings(w, codeFigureClose+"\n")
+}
+
+// blockSource is a code block's text, its lines joined as the author wrote them.
+func blockSource(n ast.Node, source []byte) string {
+	var src strings.Builder
+	lines := n.Lines()
+	for i := range lines.Len() {
+		line := lines.At(i)
+		src.Write(line.Value(source))
+	}
+	return src.String()
+}
+
+// renderCodeBlock writes one fenced code block's highlighted HTML. An empty or
+// unrecognized language falls back to the plain-text lexer, so the block still
+// renders as valid, if uncoloured, HTML.
+func renderCodeBlock(w util.BufWriter, source []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
+	if !entering {
+		return ast.WalkContinue, nil
+	}
+	node, ok := n.(*ast.FencedCodeBlock)
+	if !ok {
+		// Unreachable in practice; skipping the node degrades gracefully rather
+		// than letting one odd node fail the whole render.
+		return ast.WalkContinue, nil
+	}
+
+	src := blockSource(node, source)
+	lang := string(node.Language(source))
+	if err := writeStrings(w, codeFigureOpen(lang)); err != nil {
+		return ast.WalkStop, err
+	}
+	if err := writeStrings(w, fencedPre(n, lang, src), codeFigureClose); err != nil {
+		return ast.WalkStop, err
+	}
+	return ast.WalkContinue, nil
+}
+
+// fencedPre is a fence's highlighted pre, or the degraded one: escaped,
+// readable, uncoloured, in the same chroma container every other block uses, so
+// a timeout does not drop the text into muted foreground. An empty or
+// unrecognized language is the plain-text lexer. It never fails the whole
+// render over one bad fence.
+func fencedPre(n ast.Node, lang, src string) string {
+	lexer := lexers.Fallback
+	if lang != "" {
+		if l := lexers.Get(lang); l != nil {
+			lexer = l
+		}
+	}
+	iterator, err := chroma.Coalesce(lexer).Tokenise(src)
+	if err != nil {
+		return plainSource(src)
+	}
+	highlighted, reason := highlightCode(iterator)
+	if reason != "" {
+		reportHighlightFailure(n, &Diagnostic{
+			Kind:    DiagHighlightFailed,
+			Target:  lang,
+			Message: reason,
+		})
+		return plainSource(src)
+	}
+	return string(highlighted)
+}
+
+const (
+	highlightTimeoutReason = "highlighter timed out; code shown unhighlighted"
+	highlightFailedReason  = "highlighter failed; code shown unhighlighted"
+)
+
+// highlightCode buffers one highlighting attempt, so that a lexer that fails
+// part way leaves no HTML behind and the caller can write the plain fence.
+// Chroma's formatter turns an iterator's panic, a match timeout among them, into
+// the error.
+func highlightCode(iterator iter.Seq[chroma.Token]) (out []byte, reason string) {
+	var buf bytes.Buffer
+	if err := chromaFormatter.Format(&buf, noStyle, iterator); err != nil {
+		return nil, reshapeHighlighterFailure(err)
+	}
+	return buf.Bytes(), ""
+}
+
+// reshapeHighlighterFailure names the failure without chroma's input-bearing
+// text. That raw string must not become a diagnostic or a log line.
+func reshapeHighlighterFailure(err error) string {
+	if err != nil && strings.Contains(err.Error(), "match timeout") {
+		return highlightTimeoutReason
+	}
+	return highlightFailedReason
+}
+
+// highlightDiagAttr is a document attribute carrying the render's collector, so
+// a fenced-code renderer can report a highlighter failure without another
+// parameter on goldmark's node-renderer signature.
+const highlightDiagAttr = "yomihonHighlightDiags"
+
+func attachHighlightReporter(doc ast.Node, col *collector) {
+	if doc == nil || col == nil {
+		return
+	}
+	doc.SetAttributeString(highlightDiagAttr, col)
+}
+
+func reportHighlightFailure(n ast.Node, d *Diagnostic) {
+	if n == nil || d == nil {
+		return
+	}
+	doc := n.OwnerDocument()
+	if doc == nil {
+		return
+	}
+	v, ok := doc.AttributeString(highlightDiagAttr)
+	if !ok {
+		return
+	}
+	col, ok := v.(*collector)
+	if !ok || col == nil {
+		return
+	}
+	col.report(d)
+}
+
+// codeBlockExtension registers codeBlockRenderer into a goldmark.Markdown built
+// by New, overriding the default fenced-code handler: the lower priority
+// registers last and wins.
+type codeBlockExtension struct{}
+
+func (codeBlockExtension) Extend(m goldmark.Markdown) {
+	m.Renderer().AddOptions(renderer.WithNodeRenderers(
+		util.Prioritized(newCodeBlockRenderer(), 200),
+	))
+}

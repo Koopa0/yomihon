@@ -1,0 +1,119 @@
+package pages
+
+import (
+	"fmt"
+
+	"github.com/koopa0/yomihon/internal/render"
+	"github.com/koopa0/yomihon/internal/ui/layouts"
+	"github.com/koopa0/yomihon/internal/wording"
+)
+
+// File is the reading page for a vault file that is not a note: the shared
+// chrome, the file's own name as the title, and one of five bodies. It carries
+// no right rail and no status bar, a file having no contents, no diagnostics
+// and no status.
+templ File(v FileView, c layouts.Chrome) {
+	{{ c.Diagrams = render.CarriesDiagrams(v.BodyHTML) }}
+	@layouts.Base(c) {
+		<div class="y-nav-scrim" data-nav-close></div>
+		<div class="y-shell">
+			@sidebar(v.Sidebar, c)
+			<main id="_y-main" tabindex="-1" class="y-main">
+				<article class="y-article">
+					@fileHead(v, c.Vault, c.Lang)
+					if render.CarriesReadings(v.BodyHTML) {
+						@readingsTools(c.Ruby == "on", c.Lang)
+					}
+					switch v.Kind {
+						case FileSource:
+							<div class="y-prose y-source">
+								@layouts.CodeCopy(c.Lang)
+								@templ.Raw(v.SourceHTML)
+							</div>
+						case FileDocument:
+							<p class="y-fileinfo__note">{ wording.SkippedDocumentNote.In(c.Lang) }</p>
+							<div class="y-prose">
+								@layouts.CodeCopy(c.Lang)
+								@templ.Raw(v.BodyHTML)
+							</div>
+						case FileImage:
+							<div class="y-prose">
+								// The picture is the whole page, so it is the largest
+								// thing the reader is waiting for and the browser is
+								// told to fetch it ahead of everything else. Decoding
+								// synchronously keeps the page from painting once
+								// without it and again with it. Nothing here is ever
+								// off-screen, so deferring the load would only delay
+								// the one thing the reader came for.
+								<img src={ templ.URL(rawHref(v.RelPath)) } alt={ v.Title } fetchpriority="high" decoding="sync"/>
+							</div>
+						case FilePDF:
+							<iframe class="y-fileframe" src={ templ.URL(rawHref(v.RelPath)) } title={ v.Title }></iframe>
+						default:
+							@fileInfo(v, c.Lang)
+					}
+				</article>
+			</main>
+		</div>
+	}
+}
+
+// fileHead is the file's breadcrumb, name and byte-level meta: the shape a
+// note's head takes, a frontispiece closed by the double rule, without the
+// status chip a file cannot have. The folders it lies in run as a note's do,
+// parted by the same sign.
+templ fileHead(v FileView, vaultName string, lang wording.Lang) {
+	<header class="y-frontis">
+		@crumbTrail(folderCrumbs(v.RelPath, vaultName), lang)
+		<h1 class="y-title">{ v.Title }</h1>
+		<div class="y-metarow">
+			<span class="ui-type">{ fileKindLabel(v.Kind, lang) }</span>
+			<span>{ v.RelPath }</span>
+			@documentRawDoor(v, lang)
+		</div>
+	</header>
+}
+
+// fileInfo is what yomihon says when it cannot show a file: what it is, how big
+// it is, and where its bytes are.
+templ fileInfo(v FileView, lang wording.Lang) {
+	<div class="y-fileinfo">
+		if v.SourceLimit > 0 {
+			if v.SourceLimitDocument {
+				<p class="y-fileinfo__lead">{ fmt.Sprintf(wording.DocumentOverReadingLimit.In(lang), humanSize(v.Size, lang), readingLimit(v.SourceLimit)) }</p>
+			} else {
+				<p class="y-fileinfo__lead">{ fmt.Sprintf(wording.NoteOverReadingLimit.In(lang), humanSize(v.Size, lang), readingLimit(v.SourceLimit)) }</p>
+			}
+			if v.SourceLimitFinding {
+				<p><a href={ templ.URL(sourceBoundHealthHref(v.RelPath)) }>{ wording.NoteReadingLimitHealth.In(lang) }</a></p>
+			}
+		} else {
+			<p class="y-fileinfo__lead">{ wording.NoReaderForFile.In(lang) }</p>
+		}
+		<dl class="y-fileinfo__list">
+			<dt>{ wording.FileName.In(lang) }</dt>
+			<dd>{ v.Title }</dd>
+			<dt>{ wording.FileSize.In(lang) }</dt>
+			<dd>{ humanSize(v.Size, lang) }</dd>
+			<dt>{ wording.FileType.In(lang) }</dt>
+			<dd>{ v.ContentType }</dd>
+		</dl>
+		<a class="y-fileinfo__raw" href={ templ.URL(rawHref(v.RelPath)) }>
+			if v.RawDownload {
+				{ wording.DownloadFile.In(lang) }
+			} else {
+				{ wording.OpenRawBytes.In(lang) }
+			}
+		</a>
+		<p class="y-fileinfo__note">{ wording.FileNotIndexed.In(lang) }</p>
+	</div>
+}
+
+// documentRawDoor is the way to a document's own bytes, set with the path it
+// belongs to. Only a Markdown file read as a document draws it: every other
+// file's page carries its raw link in its own body.
+templ documentRawDoor(v FileView, lang wording.Lang) {
+	if v.Kind == FileDocument {
+		<a class="y-metarow__raw" href={ templ.URL(rawHref(v.RelPath)) }>{ wording.RawFile.In(lang) }</a>
+	}
+}

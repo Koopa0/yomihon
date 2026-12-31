@@ -1,0 +1,26 @@
+package pages
+
+// browserDiagnostic leads with the reader's own words and keeps the low-level
+// diagnostic beside them as technical detail. No template parses that
+// diagnostic's prose to decide anything.
+templ browserDiagnostic(summary, detail string) {
+	<span>{ summary }</span>
+	if detail != "" {
+		<span aria-hidden="true">— </span>
+		@quotedDiagnostic(detail)
+	}
+}
+
+templ quotedDiagnostic(detail string) {
+	<code class="y-diagdetail" lang="en">{ detail }</code>
+}
+
+// faultWords says why something is withheld. A cause the dictionary has no
+// words for is quoted alone.
+templ faultWords(f Fault) {
+	if f.Said != "" {
+		@browserDiagnostic(f.Said, f.Quoted)
+	} else {
+		@quotedDiagnostic(f.Quoted)
+	}
+}

@@ -1,0 +1,14 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/koopa0/yomihon/security/advisories/new
+    about: >-
+      Private advisory, never a public issue. Anything that writes in the vault
+      outside reader-notes/.yomihon/marks/, or leaves the machine, belongs here.
+      Attach no vault content.
+  - name: Write notes yomihon can read
+    url: https://github.com/koopa0/yomihon/blob/main/skills/yomihon/SKILL.md
+    about: >-
+      A note that reads correctly in Obsidian but is missing from a course, a
+      count, previous and next, or search is usually a question of its frontmatter. This
+      says which frontmatter opens which capability.

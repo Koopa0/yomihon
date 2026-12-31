@@ -1,0 +1,206 @@
+# Maps: grouping notes without putting them in order
+
+**The question this answers:** what is a map in a yomihon vault, what does
+writing one and listing a note on one actually change, and where do its faults
+show?
+
+A course says what to read *next*. A map says what belongs *together*. The
+two are different note types, declared separately, and a map reads none of the
+course grammar.
+
+The commands below are run against `examples/vault`, the small vault the
+yomihon repository ships, because its numbers can then be quoted exactly. If
+you have that repository, run along. If you do not — you installed this skill
+beside your own vault, which is where it belongs — every command works the same
+with `--root` pointed at your own vault, and only the figures change; read the
+quoted ones as the shape of the answer.
+
+## A map is declared, not recognised
+
+A note becomes a map when its `type` holds the `map` role in the rules file
+(`[types.<name>] role = "map"`). This is the same silent gate that stands in
+front of courses: a note whose type holds no such role is read, linked and
+searched like any other note, and is not a map, however map-shaped its body is.
+Nothing reports it, because nothing is wrong with it.
+
+In this repository's `examples/vault` the rules file says:
+
+```toml
+[types.study-path]
+role = "course"
+
+[types.moc]
+role = "map"
+```
+
+so a map is a note carrying `type: moc`. See the tally for yourself:
+
+```sh
+yomihon serve --root examples/vault
+```
+
+The first lines it logs name the counts, and the maps are listed at
+`/indexes` at the address it prints:
+
+```
+level=INFO msg="yomihon serving" addr=127.0.0.1:9610 vault=…
+level=INFO msg="vault snapshot built" files=53 ... paths=4 maps=3 ...
+```
+
+Take both `role` lines out and the same command logs `paths=0 maps=0`: with no
+type holding either role there are no courses and no maps, and a role that is
+none of the four closes both. [`frontmatter.md`](frontmatter.md) owns the type
+tables.
+
+A map usually spans subjects, and it needs no domain. A note's domain is the
+folder it sits in below a `[folders] domain_from` root, and `Maps/` is not one,
+so `Maps/yomihon.md` has none and `check` has nothing to say about it.
+
+## A map is not a course
+
+- **No order, no count, no prev/next.** A map has branches; it has no main
+  line. Nothing in it is a lesson.
+- **The `{sequence=…}` marker declares nothing here** — and does not show up
+  either. [`courses.md`](courses.md) owns exactly which headings and
+  rows it is stripped from, and the one place it survives.
+- **Both are gated by a type's role, and a type holds one role.** A type cannot
+  be a course and a map at once, and a role that is none of the four closes
+  both: the startup line then reads `paths=0 maps=0`.
+
+## What becomes a branch, and what becomes an entry
+
+A map's tree is read out of the body alone:
+
+| | |
+|---|---|
+| A branch | a heading from H2 to H6. An H1 is treated as the note's title and opens nothing |
+| An entry | a `[[link]]` under the open heading that resolves to exactly one note — in a list row, a checkbox row, prose, a table cell, or the heading itself |
+| Never an entry | a link inside a code fence, a code span, a block of raw HTML tags, or `%%…%%`; and a link written before the first heading, which no branch is open to hold. Raw HTML is the surprising one: a `[[link]]` between `<div>` tags still renders as a link and is still judged by `link.broken`, and is still not a map entry |
+| Dropped from the tree | a name that resolves to nothing, a name two files answer to, and a target inside a directory `[folders] templates` names |
+| Dropped from the page | a heading with no entry of its own and no descendant carrying one — a heading of pure prose never appears |
+
+Two of those differ from a course and are worth holding on to. A checkbox
+row (`- [ ] [[Note]]`) is a perfectly good map entry, while a course never
+counts one as a lesson. And a link sitting loose in a paragraph is an entry
+here, while a course only reads a list row that opens with its link.
+
+Each line of that table is one small map away from being checked: write a map
+whose only heading holds the shape you are unsure of, and read its count on the
+index. A map with one heading and a link in a table cell reads **1 branch**;
+the same map with the link in a code span, in a `<div>`, under `%%…%%`, inside
+a fence, or pointing at a note under `System/templates` reads **0 branches**.
+
+The count beside each map on the index — *5 branches*, *5 枝* — is the number
+of branches left after that pruning, nested ones included. Run it against a map
+written to exercise every case and the number is the test:
+
+```sh
+maplab=$(mktemp -d)
+cp -R examples/vault/. "$maplab/"
+cat > "$maplab/Maps/Map counting.md" <<'MD'
+---
+type: moc
+---
+
+## Only an unresolved name
+
+- [[Nothing answers to this]]
+
+## Only prose
+
+Words with no links.
+
+## A parent with nothing of its own
+
+### A child that carries one
+
+- [[Two languages]]
+MD
+yomihon serve --root "$maplab"       # runs until you stop it
+```
+
+The index reads **2 branches** for that map: the unresolved name leaves its
+heading empty and prunes it, the prose heading never had an entry, and the
+parent survives only because its child carries one.
+
+## `check` does not report a map's shape
+
+A map has no rule of its own. A map's links
+are judged like any other note's — a dead `[[link]]` is an ordinary
+`link.broken`, reported at its line — and its structure is judged not at all.
+The map written above has a heading with no links, a heading whose only link
+resolves to nothing, and a heading with no entry of its own, and
+
+```sh
+yomihon check --root "$maplab" --format json "Maps/Map counting.md"
+```
+
+prints one line about none of them: the broken link. **So `check` is quiet
+about a map that projects nothing.** The Health page at `/health` lists the
+first two headings under "Index branches with no notes", and the Indexes page
+at `/indexes` shows a map with no entry at all as *0 branches*.
+
+## What listing a note on a map does change
+
+`yomihon coverage` is the one command a map's contents move. It classifies
+every `concept` note by what reaches it:
+
+| State | Reached by | JSON key |
+|---|---|---|
+| mounted | at least one note whose type is a declared map type | `mounted` |
+| pending-mount | only notes that are not maps | `pending_mount` |
+| orphan | nothing at all — the only real problem | `orphan` |
+
+The report's own keys use underscores where this prose uses a hyphen, which is
+worth knowing before you write a script against it.
+
+```sh
+yomihon coverage --root examples/vault --format json
+```
+
+```
+{"total_concepts":5,"domains":[{"domain":"go","concepts":3,"mounted":3,"pending_mount":0,"orphan":0},{"domain":"japanese","concepts":1,"mounted":1,"pending_mount":0,"orphan":0},{"domain":"yomihon","concepts":1,"mounted":1,"pending_mount":0,"orphan":0}],"pending_mount":[],"orphans":[]}
+```
+
+Add an unlinked concept under `Concepts/yomihon/` in a copy of the vault and it
+appears under `orphans`: the total becomes **6**, and the `yomihon` row reads
+`2 concepts: 1 mounted, 0 pending-mount, 1 orphan`.
+
+Moving `Maps/yomihon.md` outside the knowledge layer removes Frontmatter's
+map membership. Try it in a fresh copy:
+
+```sh
+coverage_lab=$(mktemp -d)
+cp -R examples/vault/. "$coverage_lab/"
+mkdir -p "$coverage_lab/System/maplab"
+mv "$coverage_lab/Maps/yomihon.md" "$coverage_lab/System/maplab/"
+yomihon coverage --root "$coverage_lab" --format json
+```
+
+The `yomihon` row now has **0 mounted and 1 pending-mount**: Frontmatter still
+has incoming links, but no map inside the knowledge layer reaches it. The Go
+and Japanese concepts stay mounted through their own maps. A map outside
+`[folders] checked` cannot mount a concept, and neither can a note the
+privacy rules file withholds.
+
+Two limits worth knowing before you read a number here. `concept` is yomihon's
+own spelling and cannot be renamed: your rules file decides whether the type
+exists, not what it is called. A vault that declares no `concept` type is told
+so rather than handed a tally of zero —
+
+```
+{"total_concepts":0,"domains":[], ... ,"not_applicable":"the rules file declares no \"concept\" type, so there is no concept corpus to judge"}
+```
+
+And `coverage` never gates: it exits 0 whatever it finds, and 2 only when it
+could not run.
+
+## Before calling a map done
+
+1. The note's `type` is one the rules file gives the `map` role.
+2. The map appears at `/indexes`, with the branch count you expected. A heading
+   you meant to be a branch and cannot find there carries no resolved entry.
+3. `yomihon check --root <vault> --format json <the map>` is quiet — which
+   tells you about its links, and nothing about its shape.
+4. If the vault keeps concepts, `yomihon coverage` shows no orphan you did not
+   intend.

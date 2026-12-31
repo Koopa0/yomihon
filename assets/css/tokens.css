@@ -1,0 +1,343 @@
+/* yomihon — design tokens. The ink sets the text and everything the interface
+   does; links and actions are ink. The indigo is the reader's: their marks,
+   their bookmark, focus. The ochre is a question still open. The crimson is a
+   write that failed or a file that cannot be read. Nothing is told by colour
+   alone. Every colour is declared once, as light-dark(light, dark). The washi
+   and white papers restate only the light half, so dark is one theme whatever
+   paper is kept. The theme is the root's color-scheme, stamped by the server
+   from a cookie. */
+
+:root,
+.y-papersample[data-paper='stone'] {
+  color-scheme: light;
+
+  /* Paper: 石紙 (stone) in light, 夜燈 (night lamp) in dark */
+  --bg: light-dark(#f6f4ef, #161614);
+  /* The light falling on the top of the page. */
+  --bg-glow: radial-gradient(ellipse 85% 42% at 50% 0%, light-dark(rgb(255 253 248 / 0.88), rgb(235 220 188 / 0.042)), transparent 72%);
+  --panel: light-dark(#f0ede7, #1c1c19);
+  --elevated: light-dark(#fcfbf8, #22221f);
+  /* Selected: a tonal ground and a heavier weight, so a choice reads without
+     colour. */
+  --selected: light-dark(#e4e2dd, #2b2b28);
+  --on-selected: var(--fg);
+  /* A code block's ground, and the line of light along its top edge. */
+  --code-ground: light-dark(#efece5, #1d1d1a);
+  --code-edge: light-dark(rgb(28 27 24 / 0.06), rgb(232 228 218 / 0.07));
+  /* What an author's picture or figure sits on. */
+  --mat: light-dark(#ece8df, #1b1b18);
+  --rail-ground: var(--panel);
+
+  /* Ink, three steps. The faint step is for numbers, dates, paths and Latin
+     letters, and never stands on --selected or --reader-wash, where it falls
+     short of 4.5:1. */
+  --fg: light-dark(#1c1b18, #e0ded6);
+  --fg-muted: light-dark(#504e48, #a6a39a);
+  --fg-faint: light-dark(#6c6961, #8d8a81);
+
+  /* The reader's indigo. The washes are only ever a ground. */
+  --reader: light-dark(#244e82, #86b5eb);
+  --reader-wash: light-dark(rgb(36 78 130 / 0.145), rgb(134 181 235 / 0.2));
+  --reader-wash-strong: light-dark(rgb(36 78 130 / 0.24), rgb(134 181 235 / 0.3));
+  --reader-ribbon: light-dark(#29558b, #5d92ce);
+  /* The two threads woven along the ribbon's edges. */
+  --reader-ribbon-edge: rgb(255 255 255 / 0.18);
+
+  /* A question still open. One the reader settles goes back to ink. */
+  --ochre: light-dark(#964e0c, #e3af5b);
+  --ochre-wash: light-dark(rgb(150 78 12 / 0.12), rgb(227 175 91 / 0.16));
+
+  /* A write that failed, or a file that cannot be read. */
+  --crimson: light-dark(#9e2b3e, #eb7c90);
+
+  /* The hairline under a link, focus, and a selection. */
+  --link-line: light-dark(rgb(28 27 24 / 0.32), rgb(224 222 214 / 0.34));
+  --focus: var(--reader);
+  --selection: light-dark(rgb(36 78 130 / 0.16), rgb(134 181 235 / 0.24));
+  /* The ground under a search hit: ink, so it is not taken for a mark. */
+  --hit-ground: light-dark(rgb(28 27 24 / 0.075), rgb(224 222 214 / 0.14));
+
+  /* The edge of anything interactive, at 3:1 or more. */
+  --outline: light-dark(#827d73, #8c877c);
+
+  /* Code. A keyword is the ink at weight, a comment the faint ink. */
+  --code-keyword: light-dark(#1c1b18, #eceae2);
+  --code-string: light-dark(#2d6247, #8bc9a0);
+  --code-type: light-dark(#694173, #c7a5d8);
+  --code-number: light-dark(#3e5b75, #98b5ce);
+
+  /* The slot machine's eight grammatical roles, which .y-slot-<token> assigns
+     to --c. None sits in the reader's band of hue, 215° to 265°. */
+  --slot-topic: light-dark(#9c4246, #f89999);
+  --slot-pred: light-dark(#836412, #dbb970);
+  --slot-poss: light-dark(#925a5a, #ecb4b3);
+  --slot-obj: light-dark(#00746a, #6ccfc2);
+  --slot-place: light-dark(#71559e, #c5aaf7);
+  --slot-time: light-dark(#985b2d, #ebaf86);
+  --slot-verb: light-dark(#387447, #92cd9e);
+  --slot-num: light-dark(#954a7e, #ec9dd2);
+
+  /* A card resting on the page; a surface the reader summoned, which takes a
+     rim in the dark; the ribbon. */
+  --shadow-1: 0 1px 2px light-dark(rgb(24 22 18 / 0.04), transparent), 0 10px 28px light-dark(rgb(24 22 18 / 0.045), rgb(0 0 0 / 0.34)), inset 0 1px 0 light-dark(transparent, rgb(255 255 255 / 0.03));
+  --shadow-2: 0 14px 36px light-dark(rgb(24 22 18 / 0.10), rgb(0 0 0 / 0.54)), 0 1px 3px light-dark(rgb(24 22 18 / 0.06), transparent), 0 0 0 1px light-dark(transparent, rgb(224 222 214 / 0.08));
+  --shadow-ribbon: 0 4px 10px light-dark(rgb(24 34 48 / 0.18), rgb(0 0 0 / 0.48));
+
+  /* Type. No CJK face is vendored, so each stack names the systems' own of
+     the right class: 明體 for reading, a Gothic for the interface. */
+  --font-serif: 'Newsreader', 'Hiragino Mincho ProN', 'Songti TC', 'Noto Serif TC', 'Noto Serif CJK TC', 'Noto Serif JP', 'PMingLiU', Georgia, serif;
+  --font-sans: 'Geist', 'PingFang TC', 'Hiragino Sans', 'Noto Sans TC', 'Noto Sans CJK TC', system-ui, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, Consolas, 'Noto Sans TC', monospace;
+  --font-kai: 'LXGW WenKai TC', 'Kaiti TC', 'STKaiti', 'Kaiti SC', 'DFKai-SB', 'BiauKai', 'Noto Serif TC', 'Songti TC', 'Hiragino Mincho ProN', serif;
+
+  /* Han characters share code points across languages and not shapes, so
+     Japanese asks for a Japanese face first. */
+  --font-serif-ja: 'Newsreader', 'Noto Serif JP', 'Noto Serif CJK JP', 'Hiragino Mincho ProN', 'Noto Serif TC', 'Songti TC', Georgia, serif;
+  --font-sans-ja: 'Geist', 'Noto Sans JP', 'Noto Sans CJK JP', 'Hiragino Sans', 'Noto Sans TC', 'PingFang TC', system-ui, sans-serif;
+  --font-kai-ja: 'Noto Serif JP', 'Noto Serif CJK JP', 'Hiragino Mincho ProN', var(--font-kai);
+
+  /* The names the reset reads for the page's font and for code's. */
+  --default-font-family: var(--font-sans);
+  --default-mono-font-family: var(--font-mono);
+  /* Kerning without global palt so Traditional Chinese centered punctuation keeps its breathing room. */
+  --default-font-feature-settings: 'kern' 1;
+
+  /* The reading face the reader chose; this one until they do. */
+  --font-read: var(--font-serif);
+  --font-read-ja: var(--font-serif-ja);
+
+  /* The interface's sizes. */
+  --fs-12: 0.75rem;
+  --fs-13: 0.8125rem;
+  --fs-14: 0.875rem;
+  --fs-16: 1rem;
+
+  /* The reading column's sizes, which the text size moves. */
+  --fs-ed-13: 0.8125rem;
+  --fs-ed-14: 0.875rem;
+  --fs-ed-15: 0.9375rem;
+  --fs-ed-16: 1rem;
+  --fs-ed-17: 1.0625rem;
+  --fs-ed-20: 1.25rem;
+  --fs-ed-22: 1.375rem;
+  --fs-ed-24: 1.5rem;
+  --fs-ed-30: 1.875rem;
+  --fs-ed-36: 2.25rem;
+
+  /* Weights */
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-bold: 700;
+
+  /* Line heights */
+  --lh-tight: 1.15;
+  --lh-normal: 1.5;
+  --lh-read: 1.8;   /* the least for CJK prose */
+  --lh-cjk: 2;      /* room for ruby */
+  --lh-latin: 1.7647; /* 17px on a 30px line, where the article is Latin */
+  --lh-ed-15: 1.8667; /* 15px on a 28px line */
+
+  /* Spacing, on a base of four. */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+  --sp-7: 48px;
+  --sp-8: 72px;
+
+  /* The reading column's rhythm: a heading stands closer to what it
+     introduces than to what precedes it. */
+  --sp-block: var(--sp-5);
+  --sp-h4: var(--sp-6);
+  --sp-h3: var(--sp-7);
+  --sp-h2: var(--sp-8);
+  --sp-after-h4: var(--sp-2);
+  --sp-after-h3: var(--sp-3);
+  --sp-after-h2: var(--sp-4);
+
+  /* Han and kana are never tracked. */
+  --track-snug: -0.015em;
+
+  /* Lines and washes are the ink at a share of itself, so they turn over with
+     the theme. */
+  --line: color-mix(in srgb, var(--fg) 10%, transparent);
+  --line-faint: color-mix(in srgb, var(--fg) 5.5%, transparent);
+  --line-strong: color-mix(in srgb, var(--fg) 24%, transparent);
+  /* The upper line of the double rule that marks a threshold. */
+  --rule-double: color-mix(in srgb, var(--fg) 38%, transparent);
+  --wash: color-mix(in srgb, var(--fg) 4.5%, transparent);
+  /* A state that lasts, such as the voice reading a paragraph. */
+  --wash-strong: color-mix(in srgb, var(--fg) 10%, transparent);
+
+  /* A control's corner and a summoned surface's. A block of the text has
+     none. */
+  --r-sm: 4px;
+  --r-lg: 8px;
+
+  /* Behind a dialog, a sheet or the drawer, in either theme. */
+  --overlay-mask: oklch(0 0 0 / 0.40);
+
+  /* Measures, each with the space either side of it. Reading is a note, a
+     file, a course or the settings; 660px is about thirty-nine Han
+     characters, and the larger text sizes widen it less than they enlarge the
+     type. List is every page that lists; answer is a search's results; bench
+     is the settings page's two columns. */
+  --field-w: 240px;
+  --measure-read: 660px;
+  --gutter-read: 48px;
+  --measure-list: 884px;
+  --gutter-list: 48px;
+  --measure-answer: 720px;
+  --measure-bench: 1084px;
+  --bench-choices: 500px;
+  --gutter-mid: 32px;
+  --gutter-phone: 20px;
+
+  /* The margin beside the reading column, and its gap from the text. */
+  --margin-col: 15.5rem;
+  --margin-gap: 3rem;
+
+  /* The stage is the widest the page grows, centred in the window. The wide
+     measure is what a table, code or a picture may take, centred on the text. */
+  --stage-max: 1680px;
+  --rail-w: 256px;
+  --wide-read: 1040px;
+
+  /* The header clears a 44px touch target at every width. */
+  --hdr-h: 52px;
+  --control-h: 32px;
+
+  /* A notice's column. */
+  --notice-column: 480px;
+
+  /* Motion ladder: crisp enter, swift exit, zero until first paint settles. */
+  --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-exit: cubic-bezier(0.32, 0, 0.67, 0);
+  --dur-fast: 0ms;
+  --dur-base: 0ms;
+  --dur-slow: 0ms;
+  --dur-dwell: 1100ms;
+  --dur-hover-wait: 300ms;
+  --dur-fast-ready: 110ms;
+  --dur-base-ready: 140ms;
+  --dur-slow-ready: 200ms;
+
+  /* An icon's size where its place names none. */
+  --icon-size: 20px;
+}
+
+/* The two other papers: the light half restated, the dark half the root's.
+   The settings page draws a chip of each, which reads the same tokens. */
+:root[data-paper='washi'],
+.y-papersample[data-paper='washi'] {
+  --bg: light-dark(#f5efe2, #161614);
+  --bg-glow: radial-gradient(ellipse 85% 42% at 50% 0%, light-dark(rgb(255 250 236 / 0.72), rgb(235 220 188 / 0.042)), transparent 72%);
+  --panel: light-dark(#efe8da, #1c1c19);
+  --elevated: light-dark(#faf6ec, #22221f);
+  --selected: light-dark(#e4ded2, #2b2b28);
+  --code-ground: light-dark(#ece4d4, #1d1d1a);
+  --mat: light-dark(#e8dfce, #1b1b18);
+  --fg: light-dark(#221e19, #e0ded6);
+  --fg-muted: light-dark(#575046, #a6a39a);
+  --fg-faint: light-dark(#6e6559, #8d8a81);
+}
+
+:root[data-paper='white'],
+.y-papersample[data-paper='white'] {
+  --bg: light-dark(#fff, #161614);
+  --bg-glow: radial-gradient(ellipse 85% 42% at 50% 0%, light-dark(transparent, rgb(235 220 188 / 0.042)), transparent 72%);
+  --panel: light-dark(#f7f6f3, #1c1c19);
+  --elevated: light-dark(#fff, #22221f);
+  --selected: light-dark(#ebeae6, #2b2b28);
+  --code-ground: light-dark(#f5f4f0, #1d1d1a);
+  --mat: light-dark(#f2f1ec, #1b1b18);
+}
+
+/* An explicit choice beats the system's. */
+[data-theme='light'] {
+  color-scheme: light;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+  }
+}
+
+/* The reading column at the two larger text sizes. The interface keeps its
+   own. */
+:root[data-textsize='l'] {
+  --measure-read: 700px;
+  --fs-ed-13: 0.9375rem;
+  --fs-ed-14: 1rem;
+  --fs-ed-15: 1.0625rem;
+  --fs-ed-16: 1.125rem;
+  --fs-ed-17: 1.1875rem;
+  --fs-ed-20: 1.375rem;
+  --fs-ed-22: 1.5rem;
+  --fs-ed-24: 1.625rem;
+  --fs-ed-30: 2rem;
+  --fs-ed-36: 2.375rem;
+}
+
+:root[data-textsize='xl'] {
+  --measure-read: 740px;
+  --fs-ed-13: 1.0625rem;
+  --fs-ed-14: 1.125rem;
+  --fs-ed-15: 1.1875rem;
+  --fs-ed-16: 1.25rem;
+  --fs-ed-17: 1.3125rem;
+  --fs-ed-20: 1.5rem;
+  --fs-ed-22: 1.625rem;
+  --fs-ed-24: 1.75rem;
+  --fs-ed-30: 2.1875rem;
+  --fs-ed-36: 2.5rem;
+}
+
+/* On a phone the two largest steps come down. Each root is named because a
+   media query adds no specificity. */
+@media (max-width: 720px) {
+  :root {
+    --fs-ed-30: 1.625rem;
+    --fs-ed-36: 1.875rem;
+  }
+
+  :root[data-textsize='l'] {
+    --fs-ed-30: 1.75rem;
+    --fs-ed-36: 2rem;
+  }
+
+  :root[data-textsize='xl'] {
+    --fs-ed-30: 1.875rem;
+    --fs-ed-36: 2.125rem;
+  }
+}
+
+/* The three reading faces. */
+:root[data-font='serif'] {
+  --font-read: var(--font-serif);
+  --font-read-ja: var(--font-serif-ja);
+}
+
+:root[data-font='sans'] {
+  --font-read: var(--font-sans);
+  --font-read-ja: var(--font-sans-ja);
+}
+
+:root[data-font='kai'] {
+  --font-read: var(--font-kai);
+  --font-read-ja: var(--font-kai-ja);
+}
+
+:root.is-ready {
+  --dur-fast: var(--dur-fast-ready);
+  --dur-base: var(--dur-base-ready);
+  --dur-slow: var(--dur-slow-ready);
+}

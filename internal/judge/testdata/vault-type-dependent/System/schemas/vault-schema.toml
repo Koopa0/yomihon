@@ -1,0 +1,21 @@
+[folders]
+checked = ["Notes"]
+templates = []
+
+[enums]
+
+[fields]
+common = ["type"]
+required = ["type"]
+
+[types.lesson]
+role = "lesson"
+fields = ["level", "slug"]
+slug_pattern = '^[a-z0-9]+(-[a-z0-9]+)*$'
+
+[types.memo]
+
+[types."café"]
+
+[privacy]
+never_egress_dirs = ["Private"]

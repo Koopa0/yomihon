@@ -1,0 +1,173 @@
+package nav
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/koopa0/yomihon/internal/vault"
+)
+
+// Placement records one appearance of a note as a map entry: the map that lists
+// it and the chain of branch headings down to the entry's own branch. A note
+// several branches list yields several placements rather than one chosen one.
+type Placement struct {
+	// MapRelPath identifies the containing map by its own note path.
+	MapRelPath string
+	// Headings is the branch-heading chain from the map root down to the
+	// entry's own branch, outermost first.
+	Headings []string
+}
+
+// Placements returns every map placement that lists the note at relPath, or nil
+// when no map references it. relPath is a vault-relative NFC path, the form the
+// rest of the model uses.
+func (m *Model) Placements(relPath string) []Placement {
+	if m == nil {
+		return nil
+	}
+	return m.placementIndex[relPath]
+}
+
+// IsPath reports whether relPath names one of the study paths.
+func (m *Model) IsPath(relPath string) bool {
+	return m.indexOfPath(relPath) >= 0
+}
+
+// IsMap reports whether relPath names one of the general maps.
+func (m *Model) IsMap(relPath string) bool {
+	return m != nil && slices.ContainsFunc(m.maps, func(x Map) bool { return x.RelPath == relPath })
+}
+
+// Path returns the study path at relPath, or nil when no course in this
+// generation answers to that name.
+func (m *Model) Path(relPath string) *Course {
+	at := m.indexOfPath(relPath)
+	if at < 0 {
+		return nil
+	}
+	return &m.paths[at]
+}
+
+// indexOfPath is where relPath sits among the study paths, or -1.
+func (m *Model) indexOfPath(relPath string) int {
+	if m == nil {
+		return -1
+	}
+	return slices.IndexFunc(m.paths, func(p Course) bool { return p.RelPath == relPath })
+}
+
+// Siblings returns the files sharing a directory with the file at relPath,
+// together with that directory's vault-relative path (empty for a vault-root
+// file). relPath is itself in the list, for the caller to mark, in the captured
+// reading order; the slice is nil when the directory holds nothing. An
+// unreadable markdown note stays a sibling: membership is the scanner's kind,
+// not whether this generation carried a parse.
+func (m *Model) Siblings(relPath string) (dir string, notes []NoteRef) {
+	dir, _ = splitDir(relPath)
+	if m == nil {
+		return dir, nil
+	}
+	return dir, m.dirNotes[dir]
+}
+
+// buildDirNotes groups every listed file by its directory, keeping the captured
+// reading order so the grouping matches the folder tree.
+func buildDirNotes(paths []string, langs, titles map[string]string) map[string][]NoteRef {
+	byDir := make(map[string][]NoteRef)
+	for _, p := range paths {
+		dir, base := splitDir(p)
+		byDir[dir] = append(byDir[dir], NoteRef{Name: listName(p, base, titles), RelPath: p, Language: langs[p]})
+	}
+	return byDir
+}
+
+// buildPlacementIndex records in index where each note stands in the maps.
+func buildPlacementIndex(index map[string][]Placement, maps []Map) {
+	for i := range maps {
+		relPath := maps[i].RelPath
+		var walk func(branches []*Branch, chain []string)
+		walk = func(branches []*Branch, chain []string) {
+			for _, branch := range branches {
+				// Concat returns a fresh slice, so sibling branches never
+				// overwrite each other's heading chain.
+				here := slices.Concat(chain, []string{branch.Heading})
+				for _, note := range branch.Notes {
+					index[note] = append(index[note], Placement{MapRelPath: relPath, Headings: here})
+				}
+				walk(branch.Subbranches, here)
+			}
+		}
+		walk(maps[i].Branches, nil)
+	}
+}
+
+// Directory returns what a folder holds directly: every file the desk can
+// open, in the captured order, and the folders immediately inside it, each
+// carrying its own contents so a listing can say how much is behind a row
+// before anyone opens it. ok is false for a path no folder in this generation
+// answers to, so a caller can tell an empty folder from one that is not there.
+func (m *Model) Directory(dir string) (notes []NoteRef, subfolders []Folder, ok bool) {
+	if m == nil {
+		return nil, nil, false
+	}
+	notes, listed := m.dirNotes[dir]
+	if node, found := findFolder(m.folders, dir); found {
+		subfolders = slices.Clone(node.Subfolders)
+		slices.SortFunc(subfolders, func(a, b Folder) int { return vault.ComparePaths(a.Name, b.Name) })
+	}
+	return notes, subfolders, listed || len(subfolders) > 0
+}
+
+// findFolder walks one path of the tree a segment at a time. A directory that
+// holds nothing but other directories is a node like any other, so a folder
+// that never received a file of its own is still found here.
+func findFolder(folders []Folder, dir string) (Folder, bool) {
+	var found Folder
+	remaining := folders
+	for seg := range strings.SplitSeq(dir, "/") {
+		at := slices.IndexFunc(remaining, func(f Folder) bool { return f.Name == seg })
+		if at < 0 {
+			return Folder{}, false
+		}
+		found = remaining[at]
+		remaining = found.Subfolders
+	}
+	return found, true
+}
+
+// FolderStep returns the neighbors on either side of relPath inside its own
+// folder, in the folder's captured order — the folder's answer to what is near
+// this note, where PathNeighbors gives a course's.
+//
+// What the line holds depends on what is being read. From a note the step
+// passes over assets, because an image stored between two entries belongs to
+// the folder rather than to the rhythm of reading it; from a file that is not a
+// note the walk is the whole folder, a run of scans being its own line.
+func (m *Model) FolderStep(relPath string) (prev, next NoteRef) {
+	if m == nil || relPath == "" {
+		return NoteRef{}, NoteRef{}
+	}
+	dir, _ := splitDir(relPath)
+	siblings := m.dirNotes[dir]
+	at := slices.IndexFunc(siblings, func(n NoteRef) bool { return n.RelPath == relPath })
+	if at < 0 {
+		return NoteRef{}, NoteRef{}
+	}
+	notesOnly := vault.IsMarkdown(relPath)
+	steppable := func(n NoteRef) bool {
+		return !notesOnly || vault.IsMarkdown(n.RelPath)
+	}
+	for i := at - 1; i >= 0; i-- {
+		if steppable(siblings[i]) {
+			prev = siblings[i]
+			break
+		}
+	}
+	for i := at + 1; i < len(siblings); i++ {
+		if steppable(siblings[i]) {
+			next = siblings[i]
+			break
+		}
+	}
+	return prev, next
+}

@@ -1,0 +1,55 @@
+{
+  "_note": "Hand-applied import artifact for GitHub ruleset id 22428376. Live enforcement lives in repository settings and the rulesets API, not this path; nothing compares this file with the live ruleset, so a change here takes effect only when the maintainer applies it. The commit-attribution job runs on every pull request but is not a required context: tooling can append an attribution trailer after the message is written, and the message written for the squash is what keeps it off main.",
+  "name": "main",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": {
+      "include": ["~DEFAULT_BRANCH"],
+      "exclude": []
+    }
+  },
+  "rules": [
+    {
+      "type": "deletion"
+    },
+    {
+      "type": "non_fast_forward"
+    },
+    {
+      "type": "required_linear_history"
+    },
+    {
+      "type": "pull_request",
+      "parameters": {
+        "required_approving_review_count": 0,
+        "dismiss_stale_reviews_on_push": false,
+        "required_reviewers": [],
+        "require_code_owner_review": false,
+        "require_last_push_approval": false,
+        "required_review_thread_resolution": false,
+        "require_extra_approval_for_unattributed_changes": true,
+        "allowed_merge_methods": ["merge", "squash", "rebase"]
+      }
+    },
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": false,
+        "do_not_enforce_on_create": false,
+        "required_status_checks": [
+          {"context": "verify", "integration_id": 15368},
+          {"context": "govulncheck", "integration_id": 15368},
+          {"context": "coverage", "integration_id": 15368},
+          {"context": "portable-core (macos-15)", "integration_id": 15368},
+          {"context": "portable-core (windows-latest)", "integration_id": 15368},
+          {"context": "assets-drift", "integration_id": 15368},
+          {"context": "lint-frontend", "integration_id": 15368},
+          {"context": "e2e-http", "integration_id": 15368},
+          {"context": "fuzz", "integration_id": 15368},
+          {"context": "e2e-behavior", "integration_id": 15368}
+        ]
+      }
+    }
+  ]
+}

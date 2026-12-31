@@ -1,0 +1,117 @@
+=== a row's role is dropped, a role alone or in code is not
+- Row {sequence=local}
+- {sequence=local}
+- `x {sequence=local}`
+- *Row* {sequence=primary}
+  - Child {sequence=none}
+
+  tail {sequence=local}
+- [x] Done {sequence=local}
+- [ ] Two
+  lines {sequence=local}
+- [/] Half {sequence=local}
+
+  more
+
+1. Loose {sequence=local}
+
+2. Loose
+--->
+<ul>
+<li>
+<p>Row</p>
+</li>
+<li>
+<p>{sequence=local}</p>
+</li>
+<li>
+<p><code>x {sequence=local}</code></p>
+</li>
+<li>
+<p><em>Row</em></p>
+<ul>
+<li>Child</li>
+</ul>
+<p>tail {sequence=local}</p>
+</li>
+<li>
+<p><label class="y-task"><input checked="" disabled="" type="checkbox"> Done</label></p>
+</li>
+<li>
+<p><label class="y-task"><input disabled="" type="checkbox"> Two
+lines {sequence=local}</label></p>
+</li>
+<li>
+<p><label class="y-task"><input disabled="" type="checkbox" data-task="/"> Half</label></p>
+<p>more</p>
+</li>
+</ul>
+<ol>
+<li>
+<p>Loose</p>
+</li>
+<li>
+<p>Loose</p>
+</li>
+</ol>
+
+=== tasks are named by their words
+- [x] Done [[Other]]
+- [ ] ![A photo](photo.png)
+- [ ] ![[photo.png]]
+- [/] Half
+- [-] Dropped
+- [>] Moved
+- [!] Not a task
+- [/]Nor this
+- [ ] <!-- nothing -->
+- [ ] ![[plan.pdf]]
+- [ ] Parent
+  - [x] Child
+
+- [ ] Loose
+
+  second
+--->
+<ul>
+<li>
+<p><label class="y-task"><input checked="" disabled="" type="checkbox"> Done <a href="/notes/Notes/Other.md" class="wikilink">Other</a></label></p>
+</li>
+<li>
+<p><label class="y-task"><input disabled="" type="checkbox"> <img src="/raw/Notes/photo.png" alt="A photo"></label></p>
+</li>
+<li>
+<p><label class="y-task"><input disabled="" type="checkbox"> <img src="/raw/Notes/photo.png" alt="photo.png"></label></p>
+</li>
+<li>
+<p><label class="y-task"><input disabled="" type="checkbox" data-task="/"> Half</label></p>
+</li>
+<li>
+<p><label class="y-task"><input disabled="" type="checkbox" data-task="-"> Dropped</label></p>
+</li>
+<li>
+<p><label class="y-task"><input disabled="" type="checkbox" data-task="&gt;"> Moved</label></p>
+</li>
+<li>
+<p>[!] Not a task</p>
+</li>
+<li>
+<p>[/]Nor this</p>
+</li>
+<li>
+<p><label class="y-task"><input disabled="" type="checkbox"> <span lang="en">Task without text</span></label></p>
+</li>
+<li>
+<p><label class="y-task"><input disabled="" type="checkbox"> <span class="y-offscreen" lang="en">Task without text</span></label> </p><div class="embed-media"><span class="embed__said">[Embedded file: <a href="/notes/Files/plan.pdf">plan.pdf</a> — it cannot be shown in the page yet]</span></div>
+</li>
+<li>
+<p><label class="y-task"><input disabled="" type="checkbox"> Parent</label></p>
+<ul>
+<li><label class="y-task"><input checked="" disabled="" type="checkbox"> Child</label></li>
+</ul>
+</li>
+<li>
+<p><label class="y-task"><input disabled="" type="checkbox"> Loose</label></p>
+<p>second</p>
+</li>
+</ul>

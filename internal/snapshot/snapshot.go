@@ -1,0 +1,1342 @@
+// Package snapshot owns the reading server's coherent vault generations. One
+// scanner observes the rooted vault capability, reads each markdown file at most
+// once per generation, builds every derived projection from those captured
+// notes, and publishes one generation with an atomic pointer swap. A rebuild
+// that cannot read everything retains the last published generation at first,
+// and after three such rebuilds publishes what it could read.
+package snapshot
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"log/slog"
+	"runtime/debug"
+	"slices"
+	"sync/atomic"
+	"time"
+
+	"github.com/koopa0/yomihon/internal/drill"
+	"github.com/koopa0/yomihon/internal/figure"
+	"github.com/koopa0/yomihon/internal/graph"
+	"github.com/koopa0/yomihon/internal/judge"
+	"github.com/koopa0/yomihon/internal/lexical"
+	"github.com/koopa0/yomihon/internal/nav"
+	"github.com/koopa0/yomihon/internal/render"
+	"github.com/koopa0/yomihon/internal/schema"
+	"github.com/koopa0/yomihon/internal/vault"
+	"github.com/koopa0/yomihon/internal/wording"
+)
+
+// scanInterval is the reconciliation cadence: about two seconds, with no
+// watcher and no second file-identity model.
+const scanInterval = 2 * time.Second
+
+// maxRetryDelay caps the exponential backoff between full rebuild attempts while
+// a wanted source stays unreadable. A metadata-visible change retries at once.
+const maxRetryDelay = time.Minute
+
+// degradeAfter is how many build attempts in a row may come back incomplete —
+// counted from the last generation that read every source it wanted — before the
+// folder publishes what it could read instead of holding the previous
+// generation. The retry schedule puts those a few seconds apart, because waiting
+// longer answers every note written since with a 404 in a folder otherwise fine.
+const degradeAfter = 3
+
+// reconcilePeriod is the wall-clock time between unconditional rebuilds. The
+// fast path compares only file identity and metadata, so an in-place edit that
+// preserves inode, mode, size and mtime is invisible to it and can stay stale
+// for about an hour; a quiescent folder pays one full re-read per period.
+const reconcilePeriod = time.Hour
+
+// The warnings the reconciliation loop logs about a folder it cannot fully use.
+const (
+	logScanRefused       = "vault scan unavailable; retaining previous snapshot"
+	logScanResumed       = "vault scan available again"
+	logRootChanged       = "vault root identity changed; restart required"
+	logRootUnconfirmed   = "vault root identity unconfirmed; restore access or restart"
+	logSourceUnavailable = "vault source unavailable in snapshot generation"
+	logParsePanicked     = "vault note parse panicked; treating the note as unreadable"
+)
+
+// Source is the rooted vault a Store reads: the scan and the file reads a
+// generation is built from, and the look at the selected path that tells
+// whether it is still the folder that was opened. It is defined by its only
+// consumer so a test can count scans and reads.
+type Source interface {
+	ScanAvailable(context.Context) (vault.Scan, error)
+	ReadFile(context.Context, vault.Entry) ([]byte, error)
+	ObserveRoot() (vault.RootIdentity, error)
+}
+
+// RootNotice reports a divergent or unconfirmed selected root identity.
+// Unconfirmed distinguishes an observation error from a confirmed difference.
+// The operational cause belongs to the warning log rather than reader-facing facts.
+type RootNotice struct {
+	SelectedPath string
+	OpenedName   string
+	Unconfirmed  bool
+}
+
+// Freshness is the published account of how the reading generation relates to
+// the folder on disk. Both degraded states are otherwise invisible: a startup
+// view may omit a source so reading stays available, and a failing rebuild
+// retains the previous generation. It is assembled at read time from a
+// generation's fixed buildFacts and its owning Store's live liveAttempt.
+type Freshness struct {
+	// Blocked lists the sources that generation never read and the ones the
+	// latest attempt could not, each with its error. Empty means whole.
+	Blocked []BlockedSource
+	// LastComplete is when the most recent generation that read every source it
+	// wanted was built, as known when the reported generation was published;
+	// zero means no whole read since startup.
+	LastComplete time.Time
+	// Root is a standing directory identity problem, independent of file reads.
+	Root *RootNotice
+}
+
+// buildFacts is one generation's own fixed account of itself: the sources it
+// wanted and never got, and when a whole read last happened. It is set once and
+// never changes.
+type buildFacts struct {
+	blocked      []BlockedSource
+	lastComplete time.Time
+}
+
+// liveAttempt is a Store's continuously updated account of its latest rebuild
+// attempt: the sources it currently cannot have. Every Generation published while
+// one is current shares a pointer to it, so a page serving a retained generation
+// can say so. A value is never changed once stored; the loop that writes it
+// stores a replacement.
+type liveAttempt struct {
+	blocked []BlockedSource
+	root    *RootNotice
+}
+
+// BlockedSource is one vault path a build wanted, with why it could not have it.
+type BlockedSource struct {
+	Path   string
+	Reason string
+	// ParsePanic distinguishes opened bytes whose parser panicked from a read failure.
+	ParsePanic bool
+}
+
+// Generation is one immutable reading generation, every projection built from
+// the same scan and captured bytes. The artifact policy is a source-bound
+// revocation capability: callers capture it once per request, so contract drift
+// closes later requests without changing a response already being rendered.
+type Generation struct {
+	graph      *graph.Index
+	navigation *nav.Model
+	search     *lexical.Index
+	slots      drill.SlotIndex
+	concepts   drill.ConceptIndex
+	planned    judge.Planned
+	// citedBy and basedOnBy are the notes that cite a note in their bodies and
+	// that declare it in based_on, by its path.
+	citedBy        map[string][]nav.NoteRef
+	basedOnBy      map[string][]nav.NoteRef
+	health         Health
+	artifactPolicy schema.ArtifactPolicy
+	privacyPolicy  schema.PrivacyPolicy
+	// navRoles is the declaration this generation's paths and maps were
+	// projected through, kept so a surface can name what fills those two
+	// shelves with the same words the projection classified by.
+	navRoles schema.NavigationRoles
+
+	scan     vault.Scan
+	notes    map[string]Reading
+	markdown *render.Pipeline
+
+	// schemaFindings is what the schema said about each note when this generation
+	// read it, reached once so a page and the check command answer for one read.
+	schemaFindings map[string][]judge.Finding
+
+	// titledBy maps each title an author wrote to every note writing it, for
+	// the question the resolver is built not to answer.
+	titledBy map[string][]nav.NoteRef
+
+	// parsed, products and sidecars are what a later build falls back on for a
+	// source it can no longer read; the projections already hold most of it, so
+	// this costs three maps.
+	parsed   map[string]*vault.Note
+	products map[string]noteProducts
+	sidecars map[string][]byte
+
+	// skippedNotes are markdown paths this generation left out of the note map
+	// because the contract named their basename under folders.skipped_files.
+	// They stay in the scan so /raw/ and a wikilink can still reach the file.
+	skippedNotes map[string]struct{}
+
+	// figures is what this generation's read of each figure found, by path.
+	// A figure it could not read is absent, and its frame is drawn without
+	// script for the document route to decide on a read of its own.
+	figures map[string]figure.Inspection
+	// figureApprovals points at the owning Store's approval check. Like
+	// freshness it is live rather than frozen: an approval given or revoked
+	// at the terminal reaches the next page without a rebuild.
+	figureApprovals *atomic.Pointer[FigureApprovals]
+
+	// built is this generation's own account of itself, fixed when it was
+	// published, so it stays true beside the content a response captured.
+	built buildFacts
+
+	// freshness points at the owning Store's live account of the latest build
+	// attempt. It is deliberately not frozen at build time: while rebuilds fail
+	// the retained generation is the one being served, and it is what has to be
+	// able to say the folder has moved on without it.
+	freshness *atomic.Pointer[liveAttempt]
+
+	// sizeSkipped are notes this reading refused because they are over the
+	// source bound. The scan still lists them as files; Skipped() is the
+	// face that says they were not indexed.
+	sizeSkipped []Skipped
+}
+
+// Capture returns a request-local Generation bound to one point-in-time artifact
+// authority, so a contract change mid-response cannot reach the response.
+func (g *Generation) Capture() *Generation {
+	captured := *g
+	captured.artifactPolicy = g.artifactPolicy.Capture()
+	captured.search = g.search.WithArtifactPolicy(captured.artifactPolicy)
+	return &captured
+}
+
+// Graph returns the immutable wikilink resolver for this generation.
+func (g *Generation) Graph() *graph.Index {
+	return g.graph
+}
+
+// CitedBy returns the notes citing relPath in this generation, sorted by the
+// name each shows. Nothing citing a note is an answer rather than a gap.
+// The answer is body wikilinks only; a based_on declaration is a different
+// claim, read through BasedOn.
+func (g *Generation) CitedBy(relPath string) []nav.NoteRef {
+	return slices.Clone(g.citedBy[relPath])
+}
+
+// BasedOn returns the sources relPath declared in based_on, in declaration
+// order. A value that resolves to exactly one note is that note's name and
+// path; an unresolved or ambiguous value is the author's own text with no
+// path, never a guess.
+func (g *Generation) BasedOn(relPath string) []nav.NoteRef {
+	return projectBasedOn(g.parsed[relPath], g.graph, titlesIn(g.notes))
+}
+
+// BasedOnBy returns the notes that declared relPath in their own based_on, by
+// the name each shows. It is the same declaration read the other way round —
+// a translation names the original, and the original has no way to name the
+// translation — so both answers come from one projection of one generation.
+func (g *Generation) BasedOnBy(relPath string) []nav.NoteRef {
+	return slices.Clone(g.basedOnBy[relPath])
+}
+
+// Freshness reports how the generation this view holds relates to the folder on
+// disk right now. The build facts are this generation's own, so a response is
+// never told a newer generation's facts beside content it is not showing.
+// The blocked list unions what this generation never read with what the running
+// attempt cannot read, naming more trouble than the reader suffers but never
+// less. The returned value is the caller's own copy.
+func (g *Generation) Freshness() Freshness {
+	out := Freshness{
+		Blocked:      slices.Clone(g.built.blocked),
+		LastComplete: g.built.lastComplete,
+	}
+	attempt := g.freshness.Load()
+	if attempt.root != nil {
+		root := *attempt.root
+		out.Root = &root
+	}
+	for _, source := range attempt.blocked {
+		if !slices.ContainsFunc(out.Blocked, func(known BlockedSource) bool { return known.Path == source.Path }) {
+			out.Blocked = append(out.Blocked, source)
+		}
+	}
+	return out
+}
+
+// Health returns this generation's whole-folder view of what needs attention.
+func (g *Generation) Health() Health { return g.health }
+
+// TrackedForwardReference reports whether target is a name the vault is
+// deliberately writing toward: it resolves to no file, and some note declared it
+// as a concept still owed, so the link records intent rather than a fault.
+// Resolution is asked first, as the adjudicator asks it, because a target that
+// does resolve can still fail to render for an unrelated reason.
+func (g *Generation) TrackedForwardReference(target string) bool {
+	return g.graph.Resolve(target).Kind == graph.KindUnresolved && g.planned.Has(target)
+}
+
+// Navigation returns the immutable navigation model for this generation.
+func (g *Generation) Navigation() *nav.Model {
+	return g.navigation
+}
+
+// Search returns the immutable lexical index for this generation.
+func (g *Generation) Search() *lexical.Index {
+	return g.search
+}
+
+// Slots returns the immutable lesson-slot index for this generation.
+func (g *Generation) Slots() drill.SlotIndex {
+	return g.slots
+}
+
+// Concepts returns the immutable concept-sheet index for this generation.
+func (g *Generation) Concepts() drill.ConceptIndex {
+	return g.concepts
+}
+
+// ArtifactPolicy returns this Generation's point-in-time artifact authority. A handler
+// calls Capture at entry; that Generation then holds one authority all response long.
+func (g *Generation) ArtifactPolicy() schema.ArtifactPolicy {
+	return g.artifactPolicy.Capture()
+}
+
+// PrivacyPolicy returns this Generation's egress authority, as the generation that
+// read the contract found it. Serving a page does not consult it: it governs the
+// adjudication commands and the copies a page hands out. It also travels here so
+// a reader can be told why those commands are unusable, which their own output
+// cannot say without quoting the vault out under the missing policy.
+func (g *Generation) PrivacyPolicy() schema.PrivacyPolicy {
+	return g.privacyPolicy
+}
+
+// NavigationRoles returns the navigation declaration this generation was built
+// through. A page shows it to a reader whose shelf is empty, because a note
+// reaches Paths or Maps by declaring one of these types and by nothing else.
+func (g *Generation) NavigationRoles() schema.NavigationRoles {
+	return g.navRoles
+}
+
+// Files returns this generation's captured regular files in canonical path
+// order. The returned slice and entries are independent of the Generation.
+func (g *Generation) Files() []vault.Entry {
+	return g.scan.Files()
+}
+
+// Skipped is one path this generation saw and did not index. A scan skip
+// names what the path is instead of a file; a size skip names the bound the
+// note crossed and how large it is, so /health can list it beside the scan
+// skips instead of leaving only a server log.
+type Skipped struct {
+	Path   string
+	Reason string
+	Size   int64
+	// Kind is why the scan passed the path over, zero for a size skip. Spelled
+	// and Kept are the two names of a [vault.SkipSameName].
+	Kind          vault.SkipKind
+	Spelled, Kept string
+}
+
+// overSourceBound is the reason a size skip carries, the phrase the health
+// row shows.
+const overSourceBound = "over the source bound"
+
+// Skipped returns the paths this generation saw and did not index: what the
+// scan passed over, such as a symbolic link, and the notes over the source
+// bound, which would otherwise be lost with nothing anywhere saying so.
+func (g *Generation) Skipped() []Skipped {
+	var out []Skipped
+	for _, source := range g.scan.Skipped() {
+		spelled, kept := source.SameName()
+		out = append(out, Skipped{Path: source.Path(), Reason: source.Kind().String(), Kind: source.Kind(), Spelled: spelled, Kept: kept})
+	}
+	out = append(out, g.sizeSkipped...)
+	slices.SortFunc(out, func(a, b Skipped) int {
+		return vault.ComparePaths(a.Path, b.Path)
+	})
+	return out
+}
+
+// Entry returns the captured regular-file identity for canonicalPath.
+func (g *Generation) Entry(canonicalPath string) (vault.Entry, bool) {
+	return g.scan.Entry(canonicalPath)
+}
+
+// MissingFile reports that this generation looked where canonicalPath names and
+// found nothing. A path with a hidden segment answers false: the scan does not
+// walk there, so its absence from this reading is this reader's boundary rather
+// than a file anybody lost.
+func (g *Generation) MissingFile(canonicalPath string) bool {
+	// The address comes from a note's own text, where a composed and a
+	// decomposed spelling of one name are both what somebody typed. The route
+	// that serves these bytes composes before it looks, and a page saying a file
+	// is missing while that route answers 200 for it would be a diagnostic about
+	// this reader's own spelling.
+	canonicalPath = vault.NormalizeNFC(canonicalPath)
+	if g.scan.OutsideScan(canonicalPath) {
+		return false
+	}
+	return !g.scan.Contains(canonicalPath)
+}
+
+// OutsideScan reports whether canonicalPath lies where this generation's scan
+// did not look: under a dot-prefixed name or a directory the contract excludes.
+func (g *Generation) OutsideScan(canonicalPath string) bool {
+	return g.scan.OutsideScan(canonicalPath)
+}
+
+// IsDirectory reports whether canonicalPath was observed as a directory in
+// this generation: something the scan saw that is not a regular file. The
+// spelling is composed before the look, as MissingFile does, because a link
+// carries whichever form its author typed.
+func (g *Generation) IsDirectory(canonicalPath string) bool {
+	canonicalPath = vault.NormalizeNFC(canonicalPath)
+	if _, file := g.scan.Entry(canonicalPath); file {
+		return false
+	}
+	return g.scan.Contains(canonicalPath)
+}
+
+// Contains reports whether canonicalPath was a file or directory in this
+// generation.
+func (g *Generation) Contains(canonicalPath string) bool {
+	return g.scan.Contains(canonicalPath)
+}
+
+// Note returns an immutable Markdown reading projection by value.
+func (g *Generation) Note(canonicalPath string) (Reading, bool) {
+	note, ok := g.notes[canonicalPath]
+	return note, ok
+}
+
+// SkipsNote reports that this generation observed canonicalPath and left it
+// out of the note map because the contract named its basename under
+// folders.skipped_files. A skipped path is a file, not a note.
+func (g *Generation) SkipsNote(canonicalPath string) bool {
+	_, ok := g.skippedNotes[canonicalPath]
+	return ok
+}
+
+// Render projects markdown through the resolver and captured transclusion bodies
+// owned by this same generation, so a request cannot combine links from one scan
+// with note bodies from another. relPath is where the body lives in the vault —
+// the answer to "relative to what", which nothing in the body supplies.
+func (g *Generation) Render(relPath, body string, lang wording.Lang) render.Result {
+	return g.RenderIn("", relPath, body, lang)
+}
+
+// RenderIn is Render for a body sharing a page with another, naming the region
+// this one occupies. It qualifies footnote ids only, not heading ids.
+func (g *Generation) RenderIn(region, relPath, body string, lang wording.Lang) render.Result {
+	// The title the page will show, so the renderer can spot a heading repeating it.
+	return g.markdown.HTMLIn(region, relPath, g.notes[relPath].Title, body, lang)
+}
+
+// Figure is what this generation's read of the figure at canonicalPath found,
+// with the owner's approval of those bytes asked now rather than at build
+// time. A check that fails is no approval, and the state says so.
+func (g *Generation) Figure(canonicalPath string) render.FigureState {
+	inspection, read := g.figures[canonicalPath]
+	state := render.FigureState{Inspection: inspection, Read: read}
+	if entry, ok := g.scan.Entry(canonicalPath); ok {
+		state.Size = entry.Size()
+	}
+	if !read || !inspection.Scripted() {
+		return state
+	}
+	approved := g.figureApprovals.Load()
+	if approved == nil {
+		return state
+	}
+	approval, err := (*approved)(canonicalPath, inspection.Sum)
+	state.ApprovalsUnreadable = err != nil
+	if err == nil {
+		state.Approval = approval
+	}
+	return state
+}
+
+// RenderExcerptIn is RenderIn for a note shown inside another page rather
+// than opened: a figure in it is drawn as its stand-in, never as a frame.
+func (g *Generation) RenderExcerptIn(region, relPath, body string, lang wording.Lang) render.Result {
+	return g.markdown.ExcerptHTMLIn(region, relPath, g.notes[relPath].Title, body, lang)
+}
+
+// Within is this generation with the body of every note allowed refuses left out
+// of the pages it draws. Text that is handed out of yomihon is read from such a
+// page, so nothing of a withheld note comes with the note that embeds it.
+func (g *Generation) Within(allowed func(string) bool) *Generation {
+	within := *g
+	within.markdown = render.New(g.graph, bodiesWithin{g, allowed}, g, g).WithFigures(g)
+	return &within
+}
+
+type bodiesWithin struct {
+	gen     *Generation
+	allowed func(string) bool
+}
+
+func (b bodiesWithin) Transclusion(canonicalPath string) (string, bool) {
+	if !b.allowed(canonicalPath) {
+		return "", false
+	}
+	return b.gen.Transclusion(canonicalPath)
+}
+
+// Transclusion returns the immutable body captured for canonicalPath, exposing
+// no parsed note and no mutable map.
+func (g *Generation) Transclusion(canonicalPath string) (string, bool) {
+	note, ok := g.Note(canonicalPath)
+	return note.Body, ok
+}
+
+// Store publishes the current Generation and drives its single reconciliation loop,
+// which owns prev, retry and the backoff fields. Current is safe concurrently.
+type Store struct {
+	ptr atomic.Pointer[Generation]
+
+	// fresh is the live account of the latest build attempt. It carries no build
+	// facts, which belong to a generation. The reconciliation loop is its only
+	// writer.
+	fresh atomic.Pointer[liveAttempt]
+
+	// figureApprovals is how a page asks whether a figure's bytes are
+	// approved. Empty until ApproveFiguresBy is called, which is no approval.
+	figureApprovals atomic.Pointer[FigureApprovals]
+
+	source       Source
+	log          *slog.Logger
+	now          func() time.Time
+	capabilities schema.Capabilities
+
+	// parse reads a note's bytes. It is a field so that a test can have one
+	// note panic: no parser does so on demand.
+	parse func(relPath string, data []byte) *vault.Note
+
+	// contract is the folder's own vocabulary, read once at startup — the same
+	// reading the capabilities above came from. No Generation holds it.
+	contract *schema.Contract
+	// troubles are what the last finished build found wrong with single files,
+	// each of them logged when it began and not again while it lasts.
+	troubles map[trouble]struct{}
+	// refusedScan is why the last scan was refused, as it was logged, and empty
+	// while scans complete. A refusal can last for hours and a scan is made every
+	// two seconds, so it is logged when it begins, when its cause changes and when
+	// it ends.
+	refusedScan string
+	prev        vault.Scan
+	retry       bool
+
+	// consecutiveIncomplete, nextRetry, and incompleteScan bound the retry loop.
+	// While attempts keep coming back incomplete over an unchanged file domain,
+	// each failure doubles the wait up to maxRetryDelay; any metadata-visible
+	// change bypasses the wait and restarts the schedule.
+	consecutiveIncomplete int
+	nextRetry             time.Time
+	incompleteScan        vault.Scan
+
+	// incompleteSincePublish counts the build attempts that have come back
+	// incomplete since the last generation that read everything, and decides
+	// when the folder stops holding that generation back. It is separate from
+	// consecutiveIncomplete because that count restarts whenever the folder
+	// changes, and a folder being edited would then never reach the threshold.
+	incompleteSincePublish int
+
+	// lastComplete is when the last generation that read every source it wanted
+	// was built; a degraded one carries it so a page can say how old that is.
+	lastComplete time.Time
+
+	// lastRebuild is when the last completed build attempt finished, driving
+	// the slow cycle that catches metadata-invisible edits from elapsed time
+	// rather than a tick count.
+	lastRebuild time.Time
+}
+
+// FigureApprovals reports where the owner's approval of the figure at relPath
+// with digest sum stands.
+type FigureApprovals func(relPath string, sum [sha256.Size]byte) (render.Approval, error)
+
+// ApproveFiguresBy installs the approval check every generation's pages ask.
+// Without one, no figure is approved.
+func (s *Store) ApproveFiguresBy(approved FigureApprovals) {
+	s.figureApprovals.Store(&approved)
+}
+
+// New captures and builds the initial generation synchronously. source and log
+// are required; a nil contract builds instance-derived projections over the
+// empty declared set while ordinary reading continues. governance is what the
+// folder asserted about its own contract, which a nil contract cannot answer —
+// a folder with no contract and one whose contract could not be read both
+// arrive with none, and only the second is a fault. The build reports into
+// progress, which is nil when nobody is watching.
+func New(
+	ctx context.Context,
+	source Source,
+	log *slog.Logger,
+	contract *schema.Contract,
+	governance schema.Governance,
+	progress *Progress,
+) (*Store, error) {
+	store := newStore(source, log, contract, governance)
+	if err := store.buildFirst(ctx, progress); err != nil {
+		return nil, fmt.Errorf("build initial vault snapshot: %w", err)
+	}
+	return store, nil
+}
+
+// newStore is a Store over source that has built nothing yet.
+func newStore(source Source, log *slog.Logger, contract *schema.Contract, governance schema.Governance) *Store {
+	return &Store{
+		source:       source,
+		log:          log,
+		now:          time.Now,
+		parse:        vault.Parse,
+		capabilities: contract.Capabilities(governance),
+		contract:     contract,
+	}
+}
+
+// buildFirst builds and publishes the Store's first generation. One that could
+// not read every source is published all the same, so reading stays
+// available, and it is the first attempt the degrade threshold counts.
+func (s *Store) buildFirst(ctx context.Context, progress *Progress) error {
+	capabilities := validateArtifactSource(s.capabilities)
+	validatePrivacySource(s.contract)
+	scan, err := s.source.ScanAvailable(ctx)
+	if err != nil {
+		return err
+	}
+	gen, blocked, err := s.buildGeneration(ctx, nil, scan, capabilities, progress)
+	if err != nil {
+		return err
+	}
+	builtAt := s.now()
+	s.lastRebuild = builtAt
+	s.retry = len(blocked) != 0
+	facts := buildFacts{blocked: blocked}
+	if len(blocked) == 0 {
+		facts.lastComplete = builtAt
+		s.lastComplete = builtAt
+	} else {
+		s.incompleteSincePublish = 1
+	}
+	s.fresh.Store(&liveAttempt{blocked: blocked})
+	s.observeRoot(ctx)
+	s.publish(gen, scan, &facts, "vault snapshot built")
+	return nil
+}
+
+// publish makes gen, with facts as its own fixed account of itself, the
+// generation every reader is served, and scan the file domain the next rescan
+// compares against.
+func (s *Store) publish(gen *Generation, scan vault.Scan, facts *buildFacts, message string) {
+	gen.built = *facts
+	gen.freshness = &s.fresh
+	gen.figureApprovals = &s.figureApprovals
+	s.ptr.Store(gen)
+	s.prev = scan
+	s.logBuild(message, gen, scan)
+}
+
+// Current returns the published generation. It is non-nil after New succeeds.
+func (s *Store) Current() *Generation { return s.ptr.Load() }
+
+// Run reconciles the vault until ctx is cancelled. Call it once per Store: the
+// fields the loop advances are its alone and carry no synchronization.
+func (s *Store) Run(ctx context.Context) {
+	runScanner(ctx, func() { s.rescan(ctx) })
+}
+
+func runScanner(ctx context.Context, scan func()) {
+	ticker := time.NewTicker(scanInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			scan()
+		}
+	}
+}
+
+// validatePrivacySource re-reads the contract file behind the egress
+// declaration and latches the declaration unusable if the bytes have moved,
+// on the same beat the artifact policy is checked. Nothing is assigned back:
+// every copy of the policy points at one latch inside the contract, so closing
+// it once closes it for the judging commands and for the page that has to say
+// why they stopped answering. Calling it is the whole effect.
+func validatePrivacySource(contract *schema.Contract) {
+	contract.PrivacyPolicy().ValidateSource()
+}
+
+// validateArtifactSource re-reads the contract file behind the artifact
+// declaration for one generation. The copy it returns is what that generation
+// projects over; the stored handle is left alone. An unreadable source is
+// caller-local — ValidateSource returns a handle with no source binding — so
+// assigning that refusal back would make the next rescan skip the check and
+// leave instance projections dark until restart, over a file that came back.
+// Digest drift still latches on the shared state the stored handle points at.
+func validateArtifactSource(
+	//nolint:gocritic // hugeParam: the copy is the point; a pointer would let this generation's caller-local refusal reach the stored handle
+	capabilities schema.Capabilities,
+) schema.Capabilities {
+	if capabilities.Artifacts.Available() {
+		capabilities.Artifacts = capabilities.Artifacts.ValidateSource()
+	}
+	return capabilities
+}
+
+func (s *Store) rescan(ctx context.Context) {
+	if !s.observeRoot(ctx) {
+		return
+	}
+	scan, err := s.source.ScanAvailable(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			s.noteScan(err)
+		}
+		return
+	}
+	// A scan that completed is no longer being refused, whatever it goes on to
+	// find unchanged below.
+	s.noteScan(nil)
+	// The metadata comparison cannot see an in-place edit that preserves inode,
+	// mode, size and mtime, so once a reconcilePeriod has
+	// elapsed the next tick rebuilds without the short-circuit. It never fires
+	// while rebuilds are failing: the backoff owns the cadence there, and every
+	// retry is already a full re-read.
+	reconcile := !s.retry && s.now().Sub(s.lastRebuild) >= reconcilePeriod
+	if !s.retry && !reconcile && s.prev.SameFiles(scan) {
+		return
+	}
+	// While rebuilds keep failing over an unchanged file domain, the expensive
+	// attempt waits out its backoff; any visible change falls through and retries.
+	if s.retry && s.now().Before(s.nextRetry) && s.incompleteScan.SameFiles(scan) {
+		return
+	}
+	capabilities := validateArtifactSource(s.capabilities)
+	validatePrivacySource(s.contract)
+	candidate, blocked, err := s.buildGeneration(ctx, s.ptr.Load(), scan, capabilities, nil)
+	if err != nil {
+		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+			s.log.Warn("vault snapshot rebuild failed; retaining previous snapshot", "error", err)
+		}
+		return
+	}
+	// A completed attempt re-read every file, so the reconciliation clock restarts.
+	s.lastRebuild = s.now()
+	if len(blocked) != 0 {
+		// The attempt is recorded first, so the retry schedule is the same
+		// whether or not this attempt goes on to publish.
+		s.noteIncomplete(scan, blocked)
+		s.publishOnceDegraded(candidate, scan, blocked)
+		return
+	}
+	// Cleared before the swap, so a reader of the new generation sees no stale trouble.
+	s.fresh.Store(&liveAttempt{root: s.fresh.Load().root})
+	builtAt := s.now()
+	s.publish(candidate, scan, &buildFacts{lastComplete: builtAt}, "vault snapshot rebuilt")
+	s.retry = false
+	s.consecutiveIncomplete = 0
+	s.incompleteSincePublish = 0
+	s.lastComplete = builtAt
+	s.nextRetry = time.Time{}
+	s.incompleteScan = vault.Scan{}
+}
+
+// noteScan keeps what the log is told of the latest scan: refused for err, or
+// complete when err is nil. The log has a line only where that differs from the
+// scan before.
+func (s *Store) noteScan(err error) {
+	cause := ""
+	if err != nil {
+		cause = err.Error()
+	}
+	if cause == s.refusedScan {
+		return
+	}
+	s.refusedScan = cause
+	if err != nil {
+		s.log.Warn(logScanRefused, "error", err)
+		return
+	}
+	s.log.Info(logScanResumed)
+}
+
+// observeRoot updates the independent live notice before any scan fast path.
+// Only the scanner writes it, and a confirmed match resets the warning episode.
+// It returns whether reconciliation may continue after the observation.
+func (s *Store) observeRoot(ctx context.Context) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	identity, err := s.source.ObserveRoot()
+	if ctx.Err() != nil {
+		return false
+	}
+	var root *RootNotice
+	if err != nil || !identity.Same {
+		root = &RootNotice{SelectedPath: identity.SelectedPath, OpenedName: identity.OpenedName}
+		if err != nil {
+			root.Unconfirmed = true
+		}
+	}
+	current := s.fresh.Load()
+	if root == nil && current.root == nil {
+		return true
+	}
+	if root != nil && (current.root == nil || current.root.Unconfirmed != root.Unconfirmed) {
+		message := logRootChanged
+		if err != nil {
+			message = logRootUnconfirmed
+		}
+		s.log.Warn(message, "selected_path", identity.SelectedPath, "opened_root_name", identity.OpenedName, "error", err)
+	}
+	next := *current
+	next.root = root
+	s.fresh.Store(&next)
+	return true
+}
+
+// publishOnceDegraded publishes an attempt that could not read every source it
+// wanted, once such attempts have outlasted degradeAfter in a row. Until then
+// retaining the last whole generation is right; past it, retention is the more
+// damaging fault, since every note written since is answered with a 404 in a
+// folder otherwise intact. What publishes holds the last copy of each source it
+// could not read and records that it is not whole. The retry state is untouched.
+func (s *Store) publishOnceDegraded(candidate *Generation, scan vault.Scan, blocked []BlockedSource) {
+	if s.incompleteSincePublish < degradeAfter {
+		return
+	}
+	facts := buildFacts{blocked: blocked, lastComplete: s.lastComplete}
+	s.publish(candidate, scan, &facts, "vault snapshot published without its unreadable sources")
+}
+
+// noteIncomplete records one incomplete rebuild attempt and schedules the next
+// expensive retry. A failure over a file domain that changed since the last
+// attempt restarts the schedule: the world moved, so this is a new failure. The
+// blocked sources go to the live record, which is how a page serving the retained
+// generation can say the folder has moved on.
+func (s *Store) noteIncomplete(scan vault.Scan, blocked []BlockedSource) {
+	if !s.incompleteScan.SameFiles(scan) {
+		s.consecutiveIncomplete = 0
+	}
+	s.consecutiveIncomplete++
+	s.incompleteSincePublish++
+	s.incompleteScan = scan
+	s.nextRetry = s.now().Add(retryDelay(s.consecutiveIncomplete))
+	s.retry = true
+	s.fresh.Store(&liveAttempt{blocked: blocked, root: s.fresh.Load().root})
+	s.log.Warn("vault snapshot incomplete; retaining previous generation",
+		"scan_problems", len(scan.Problems()),
+		"scan_skipped", len(scan.Skipped()),
+		"consecutive_incomplete", s.consecutiveIncomplete,
+		"next_retry", s.nextRetry)
+}
+
+// retryDelay is the wait after the nth consecutive incomplete rebuild over an
+// unchanged file domain: one scan interval, doubled each time, capped.
+func retryDelay(consecutive int) time.Duration {
+	delay := scanInterval
+	for i := 1; i < consecutive; i++ {
+		delay *= 2
+		if delay >= maxRetryDelay {
+			return maxRetryDelay
+		}
+	}
+	return delay
+}
+
+// buildGeneration performs one generation build from one completed enumeration. A scan
+// or file-read problem, or a note whose parse panics, returns that source as
+// blocked so the caller retries; the source itself is taken from previous when
+// that generation read it, and is otherwise omitted. previous is nil at
+// startup. Cancellation aborts the build.
+func (s *Store) buildGeneration(
+	ctx context.Context,
+	previous *Generation,
+	scan vault.Scan,
+	//nolint:gocritic // hugeParam: the copy is the point. A pointer would let the
+	// reconciliation loop's next revalidation reach a build already in progress.
+	capabilities schema.Capabilities,
+	progress *Progress,
+) (*Generation, []BlockedSource, error) {
+	// Classification is generation data, so one point-in-time policy builds every
+	// projection; Capture rebinds request-time access to the current authority.
+	projectionPolicy := capabilities.Artifacts.Capture()
+	entries := scan.Files()
+	b := newBuild(len(entries), s)
+	b.blocked = blockedFromProblems(scan.Problems())
+	if previous == nil {
+		previous = new(Generation)
+	}
+	entries = b.omitDeclaredBasenames(entries, s.contract)
+	progress.begin(len(entries))
+	// One contract judges every note of this build, so it is resolved once here
+	// rather than once per note. It is only built here: the verdict itself is
+	// drawn inside derive, under the guard that contains a note's parse panic.
+	lint := judge.NewFrontmatterLinter(s.contract)
+
+	for done, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		relPath := entry.Path()
+		progress.reached(done, relPath)
+		note := vault.IsMarkdown(relPath)
+		want := wantedBytes(entry, note)
+		if !note {
+			// A wikilink may point at any vault file, read or not.
+			b.resources = append(b.resources, relPath)
+		}
+		if !want.read {
+			b.skipUnread(entry, note)
+			continue
+		}
+		data, err := s.source.ReadFile(ctx, entry)
+		if err != nil {
+			if contextErr := ctx.Err(); contextErr != nil {
+				return nil, nil, contextErr
+			}
+			b.warn(logSourceUnavailable, relPath, "error", err)
+			b.unread(previous, relPath, note, want, err.Error(), false)
+			continue
+		}
+		if !note {
+			b.captureFile(relPath, data)
+			continue
+		}
+		if reason := b.readNote(relPath, data, capabilities.Language, s.contract, lint); reason != "" {
+			// The bytes opened and the parse panicked: the note is recorded the
+			// way one the read could not open is, so the rest of the folder is
+			// still read and served.
+			b.unread(previous, relPath, note, want, reason, true)
+		}
+	}
+
+	progress.reached(len(entries), "")
+	graphIndex := graph.New(slices.Concat(b.ordered, b.unreadable), b.resources)
+	titledBy := titlesByName(b.readings)
+	navigation := nav.New(entries, b.parsed, graphIndex, capabilities.Navigation, capabilities.Knowledge, projectionPolicy, capabilities.Journal, capabilities.Language, capabilities.Dated)
+	searchIndex := lexical.NewIndex(indexDocuments(b.ordered, b.products, capabilities.Knowledge, capabilities.Language), projectionPolicy)
+
+	slots, slotProblems := drill.NewSlotIndex(b.sidecars)
+	for _, problem := range slotProblems {
+		// One unusable sidecar costs one lesson its practice panel, not the rest.
+		b.warn("slot sidecar unusable in snapshot generation", problem.Source, "problem", problem.Message)
+	}
+	concepts, err := drill.NewConceptIndex(b.ordered)
+	if err != nil {
+		s.log.Warn("concept sheets unavailable in snapshot generation", "error", err)
+		concepts = drill.ConceptIndex{}
+	}
+
+	planned := b.plannedSet()
+	links := b.citations(&scan)
+	titles := titlesIn(b.readings)
+	citedBy := citingNotes(b.ordered, links, graphIndex, titles)
+	conceptType, hasConceptType := s.contract.ConceptType()
+	coverage := mapCoverage{maps: navigation.Maps(), knowledge: capabilities.Knowledge}
+	if hasConceptType {
+		coverage.conceptType = schema.NormalizeWord(conceptType)
+	}
+	health := newHealth(b.ordered, links, graphIndex, planned, citedBy, capabilities.Artifacts, titledBy, capabilities.Navigation, &coverage)
+	health.NavigationFaults = navigation.CoreFaults()
+	health.FrontmatterUnreadable, health.SchemaFaults = schemaFaultRows(b.ordered, b.findings, b.readings)
+	gen := &Generation{
+		graph:          graphIndex,
+		navigation:     navigation,
+		search:         searchIndex,
+		slots:          slots,
+		concepts:       concepts,
+		planned:        planned,
+		citedBy:        citedBy,
+		basedOnBy:      declaringNotes(b.ordered, graphIndex, titles),
+		health:         health,
+		artifactPolicy: capabilities.Artifacts,
+		navRoles:       capabilities.Navigation,
+		privacyPolicy:  s.contract.PrivacyPolicy(),
+		scan:           scan,
+		notes:          b.readings,
+		schemaFindings: b.findings,
+		titledBy:       titledBy,
+		parsed:         b.parsed,
+		products:       b.products,
+		sidecars:       b.sidecars,
+		skippedNotes:   b.skippedNotes,
+		figures:        b.figures,
+		sizeSkipped:    b.sizeSkipped,
+	}
+	gen.markdown = render.New(graphIndex, gen, gen, gen).WithFigures(gen)
+	s.troubles = b.troubles
+	return gen, b.blocked, nil
+}
+
+// build is the set of collections one reading of the folder fills, owned
+// together because every one is filled from two places: the source this reading
+// opened, and the copy the last build held for a source it could not. A
+// projection added here is added to a receiver both paths already have.
+type build struct {
+	// parsed is every note this generation holds, by path.
+	parsed map[string]*vault.Note
+	// ordered is the same set as a list, in the order the folder was read.
+	ordered []*vault.Note
+	// unreadable are stubs, so a citation to one still lands on a file.
+	unreadable []*vault.Note
+	// readings is the reading projection each page renders.
+	readings map[string]Reading
+	// sidecars are the practice files the lesson parser reads.
+	sidecars map[string][]byte
+	// resources are every non-note path, read or not: a wikilink may name any.
+	resources []string
+	// findings are the schema's verdicts, kept only for notes that drew one.
+	findings map[string][]judge.Finding
+	// skippedNotes are paths left out of the note map by folders.skipped_files.
+	skippedNotes map[string]struct{}
+	// figures are the inspections of the figures read, by path.
+	figures map[string]figure.Inspection
+	// sizeSkipped are notes this reading refused for size, recorded here so
+	// the published generation can name them in Skipped().
+	sizeSkipped []Skipped
+	// blocked are the sources this reading wanted and could not have: a path
+	// the scan could not observe, a file whose read failed, a note whose
+	// parse panicked. Any of them leaves the generation incomplete.
+	blocked []BlockedSource
+	// products is what each note in parsed yields from its body, by path: the
+	// folder-wide projections read these rather than parsing a body themselves.
+	products map[string]noteProducts
+	// troubles are what this reading found wrong with single files, and known
+	// the ones the last finished reading found and logged.
+	troubles, known map[trouble]struct{}
+
+	log   *slog.Logger
+	parse func(relPath string, data []byte) *vault.Note
+}
+
+// trouble is one thing wrong with one file, as the log says it.
+type trouble struct{ path, message, detail string }
+
+// newBuild opens an empty reading for s, sized for a folder of entries files.
+func newBuild(entries int, s *Store) *build {
+	return &build{
+		log:          s.log,
+		parse:        s.parse,
+		known:        s.troubles,
+		troubles:     make(map[trouble]struct{}),
+		parsed:       make(map[string]*vault.Note),
+		ordered:      make([]*vault.Note, 0, entries),
+		unreadable:   make([]*vault.Note, 0),
+		readings:     make(map[string]Reading),
+		sidecars:     make(map[string][]byte),
+		resources:    make([]string, 0, entries),
+		findings:     make(map[string][]judge.Finding),
+		skippedNotes: make(map[string]struct{}),
+		figures:      make(map[string]figure.Inspection),
+		products:     make(map[string]noteProducts, entries),
+	}
+}
+
+// begins records t and reports whether it is new since the last finished build,
+// which is when the log says it.
+func (b *build) begins(t trouble) bool {
+	_, known := b.known[t]
+	b.troubles[t] = struct{}{}
+	return !known
+}
+
+// warn logs what is wrong with the file at relPath, once while it lasts.
+func (b *build) warn(message, relPath, name string, value any) {
+	if b.begins(trouble{relPath, message, fmt.Sprint(value)}) {
+		b.log.Warn(message, "path", relPath, name, value)
+	}
+}
+
+// omitDeclaredBasenames leaves folders.skipped_files out of the note map.
+// Each omitted path is still a resource, so /raw/ and wikilinks reach it;
+// the shelf, the index, and exists do not.
+func (b *build) omitDeclaredBasenames(entries []vault.Entry, contract *schema.Contract) []vault.Entry {
+	kept := make([]vault.Entry, 0, len(entries))
+	for _, entry := range entries {
+		relPath := entry.Path()
+		if contract.SkipsBasename(relPath) {
+			b.resources = append(b.resources, relPath)
+			b.skippedNotes[relPath] = struct{}{}
+			continue
+		}
+		kept = append(kept, entry)
+	}
+	return kept
+}
+
+// skipUnread records a note this generation chose not to read. The stub is a
+// name so a citation still lands and the page can say the file is there;
+// nothing of the file is retained. The skip itself is stored so Skipped()
+// can name it on /health; a log line alone is not a face. A non-note that
+// was not wanted is simply absent.
+func (b *build) skipUnread(entry vault.Entry, note bool) {
+	relPath, size := entry.Path(), entry.Size()
+	if !note {
+		if figure.Is(relPath) && !withinSourceCap(entry) {
+			// A figure over the bound is never read: its size alone refuses it.
+			b.figures[relPath] = figure.Inspection{Refusal: figure.TooLarge}
+		}
+		if drill.IsSlotSidecar(relPath) {
+			b.warn("slot sidecar skipped: larger than the source size bound", relPath, "bytes", size)
+		}
+		return
+	}
+	b.warn("vault note skipped: larger than the source size bound", relPath, "bytes", size)
+	b.unreadable = append(b.unreadable, vault.Parse(relPath, nil))
+	b.sizeSkipped = append(b.sizeSkipped, Skipped{
+		Path:   relPath,
+		Reason: overSourceBound,
+		Size:   size,
+	})
+}
+
+// noteProducts is what the folder-wide projections read out of one note's body,
+// derived once, beside the note's own parse and under the same guard, so that a
+// parser which cannot survive a body costs that note rather than the generation.
+type noteProducts struct {
+	// document is the note's search entry, before the declared language and the
+	// knowledge layer are applied to it.
+	document lexical.Document
+	// planned is the set of concept names the body declares it still owes.
+	planned judge.Planned
+	// links are the wikilinks the body cites, in document order.
+	links []judge.Citation
+	// paths are the ones its Markdown links to notes write, in the same order.
+	paths []string
+}
+
+// noteRead is one note read whole, held apart from the generation until every
+// part of it exists.
+type noteRead struct {
+	parsed   *vault.Note
+	reading  Reading
+	findings []judge.Finding
+	products noteProducts
+}
+
+// notePanic is what a recovered panic left behind: the value, and where it was.
+type notePanic struct {
+	value string
+	stack []byte
+}
+
+// derive parses one note and derives from it everything a generation keeps.
+// This is the one place a note's bytes meet a parser, and a panic anywhere in
+// it — the YAML decoder, the markdown parse, the schema verdict, a projection —
+// is recovered and returned as the fault, with nothing of the note produced.
+// Every panic is contained, runtime errors included: an unhashable map key or a
+// nil dereference inside a parser is exactly what this guards.
+//
+// lint is the build's one frontmatter linter, resolved once for every note.
+func (b *build) derive(
+	relPath string,
+	data []byte,
+	languages schema.ArticleLanguage,
+	contract *schema.Contract,
+	lint judge.FrontmatterLinter,
+) (read noteRead, fault *notePanic) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			read, fault = noteRead{}, &notePanic{value: fmt.Sprint(rec), stack: debug.Stack()}
+		}
+	}()
+	read.parsed = b.parse(relPath, data)
+	read.parsed.Domain = contract.Domains().Of(relPath)
+	read.reading = newReading(read.parsed, data, languages)
+	read.findings = lint.Lint(relPath, data)
+	read.products = noteProducts{
+		document: lexical.DocumentFromNote(read.parsed),
+		planned:  judge.NewPlanned(read.parsed.Body, contract),
+	}
+	read.products.links, read.products.paths = judge.Cited(read.parsed.Body, contract)
+	return read, nil
+}
+
+// readNote reads one note this reading opened and files it into every
+// collection built from a note. If deriving it panics, nothing of the note is
+// filed and the returned reason says what happened, so the caller can treat the
+// file like one it could not open. A note that was filed answers "".
+func (b *build) readNote(
+	relPath string,
+	data []byte,
+	languages schema.ArticleLanguage,
+	contract *schema.Contract,
+	lint judge.FrontmatterLinter,
+) (panicked string) {
+	read, fault := b.derive(relPath, data, languages, contract, lint)
+	if fault != nil {
+		// The same bytes panic every time they are read, and an unreadable note is
+		// read again on a schedule, so the stack is logged once for them.
+		if b.begins(trouble{relPath, logParsePanicked, fmt.Sprintf("%s %x", fault.value, vault.ContentIdentity(data))}) {
+			b.log.Error(logParsePanicked, "path", relPath, "panic", fault.value, "stack", string(fault.stack))
+		}
+		return "panic while parsing this note: " + fault.value
+	}
+	b.parsed[relPath] = read.parsed
+	b.ordered = append(b.ordered, read.parsed)
+	b.readings[relPath] = read.reading
+	b.products[relPath] = read.products
+	b.recordVerdict(relPath, read.findings)
+	return ""
+}
+
+// plannedSet is the corpus's one set of planned names: the harvest of every
+// held note, each made when that note was read.
+func (b *build) plannedSet() judge.Planned {
+	sets := make([]judge.Planned, 0, len(b.ordered))
+	for _, n := range b.ordered {
+		sets = append(sets, b.products[n.RelPath].planned)
+	}
+	return judge.MergePlanned(sets...)
+}
+
+// citations is what every held note cites, by path, its Markdown links placed
+// against the files scan found.
+func (b *build) citations(scan *vault.Scan) map[string]cited {
+	links := make(map[string]cited, len(b.ordered))
+	for _, n := range b.ordered {
+		products := b.products[n.RelPath]
+		c := cited{names: products.links}
+		c.placePaths(n.RelPath, products.paths, scan)
+		links[n.RelPath] = c
+	}
+	return links
+}
+
+// recordVerdict keeps the schema's verdict for one note when there is one. A
+// note the schema is content with is left out rather than stored empty; absent
+// and clean read the same at the accessor.
+func (b *build) recordVerdict(relPath string, findings []judge.Finding) {
+	if len(findings) > 0 {
+		b.findings[relPath] = findings
+	}
+}
+
+// unread records a source this reading wanted and could not use, whether its
+// read failed or its parse panicked: it is named in the blocked list when the
+// reading surface depends on it, and given whatever the fallback held for it.
+func (b *build) unread(from *Generation, relPath string, note bool, want bytesWanted, reason string, parsePanic bool) {
+	if want.holdsBackGeneration {
+		b.blocked = append(b.blocked, BlockedSource{Path: relPath, Reason: reason, ParsePanic: parsePanic})
+	}
+	if note {
+		b.carryNote(from, relPath)
+	} else if lastKnown, ok := from.sidecars[relPath]; ok {
+		b.sidecars[relPath] = lastKnown
+	}
+}
+
+// carryNote gives the generation being built the copy of relPath the fallback
+// generation read, marked as one that could not be re-read. Every part is
+// required: the resolver and navigation are built from the parsed note, the
+// index and the link projections from what its body yielded, and the page
+// renders the captured projection. Without such a copy the note is left out and
+// the resolver gets a stub, so a citation naming it still lands on it rather
+// than joining the citations to files that do not exist.
+func (b *build) carryNote(from *Generation, relPath string) {
+	lastKnown, lastKnownOK := from.parsed[relPath]
+	captured, capturedOK := from.notes[relPath]
+	products, productsOK := from.products[relPath]
+	if !lastKnownOK || !capturedOK || !productsOK {
+		b.unreadable = append(b.unreadable, vault.Parse(relPath, nil))
+		return
+	}
+	captured.Stale = true
+	b.parsed[relPath] = lastKnown
+	b.ordered = append(b.ordered, lastKnown)
+	b.readings[relPath] = captured
+	b.products[relPath] = products
+}
+
+// blockedFromProblems carries the scan's unobservable paths into the build's
+// blocked-source list, so an unopenable directory reports like an unread file.
+func blockedFromProblems(problems []vault.Diagnostic) []BlockedSource {
+	var blocked []BlockedSource
+	for _, problem := range problems {
+		blocked = append(blocked, BlockedSource{Path: problem.Path(), Reason: problem.Err().Error()})
+	}
+	return blocked
+}
+
+// captureFile files one vault entry that is not a note into the projections that
+// read its bytes: its own parser, if it is a lesson sidecar or a figure.
+func (b *build) captureFile(relPath string, data []byte) {
+	if drill.IsSlotSidecar(relPath) {
+		b.sidecars[relPath] = data
+	}
+	if figure.Is(relPath) {
+		b.figures[relPath] = figure.Inspect(data)
+	}
+}
+
+// bytesWanted is why a generation reads one vault file, and what follows if not.
+type bytesWanted struct {
+	read bool
+	// holdsBackGeneration means an unread file leaves the reading surface
+	// incomplete, so the generation is retried rather than published. A note and
+	// a lesson's sidecar qualify; a figure only lends its page its measurements,
+	// and holding the folder to one permanently unreadable file would stop every
+	// later change from ever being published.
+	holdsBackGeneration bool
+}
+
+// wantedBytes decides what this generation needs from one scanned entry.
+func wantedBytes(entry vault.Entry, note bool) bytesWanted {
+	if note {
+		if !withinSourceCap(entry) {
+			// A note over the bound is a published skip: the same ceiling every
+			// other file has. Reading it would hold the body for the life of the
+			// generation; holding the folder back for it would wedge every later
+			// change through degradeAfter. The name can stay. The body cannot.
+			return bytesWanted{}
+		}
+		return bytesWanted{read: true, holdsBackGeneration: true}
+	}
+	sidecar := drill.IsSlotSidecar(entry.Path())
+	return bytesWanted{
+		read:                (sidecar || figure.Is(entry.Path())) && withinSourceCap(entry),
+		holdsBackGeneration: sidecar,
+	}
+}
+
+// indexDocuments gathers what this generation will answer searches from: every
+// captured note. A note over the source bound never reached the generation, so
+// this loop does not decide size. Knowledge-layer membership is Includes on the
+// contract's scope, not a second copy of that directory list. The entries are
+// the ones made when each note was read; none is parsed here.
+func indexDocuments(
+	notes []*vault.Note,
+	products map[string]noteProducts,
+	knowledge schema.KnowledgeScope,
+	languages schema.ArticleLanguage,
+) []lexical.Document {
+	documents := make([]lexical.Document, 0, len(notes))
+	for _, note := range notes {
+		doc := products[note.RelPath].document
+		if tag, err := languages.Resolve(note.Frontmatter); err == nil {
+			doc.Language = tag
+		}
+		doc.OutsideKnowledge = !knowledge.Includes(note.RelPath)
+		documents = append(documents, doc)
+	}
+	return documents
+}
+
+// withinSourceCap reports whether a file is small enough for its bytes to be
+// held. It is the ceiling the file page applies, so the two agree.
+func withinSourceCap(entry vault.Entry) bool {
+	return entry.Size() <= render.MaxSourceBytes
+}
+
+func (s *Store) logBuild(message string, gen *Generation, scan vault.Scan) {
+	s.log.Info(message,
+		"files", len(scan.Files()),
+		"scan_problems", len(scan.Problems()),
+		"scan_skipped", len(scan.Skipped()),
+		"indexed", gen.search.Len(),
+		"paths", len(gen.navigation.Paths()),
+		"maps", len(gen.navigation.Maps()),
+		"journal", len(gen.navigation.Journal()),
+		"reports", len(gen.navigation.Reports()),
+		"slot_lessons", gen.slots.Len(),
+		"concepts", gen.concepts.Len(),
+	)
+}

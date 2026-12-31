@@ -1,0 +1,215 @@
+// Package pages holds one templ component per served page, and the small
+// hand-written helpers those components call. The doc lives in a hand-written
+// file because a generated one carries a header the linters skip.
+package pages
+
+import (
+	"fmt"
+	"net/url"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/koopa0/yomihon/internal/wording"
+)
+
+// VaultHref builds a URL for a vault-relative path under prefix, escaping each
+// segment on its own so a literal "/" inside one is never read as a separator.
+// It is byte-identical to the href a rendered wikilink carries, so a rail link
+// and an in-body link to the same note match.
+//
+// It is exported because a face outside these templates sends a reader to one of
+// these addresses too, and the escaping is the half that is easy to get subtly
+// wrong twice: a segment escaped whole rather than one at a time turns a name
+// carrying a slash into a path.
+func VaultHref(prefix, p string) string {
+	segments := strings.Split(p, "/")
+	for i, segment := range segments {
+		segments[i] = url.PathEscape(segment)
+	}
+	return prefix + strings.Join(segments, "/")
+}
+
+// notesHref builds the reading-page URL for a vault-relative path.
+func notesHref(p string) string { return VaultHref("/notes/", p) }
+
+// rawHref builds the unchanged-bytes URL for a vault-relative path. It is its
+// own route rather than a suffix on the note URL, which a vault directory named
+// "raw" would make ambiguous.
+func rawHref(p string) string { return VaultHref("/raw/", p) }
+
+// PlaceHref is a note at one of its anchors, or its top where anchor is empty.
+func PlaceHref(relPath, anchor string) string {
+	address := VaultHref("/notes/", relPath)
+	if anchor != "" {
+		address += "#" + url.PathEscape(anchor)
+	}
+	return address
+}
+
+// ResumeHref is where a reader goes back to the place they kept: the note, the
+// anchor the mark named, and how far below it they were.
+//
+// The anchor is the fragment, so a browser running nothing lands on the heading
+// or block the reader stopped under — which is the whole of the promise a kept
+// place can make without a script. The distance rides as a query the reading
+// page's own module spends and then removes from the address; a fragment
+// carrying it would name no element and drop the reader at the top. It is there
+// at zero too: a bare fragment lands the heading a few pixels off the line.
+//
+// It takes the three values rather than the record holding them because two
+// surfaces send a reader back — the desk's row and a course's own verb — and
+// the address they send them to has to be one address. Neither of them has any
+// use for the rest of a kept place.
+func ResumeHref(relPath, anchor string, offset int) string {
+	note, place, _ := strings.Cut(PlaceHref(relPath, anchor), "#")
+	address := note + "?" + url.Values{resumeOffsetParam: {strconv.Itoa(offset)}}.Encode()
+	if place != "" {
+		address += "#" + place
+	}
+	return address
+}
+
+// resumeOffsetParam carries the distance below the anchor. The reading page
+// that spends it is drawn by this package too, so the name is written once and
+// stamped into every address that carries one.
+const resumeOffsetParam = "at"
+
+// Href is where following this result leads: the note, at the words that
+// answered the query. Every surface that lists results sends a reader here.
+func (r *SearchResult) Href() string { return notesHref(r.RelPath) + r.Fragment }
+
+// ObsidianHref builds the obsidian://open URI for the note at rel inside the
+// vault rooted at root. Every segment is escaped on its own, and "&" besides,
+// so a name carrying "?", "#", "%" or "&" cannot cut the single query parameter
+// short or start a second one; spaces become %20, never "+", which Obsidian
+// reads as itself. Containment is the calling route's, already bounded. Either
+// argument empty yields "", and the caller then renders no link.
+func ObsidianHref(root, rel string) string {
+	if root == "" || rel == "" {
+		return ""
+	}
+	segments := strings.Split(filepath.ToSlash(root)+"/"+rel, "/")
+	for i, s := range segments {
+		segments[i] = strings.ReplaceAll(url.PathEscape(s), "&", "%26")
+	}
+	return "obsidian://open?path=" + strings.Join(segments, "/")
+}
+
+// CompareWithParam names the second of the two notes a side-by-side address
+// holds. The link is written here and read by the route that answers it, so the
+// two ends share one spelling rather than agreeing by hand.
+const CompareWithParam = "with"
+
+// compareHref builds the address that opens two notes at once. The first note
+// is a path segment and the second a query value, so each is escaped by the
+// rule its own half of a URL follows: the segment through the one escaper every
+// vault address already uses, the value through the same encoder a search link
+// spends on a reader's query.
+func compareHref(a, b string) string {
+	return VaultHref("/compare/", a) + "?" + url.Values{CompareWithParam: {b}}.Encode()
+}
+
+// courseHref builds the course page URL for a vault-relative path.
+func courseHref(p string) string { return VaultHref("/courses/", p) }
+
+// CourseFromParam names the note a reader opened a course from. The link is
+// written here and read by the route that answers it, so the two ends share one
+// spelling rather than agreeing by hand.
+const CourseFromParam = "from"
+
+// courseHrefFrom is the way into a course from a note being read, naming that
+// note so the course can mark where in it the reader is standing. "from" is
+// already this interface's word for the value a reader arrived with, and the
+// note is named by its vault path rather than by its reading address: the page
+// compares it against the vault paths the course lists, and two spellings of
+// one address would have to be reconciled before they could be compared. An
+// empty note leaves the plain address, which marks nothing.
+//
+// Nothing follows the value: it is compared with what the course already holds
+// and is never rendered as a link or an address, so a value naming anything
+// else falls through to marking no row at all.
+func courseHrefFrom(pathRel, noteRel string) string {
+	if noteRel == "" {
+		return courseHref(pathRel)
+	}
+	return courseHref(pathRel) + "?" + url.Values{CourseFromParam: {noteRel}}.Encode()
+}
+
+// plural picks the phrase that agrees with n. Chinese does not inflect a noun
+// for number, so both sides of such a pair carry the same words there.
+func plural(n int, one, many wording.Phrase, lang wording.Lang) string {
+	if n == 1 {
+		return fmt.Sprintf(one.In(lang), n)
+	}
+	return fmt.Sprintf(many.In(lang), n)
+}
+
+// folderHref builds the browse URL for a folder. The vault root is not a folder
+// under the tree — it is the mode's own listing — and the route for one level
+// refuses an empty path, so the root answers at the mode index rather than at a
+// trailing slash that returns nothing.
+func folderHref(dir string) string {
+	if dir == "" {
+		return indexHref(folderMode)
+	}
+	return VaultHref("/folders/", dir)
+}
+
+// JournalMonthParam names the month a reader is reading the journal at. The
+// links this page draws and the request a reader arrives with have to agree
+// about that word, and a second spelling of it is how they stop agreeing.
+const JournalMonthParam = "month"
+
+// journalHref builds the journal's URL at one month. Every month is written
+// out, the current one included, so a link a reader copies stays pointing at
+// the month they were reading rather than at whichever month it is opened in.
+func journalHref(m Month) string {
+	return indexHref(journalMode) + "?" + url.Values{JournalMonthParam: {m.String()}}.Encode()
+}
+
+// SearchStep is how many notes one reading of the answer adds to the list.
+const SearchStep = 20
+
+// SearchState is everything an address of the results page says: the query,
+// the order it is read in, what it is narrowed to, and how many notes are
+// laid out. The zero value of each field is the default and is left out, so
+// the plain address of a search stays the one a typed query makes.
+type SearchState struct {
+	Query string
+	// Sort is "recent" or empty for the index's own order.
+	Sort string
+	// Kind and In narrow the answer to one kind of note and one place.
+	Kind string
+	In   string
+	// Shown is how many notes are laid out; below one step it is the step.
+	Shown int
+}
+
+// The names a search address uses for the parts of a SearchState. The handler
+// reads the same words, so an address written here reads back as it was.
+const (
+	SearchSortParam  = "sort"
+	SearchKindParam  = "kind"
+	SearchInParam    = "in"
+	SearchShownParam = "shown"
+	SearchSortRecent = "recent"
+)
+
+// Address is the URL that reads this state.
+func (s SearchState) Address() string {
+	v := url.Values{"q": {s.Query}}
+	if s.Sort != "" {
+		v.Set(SearchSortParam, s.Sort)
+	}
+	if s.Kind != "" {
+		v.Set(SearchKindParam, s.Kind)
+	}
+	if s.In != "" {
+		v.Set(SearchInParam, s.In)
+	}
+	if s.Shown > SearchStep {
+		v.Set(SearchShownParam, strconv.Itoa(s.Shown))
+	}
+	return "/search?" + v.Encode()
+}

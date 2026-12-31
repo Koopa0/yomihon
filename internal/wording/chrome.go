@@ -1,0 +1,58 @@
+package wording
+
+// The shared chrome: what every page carries around whatever it is showing.
+
+// SkipToContent is the first thing keyboard focus reaches on every page, and it
+// exists so a reader who navigates by key does not walk the whole rail before
+// arriving at what they came for.
+var SkipToContent = both("跳至主要內容", "Skip to content")
+
+// SearchNotes labels the way into search, both as the control's accessible name
+// and as the dialog's.
+var SearchNotes = both("搜尋", "Search")
+
+// SearchNotesPrompt is the search invitation with the ellipsis a placeholder
+// carries — header button label, dialog field, and desk field alike.
+var SearchNotesPrompt = both("搜尋…", "Search…")
+
+// FuriganaLabel names the control that shows and hides the readings over
+// Japanese text. Both sides say the plain thing rather than the term for it:
+// 振假名 and furigana name the aids to a reader who already knows what they are
+// called, and to everyone else they name nothing. The control shows and hides
+// readings a note already carries — it writes none, and it speaks none, which is
+// what keeps it apart from the read-aloud controls.
+var FuriganaLabel = both("讀音", "Readings")
+
+// ReadingsOn and ReadingsOff state which readings are visible.
+var (
+	ReadingsOn  = both("開", "On")
+	ReadingsOff = both("關", "Off")
+)
+
+// KeyboardHelp names the panel of shortcuts the ? key opens.
+var KeyboardHelp = both("鍵盤快捷鍵", "Keyboard shortcuts")
+
+// The shortcut panel's own rows: what each key does, in the fewest words that
+// still distinguish it from the others.
+var (
+	ShortcutSearch              = both("搜尋", "Search")
+	ShortcutCloseSearchOrFilter = both("關閉搜尋或篩選", "Close search or the filter")
+	ShortcutJumpToFilter        = both("跳到篩選，沒有就跳到搜尋", "Jump to the filter, or to search")
+	ShortcutToggleSidebar       = both("收合或展開側欄", "Collapse or expand the sidebar")
+	ShortcutOpenHelp            = both("開啟這份說明", "Open this help")
+)
+
+// The strip under a listing that runs past one page. It names itself, because
+// a run of bare numbers at the foot of a long page says nothing about what
+// following one of them does, and a reader arriving by ear meets the numbers
+// with no word in front of them.
+var (
+	PagerTitle    = both("頁次", "Pages")
+	PagerPrevious = both("上一頁", "Previous")
+	PagerNext     = both("下一頁", "Next")
+)
+
+// PagerWhole names the undivided listing. It is what a reader follows before
+// printing, since paper takes no click and one sheet of a divided listing is
+// not the listing.
+var PagerWhole = both("全部列在一頁", "All on one page")

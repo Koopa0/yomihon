@@ -1,0 +1,87 @@
+package pages
+
+import "github.com/koopa0/yomihon/internal/ui/layouts"
+
+// JournalIndex is the journal opened at one month: the month as a calendar, then
+// its entries as rows.
+templ JournalIndex(v JournalView, c layouts.Chrome) {
+	@layouts.Base(c) {
+		<div class="y-nav-scrim" data-nav-close></div>
+		<div class="y-shell">
+			@sidebar(v.Sidebar, c)
+			<main id="_y-main" tabindex="-1" class="y-main" data-index={ journalMode }>
+				<div class="y-home">
+					@indexHead(v.Count, v.Title, "")
+					if v.Fault.Stated() {
+						@indexFault(v.Fault, c)
+					} else {
+						@monthCalendar(v.Grid)
+						if len(v.Entries.Rows) == 0 && v.Entries.Empty != "" {
+							<p class="y-homeempty" data-index-empty>{ v.Entries.Empty }</p>
+						}
+						@ShelfPage(v.Entries)
+						if len(v.Undated.Rows) > 0 {
+							<section class="y-journalundated" aria-labelledby="journal-undated-title" data-journal-undated>
+								<h2 id="journal-undated-title" class="y-railsummary y-railsummary--label">{ v.Undated.Title }</h2>
+								@ShelfPage(v.Undated)
+							</section>
+						}
+					}
+				</div>
+			</main>
+		</div>
+	}
+}
+
+// monthCalendar is one month as a table, which a screen reader announces and
+// paper prints as one, under the way to the months on either side.
+templ monthCalendar(g MonthGrid) {
+	<nav class="y-months" aria-label={ g.NavLabel }>
+		if g.Earlier.Href != "" {
+			<a class="y-months__step" rel="prev" href={ templ.URL(g.Earlier.Href) }>{ g.Earlier.Text }</a>
+		}
+		if g.Later.Href != "" {
+			<a class="y-months__step y-months__step--later" rel="next" href={ templ.URL(g.Later.Href) }>{ g.Later.Text }</a>
+		}
+	</nav>
+	<table class="y-month">
+		<caption class="y-month__caption">{ g.Caption }</caption>
+		<thead>
+			<tr>
+				for _, name := range g.Weekdays {
+					<th class="y-month__weekday" scope="col">{ name }</th>
+				}
+			</tr>
+		</thead>
+		<tbody>
+			for _, week := range g.Weeks {
+				<tr>
+					for _, cell := range week {
+						@monthDay(cell)
+					}
+				</tr>
+			}
+		</tbody>
+	</table>
+}
+
+// monthDay is one square. The day's number opens the entry named for nothing but
+// that day, and the others stand under it by what their names add.
+templ monthDay(cell DayCell) {
+	if cell.Date == "" {
+		<td class="y-month__cell y-month__cell--outside"></td>
+	} else {
+		<td class={ "y-month__cell", templ.KV("y-month__cell--written", cell.Href != "" || len(cell.Entries) > 0) } data-journal-day={ cell.Date }>
+			<time class="y-month__day" datetime={ cell.Date }>
+				if cell.Href != "" {
+					<a href={ templ.URL(cell.Href) } aria-label={ cell.Name } data-journal-entry>{ cell.Number }</a>
+				} else {
+					{ cell.Number }
+				}
+			</time>
+			for _, entry := range cell.Entries {
+				<a class="y-month__entry" href={ templ.URL(entry.Href) } data-journal-entry { authoredLanguageAttrs(entry.Language)... }>{ entry.Text }</a>
+			}
+		</td>
+	}
+}

@@ -1,0 +1,158 @@
+=== notes at the foot are named and led back from
+One[^a] two[^a] three[^b] none[^c] `[^a]`.
+
+> [!note] T
+> in a callout[^b]^[here **too**, `]` [x](#y)]
+
+[^a]: First.
+[^b]: Second.
+
+    More.
+[^d]: Never cited.
+--->
+<p>One<sup id="fnref:1"><a href="#fn:1" class="footnote-ref" role="doc-noteref">1</a></sup> two<sup id="fnref1:1"><a href="#fn:1" class="footnote-ref" role="doc-noteref">1</a></sup> three<sup id="fnref:2"><a href="#fn:2" class="footnote-ref" role="doc-noteref">2</a></sup> none[^c] <code>[^a]</code>.</p>
+<div class="callout callout-note" data-callout="note"><p class="callout-title"><span class="callout-type" lang="en">Note</span>T</p><div class="callout-body">
+<p>in a callout<sup id="fnref1:2"><a href="#fn:2" class="footnote-ref" role="doc-noteref">2</a></sup><sup id="fnref:3"><a href="#fn:3" class="footnote-ref" role="doc-noteref">3</a></sup></p>
+</div></div>
+<div class="footnotes" role="doc-endnotes">
+<hr>
+<ol>
+<li id="fn:1">
+<p>First.&#160;<a href="#fnref:1" class="footnote-backref" role="doc-backlink" aria-label="Back to citation 1">&#x21a9;&#xfe0e;1</a>&#160;<a href="#fnref1:1" class="footnote-backref" role="doc-backlink" aria-label="Back to citation 2">&#x21a9;&#xfe0e;2</a></p>
+</li>
+<li id="fn:2">
+<p>Second.</p>
+<p>More.&#160;<a href="#fnref:2" class="footnote-backref" role="doc-backlink" aria-label="Back to citation 1">&#x21a9;&#xfe0e;1</a>&#160;<a href="#fnref1:2" class="footnote-backref" role="doc-backlink" aria-label="Back to citation 2">&#x21a9;&#xfe0e;2</a></p>
+</li>
+<li id="fn:3">
+<p>here <strong>too</strong>, <code>]</code> <a href="#y" class="wikilink wikilink-degraded" title="No section called &#34;y&#34; was found; the link lands at the top of the note">x<span class="y-offscreen"> (No section called &#34;y&#34; was found; the link lands at the top of the note)</span></a>&#160;<a href="#fnref:3" class="footnote-backref" role="doc-backlink">&#x21a9;&#xfe0e;</a></p>
+</li>
+</ol>
+</div>
+fault: link-section-missing "" section y: no heading in "Notes/Page.md" matched "y"; the address is left as written and may land at the top of the note
+
+=== a note written in place ends where it is closed
+A^[visible\] on
+two lines] B^[] C^[open \^[x] `^[y]` ^[one] ^addr
+
+- item^[in a list]
+
+| a^[in a table] |
+|---|
+
+[^yomihon-inline-footnote-1]: taken [^yomihon-inline-footnote-1]
+
+```
+^[code]
+```
+--->
+<p>A<sup id="fnref:1"><a href="#fn:1" class="footnote-ref" role="doc-noteref">1</a></sup> B^[] C^[open ^[x] <code>^[y]</code> <sup id="fnref:2"><a href="#fn:2" class="footnote-ref" role="doc-noteref">2</a></sup> <span id="^addr"></span></p>
+<ul>
+<li>item<sup id="fnref:3"><a href="#fn:3" class="footnote-ref" role="doc-noteref">3</a></sup></li>
+</ul>
+<div class="y-tablewrap"><table>
+<thead>
+<tr>
+<th>a<sup id="fnref:4"><a href="#fn:4" class="footnote-ref" role="doc-noteref">4</a></sup></th>
+</tr>
+</thead>
+</table></div>
+<div class="y-code"><div class="y-code__head"><div class="y-codecopy-slot"></div></div><pre class="chroma"><code><span class="line"><span class="cl">^[code]
+</span></span></code></pre></div><div class="footnotes" role="doc-endnotes">
+<hr>
+<ol>
+<li id="fn:1">
+<p>visible] on
+two lines&#160;<a href="#fnref:1" class="footnote-backref" role="doc-backlink">&#x21a9;&#xfe0e;</a></p>
+</li>
+<li id="fn:2">
+<p>one&#160;<a href="#fnref:2" class="footnote-backref" role="doc-backlink">&#x21a9;&#xfe0e;</a></p>
+</li>
+<li id="fn:3">
+<p>in a list&#160;<a href="#fnref:3" class="footnote-backref" role="doc-backlink">&#x21a9;&#xfe0e;</a></p>
+</li>
+<li id="fn:4">
+<p>in a table&#160;<a href="#fnref:4" class="footnote-backref" role="doc-backlink">&#x21a9;&#xfe0e;</a></p>
+</li>
+<li id="fn:5">
+<p>taken <sup id="fnref:5"><a href="#fn:5" class="footnote-ref" role="doc-noteref">5</a></sup>&#160;<a href="#fnref:5" class="footnote-backref" role="doc-backlink">&#x21a9;&#xfe0e;</a></p>
+</li>
+</ol>
+</div>
+blocks: ^addr
+
+=== each excerpt keeps its own notes
+Host[^1].
+
+![[Child]]
+
+![[Child#^child]]
+
+[^1]: Host's.
+--->
+<p>Host<sup id="fnref:1"><a href="#fn:1" class="footnote-ref" role="doc-noteref">1</a></sup>.</p>
+<div class="embed"><p class="embed__source"><span class="embed__said" lang="en">From </span><a href="/notes/Notes/Child.md">Child</a></p><p class="embed__note" lang="en"><span class="embed__said">This excerpt contains an embed of its own; embeds expand one level, so it is shown as a link.</span></p><p>A child paragraph<sup id="y1-fnref:1"><a href="#y1-fn:1" class="footnote-ref" role="doc-noteref">1</a></sup>. <span></span></p>
+<h2 id="brought" data-level="2">Brought</h2>
+<p><img src="/raw/Notes/photo.png" alt=""> and <a href="/notes/Notes/Other.md" class="wikilink">Other</a>.</p>
+<div class="footnotes" role="doc-endnotes">
+<hr>
+<ol>
+<li id="y1-fn:1">
+<p>Its own note.&#160;<a href="#y1-fnref:1" class="footnote-backref" role="doc-backlink">&#x21a9;&#xfe0e;</a></p>
+</li>
+</ol>
+</div>
+</div>
+<div class="embed"><p class="embed__source"><span class="embed__said" lang="en">From </span><a href="/notes/Notes/Child.md">Child</a></p><p>A child paragraph[^1]. <span></span></p>
+</div>
+<div class="footnotes" role="doc-endnotes">
+<hr>
+<ol>
+<li id="fn:1">
+<p>Host's.&#160;<a href="#fnref:1" class="footnote-backref" role="doc-backlink">&#x21a9;&#xfe0e;</a></p>
+</li>
+</ol>
+</div>
+fault: embed-not-expanded "Other": embed of "Other" inside a transcluded body was rendered as a link
+
+=== a note written in place is kept when the page ends in an open fence
+- item^[one]
+  ```
+  open
+--->
+<ul>
+<li>item<sup id="fnref:1"><a href="#fn:1" class="footnote-ref" role="doc-noteref">1</a></sup>
+<div class="y-code"><div class="y-code__head"><div class="y-codecopy-slot"></div></div><pre class="chroma"><code><span class="line"><span class="cl">open
+</span></span></code></pre></div></li>
+</ul>
+<div class="footnotes" role="doc-endnotes">
+<hr>
+<ol>
+<li id="fn:1">
+<p>one&#160;<a href="#fnref:1" class="footnote-backref" role="doc-backlink">&#x21a9;&#xfe0e;</a></p>
+</li>
+</ol>
+</div>
+
+=== a note written in place is kept when the page ends in open markup
+Text^[one] and[^a].
+
+[^a]: authored
+
+<pre>
+raw
+--->
+<p>Text<sup id="fnref:1"><a href="#fn:1" class="footnote-ref" role="doc-noteref">1</a></sup> and<sup id="fnref:2"><a href="#fn:2" class="footnote-ref" role="doc-noteref">2</a></sup>.</p>
+&lt;pre&gt;
+raw
+<div class="footnotes" role="doc-endnotes">
+<hr>
+<ol>
+<li id="fn:1">
+<p>one&#160;<a href="#fnref:1" class="footnote-backref" role="doc-backlink">&#x21a9;&#xfe0e;</a></p>
+</li>
+<li id="fn:2">
+<p>authored&#160;<a href="#fnref:2" class="footnote-backref" role="doc-backlink">&#x21a9;&#xfe0e;</a></p>
+</li>
+</ol>
+</div>

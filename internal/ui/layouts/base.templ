@@ -1,0 +1,452 @@
+package layouts
+
+import (
+	"strconv"
+
+	"github.com/koopa0/yomihon/internal/asset"
+	"github.com/koopa0/yomihon/internal/wording"
+)
+
+// Base is the document every page is rendered inside: the themed html element
+// carrying the reader's own presentation choices, the head, the shared header,
+// the search dialog, and the script that enhances all of it. A page supplies
+// its own body as children; nothing above that body varies by page, which is
+// what lets the chrome stay where it is from one page to the next.
+templ Base(c Chrome) {
+	<!DOCTYPE html>
+	<html
+		lang={ c.Lang.Tag() }
+		if c.Theme != "" {
+			data-theme={ c.Theme }
+		}
+		data-ruby={ c.Ruby }
+		data-textsize={ c.TextSize }
+		data-rail={ c.Rail }
+		data-position={ c.Position }
+		data-marks={ c.Marks }
+		data-paper={ c.Paper }
+		if c.Reading != nil {
+			data-note-vault={ c.Reading.Vault }
+			data-note-path={ c.Reading.Path }
+		}
+		if c.Font != "" {
+			data-font={ c.Font }
+		}
+		data-single-key-shortcuts={ singleKeyShortcutsState(c.SingleKeyShortcutsEnabled) }
+		data-modifier={ c.modifier() }
+	>
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			// Establish the narrow layout before first paint. A bookmark or
+			// a stored position keeps the column hidden until it is placed.
+			// Start the fallback *after* the module loads or fails: starting
+			// it at first paint can expose the top of a slow-loading lesson.
+			<script nonce={ c.Nonce }>
+				{
+					const d = document.documentElement;
+					d.dataset.js = "on";
+					if (new URLSearchParams(location.search).has("at")) d.dataset.arrival = "kept";
+					document.addEventListener("DOMContentLoaded", () => {
+						if (d.dataset.arrival) setTimeout(() => delete d.dataset.arrival, 400);
+					});
+					requestAnimationFrame(() => requestAnimationFrame(() => d.classList.add("is-ready")));
+				}
+			</script>
+			// A note opens where the reader last stopped in it, and that can be
+			// done only once the note is laid out, which is after the browser may
+			// have painted its first frame. So the column is held out of sight
+			// by the same mark a return to a bookmark uses, here, before the
+			// first frame, and only when the browser's storage names a place
+			// this note will open at: a note nothing is kept for is never held.
+			// The way in decides it with the same three questions the module that
+			// puts the place back asks. The setting is on; the address names no
+			// section and no words, because either is where the reader asked to go; and
+			// the document was opened afresh, because Back, Forward and a reload
+			// are put back by the browser itself. The module reveals the column
+			// whatever it finds. The fallback above covers a failed module.
+			if c.Reading != nil {
+				<script nonce={ c.Nonce }>
+					{
+						try {
+							const d = document.documentElement;
+							const way = performance.getEntriesByType("navigation")[0];
+							if (d.dataset.position === "on" && !location.hash && way && way.type === "navigate" && !way.name.includes(":~:")) {
+								const kept = JSON.parse(localStorage.getItem("yomihon.positions") || "[]");
+								if (kept.some((p) => p.vault === d.dataset.noteVault && p.path === d.dataset.notePath)) d.dataset.arrival = "kept";
+							}
+						} catch {
+							// A tab without storage has no places; the note opens at its top.
+						}
+					}
+				</script>
+			}
+			// A diagram is drawn after the page is laid out, and the browser puts a
+			// returning reader's position back against that first layout, so a
+			// drawing that arrives later moves everything under it away from where
+			// the reader left off. The drawing remembers how tall each diagram
+			// came to, for this tab and this window; a page that comes back says so
+			// here, before its first layout, and the stylesheet holds each
+			// diagram's place at that height until it is drawn. Only a page that
+			// carries a diagram says anything.
+			if c.Diagrams {
+				<script nonce={ c.Nonce }>
+					{
+						try {
+							const d = document.documentElement;
+							const kept = JSON.parse(sessionStorage.getItem("yomihon.diagramHeights") || "null");
+							const layout = [innerWidth, d.dataset.textsize, d.dataset.font, d.dataset.rail].join("|");
+							if (kept && kept.layout === layout) {
+								const rules = Object.entries(kept.heights)
+									.filter(([key, px]) => /^[0-9a-f]+$/.test(key) && Number.isFinite(px))
+									.map(([key, px]) => "[data-mermaid-key=\"" + key + "\"]{--diagram-height:" + px + "px}");
+								if (rules.length > 0) {
+									const sheet = document.createElement("style");
+									sheet.textContent = rules.join("");
+									document.head.append(sheet);
+								}
+							}
+						} catch {
+							// A tab without storage has no heights; the diagrams are drawn as they always were.
+						}
+					}
+				</script>
+			}
+			// Every page change is a whole new document, and a browser may paint
+			// the header and the rail before the column they frame has arrived,
+			// which reads as an empty column for a frame. This holds the first
+			// paint until the main landmark has been parsed. A browser that does
+			// not know the relation ignores it and paints as it always did.
+			<link rel="expect" href="#_y-main" blocking="render"/>
+			<title>{ documentTitle(c.Title, c.Vault, c.TitleAlone) }</title>
+			<link rel="icon" type="image/svg+xml" href={ templ.URL(asset.URL("yomihon-mark-on-paper.svg")) }/>
+			<link rel="preload" as="font" type="font/woff2" href={ templ.URL(asset.URL("fonts/Geist-Variable.woff2")) } crossorigin/>
+			<link rel="preload" as="font" type="font/woff2" href={ templ.URL(asset.URL("fonts/GeistMono-Variable.woff2")) } crossorigin/>
+			<link rel="preload" as="font" type="font/woff2" href={ templ.URL(asset.URL("fonts/Newsreader-Latin-Variable.woff2")) } crossorigin/>
+			<link rel="stylesheet" href={ templ.URL(asset.URL("app.css")) }/>
+			@importMapScript(c.Nonce)
+		</head>
+		<body>
+			<a class="y-skiplink" href="#_y-main">{ wording.SkipToContent.In(c.Lang) }</a>
+			<div class="yomihon">
+				@header(c)
+				// Overlay ids use underscores, which authored SectionID values cannot contain.
+				@searchDialog(c.Lang)
+				@keyboardHelp(c)
+				{ children... }
+			</div>
+			<script nonce={ c.Nonce } type="module" src={ templ.URL(asset.URL("yomihon.js")) }></script>
+		</body>
+	</html>
+}
+
+// The rail cookie describes the wide layout. syncSideButton takes over once
+// the browser knows whether the rail is a column or a drawer.
+templ header(c Chrome) {
+	<header class="y-header">
+		<button
+			class="y-headbtn y-sidebtn"
+			type="button"
+			data-nav-toggle
+			data-title-hide={ wording.HideRail.In(c.Lang) }
+			data-title-show={ wording.ShowRail.In(c.Lang) }
+			data-title-key={ wording.RailKeyHint.In(c.Lang) }
+			aria-expanded={ strconv.FormatBool(c.Rail == "open") }
+			aria-controls="_y-nav-rail"
+			if c.SingleKeyShortcutsEnabled {
+				aria-keyshortcuts="["
+			}
+			aria-label={ wording.SidebarButton.In(c.Lang) }
+			title={ sideButtonTitle(c.Rail, c.Lang, c.SingleKeyShortcutsEnabled) }
+		>
+			<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round">
+				<rect x="2.5" y="4" width="19" height="16" rx="2.5"></rect>
+				<path class="y-sidebtn__pane" d="M5 4h4v16H5a2.5 2.5 0 0 1-2.5-2.5v-11A2.5 2.5 0 0 1 5 4Z" stroke="none" fill="currentColor"></path>
+				<path d="M9 4v16"></path>
+			</svg>
+			<span class="y-docklbl" aria-hidden="true">{ wording.DockNav.In(c.Lang) }</span>
+		</button>
+		<div class="y-brand">
+			if c.Vault != "" {
+				<span class="y-brand__name" aria-hidden="true">
+					@brandMark()
+					<span class="y-brand__word" id="_y-brand-word">yomihon</span>
+				</span>
+				<span class="y-brand__rule" aria-hidden="true"></span>
+				<a class="y-brand__vault" href="/">{ c.Vault }</a>
+			} else {
+				<a class="y-brand__name" href="/" aria-labelledby="_y-brand-word">
+					@brandMark()
+					<span class="y-brand__word" id="_y-brand-word">yomihon</span>
+				</a>
+			}
+		</div>
+		<div class="y-header__spacer">
+			if c.RunningHead != nil {
+				@runningHead(c.RunningHead, c.Lang)
+			}
+		</div>
+		// The note actions stay within reach at the current scroll position,
+		// separated cleanly from global navigation tools.
+		if c.Mark != nil || c.FilePath != "" {
+			<div class="y-header__pageacts">
+				if c.Mark != nil {
+					@headerMark(c.Mark, c.Lang)
+				}
+				if c.FilePath != "" {
+					@headerPath(c.FilePath, c.Lang)
+				}
+			</div>
+			<span class="y-header__sep" aria-hidden="true"></span>
+		}
+		<search class="y-searchfield" data-live-search data-live-search-endpoint="/search/results">
+			<form class="y-searchfield__form" method="get" action="/search" data-live-search-form>
+				@searchGlass()
+				<input type="search" name="q" value={ c.SearchQuery } placeholder={ wording.SearchNotesPrompt.In(c.Lang) } aria-label={ wording.SearchNotes.In(c.Lang) } enterkeyhint="search" autocomplete="off" spellcheck="false" data-live-search-input/>
+				<span class="ui-kbd" aria-hidden="true">{ c.modifier() }K</span>
+			</form>
+			@LiveSearchStatus(c.Lang)
+			<div class="y-searchfield__panel" data-live-search-panel hidden></div>
+		</search>
+		// A phone's row has no room for a field, so it carries the glass alone,
+		// which opens the search over the whole screen. Native invokers open it
+		// without script; the script keeps a listener for engines without
+		// invokers, and the link works without either.
+		<button class="y-headbtn y-searchbtn" type="button" command="show-modal" commandfor="_y-search-dialog" data-search-open aria-label={ wording.SearchNotes.In(c.Lang) } title={ wording.SearchNotes.In(c.Lang) + " (" + c.modifier() + "K)" }>
+			@searchGlass()
+			<span class="y-docklbl" aria-hidden="true">{ wording.DockSearch.In(c.Lang) }</span>
+		</button>
+		<noscript><a class="y-searchfallback" href="/search">{ wording.SearchTitle.In(c.Lang) }</a></noscript>
+		<a class="y-headbtn y-markslink" href="/marks" aria-label={ wording.MarksTitle.In(c.Lang) } title={ wording.MarksTitle.In(c.Lang) } { destinationAttrs(c.Path, "/marks")... }>
+			<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+				<path d="M5 5.5A2.5 2.5 0 0 1 7.5 3h9A2.5 2.5 0 0 1 19 5.5v13a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 18.5v-13Z"></path>
+				<path d="M9 8.5h6M9 12.5h6M9 16.5h3.5"></path>
+			</svg>
+			<span class="y-docklbl" aria-hidden="true">{ wording.DockMarks.In(c.Lang) }</span>
+		</a>
+		<a class="y-headbtn y-prefslink" href={ templ.URL(preferencesHref(c.ReturnTo)) } aria-label={ wording.PreferencesLink.In(c.Lang) } title={ wording.PreferencesLink.In(c.Lang) } { destinationAttrs(c.Path, "/preferences")... }>
+			<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round">
+				<path d="M4 7.5h8.5M18 7.5h2M4 16.5h2M11.5 16.5H20"></path>
+				<circle cx="15" cy="7.5" r="2.5"></circle>
+				<circle cx="9" cy="16.5" r="2.5"></circle>
+			</svg>
+		</a>
+	</header>
+}
+
+templ brandMark() {
+	<svg class="y-brand__mark" viewBox="0 0 28 28" width="26" height="26" aria-hidden="true" focusable="false">
+		<path class="y-brand__pages" d="M5.5 6.5C5.5 5.1 6.6 4 8 4h11.5c1.1 0 2 .9 2 2v16c0 .8-.7 1.5-1.5 1.5H8c-1.4 0-2.5-.9-2.5-2.2V6.5Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"></path>
+		<path class="y-brand__spine" d="M8.5 4v19.5" stroke="currentColor" stroke-width="1.4" opacity="0.45"></path>
+		<path class="y-brand__ribbon" d="M14.5 4h4v10.5l-2-1.9-2 1.9V4Z"></path>
+	</svg>
+}
+
+templ searchGlass() {
+	<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+		<circle cx="10.5" cy="10.5" r="6.75"></circle>
+		<path d="m15.6 15.6 4.4 4.4"></path>
+	</svg>
+}
+
+// runningHead is the head a book prints over each page: the section the reader
+// is in, and a press that opens the note's contents under it, to go to another.
+// It is drawn only once the reader is in the note's first section: over the
+// note's own head, and over whatever the note says before its first section,
+// there is no section to name. And only where the row has room left beside its
+// other controls, which the stylesheet asks of the room itself rather than of
+// the window, since the words of the row are wider in one language than in the
+// other.
+//
+// It is a press that names a native popover and leaves the opening, the
+// dismissal by Escape or a press outside, and the return of focus to the
+// browser. Nothing here works without script, which is what tells which section
+// is being read, so the stylesheet draws none of it until the script says it
+// is ready; the page reads exactly as it always did without it.
+//
+// The press is named by the section's own words, which are what it shows. Its
+// tooltip, which is also its description, says what it opens. The list is the
+// contents' anatomy, so the entry being read is marked by the same script, in the same way, as the
+// contents in the left column.
+templ runningHead(head *RunningHead, lang wording.Lang) {
+	<button
+		class="y-runhead"
+		type="button"
+		popovertarget="_y-contents"
+		aria-expanded="false"
+		title={ wording.OnThisPage.In(lang) }
+		data-running-head
+	>
+		<span class="y-runhead__title" { headLanguage(head.Language)... } data-running-head-title></span>
+		<svg class="y-runhead__mark" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
+	</button>
+	<nav id="_y-contents" class="y-contentspop" popover aria-labelledby="_y-contents-name">
+		<p class="y-contentspop__name" id="_y-contents-name">{ wording.OnThisPage.In(lang) }</p>
+		<div class="y-toc__list" { headLanguage(head.Language)... } data-running-contents>
+			for _, section := range head.Sections {
+				<div class="y-toc__row">
+					<a href={ templ.URL("#" + section.ID) } data-level="2">{ section.Text }</a>
+				</div>
+			}
+		</div>
+	</nav>
+}
+
+// A filled ribbon means the one bookmark is in this note. Its action may
+// still be to move that bookmark to a different section.
+templ headerMark(mark *MarkOffer, lang wording.Lang) {
+	<div
+		class="y-headermark"
+		data-mark-control
+		data-mark-path={ mark.Path }
+		data-mark-identity={ mark.Identity }
+		data-mark-endpoint={ mark.Endpoint }
+		data-mark-add={ wording.BookmarkSetControl.In(lang) }
+		data-mark-move={ wording.BookmarkMoveControl.In(lang) }
+		data-mark-here={ wording.BookmarkKeptHere.In(lang) }
+		data-mark-saved={ wording.BookmarkSaved.In(lang) }
+		data-mark-moved={ wording.BookmarkMoved.In(lang) }
+		data-mark-undo={ wording.MarksUndo.In(lang) }
+		data-mark-restored={ wording.BookmarkRestored.In(lang) }
+		data-mark-removed={ wording.BookmarkRemoved.In(lang) }
+		data-mark-elsewhere={ wording.BookmarkMovedElsewhere.In(lang) }
+		data-mark-failed={ wording.BookmarkNotStored.In(lang) }
+		data-mark-kept?={ mark.Kept }
+	>
+		<button
+			class="y-headbtn y-headermark__button"
+			type="button"
+			data-mark-button
+			aria-label={ markControlWords(mark, lang) }
+			title={ markControlWords(mark, lang) }
+			if mark.Kept {
+				aria-description={ wording.BookmarkKeptHere.In(lang) }
+			}
+		>
+			<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round">
+				<path d="M5.5 5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v16L12 16.5 5.5 21Z"></path>
+			</svg>
+		</button>
+		@Reply("y-headermark__said", templ.Attributes{"data-mark-said": true})
+	</div>
+}
+
+// A refused clipboard write leaves the path selected in the reply.
+templ headerPath(path string, lang wording.Lang) {
+	<div
+		class="y-headerpath"
+		data-path-control
+		data-path={ path }
+		data-path-copied={ wording.CodeCopied.In(lang) }
+		data-path-failed={ wording.CopyPathByHand.In(lang) }
+	>
+		<button class="y-headbtn" type="button" data-path-button aria-label={ wording.CopyPath.In(lang) } title={ wording.CopyPath.In(lang) }>
+			<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+				<rect x="8" y="8" width="12.5" height="13" rx="2.25"></rect>
+				<path class="y-headerpath__check" d="m11 14.5 2.25 2.25 4.25-4.5" pathLength="1"></path>
+				<path d="M16 4a2 2 0 0 0-1.75-1H5.5a2 2 0 0 0-2 2V14a2 2 0 0 0 1 1.75"></path>
+			</svg>
+		</button>
+		@Reply("y-headerpath__said", templ.Attributes{"data-path-said": true})
+	</div>
+}
+
+// keyboardHelp is the panel the ? key opens: every key the interface answers
+// to, and the way to the page where the single keys are switched on and off.
+// It is a popover of its own rather than a part of the header, because what
+// opens it is a key and not a control in the row, and a key works on every
+// page wherever the reader's focus is. Opening it puts the keyboard in it, so
+// that it is read out and scrolls, and closing it puts the keyboard back.
+templ keyboardHelp(c Chrome) {
+	<div id="_y-kbd-help" popover autofocus tabindex="-1" role="dialog" class="y-kbdhelp" aria-label={ wording.KeyboardHelp.In(c.Lang) }>
+		<header class="y-kbdhelp__head">
+			<h2 class="y-kbdhelp__title">{ wording.KeyboardHelp.In(c.Lang) }</h2>
+			<button type="button" class="y-iconbtn" popovertarget="_y-kbd-help" popovertargetaction="hide" aria-label={ wording.CloseControl.In(c.Lang) }>
+				@Icon("close")
+			</button>
+		</header>
+		@keyboardKeys(c, c.MarkKeys, c.CopyKey)
+		// A reader who opened this panel came looking for how the interface
+		// behaves, and the rest of that answer, the switch for the single keys
+		// included, is one page away.
+		<a class="y-kbdhelp__prefs" href={ templ.URL(preferencesHref(c.ReturnTo)) }>{ wording.PreferencesLink.In(c.Lang) }</a>
+	</div>
+}
+
+// KeyboardKeys is every key the interface answers to on some page, each paired
+// with what pressing it does. It is a component of its own so that a surface
+// naming these keys names them from here: a second copy of the list would keep
+// promising a key the day that key moves, and a promise the keyboard does not
+// keep is worse than no help panel.
+templ KeyboardKeys(c Chrome) {
+	@keyboardKeys(c, true, true)
+}
+
+// keyboardKeys is the list, with the keys of the reader's own marks in it on a
+// page that can keep them. A page that cannot keep a mark answers none of them,
+// so it does not promise them. The keys pressed on their own are a group under
+// the name of the setting that turns them off.
+templ keyboardKeys(c Chrome, marks, copies bool) {
+	<dl class="y-kbdhelp__list">
+		@keyRow(c.modifier()+"K", wording.ShortcutSearch.In(c.Lang))
+		if marks {
+			@keyRow("Esc", wording.KeysEscape.In(c.Lang))
+			@keyRow(c.modifier()+"↵", wording.KeysDone.In(c.Lang))
+			@keyRow(c.modifier()+"Z", wording.KeysUndo.In(c.Lang))
+		} else {
+			@keyRow("Esc", wording.ShortcutCloseSearchOrFilter.In(c.Lang))
+		}
+	</dl>
+	<h3 class="y-kbdhelp__group">{ wording.PrefShortcuts.In(c.Lang) }</h3>
+	<dl class="y-kbdhelp__list">
+		@keyRow("/", wording.ShortcutJumpToFilter.In(c.Lang))
+		@keyRow("[", wording.ShortcutToggleSidebar.In(c.Lang))
+		@keyRow("?", wording.ShortcutOpenHelp.In(c.Lang))
+		if marks {
+			@keyRow("h", wording.KeysHighlight.In(c.Lang))
+			@keyRow("q", wording.KeysQuestion.In(c.Lang))
+			if copies {
+				@keyRow("c", wording.KeysCopy.In(c.Lang))
+			}
+			@keyRow("Enter", wording.KeysEnter.In(c.Lang))
+			@keyRow("Delete", wording.KeysDelete.In(c.Lang))
+			@keyRow("r", wording.KeysResolve.In(c.Lang))
+			<dt><span class="ui-kbd">{ "{" }</span> <span class="ui-kbd">{ "}" }</span></dt>
+			<dd>{ wording.KeysNeighbour.In(c.Lang) }</dd>
+			@keyRow("m", wording.KeysShowMarks.In(c.Lang))
+		}
+	</dl>
+}
+
+templ keyRow(key, does string) {
+	<dt><span class="ui-kbd">{ key }</span></dt>
+	<dd>{ does }</dd>
+}
+
+// searchDialog is the phone's search surface: a native <dialog> (top layer,
+// backdrop, focus trap, Esc — all free) opened by the header's press, whose body
+// is a GET form to /search with the answer's few rows under the field. The
+// data hooks add live rows while preserving that ordinary form.
+//
+// It carries an id because the header's press names it: the button declares
+// the act and the browser opens the dialog, with no script in between. On a
+// page running none, the form inside is still an ordinary GET to the search
+// page, so the surface answers with or without the live rows.
+templ searchDialog(lang wording.Lang) {
+	<dialog id="_y-search-dialog" class="y-searchsurface ui-dialog" data-search data-live-search data-live-search-endpoint="/search/results" closedby="any" aria-label={ wording.SearchNotes.In(lang) }>
+		<search>
+			<form class="y-searchsurface__bar" method="get" action="/search" data-live-search-form>
+				<span class="y-searchsurface__field">
+					<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+					<input type="search" name="q" placeholder={ wording.SearchNotesPrompt.In(lang) } aria-label={ wording.SearchNotes.In(lang) } enterkeyhint="search" autocomplete="off" spellcheck="false" data-live-search-input autofocus/>
+					<button type="button" class="y-searchsurface__clear" aria-label={ wording.SearchClearField.In(lang) } data-live-search-clear hidden>
+						@Icon("close")
+					</button>
+				</span>
+				<button type="button" class="y-searchsurface__cancel" data-search-close>{ wording.SearchCancel.In(lang) }</button>
+			</form>
+		</search>
+		@LiveSearchStatus(lang)
+		<div class="y-searchsurface__panel" data-live-search-panel></div>
+	</dialog>
+}

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28">
+  <path data-brand-part="tile" fill="#F5F1E6" d="M5 0H23A5 5 0 0 1 28 5V23A5 5 0 0 1 23 28H5A5 5 0 0 1 0 23V5A5 5 0 0 1 5 0Z"/>
+  <path data-brand-part="page" fill="none" stroke="#1C1B18" stroke-width="1.65" stroke-linejoin="round" d="M5.5 6.5C5.5 5.1 6.6 4 8 4h11.5c1.1 0 2 .9 2 2v16c0 .8-.7 1.5-1.5 1.5H8c-1.4 0-2.5-.9-2.5-2.2V6.5Z"/>
+  <path data-brand-part="spine" fill="none" stroke="#1C1B18" stroke-width="1.4" opacity="0.45" d="M8.5 4v19.5"/>
+  <path data-brand-part="ribbon" fill="#29558B" d="M14.5 4h4v10.5l-2-1.9-2 1.9V4Z"/>
+</svg>

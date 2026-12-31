@@ -1,0 +1,15 @@
+[folders]
+checked = ["notes", "archive", "Sources"]
+templates = []
+skipped_files = []
+
+[enums]
+
+[fields]
+common = ["type", "based_on"]
+required = ["type"]
+
+[types.note]
+
+[privacy]
+never_egress_dirs = []

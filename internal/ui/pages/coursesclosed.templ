@@ -1,0 +1,29 @@
+package pages
+
+import (
+	"github.com/koopa0/yomihon/internal/ui/layouts"
+	"github.com/koopa0/yomihon/internal/wording"
+)
+
+// CoursesClosed is the page a course's address answers with while the rules
+// that name the courses cannot be used. It carries no rail, as the course page
+// and the listening page do not: the rail would say the same cause again.
+templ CoursesClosed(fault Fault, c layouts.Chrome) {
+	@layouts.Base(c) {
+		<div class="y-nav-scrim" data-nav-close></div>
+		<div class="y-shell">
+			<main id="_y-main" tabindex="-1" class="y-main">
+				<article class="y-recovery" lang={ c.Lang.Tag() } aria-labelledby="courses-closed-title">
+					@nothingToShow(nothingNotice{Kind: "courses-closed", Title: wording.CoursesClosedTitle.In(c.Lang), TitleID: "courses-closed-title", Page: true, Fault: true}) {
+						<p>
+							@faultWords(fault)
+						</p>
+					}
+					<nav class="y-recovery__actions" aria-label={ wording.LeaveThisPage.In(c.Lang) }>
+						<a class="y-recovery__action y-recovery__action--quiet" href="/">{ wording.BackHome.In(c.Lang) }</a>
+					</nav>
+				</article>
+			</main>
+		</div>
+	}
+}

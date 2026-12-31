@@ -1,0 +1,116 @@
+package pages
+
+import (
+	"fmt"
+	"strconv"
+
+	"github.com/koopa0/yomihon/internal/ui/layouts"
+	"github.com/koopa0/yomihon/internal/wording"
+)
+
+// sectionMargin is what stands beside one section's heading: the two things a
+// reader can do about it and the record of what they did before. It follows the
+// heading in the document, so a keyboard meets it right after the section's
+// name and before its words. Its labels are the interface's and say so, because
+// the article around it speaks the note's own language.
+//
+// None of the margin's words is a text node. A browser lands a search result on
+// a heading by reading the text that follows it, and text between a heading and
+// the paragraph after it, which is what a margin placed after the heading would
+// be, makes every landing on a heading miss. So each word is drawn from the
+// attribute beside it by the stylesheet, and the name an assistive technology
+// reads is the attribute itself (aria-label), the same words, never hidden from
+// it. What the reader types or does here is another matter: a sentence the
+// control earns is a real text node, and arrives only after they acted.
+//
+// "Mark as question" and the section are one fixed name for one toggle: the
+// pressed state says whether the section is marked, and the name never changes
+// with it. A page
+// with no script cannot keep a mark, so a section that is not marked draws no
+// button there (the stylesheet hides it until the document says it can run).
+// Where the page draws the reader's marks the question itself stands beside the
+// button; a page that draws none says its day and answers here.
+templ sectionMargin(id string, m *SectionMargin, p *SectionPlan) {
+	<div class="y-margin" lang={ p.Lang.Tag() } data-section-margin>
+		if p.Marks {
+			<button type="button" class="y-margin__act" data-section-mark data-section-anchor={ trimID(id, p.IDPrefix) } aria-pressed={ strconv.FormatBool(m.Marked) } aria-label={ fmt.Sprintf(wording.QuestionControlFmt.In(p.Lang), m.Text) } data-text={ wording.QuestionControl.In(p.Lang) } title={ wording.QuestionControl.In(p.Lang) } disabled>
+				<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+					<path d="M3 20.5l1.1-4.9A9 9 0 1 1 8 19.9Z"></path>
+					<path d="M9.6 9a2.55 2.55 0 1 1 4.3 2.1c-1 .8-1.9 1-1.9 2.4M12 16.5h.01"></path>
+				</svg>
+			</button>
+			if !p.Own {
+				<time class="y-margin__date" data-section-date hidden?={ !m.Marked } datetime={ dateOf(m.MarkedOn) }></time>
+			}
+		}
+		if p.Own {
+			// A thought on this section is written here, in a field beside it.
+			<button type="button" class="y-margin__act" data-section-thought data-section-anchor={ trimID(id, p.IDPrefix) } aria-label={ fmt.Sprintf(wording.MarksWriteThoughtFmt.In(p.Lang), m.Text) } data-text={ wording.MarksWriteThought.In(p.Lang) } title={ wording.MarksWriteThought.In(p.Lang) } disabled>
+				<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+					<path d="m3.5 20.5 1-5L16.6 3.4a2.83 2.83 0 0 1 4 4L8.5 19.5zM14.5 5.5l4 4M13 20.5h8"></path>
+				</svg>
+			</button>
+		}
+		for i := range m.Thoughts {
+			@thoughtLine(&m.Thoughts[i], p.Lang)
+		}
+		<p class="y-margin__bookmark" data-section-bookmark hidden?={ id != p.place } data-text={ wording.BookmarkKeptHere.In(p.Lang) }></p>
+		if p.Marks && !p.Own {
+			@layouts.Reply("y-margin__said", templ.Attributes{"data-section-said": ""}) {
+			}
+		}
+	</div>
+}
+
+// titleMargin stands beside the title of a note that the reader has thoughts
+// about as a whole, the way a section's margin stands beside its heading.
+templ titleMargin(thoughts []ThoughtLine, lang wording.Lang) {
+	<div class="y-margin" lang={ lang.Tag() }>
+		for i := range thoughts {
+			@thoughtLine(&thoughts[i], lang)
+		}
+	</div>
+}
+
+// thoughtLine is one thought of the reader's own, shown where it was left: the
+// word for what it is, the day it was begun, and its first sentence as a link to
+// it. Nothing here is hidden from a screen reader and nothing is drawn only for
+// the eye: the line is a record the reader is meant to meet again. The words are
+// drawn from attributes, for the reason sectionMargin gives.
+templ thoughtLine(t *ThoughtLine, lang wording.Lang) {
+	<p class="y-margin__mine">
+		<span class="y-margin__tag" lang={ lang.Tag() } data-text={ wording.ThoughtLabel.In(lang) }></span>
+		if !t.On.IsZero() {
+			<time datetime={ dateOf(t.On) }></time>
+		}
+		<a class="y-margin__opening" href={ templ.URL(t.Href) } aria-label={ t.Opening } data-text={ t.Opening } { authoredLanguageAttrs(t.Language)... }></a>
+	</p>
+}
+
+// predictPrompt is said directly above a question that starts closed. It names
+// when a guess is honest — before the answer is open — and offers the one way to
+// write it down, about the section the question is in, whose anchor and heading
+// it is given. It asks for nothing: the line is there whether or not the reader
+// answers, and reading on is the same as ever.
+templ predictPrompt(anchor, heading string, p *SectionPlan) {
+	<p class="y-predict" lang={ p.Lang.Tag() }>
+		{ wording.PredictHint.In(p.Lang) }
+		@writeThought("y-predict__act", anchor, heading, p.Lang)
+	</p>
+}
+
+// writeThought opens a field where it stands for a thought about one place: a
+// section, or the note itself where the anchor is empty.
+templ writeThought(class, anchor, name string, lang wording.Lang) {
+	<button
+		type="button"
+		class={ class }
+		lang={ lang.Tag() }
+		data-section-thought
+		data-section-anchor={ anchor }
+		if name != "" {
+			aria-label={ fmt.Sprintf(wording.MarksWriteThoughtFmt.In(lang), name) }
+		}
+		disabled
+	>{ wording.MarksWriteThought.In(lang) }</button>
+}

@@ -1,0 +1,100 @@
+name: Bug report
+description: Something yomihon does is wrong.
+title: "bug: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Three reports go somewhere other than here.
+
+        **Something reads badly rather than wrongly** — a heading too close to
+        the text under it, a control you cannot reach from the keyboard, a page
+        that prints its navigation — is a wish, not a bug. Use the wish form.
+
+        **yomihon changed a note, wrote anywhere in the vault outside
+        `reader-notes/.yomihon/marks/`, or made a network connection.** Report
+        that through
+        [GitHub's private advisory form](https://github.com/koopa0/yomihon/security/advisories/new),
+        never in a public issue.
+
+        **A note reads correctly in Obsidian but is missing from a course, a
+        count, previous and next, or search.** Read
+        [the authoring skill](https://github.com/koopa0/yomihon/blob/main/skills/yomihon/SKILL.md)
+        and run `yomihon check --root <vault>` first. Usually the vault's rules file
+        has not opened that capability for the note, and `check` says which one.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-you-ran
+    attributes:
+      label: What you ran
+      description: >-
+        From a clean start: the command, then what you opened or asked for. If
+        you could not make it happen again, write what you tried instead. A
+        failed attempt is worth filing.
+      placeholder: |
+        1. yomihon ~/notes
+        2. open http://127.0.0.1:9610/...
+        3. ...
+
+        or: what I tried, and what happened instead
+    validations:
+      required: true
+
+  - type: dropdown
+    id: last-seen
+    attributes:
+      label: Where you last saw it
+      options:
+        - I built from main and saw it there
+        - I saw it on an installed release and have not tried main
+        - I tried to see it again and could not
+        - I could not build or run yomihon to check
+    validations:
+      required: true
+
+  - type: input
+    id: build
+    attributes:
+      label: Which build
+      description: >-
+        What `yomihon --version` prints, or the release file name / commit you
+        built from.
+      placeholder: yomihon v0.1.0 darwin/arm64
+
+  - type: textarea
+    id: rules-file
+    attributes:
+      label: Rules file snippet
+      description: >-
+        The part of your `System/schemas/vault-schema.toml` the bug touches, if
+        it touches one. Trim it to that part — a rules file names your folders.
+      render: toml
+
+  - type: textarea
+    id: minimal-vault
+    attributes:
+      label: Minimal vault
+      description: >-
+        The smallest folder that reproduces it — a directory tree, or a link to
+        one. Build it from scratch rather than attaching your own notes.
+
+  - type: textarea
+    id: check-output
+    attributes:
+      label: Check output
+      description: Output of `yomihon check --root <vault>` against the vault above.
+      render: text

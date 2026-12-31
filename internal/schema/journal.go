@@ -1,0 +1,50 @@
+package schema
+
+import (
+	"fmt"
+)
+
+// JournalDir is the vault directory whose markdown files populate the journal
+// shelf. The zero value is unclaimed: nothing was declared, the projection is
+// empty, and that is the true answer for a vault that has no journal.
+type JournalDir struct {
+	dir   string
+	claim Claim
+}
+
+// Claim reports how far the journal declaration got.
+func (j JournalDir) Claim() Claim {
+	return j.claim
+}
+
+// Available reports whether the contract declared a valid journal directory.
+func (j JournalDir) Available() bool {
+	return j.claim.held()
+}
+
+// Contains reports whether rel is equal to or below the declared journal
+// directory, read the way every declared directory list is read. An unclaimed
+// or unresolved directory contains nothing: inventing a journal folder a vault
+// never named is a rule its owner did not write.
+func (j JournalDir) Contains(rel string) bool {
+	if !j.Available() {
+		return false
+	}
+	in, _ := inDeclaredDir(rel, []string{j.dir})
+	return in
+}
+
+func deriveJournalDir(dir string, defined bool) JournalDir {
+	if !defined {
+		return JournalDir{}
+	}
+	normalized, ok := normalizeDeclaredDir(dir)
+	if !ok {
+		return invalidJournalDir(dir)
+	}
+	return JournalDir{dir: normalized, claim: heldClaim()}
+}
+
+func invalidJournalDir(value string) JournalDir {
+	return JournalDir{claim: Rejected(fmt.Sprintf("invalid journal directory: journal contains %q", value))}
+}
