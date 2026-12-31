@@ -16,7 +16,7 @@ If you use a rules file, adapt [the v0.4.0 example](https://github.com/Koopa0/yo
 
 ## What is new
 
-- **Read without losing your place.** A compact toolbar groups playback, speed and furigana above the dialogue. Skipping back keeps the current sentence below the player. The header shows the current section on wide screens. Search takes you back to a match even in the open note.
+- **Read without losing your place.** A compact toolbar groups playback, speed and furigana above the dialogue. Skipping back keeps the current sentence below the player. The header shows the current section on wide screens. Search takes you back to a match even in the open note. When search results refresh, the keyboard stays on the link you chose if it is still present.
 - **Return to the right quotation.** Marks use nearby text to distinguish repeated sentences. When a passage can no longer be located, the mark stays in the list. A failed save keeps your draft available to retry.
 - **Mark what you read.** Select words to highlight them (`h`), mark them as a question (`q`), or write a thought beside them. "Mark as question" and "Write a thought" beside a section do the same for the whole section. A drill card can be marked as a question too. Every change can be undone and redone. The marks are kept in your vault, one file for each computer under `reader-notes/.yomihon/marks/`, so git carries them to your other computers.
 - **Copy with its source.** `c` copies the selected passage as a Markdown quotation that names its note, its section and a link back. Code is copied as it is written.

@@ -144,6 +144,11 @@ export function initSearch() {
         if (requestID !== latestRequest) return;
 
         const imported = document.importNode(fragment, true);
+        // A reader can tab to a retained result before its refresh arrives.
+        // Keep the destination even if the new rows have a different order.
+        const focusedHref = panel?.contains(document.activeElement)
+          ? document.activeElement.closest('[data-live-search-row]')?.href
+          : null;
         if (panel) {
           panel.replaceChildren(imported);
         } else {
@@ -159,6 +164,11 @@ export function initSearch() {
           else if (chosen?.matches('[data-search-choice]')) target.querySelector('[data-search-choice][aria-current]')?.focus({ preventScroll: true });
         }
         afterRender();
+        if (focusedHref) {
+          const match = rows().find((row) => row.href === focusedHref);
+          if (!match) setCurrent(null);
+          (match ?? input).focus({ preventScroll: true });
+        }
         if (status) status.textContent = query ? resultCount(status, query, count) : '';
         if (syncsAddress) {
           // The results on screen just changed, so the address follows and a
@@ -375,10 +385,9 @@ export function initSearch() {
   // opening the same way, whichever asked for it, so a way added later arrives
   // already answered.
   dialog?.addEventListener('toggle', (event) => {
-    if (event.newState === 'open') {
-      onReopen.get(dialog)?.();
-      dialog.querySelector('[data-live-search-input]')?.focus();
-    }
+    // Native autofocus already ran when the dialog opened. Focus may
+    // have moved to a result by the time the toggle event reaches us.
+    if (event.newState === 'open') onReopen.get(dialog)?.();
   });
 
   function open() {

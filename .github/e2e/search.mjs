@@ -161,9 +161,20 @@ try {
 
   // A match on this very page must release the modal before text-fragment
   // navigation. A new document won't replace it for us.
-  await glass.click();
-  const samePage = dialog.locator('[data-live-search-row][href^="/notes/Notes/alpha.md"]');
-  await samePage.first().press('Enter');
+  const samePage = dialog.locator('[data-live-search-row][href^="/notes/Notes/alpha.md"]').first();
+  // A reader can reach a retained link before the queued toggle and the
+  // refreshed results arrive. Neither should take the keyboard away.
+  await samePage.evaluate(async (link) => {
+    const opening = new Promise((resolve) => {
+      link.closest('dialog').addEventListener('toggle', resolve, { once: true });
+    });
+    document.querySelector('[data-search-open]').click();
+    link.focus();
+    await opening;
+  });
+  await phone.waitForFunction(() => document.querySelector('dialog[data-search] [data-live-search-panel]').getAttribute('aria-busy') === 'false');
+  assert.ok(await here(samePage), 'reopening search took focus away from the chosen result');
+  await phone.keyboard.press('Enter');
   await dialog.waitFor({ state: 'hidden', timeout: 3000 });
   assert.equal(new URL(phone.url()).pathname, NOTE);
 
