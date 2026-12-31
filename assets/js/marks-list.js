@@ -12,6 +12,14 @@ const fmt = (text, value) => text.replace('%s', () => value);
 
 export function initMarksList() {
   const region = document.querySelector('[data-marks-region]');
+  // Make the passage a larger tap target without turning a drag to select
+  // the reader's own words into a link drag. The title is the one tab stop.
+  const list = region ?? document.querySelector('[data-home-block="marks"]');
+  list?.addEventListener('click', (event) => {
+    const text = event.target.closest('.y-openitem__opening, .y-openitem__words, .y-openitem__from');
+    if (!text || !getSelection()?.isCollapsed) return;
+    text.closest('.y-openitem')?.querySelector('a.y-openitem__name')?.click();
+  });
   if (!region) return null;
   const strings = JSON.parse(region.dataset.marksStrings);
   const endpoint = region.dataset.marksEndpoint;

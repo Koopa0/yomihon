@@ -57,6 +57,13 @@ func startYomihonBinary(t *testing.T, binary string, env []string, root string) 
 	t.Helper()
 	server = exec.CommandContext(t.Context(), binary, root) // #nosec G204 -- the binary this test built and a folder it made
 	server.Env = env
+	var logged lockedBuffer
+	server.Stderr = &logged
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("server stderr:\n%s", logged.String())
+		}
+	})
 	stdout, err := server.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

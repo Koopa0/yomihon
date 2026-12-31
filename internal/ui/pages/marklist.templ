@@ -69,7 +69,7 @@ templ MarksBlock(l MarkList, lang wording.Lang) {
 		<header class="y-homeblock__head">
 			<h2 id="home-marks-title"><a href={ MarksAddress }>{ wording.MarksTitle.In(lang) }</a></h2>
 			if !l.empty() {
-				<a class="ui-navitem y-shelfall" href={ MarksAddress }>{ wording.ShelfAll.In(lang) }</a>
+				@shelfAll(MarksAddress, lang)
 			}
 		</header>
 		if !l.empty() {

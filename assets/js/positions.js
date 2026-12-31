@@ -60,6 +60,12 @@ export function positionOn() {
   return !document.cookie.split(';').some((part) => part.trim() === 'yomihon_position=off');
 }
 
+// A note read without scrolling leaves the last saved position unchanged.
+export function lastPositionPath(vault) {
+  if (!positionOn()) return null;
+  return kept().findLast((entry) => entry.vault === vault)?.path;
+}
+
 // recallPosition is the place kept for the note, or null.
 export function recallPosition(vault, path) {
   const entry = kept().find(same(vault, path));

@@ -15,12 +15,168 @@ const mark = async (id, on = page) => {
 };
 const is = (id, want, on = page) => until(async () => (await mark(id, on)) === want, async () => `the page draws ${await mark(id, on)}, want ${want}`);
 
+// A save can reach the server even though the field offers Retry. One click on
+// Cancel must take that save back, and leave the words available to Undo.
+{
+  const quote = 'Alpha passage opens';
+  const id = await begin(page, quote);
+  const url = `**/mark/${id}`;
+  const lose = async (body, held) => {
+    await page.route(url, async (route) => {
+      if (route.request().method() !== 'PATCH' || route.request().postDataJSON().body !== body) return route.fallback();
+      assert.equal((await route.fetch()).status(), 200);
+      if (held) await held;
+      return route.abort('connectionreset');
+    });
+  };
+  const loseSave = async (body) => {
+    await lose(body);
+    await field(page).fill(body);
+    await page.locator('.y-mfield__retry').waitFor();
+    assert.equal((await stored(page, id)).body, body);
+  };
+  const cancel = async (release) => {
+    await page.click('.y-mfield__cancel');
+    release?.();
+    await field(page).waitFor({ state: 'detached', timeout: 4000 });
+    await page.unroute(url);
+  };
+  await loseSave('first thought');
+  await cancel();
+  assert.equal((await stored(page, id)).kind, 'highlight');
+  await undo.click();
+  await is(id, `thought: ${quote} | first thought`);
+
+  // Cancel while the save is still on its way. Both answers are lost.
+  await noted(id).focus();
+  await page.keyboard.press('Enter');
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await lose('second thought', held);
+  await field(page).fill('second thought');
+  await until(async () => (await stored(page, id)).body === 'second thought', 'the save did not reach the server');
+  await lose('first thought');
+  await cancel(release);
+  assert.equal((await stored(page, id)).body, 'first thought');
+  await page.locator('[data-mstatus-alert]').filter({ hasText: /\S/ }).waitFor();
+  await undo.click();
+  await is(id, `thought: ${quote} | first thought`);
+  await until(async () => (await undo.textContent()) === '復原', 'a confirmed cancellation has no undo');
+  await undo.click();
+  await is(id, `thought: ${quote} | second thought`);
+
+  // The other tab changed the mark back to the very same words.
+  await noted(id).focus();
+  await page.keyboard.press('Enter');
+  await loseSave('third thought');
+  await elsewhere(page, id, { body: 'elsewhere' });
+  await elsewhere(page, id, { body: 'third thought' });
+  const { seen } = await stored(page, id);
+  await cancel();
+  assert.equal((await stored(page, id)).seen, seen, 'cancel wrote over the other tab');
+  assert.ok(await undo.isHidden(), 'cancel offered to undo the other tab');
+  await reopen(page);
+  await is(id, `thought: ${quote} | third thought`);
+  await elsewhere(page, id, null);
+  await reopen(page);
+}
+
+// Neither the answer to creating a thought nor the check for it got through.
+// Cancel checks the original id and shows the recovered words before deletion.
+{
+  let id;
+  await page.route('**/mark', async (route) => {
+    id = route.request().postDataJSON().id;
+    assert.equal((await route.fetch()).status(), 201);
+    return route.abort('connectionreset');
+  });
+  await page.route('**/mark/*', (route) => route.abort());
+  await page.locator('[data-section-thought]').first().evaluate((button) => button.click());
+  await field(page).fill('a section thought');
+  await page.locator('.y-mfield__retry').waitFor();
+  await page.click('.y-mfield__cancel');
+  await page.locator('[data-mstatus-alert]').filter({ hasText: /\S/ }).waitFor();
+  await page.unroute('**/mark');
+  await page.unroute('**/mark/*');
+  await undo.click();
+  await is(id, 'thought:  | a section thought');
+  assert.equal((await stored(page, id)).body, 'a section thought');
+  await undo.click();
+  await until(async () => (await stored(page, id)).deleted, 'the recovered thought was not cancelled');
+  await undo.click();
+  await is(id, 'thought:  | a section thought');
+  await elsewhere(page, id, null);
+  await reopen(page);
+}
+
+// A previous keystroke already scheduled a save when composition begins.
+{
+  const input = await page.context().newCDPSession(page);
+  const writes = [];
+  await page.route('**/mark', (route) => {
+    writes.push(route.request().postDataJSON());
+    return route.fulfill({ status: 500 });
+  });
+  await page.locator('[data-section-thought]').first().evaluate((button) => button.click());
+  await field(page).fill('已確定');
+  await input.send('Input.imeSetComposition', { text: 'ㄓㄨ', selectionStart: 2, selectionEnd: 2 });
+  await page.waitForTimeout(450);
+  assert.deepEqual(writes, [], 'a pending timer saved an unfinished composition');
+  await input.send('Input.insertText', { text: '注' });
+  await input.detach();
+  await page.locator('.y-mfield__retry').waitFor();
+  assert.deepEqual(writes.map((write) => write.body), ['已確定注']);
+  await page.unroute('**/mark');
+
+  // Retry resumes typing in the same field, even as its button disappears.
+  const { id } = writes[0];
+  await page.locator('.y-mfield__retry').click();
+  await until(async () => (await stored(page, id)).body === '已確定注', 'retry lost the committed text');
+  assert.ok(await field(page).evaluate((text) => document.activeElement === text), 'retry lost the keyboard');
+  await page.keyboard.insertText('音');
+  await until(async () => (await stored(page, id)).body === '已確定注音', 'typing after retry missed the field');
+
+  // A failed Cancel can be retried, and the cancelled words can be recovered.
+  const failCancel = async () => {
+    await page.route(`**/mark/${id}`, (route) => route.abort());
+    await page.click('.y-mfield__cancel');
+    await page.locator('[data-mstatus-alert]').filter({ hasText: /\S/ }).waitFor();
+    await page.unroute(`**/mark/${id}`);
+    assert.ok(await undo.isVisible(), 'a failed cancellation has no retry');
+    assert.equal(await undo.textContent(), '再試一次');
+  };
+  await failCancel();
+  assert.equal((await stored(page, id)).body, '已確定注音');
+  await undo.click();
+  await until(async () => (await stored(page, id)).deleted, 'retry did not cancel the thought');
+  await until(async () => (await undo.textContent()) === '復原', 'cancel cannot be undone');
+  await undo.click();
+  await is(id, 'thought:  | 已確定注音');
+
+  // A retry may only undo this edit, never one that another tab made since.
+  await noted(id).focus();
+  await page.keyboard.press('Enter');
+  await field(page).fill('a second edit');
+  await until(async () => (await stored(page, id)).body === 'a second edit', 'the edit was not kept');
+  await failCancel();
+  await elsewhere(page, id, { body: 'elsewhere' });
+  await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await is(id, 'thought:  | elsewhere');
+  await undo.click();
+  await until(async () => (await page.locator('[data-mstatus-said]').textContent()).includes('不能復原'), 'retry ignored the newer version');
+  assert.ok(await undo.isHidden(), 'a stale cancellation still offers retry');
+  assert.equal((await stored(page, id)).body, 'elsewhere');
+  await elsewhere(page, id, null);
+  await reopen(page);
+}
+
 // Each kind, and all of them still there after a reload.
 const alpha = await begin(page, 'Alpha passage opens the first section');
 await finish(page);
 await choose(page, 'Beta passage follows it');
 await page.click('[data-mbar="highlight"]');
 await field(page).waitFor();
+assert.match(await field(page).getAttribute('aria-label'), /Beta passage follows/);
 await page.keyboard.type('the tide is late');
 await page.keyboard.press('Escape');
 await field(page).waitFor({ state: 'detached' });
@@ -108,6 +264,7 @@ assert.equal(await undo.textContent(), '重做');
 // A thought on a whole section thrown away with Cancel comes back.
 await page.locator('[data-section-thought]').nth(2).evaluate((button) => button.click());
 await field(page).waitFor();
+assert.match(await field(page).getAttribute('aria-label'), /整節/);
 await page.keyboard.type('a thought that is thrown away');
 await page.waitForTimeout(900);
 await page.click('.y-mfield__cancel');

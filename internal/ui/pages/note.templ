@@ -209,6 +209,9 @@ templ noteArticle(v NoteView, lang wording.Lang) {
 	<article class="y-article" { authoredLanguageAttrs(v.Language)... } { questionAttrs(&v, lang)... } { markAttrs(&v, lang)... }>
 		@articleHead(v, lang)
 		@inlineAids(v, lang)
+		if !v.NestedTitle && v.readsAloud() {
+			@readAloudBar(v.carriesReadings(), v.rubyOn, lang)
+		}
 		@layouts.CodeCopy(lang)
 		<div class="y-prose">
 			if strings.TrimSpace(v.BodyHTML) == "" && !v.hasUnclosedComment() {
@@ -277,7 +280,9 @@ templ articleHead(v NoteView, lang wording.Lang) {
 			@noteTitle(v)
 		}
 		@headNotes(v, lang)
-		@noteTools(v, lang)
+		if !v.NestedTitle && !v.readsAloud() && v.carriesReadings() {
+			@readingsTools(v.rubyOn, lang)
+		}
 		if v.carriesRibbon() {
 			@bookmarkRibbon()
 		}
@@ -355,24 +360,41 @@ templ standingMark(st standing) {
 	}
 }
 
-// noteTools is the row of controls under the title that act on the whole note:
-// reading it aloud, where it marks paragraphs to be read, and showing the
-// readings over Japanese text, where it has some. Neither is offered to a note
-// that has nothing for it to act on.
-templ noteTools(v NoteView, lang wording.Lang) {
-	if !v.NestedTitle && (v.readsAloud() || v.carriesReadings()) {
-		<div class="y-notetools" lang={ lang.Tag() }>
-			if v.readsAloud() {
-				<button class="y-toolbtn" type="button" data-readaloud-play aria-pressed="false">
-					@layouts.Icon("play")
-					<span>{ wording.ReadAloudPlayAll.In(lang) }</span>
-				</button>
-			}
-			if v.carriesReadings() {
-				@readingsSwitch(v.rubyOn, lang)
-			}
+// Render the player before the first paint. Its height depends on the
+// interface language, the font and the width available to the controls.
+templ readAloudBar(readings, rubyOn bool, lang wording.Lang) {
+	<div class="y-ttsbar" inert lang={ lang.Tag() } role="group" aria-label={ wording.ReadAloudControls.In(lang) }>
+		<div class="y-ttsbar__transport">
+			<button type="button" data-readaloud-play aria-pressed="false" aria-label={ wording.ReadAloudPlayAll.In(lang) } title={ wording.ReadAloudPlayAll.In(lang) }>
+				<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+					<path class="y-ttsbar__play" fill="currentColor" d="M7 4.5 19 12 7 19.5z"></path>
+					<path class="y-ttsbar__playing" d="M3 10v4m4.5-8v12M12 3v18m4.5-13v8m4.5-6v4"></path>
+				</svg>
+				<span>{ wording.ReadAloudPlayAll.In(lang) }</span>
+			</button>
+			<button class="y-ttsbar__prev" type="button" disabled aria-label={ wording.ReadAloudPrevious.In(lang) } title={ wording.ReadAloudPrevious.In(lang) }>
+				<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5v14M19 5 9 12l10 7z"></path></svg>
+			</button>
+			<button class="y-ttsbar__next" type="button" aria-label={ wording.ReadAloudNext.In(lang) } title={ wording.ReadAloudNext.In(lang) }>
+				<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19 5v14M5 5l10 7-10 7z"></path></svg>
+			</button>
+			<button class="y-ttsbar__stop" type="button" aria-label={ wording.ReadAloudStop.In(lang) } title={ wording.ReadAloudStop.In(lang) }>
+				<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="5" y="5" width="14" height="14" rx="2"></rect></svg>
+			</button>
+			<span class="y-ttsbar__status" aria-live="polite"></span>
 		</div>
-	}
+		<div class="y-ttsbar__settings">
+			if readings {
+				@readingsSwitch(rubyOn, lang)
+			}
+			<span class="y-ttsbar__speed" role="group" aria-labelledby="_y-tts-speed">
+				<span class="y-ttsbar__label" id="_y-tts-speed">{ wording.ReadAloudSpeed.In(lang) }</span>
+				for _, rate := range []string{"0.8", "1", "1.25", "1.5"} {
+					<button type="button" data-speech-rate={ rate } aria-pressed={ strconv.FormatBool(rate == "0.8") }>{ rate + "×" }</button>
+				}
+			</span>
+		</div>
+	</div>
 }
 
 // readingsSwitch shows and hides the readings over Japanese text. The setting is
@@ -382,8 +404,13 @@ templ noteTools(v NoteView, lang wording.Lang) {
 // way it is set.
 templ readingsSwitch(on bool, lang wording.Lang) {
 	<button class="y-toolbtn" type="button" data-ruby-toggle aria-pressed={ strconv.FormatBool(on) }>
-		@layouts.Icon("ruby")
+		<svg class="y-ruby-switch" aria-hidden="true" width="26" height="16" viewBox="0 0 26 16">
+			<rect x="1" y="1" width="24" height="14" rx="7" stroke="currentColor" stroke-width="1.5" fill="none"></rect>
+			<circle cx="8" cy="8" r="4" fill="currentColor"></circle>
+		</svg>
 		<span>{ wording.FuriganaLabel.In(lang) }</span>
+		<span aria-hidden="true" class="y-ruby-on">{ wording.ReadingsOn.In(lang) }</span>
+		<span aria-hidden="true" class="y-ruby-off">{ wording.ReadingsOff.In(lang) }</span>
 	</button>
 }
 

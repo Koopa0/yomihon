@@ -17,6 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/koopa0/yomihon/internal/mark/confdir"
@@ -330,14 +331,46 @@ func TestASecondYomihonGivesItsFolderToTheRunningOne(t *testing.T) {
 		if err := os.Symlink(folder, typed); err != nil {
 			typed = folder
 		}
-		printed, err := giveTo(t, configDir, typed, start, portSet, 10*time.Second)
+		printed, err := giveTo(t, configDir, typed, start, portSet, handOffWait)
 		if err != nil {
 			t.Fatalf("the port named = %t: %v", portSet, err)
 		}
-		if entry := listed(t, configDir, folder); printed != addressOf(entry.Port) || r.host.find(entry.ID) == nil {
-			t.Errorf("the second yomihon printed %q, want the address the running one serves the folder on, %s", printed, addressOf(entry.Port))
+		entry := listed(t, configDir, folder)
+		if printed != addressOf(entry.Port) {
+			t.Fatalf("the second yomihon printed %q, want the address the running one serves the folder on, %s", printed, addressOf(entry.Port))
+		}
+		// The port can be listening just before the host registers the mount.
+		// A reader following the printed address immediately must get its page.
+		if status, _, _ := ask(t, printed, navigates); status != http.StatusOK || r.host.find(entry.ID) == nil {
+			t.Errorf("the running host did not serve the handed-over folder at %s (status %d)", printed, status)
 		}
 	}
+}
+
+func TestHandOffIgnoresAnotherPortCheck(t *testing.T) {
+	t.Parallel()
+	configDir := t.TempDir()
+	entry := addVault(t, configDir, newVaultFolder(t), someFreePort(t))
+	h := newHost(slog.New(slog.DiscardHandler), confdir.At(configDir), listOf(t, configDir))
+
+	// Another invocation checking this same folder holds its port only
+	// briefly. No server takes the folder.
+	probe, err := listenLoopback(t.Context(), strconv.Itoa(entry.Port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		var out lockedBuffer
+		done := make(chan error, 1)
+		go func() { done <- h.handOff(t.Context(), entry.ID, &out) }()
+		synctest.Wait()
+		if err := probe.Close(); err != nil {
+			t.Error(err)
+		}
+		if err := <-done; !errors.Is(err, errNotTaken) || out.String() != "" {
+			t.Errorf("hand-off printed %q, %v; want no address and errNotTaken", out.String(), err)
+		}
+	})
 }
 
 func TestAHandOffNothingTakesSaysWhichFileToRemoveAndChangesNoList(t *testing.T) {

@@ -10,6 +10,9 @@ var HomeReadmeTitle = both("這個書庫的說明", "About this vault")
 // the H1 is the name, and a line above it would only repeat it.
 var HomeTitle = both("閱讀桌", "Reading desk")
 
+// ResumeHere describes a position stored by this browser, independent of the bookmark.
+var ResumeHere = both("這個瀏覽器上次記下的閱讀位置", "Last reading position saved in this browser")
+
 // Each of these blocks states what it is and what it is for. The second line
 // is not a subtitle: it says what the reader is looking at, for a block whose
 // contents alone would not say.

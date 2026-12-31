@@ -27,7 +27,7 @@
 
 import { send } from './marks-send.js';
 import { anchorAtReadingLine, placeAtReadingLine, windowTopFor } from './place.js';
-import { forgetPosition, positionOn, recallPosition, rememberPosition } from './positions.js';
+import { forgetPosition, lastPositionPath, positionOn, recallPosition, rememberPosition } from './positions.js';
 import { pageNow, whenShownAgain } from './shown.js';
 
 // The distance below the anchor rides on the address as a query, spent and
@@ -104,9 +104,7 @@ function drawHeld(held) {
     here = held !== null && held.path === face.dataset.markPath;
     face.toggleAttribute('data-mark-kept', here);
     const button = face.querySelector('[data-mark-button]');
-    const label = face.querySelector('[data-mark-label]');
     const words = (held === null ? face.dataset.markAdd : face.dataset.markMove) ?? '';
-    if (label) label.textContent = words;
     if (!button) continue;
     button.setAttribute('aria-label', words);
     button.title = words;
@@ -386,7 +384,7 @@ function openAt(place, reveal) {
       if (top !== null) window.scrollTo({ top, behavior: 'instant' });
     },
     reveal,
-    watchStops,
+    () => watchStops(place),
   );
 }
 
@@ -398,7 +396,7 @@ let watching = false;
 // otherwise lose. It starts only after the note has been put where it opens, so
 // its own moving is not taken for the reader's. A note read from its top keeps
 // no place, which is what a note opens at when it keeps none.
-function watchStops() {
+function watchStops(opening = null) {
   const note = readingNote();
   if (watching || !note) return;
   watching = true;
@@ -409,8 +407,16 @@ function watchStops() {
     if (!moved) return;
     moved = false;
     if (!positionOn()) return;
-    if (window.scrollY < 1) forgetPosition(note.vault, note.path);
-    else rememberPosition(note.vault, note.path, placeAtReadingLine());
+    if (window.scrollY < 1) {
+      forgetPosition(note.vault, note.path);
+    } else {
+      const place = placeAtReadingLine();
+      // When a diagram above the reader grows, scroll anchoring can round
+      // the move by a pixel. Saving that as progress drifts on every reopen.
+      if (opening?.anchor === place.anchor && Math.abs(opening.offset - place.offset) <= 1) return;
+      rememberPosition(note.vault, note.path, place);
+    }
+    opening = null;
   };
   window.addEventListener(
     'scroll',
@@ -421,6 +427,9 @@ function watchStops() {
     },
     { passive: true },
   );
+  // A touch browser can drop its coarse-pointer layout by pagehide.
+  // Capture the visible section before the outgoing page changes size.
+  window.addEventListener('pageswap', keep);
   window.addEventListener('pagehide', keep);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') keep();
@@ -571,13 +580,52 @@ function initRemove() {
   });
 }
 
+function showLastPosition() {
+  const row = document.querySelector('[data-resume]');
+  const status = row?.querySelector('[data-gone]');
+  if (!status) return;
+  const path = lastPositionPath(row.dataset.resume);
+  // Returning to the tab keeps focus, or the missing-file message, intact.
+  if (status.dataset.path === path) return;
+  status.replaceChildren();
+  delete status.dataset.path;
+  row.hidden = true;
+  if (!path?.isWellFormed() || !/\.m(?:d|arkdown)$/i.test(path)) return;
+  const parts = path.split('/');
+  if (parts.some((part) => !part || part === '.' || part === '..')) return;
+  const encoded = parts.map(encodeURIComponent).join('/');
+  const link = document.createElement('a');
+  link.href = `/notes/${encoded}`;
+  link.textContent = parts.at(-1).replace(/\.m(?:d|arkdown)$/i, '');
+  link.title = path;
+  link.addEventListener('click', async (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey ||
+      event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    // Only following the link discloses the path. HEAD checks the file on
+    // disk without rendering the note or fetching its contents.
+    const response = await fetch(`/raw/${encoded}`, {
+      method: 'HEAD', cache: 'no-store', mode: 'same-origin', redirect: 'error',
+      credentials: 'omit',
+    }).catch(() => null);
+    if (!link.isConnected) return;
+    if (response?.status === 404) status.textContent = status.dataset.gone;
+    else location.assign(link.href);
+  });
+  status.dataset.path = path;
+  status.append(link);
+  row.hidden = false;
+}
+
 export function initMark() {
+  showLastPosition();
   land();
   recall();
   initRemove();
   whenShownAgain(() => {
     recall();
     drawRows();
+    showLastPosition();
   });
   for (const control of document.querySelectorAll('[data-mark-control]')) {
     const button = control.querySelector('[data-mark-button]');

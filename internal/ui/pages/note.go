@@ -161,15 +161,8 @@ func freshnessAttrs(v *NoteView, lang wording.Lang) templ.Attributes {
 	return attrs
 }
 
-// readAloudAttrs carries the read-aloud bar's words to the page that will grow
-// one. The browser builds the bar, and a sentence built there would be in
-// whichever language the script was written in. They are withheld from a page
-// with nothing to read aloud, on the conditions the script itself uses: every
-// speaker the reader can press (a paragraph, a practice card, a table cell)
-// reaches the same speech owner, so a lesson that offers only one kind needs
-// these words as much as one that offers another.
-// It takes the rendered body rather than the note, because the bar belongs to
-// any page that carries marked paragraphs and one of them is not a note.
+// readAloudAttrs supplies the messages announced by the speech engine, even
+// on a page with only a practice card and no play-through controls.
 func readAloudAttrs(bodyHTML string, lang wording.Lang) templ.Attributes {
 	if !strings.Contains(bodyHTML, speakButtonMarker) &&
 		!strings.Contains(bodyHTML, practiceSpeakMarker) {
@@ -177,18 +170,14 @@ func readAloudAttrs(bodyHTML string, lang wording.Lang) templ.Attributes {
 	}
 	return templ.Attributes{
 		"data-readaloud-cell":        wording.ReadAloudCellFmt.In(lang),
-		"data-readaloud-controls":    wording.ReadAloudControls.In(lang),
-		"data-readaloud-speed":       wording.ReadAloudSpeed.In(lang),
+		"data-readaloud-controls":    true,
 		"data-readaloud-rate":        wording.ReadAloudRateFmt.In(lang),
-		"data-readaloud-stop":        wording.ReadAloudStop.In(lang),
 		"data-readaloud-stopthis":    wording.ReadAloudStopThis.In(lang),
 		"data-readaloud-stopped":     wording.ReadAloudStopped.In(lang),
 		"data-readaloud-playing":     wording.ReadAloudPlaying.In(lang),
 		"data-readaloud-finished":    wording.ReadAloudFinished.In(lang),
+		"data-readaloud-novoice":     wording.ReadAloudNoVoice.In(lang),
 		"data-readaloud-unavailable": wording.ReadAloudUnavailable.In(lang),
-		"data-readaloud-playall":     wording.ReadAloudPlayAll.In(lang),
-		"data-readaloud-previous":    wording.ReadAloudPrevious.In(lang),
-		"data-readaloud-next":        wording.ReadAloudNext.In(lang),
 		"data-readaloud-progress":    wording.ReadAloudProgressFmt.In(lang),
 	}
 }
@@ -423,9 +412,7 @@ func (v *NoteView) whereShown() bool {
 	return len(v.folders()) > 0
 }
 
-// readsAloud reports whether the note marks paragraphs to be read aloud, which
-// is the question the script asks before it builds the controls the head's
-// entry starts.
+// readsAloud reports whether the note contains marked paragraphs.
 func (v *NoteView) readsAloud() bool {
 	return strings.Contains(v.BodyHTML, speakButtonMarker)
 }

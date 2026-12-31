@@ -15,14 +15,6 @@ body {
   --header-clearance: calc(var(--hdr-h) + 16px);
 }
 
-/* Every edge that clears the header, and every control's height, follows
-   these. */
-@media (max-width: 720px) {
-  :root {
-    --hdr-h: var(--hdr-h-phone);
-  }
-}
-
 @media (max-width: 720px), (pointer: coarse) {
   :root {
     --control-h: 44px;
@@ -196,8 +188,10 @@ samp {
 .y-railgroup .ui-navitem.is-active,
 .y-here .ui-navitem[aria-current='page'],
 .y-railgroup .ui-navitem[aria-current='page'] {
-  background: var(--selected);
-  color: var(--on-selected);
+  background: color-mix(in srgb, var(--reader-wash) 50%, transparent);
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
+  box-shadow: inset 2px 0 0 var(--reader);
+  color: var(--reader);
 }
 
 /* A row's words start a row's inset in from the rule. What marks a row (a
@@ -396,7 +390,7 @@ samp {
   flex: none;
   gap: var(--sp-1);
   height: var(--hdr-h);
-  padding: 0 calc(var(--stage-inset) + var(--sp-5));
+  padding: 0 calc(var(--stage-inset) + var(--sp-4));
   position: sticky;
   top: 0;
   z-index: 30;
@@ -552,29 +546,28 @@ samp {
   font-family: var(--font-sans);
   font-size: var(--fs-16);
   font-weight: var(--fw-semibold);
-  gap: var(--sp-2);
+  gap: 6px;
   letter-spacing: var(--track-snug);
+  min-height: var(--control-h);
 }
 
 .y-brand__word {
   white-space: nowrap;
 }
 
-/* The mark is nearly the dark header's own tone, so there it sits on a tile. */
 .y-brand__mark {
-  background: light-dark(transparent, var(--fg));
-  border-radius: var(--r-sm);
   display: block;
+  filter: var(--brand-filter, none);
   flex: none;
-  height: 20px;
-  width: 20px;
+  height: 28px;
+  width: 28px;
 }
 
 .y-brand__rule {
   background: var(--line-strong);
   flex: none;
   height: 16px;
-  margin-inline-start: var(--sp-4);
+  margin-inline-start: var(--sp-2);
   width: 1px;
 }
 
@@ -599,24 +592,32 @@ samp {
   color: var(--fg);
 }
 
-/* On a phone the folder's name stands where the wordmark was, and the logo is
-   the way to the desk. */
-@media (max-width: 720px) {
-  .y-brand:has(.y-brand__vault) .y-brand__word,
+/* Leave a full tap target for the desk, even without a wordmark. */
+@media (max-width: 720px), (max-width: 45em) {
+  .y-brand {
+    gap: var(--sp-1);
+  }
+
+  .y-brand__word,
   .y-brand__rule {
     display: none;
   }
 
   .y-brand__name {
-    height: var(--control-h);
-    padding-inline: var(--sp-4) var(--sp-2);
+    justify-content: center;
+    min-width: var(--control-h);
   }
 
   .y-brand__vault {
     color: var(--fg);
-    font-size: var(--fs-16);
     font-weight: var(--fw-semibold);
     padding-inline-start: 0;
+  }
+}
+
+@media (max-width: 355px) {
+  .y-brand__vault {
+    display: none;
   }
 }
 
@@ -625,19 +626,22 @@ samp {
 .y-searchfield {
   container: search-field / inline-size;
   flex: 0 1000 var(--field-w);
+  margin-inline: var(--sp-2);
   min-width: 104px;
   position: relative;
 }
 
 .y-searchfield__form {
   align-items: center;
-  border-radius: var(--r-sm);
-  box-shadow: inset 0 0 0 1px var(--line);
+  background: var(--wash);
+  border-radius: var(--r-lg);
+  box-shadow: inset 0 0 0 1px var(--line-faint);
   color: var(--fg-muted);
   display: flex;
   gap: var(--sp-2);
-  height: var(--control-h);
+  height: max(36px, var(--control-h));
   padding: 0 var(--sp-3);
+  transition: background-color var(--dur-base), box-shadow var(--dur-base);
 }
 
 .y-searchfield__form:hover {
@@ -645,12 +649,23 @@ samp {
 }
 
 .y-searchfield__form:focus-within {
+  background: var(--elevated);
   box-shadow: inset 0 0 0 1px var(--fg-muted);
-  color: var(--fg-muted);
+  color: var(--reader);
 }
 
 .y-searchfield__form svg {
   flex: none;
+  height: 18px;
+  width: 18px;
+}
+
+.y-searchfield__form .ui-kbd {
+  background: var(--elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  line-height: 1.45;
+  padding: 0 var(--sp-1);
 }
 
 .y-searchfield__form input {
@@ -715,31 +730,92 @@ samp {
   display: none;
 }
 
+/* The surface appears once. Replacing its results or extending a selection
+   keeps its controls in place. Hiding it releases the page immediately. */
+.y-searchfield__panel,
+.y-contentspop,
+.y-kbdhelp,
+.y-mbar {
+  transition: opacity var(--dur-base) var(--ease-standard);
+}
+
+@starting-style {
+  .y-searchfield__panel,
+  .y-contentspop,
+  .y-kbdhelp,
+  .y-mbar {
+    opacity: 0;
+  }
+}
+
 @media (max-width: 720px) {
   .y-searchfield {
     display: none;
   }
 }
 
-/* The phone's way into search. */
-.y-searchbtn {
+/* The glyph gives under the pointer. The hit area and focus ring stay put. */
+.y-headbtn {
   align-items: center;
   background: transparent;
   border: 0;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-lg);
   color: var(--fg-muted);
   cursor: pointer;
   display: inline-flex;
   flex: none;
-  height: var(--control-h);
+  height: max(36px, var(--control-h));
   justify-content: center;
   padding: 0;
-  width: var(--control-h);
+  position: relative;
+  transition: background-color var(--dur-base), color var(--dur-base);
+  width: max(36px, var(--control-h));
 }
 
-.y-searchbtn:hover {
-  background: var(--wash);
-  color: var(--fg);
+.y-headbtn > svg {
+  flex: none;
+  transition: scale var(--dur-base) var(--ease-standard);
+}
+
+@media (hover: hover) {
+  .y-headbtn:hover {
+    background: var(--wash);
+    color: var(--reader);
+  }
+}
+
+.y-headbtn:active > svg {
+  scale: 0.88;
+}
+
+.y-headbtn[aria-current='page'] {
+  background: var(--reader-wash);
+  color: var(--reader);
+}
+
+/* Focus by keyboard also exposes the label the browser gives to a pointer. */
+.y-headbtn:focus-visible::after {
+  background: var(--fg);
+  border-radius: var(--r-sm);
+  color: var(--bg);
+  content: attr(title);
+  font: var(--fs-13)/1.3 var(--font-sans);
+  inset-block-start: calc(100% + var(--sp-2));
+  inset-inline-end: 0;
+  max-width: min(18rem, 42vw);
+  padding: var(--sp-1) var(--sp-2);
+  pointer-events: none;
+  position: absolute;
+  width: max-content;
+}
+
+.y-headbtn:has(+ [data-reply-tone]:not(:empty))::after {
+  content: none;
+}
+
+.y-sidebtn:focus-visible::after {
+  inset-inline-end: auto;
+  inset-inline-start: 0;
 }
 
 @media (min-width: 721px) {
@@ -782,19 +858,21 @@ samp {
   width: 16px;
 }
 
-.y-header .y-iconbtn {
-  height: var(--control-h);
-}
-
 /* The controls over a whole note, which act through script. */
 .y-notetools {
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-2);
-  justify-content: flex-end;
-  margin-block-start: 14px;
+  margin-block-start: var(--sp-3);
 }
 
+/* Keep the player recognisable while the module loads. Inert prevents
+   early presses and keyboard stops until its controls have handlers. */
+.y-ttsbar[inert] {
+  opacity: 0.55;
+}
+
+html:not([data-js]) .y-ttsbar,
 html:not([data-js]) .y-toolbtn {
   display: none;
 }
@@ -827,68 +905,54 @@ html:not([data-js]) .y-toolbtn {
   font-weight: var(--fw-semibold);
 }
 
-/* The press is 44px tall and overflows the row, so the head grows no taller. */
-@media (max-width: 720px) {
-  .y-notetools {
-    row-gap: var(--sp-4);
-  }
+[data-ruby-toggle][aria-pressed='true'] .y-ruby-off,
+[data-ruby-toggle][aria-pressed='false'] .y-ruby-on {
+  display: none;
+}
 
+.y-ruby-switch circle {
+  transition: transform var(--dur-base) var(--ease-standard);
+}
+
+[data-ruby-toggle][aria-pressed='true'] .y-ruby-switch rect {
+  fill: currentcolor;
+}
+
+[data-ruby-toggle][aria-pressed='true'] .y-ruby-switch circle {
+  fill: var(--bg);
+  transform: translateX(10px);
+}
+
+@media (forced-colors: active) {
+  [data-ruby-toggle][aria-pressed='true'] .y-ruby-switch circle {
+    fill: Canvas;
+  }
+}
+
+@media (max-width: 720px) {
   .y-toolbtn {
-    margin-block: -8px;
     min-height: 44px;
   }
 }
 
-/* Shows and folds the left column, or opens it as a drawer. Drawn only where
-   there is a column and a script. */
 .y-sidebtn {
-  align-items: center;
-  background: transparent;
-  border: 0;
-  border-radius: var(--r-sm);
-  color: var(--fg-muted);
-  cursor: pointer;
   display: none;
-  flex: none;
-  font-family: var(--font-sans);
-  font-size: var(--fs-14);
-  font-weight: var(--fw-medium);
-  height: var(--control-h);
-  justify-content: center;
-  min-width: var(--control-h);
-  padding: 0 var(--sp-2);
-  white-space: nowrap;
 }
 
-.y-sidebtn__mark {
-  display: none;
-  height: 16px;
-  width: 16px;
-}
-
-@media (max-width: 720px) {
-  .y-sidebtn {
-    padding: 0;
-    width: var(--control-h);
-  }
-
-  .y-sidebtn__mark {
-    display: block;
-  }
-
-  .y-sidebtn__word {
-    display: none;
-  }
-}
-
-.y-sidebtn:hover {
-  background: var(--wash);
-  color: var(--fg);
+.y-sidebtn__pane {
+  opacity: 0;
+  scale: 0 1;
+  transform-origin: left;
+  transition: opacity var(--dur-base), scale var(--dur-slow) var(--ease-standard);
 }
 
 .y-sidebtn[aria-expanded='true'] {
-  background: var(--selected);
-  color: var(--fg);
+  color: var(--reader);
+}
+
+.y-sidebtn[aria-expanded='true'] .y-sidebtn__pane {
+  opacity: 0.35;
+  scale: 1;
 }
 
 /* ==== The shell and the left column ==== */
@@ -911,7 +975,11 @@ html:not([data-js]) .y-toolbtn {
   background: var(--overlay-mask);
   display: none;
   inset: var(--hdr-h) 0 0 0;
+  opacity: 0;
+  pointer-events: none;
   position: fixed;
+  transition: display var(--dur-slow), opacity var(--dur-slow) var(--ease-standard);
+  transition-behavior: allow-discrete;
   z-index: 44;
 }
 
@@ -1012,7 +1080,7 @@ html:not([data-js]) .y-toolbtn {
   font-weight: var(--fw-semibold);
   line-height: 1.5rem;
   overflow-wrap: anywhere;
-  padding: 8px 0 0;
+  padding: var(--sp-4) 0 0;
   text-decoration: none;
   text-wrap: balance;
 }
@@ -1042,7 +1110,7 @@ html:not([data-js]) .y-toolbtn {
   box-shadow: none;
   font-size: var(--fs-13);
   line-height: 1.4;
-  padding: 4px 0;
+  padding: 6px 0;
 }
 
 .y-railtoc .y-toc__row > :where(a:first-child):hover {
@@ -1113,10 +1181,14 @@ html:not([data-js]) .y-toolbtn {
 .y-chevron {
   flex: none;
   opacity: 0.7;
-  transition: transform var(--dur-base) var(--ease-standard);
+  transition: opacity var(--dur-base) var(--ease-standard), transform var(--dur-base) var(--ease-standard);
 }
 
-.yomihon details:not([open]) .y-chevron {
+.yomihon summary:is(:hover, :focus-visible) > .y-chevron {
+  opacity: 1;
+}
+
+.yomihon details:not([open]) > summary > .y-chevron {
   transform: rotate(-90deg);
 }
 
@@ -1286,18 +1358,8 @@ html:not([data-js]) .y-toolbtn {
   padding: 42px var(--gutter-list) 120px;
 }
 
-/* A note opened at a kept place is held out of sight until its script has
-   scrolled there, so the first frame is at the place. The animation shows it
-   after 400ms if the script never runs. */
 html[data-js][data-arrival='kept'] .y-main {
-  animation: y-kept-reveal 0s 400ms forwards;
   visibility: hidden;
-}
-
-@keyframes y-kept-reveal {
-  to {
-    visibility: visible;
-  }
 }
 
 /* ==== The article ==== */
@@ -1366,21 +1428,28 @@ html[data-js][data-arrival='kept'] .y-main {
   line-height: 1.5rem;
 }
 
-/* The head: where the note is, its title and its controls, closed by a double
-   rule. */
+.y-article {
+  --sp-block: 1.1em;
+  --sp-h2: var(--sp-7);
+  --sp-h3: var(--sp-6);
+  --sp-h4: var(--sp-5);
+}
+
 .y-frontis {
-  margin-block-end: 44px;
-  padding-block-end: 30px;
+  border-block-end: 1px solid var(--line-strong);
+  margin-block-end: var(--sp-5);
+  padding-block-end: var(--sp-4);
   position: relative;
 }
 
-.y-frontis::after {
-  border-block-end: 0.5px solid var(--line);
-  border-block-start: 1px solid var(--rule-double);
-  content: '';
-  height: 5px;
-  inset: auto 0 0;
-  position: absolute;
+[data-js] .y-frontis:has(~ .y-ttsbar) {
+  border: 0;
+  margin-block-end: 0;
+}
+
+.y-frontis .y-notewhere a:last-of-type {
+  color: var(--reader);
+  font-weight: var(--fw-semibold);
 }
 
 /* The bookmark's ribbon hangs from the header while the note holds the
@@ -1448,7 +1517,6 @@ html[data-js][data-arrival='kept'] .y-main {
 .y-frontis .y-title {
   font-size: clamp(1.8125rem, 3.3vw, 2.3125rem);
   font-weight: var(--fw-semibold);
-  letter-spacing: -0.015em;
   line-height: round(1.32em, 1px);
   margin: 0;
 }
@@ -1594,7 +1662,7 @@ html[data-js][data-arrival='kept'] .y-main {
 }
 
 .y-article > .y-prose {
-  margin-top: var(--sp-7);
+  margin-top: var(--sp-5);
   position: relative;
 }
 
@@ -1870,6 +1938,7 @@ html[data-js][data-arrival='kept'] .y-main {
    over the first line. A head with neither is not drawn. */
 .y-prose .y-code {
   background: var(--code-ground);
+  border-inline-start: 3px solid var(--reader);
   border-radius: var(--r-sm);
   box-shadow: inset 0 1px 0 var(--code-edge), inset 0 0 0 1px var(--line-faint);
   margin: var(--sp-block) 0 0;
@@ -1934,8 +2003,8 @@ html[data-js][data-arrival='kept'] .y-main {
 .y-prose pre {
   background: none;
   font-family: var(--font-mono);
-  font-size: var(--fs-ed-13);
-  line-height: round(1.74em, 1px);
+  font-size: var(--fs-ed-14);
+  line-height: round(1.6em, 1px);
   margin: 0;
   overflow-x: auto;
   padding: 16px 20px 18px;
@@ -2637,9 +2706,8 @@ button.y-freshness__action {
 
 /* ==== The margin beside a section ==== */
 
-/* A heading shares a row with what the reader can do about its section and
-   what they left there. The wide layout moves that beside the text. The
-   wrapper takes the heading's margins, so the row moves nothing. */
+/* Section actions stay in the heading row. The outer margin belongs
+   to the reader's annotations. */
 .y-main {
   container: y-main / inline-size;
 }
@@ -2659,7 +2727,9 @@ button.y-freshness__action {
 
 .y-prose .y-sect:has(> [data-level='1']),
 .y-prose .y-sect:has(> [data-level='2']) {
+  border-block-start: 1px solid var(--line);
   margin: var(--sp-h2) 0 var(--sp-after-h2);
+  padding-block-start: var(--sp-3);
 }
 
 .y-prose .y-sect:has(> [data-level='3']) {
@@ -2687,32 +2757,40 @@ button.y-freshness__action {
   display: flex;
   flex-wrap: wrap;
   font-family: var(--font-sans);
-  font-size: var(--fs-12);
-  gap: 0 var(--sp-1);
+  font-size: var(--fs-13);
+  gap: var(--sp-1);
   line-height: 1.4;
 }
 
-/* A click leaves focus behind, so only :focus-visible counts. */
 .y-margin .y-margin__act {
-  background: none;
+  align-items: center;
+  background: transparent;
   border: 0;
+  border-radius: var(--r-lg);
   color: var(--fg-muted);
   cursor: pointer;
+  display: inline-flex;
   font: inherit;
-  font-weight: var(--fw-regular);
-  min-height: 32px;
-  padding: 0 var(--sp-1);
+  gap: 5px;
+  justify-content: center;
+  min-height: var(--control-h);
+  min-width: var(--control-h);
+  padding: 0 var(--sp-2);
   position: relative;
-  text-decoration: none;
-  transition: color var(--dur-base) linear, opacity var(--dur-base) linear var(--dur-hover-wait);
+  transition: background-color var(--dur-base), color var(--dur-base);
 }
 
-.y-sect:has(:focus-visible) .y-margin .y-margin__act {
-  transition: none;
+.y-margin__act svg {
+  flex: none;
+  transition: scale var(--dur-base) var(--ease-standard);
 }
 
-.y-sect:is(:hover, :has(:focus-visible)) .y-margin .y-margin__act:not([aria-pressed='true']),
-.y-margin .y-margin__act:not([aria-pressed='true']):is(:hover, :focus-visible) {
+.y-margin__act:active svg {
+  scale: 0.88;
+}
+
+.y-margin .y-margin__act:is(:hover, :focus-visible) {
+  background: var(--wash);
   color: var(--fg);
 }
 
@@ -2724,6 +2802,17 @@ button.y-freshness__action {
   content: attr(data-text);
 }
 
+@container y-main (width < 34rem) {
+  .y-margin .y-margin__act::after {
+    content: none;
+  }
+
+  .y-margin__act svg {
+    height: 20px;
+    width: 20px;
+  }
+}
+
 .y-margin time::before {
   content: attr(datetime);
 }
@@ -2733,8 +2822,8 @@ button.y-freshness__action {
 }
 
 .y-margin .y-margin__act[aria-pressed='true'] {
-  color: var(--reader);
-  font-weight: var(--fw-semibold);
+  background: var(--ochre-wash);
+  color: var(--ochre);
 }
 
 /* The reader is not sure of this section: a diamond in the gutter, which
@@ -2809,12 +2898,12 @@ button.y-freshness__action {
   inset-block-start: var(--sp-2);
   inset-inline-start: -14px;
   margin: 0;
-  position: var(--bookmark-position, absolute);
+  position: absolute;
 }
 
 .y-margin .y-margin__bookmark::after {
-  clip-path: var(--bookmark-words, inset(50%));
-  position: var(--bookmark-position, absolute);
+  clip-path: inset(50%);
+  position: absolute;
   white-space: nowrap;
 }
 
@@ -2923,9 +3012,7 @@ button.y-freshness__action {
   }
 }
 
-/* The margin beside the text, in the widest layout only: below 1321 the left
-   column is a drawer and the actions stand under their headings. It starts a
-   gap out from the text and is as wide as the window leaves it. From 1760 it
+/* The annotation column fills the space beside the text. From 1760 it
    stands outside the wide lines; below that, a page with a margin gives up
    its right wing, so a wide block ends where the text does and never runs
    under it. */
@@ -2947,42 +3034,6 @@ button.y-freshness__action {
         /* stylelint-disable-next-line length-zero-no-unit -- read inside calc() */
         --wing-end: 0px;
         --wide-axis: 100%;
-      }
-    }
-
-    .y-main > .y-article .y-sect {
-      align-items: start;
-      display: block;
-    }
-
-    .y-main > .y-article .y-margin {
-      --bookmark-position: static;
-      --bookmark-words: none;
-      flex-direction: column;
-      gap: var(--sp-1) 0;
-      inset-block-start: 0.35em;
-      inset-inline-start: var(--margin-start);
-      position: absolute;
-      width: var(--margin-width);
-    }
-
-    .y-main > .y-article .y-margin > * {
-      align-self: flex-start;
-    }
-
-    .y-main > .y-article .y-margin__act {
-      margin-inline-start: calc(-1 * var(--sp-1));
-      min-height: 28px;
-    }
-
-    /* After a short wait, so scrolling under a still pointer does not make
-       them blink. Keyboard focus brings them in at once. Where nothing can
-       hover they are always drawn. */
-    @media (hover: hover) and (pointer: fine) {
-      .y-main > .y-article .y-sect:not(:hover, :has(:focus-visible)) .y-margin__act:not([aria-pressed='true']) {
-        opacity: 0;
-        pointer-events: none;
-        transition: opacity var(--dur-base) linear;
       }
     }
   }
@@ -3128,7 +3179,6 @@ button.y-freshness__action {
   display: none;
 }
 
-.y-searchbtn svg,
 .y-searchpage__form svg {
   flex: none;
   height: 16px;
@@ -3240,18 +3290,33 @@ button.y-freshness__action {
 .y-prose .y-reading {
   margin: var(--sp-block) 0 0;
   position: relative;
-  scroll-margin-top: calc(var(--hdr-h) + var(--sp-8) + var(--sp-4));
+  scroll-margin-top: var(--header-clearance);
 }
 
 .y-prose .y-reading > p {
+  font-size: 1.125em;
+  line-height: 2.1;
   margin: 0;
 }
 
-/* The paragraph the voice is on: a wash of ink, whose spread moves no line. */
-.y-prose .y-reading[data-reading] {
-  background: var(--wash-strong);
-  border-radius: var(--r-sm);
-  box-shadow: 0 0 0 5px var(--wash-strong);
+.y-prose p + .y-reading {
+  margin-block-start: var(--sp-1);
+}
+
+/* Keep the voice beside the words. The reader's marks stay legible inside
+   the paragraph, and the rule follows wrapped lines without moving them. */
+.y-prose .y-reading[data-reading] > p {
+  background: var(--wash);
+  border-inline-start: 2px solid var(--reader);
+  margin-inline-start: -6px;
+  padding-inline-start: 4px;
+}
+
+@media (forced-colors: active) {
+  .y-prose .y-reading[data-reading] > p {
+    outline: 1px solid Highlight;
+    outline-offset: 2px;
+  }
 }
 
 .y-tts {
@@ -3259,11 +3324,11 @@ button.y-freshness__action {
   background: none;
   border: none;
   border-radius: var(--r-sm);
-  color: var(--fg-muted);
+  color: var(--reader);
   cursor: pointer;
   display: none;
   justify-content: center;
-  left: -30px;
+  left: -36px;
   min-height: 24px;
   min-width: 24px;
   padding: 0;
@@ -3282,13 +3347,28 @@ button.y-freshness__action {
 }
 
 .y-tts[data-speaking] {
-  background: var(--wash-strong);
-  color: var(--fg);
+  background: var(--reader);
+  color: var(--bg);
 }
 
 .y-tts svg {
-  height: 15px;
-  width: 15px;
+  height: 18px;
+  stroke-width: 1.75;
+  width: 18px;
+}
+
+.y-tts[data-speaking] svg {
+  display: none;
+}
+
+.y-tts[data-speaking]::before,
+.y-cellspeak[data-speaking]::before {
+  background-color: currentcolor;
+  border-radius: 1.5px;
+  content: '';
+  height: 10px;
+  mask-image: none;
+  width: 10px;
 }
 
 /* In a list item the button is the item's first child, so it sits inline. */
@@ -3306,11 +3386,13 @@ button.y-freshness__action {
 }
 
 @media (max-width: 720px) {
-  .y-tts {
-    inset: auto;
-    margin-right: var(--sp-2);
-    position: relative;
-    vertical-align: -0.15em;
+  [data-js] .y-reading:has(> .y-tts) {
+    padding-inline-start: var(--sp-6);
+  }
+
+  .y-reading > .y-tts {
+    left: 0;
+    top: 0.5em;
   }
 }
 
@@ -3366,116 +3448,251 @@ button.y-freshness__action {
 }
 
 .y-cellspeak[data-speaking] {
-  background: var(--wash-strong);
-  color: var(--fg);
+  background: var(--reader);
+  color: var(--bg);
 }
 
-/* The controls over the text */
+@media (forced-colors: active) {
+  :is(.y-tts, .y-cellspeak)[data-speaking]::before,
+  .y-cellspeak::before {
+    background-color: ButtonText;
+    forced-color-adjust: none;
+  }
+}
+
+/* Put the transport and its feedback on one line, then the two reading
+   choices. On narrow pages only the second group moves to the next line. */
 .y-ttsbar {
   align-items: center;
+  border-block: 1px solid var(--line);
   color: var(--fg-muted);
+  container-type: inline-size;
   display: flex;
   flex-wrap: wrap;
   font-family: var(--font-sans);
-  font-size: var(--fs-12);
-  gap: var(--sp-1);
-  margin: var(--sp-5) 0 var(--sp-2);
+  font-size: var(--fs-14);
+  line-height: 1.35;
+  padding-block: 3px;
 }
 
 /* While a note is read through, the way to stop it stays in sight. */
-.y-ttsbar[data-running],
-[data-readaloud-bar]:has([data-running]) {
+.y-ttsbar[data-running] {
   background: var(--bg);
-  box-shadow: 0 1px 0 var(--line);
   position: sticky;
   top: var(--hdr-h);
   z-index: 5;
 }
 
-/* Broken between two speeds only where one row cannot hold them. */
+.y-ttsbar__transport,
+.y-ttsbar__settings,
 .y-ttsbar__speed {
   align-items: center;
-  display: inline-flex;
+  display: flex;
+}
+
+.y-ttsbar__transport {
+  flex: 1;
+  min-width: 0;
+}
+
+.y-ttsbar__settings {
   flex-wrap: wrap;
-  white-space: nowrap;
+  justify-content: space-between;
+}
+
+.y-ttsbar__speed {
+  flex-wrap: wrap;
+  font-size: var(--fs-13);
+  gap: 2px;
 }
 
 .y-ttsbar__label {
-  color: var(--fg-muted);
-  font-size: var(--fs-13);
-  margin: 0 var(--sp-2) 0 var(--sp-3);
+  border-inline-start: 1px solid var(--line-strong);
+  margin-inline: var(--sp-2);
+  padding-inline-start: var(--sp-4);
 }
 
 .y-ttsbar button {
+  align-items: center;
   background: transparent;
   border: 0;
   border-radius: var(--r-sm);
   color: var(--fg-muted);
   cursor: pointer;
-  font-size: var(--fs-14);
+  display: inline-flex;
+  flex: none;
+  font-size: inherit;
   font-weight: var(--fw-medium);
-  min-height: 32px;
-  padding: 0 var(--sp-3);
+  gap: 6px;
+  justify-content: center;
+  min-height: 36px;
+  min-width: 36px;
+  padding-inline: var(--sp-1);
+  transition: color var(--dur-base) var(--ease-standard), background-color var(--dur-base) var(--ease-standard);
 }
 
-.y-ttsbar button:hover:not(:disabled) {
-  background: var(--wash);
+.y-ttsbar [data-readaloud-play] {
+  color: var(--reader);
+  font-weight: var(--fw-semibold);
+  margin-inline-end: var(--sp-1);
+  padding-inline: var(--sp-2) var(--sp-3);
+}
+
+.y-ttsbar [data-speech-rate] {
+  font-variant-numeric: tabular-nums;
+  min-width: 42px;
+}
+
+.y-ttsbar button:where(:hover:not(:disabled)) {
+  background-color: var(--wash);
   color: var(--fg);
 }
 
-.y-ttsbar button[data-speech-rate] {
-  border-radius: 0;
-  box-shadow: inset 0 1px 0 var(--line), inset 0 -1px 0 var(--line);
-  font-size: var(--fs-13);
-  min-height: 30px;
-  padding: 0 9px;
+.y-ttsbar [data-ruby-toggle][aria-pressed='true'] {
+  background-color: transparent;
 }
 
-.y-ttsbar__label + button[data-speech-rate] {
-  border-end-start-radius: var(--r-sm);
-  border-start-start-radius: var(--r-sm);
-  box-shadow: inset 1px 0 0 var(--line), inset 0 1px 0 var(--line), inset 0 -1px 0 var(--line);
-}
-
-.y-ttsbar button[data-speech-rate]:not(:has(+ button[data-speech-rate])) {
-  border-end-end-radius: var(--r-sm);
-  border-start-end-radius: var(--r-sm);
-  box-shadow: inset -1px 0 0 var(--line), inset 0 1px 0 var(--line), inset 0 -1px 0 var(--line);
-}
-
-.y-ttsbar button[aria-pressed='true'] {
-  background: var(--selected);
-  color: var(--on-selected);
+.y-ttsbar :is([data-ruby-toggle], [data-speech-rate])[aria-pressed='true'] {
+  color: var(--reader);
   font-weight: var(--fw-semibold);
-  text-decoration: underline 2px var(--outline);
-  text-decoration-skip-ink: none;
-  text-underline-offset: 5px;
+}
+
+.y-ttsbar [data-speech-rate][aria-pressed='true'] {
+  background-color: var(--reader-wash);
+}
+
+.y-ttsbar [data-readaloud-play][aria-pressed='true'] {
+  background-color: var(--reader);
+  color: var(--bg);
+}
+
+.y-ttsbar:not([data-running]) .y-ttsbar__playing,
+.y-ttsbar[data-running] .y-ttsbar__play {
+  display: none;
+}
+
+.y-ttsbar[data-running] .y-ttsbar__stop svg {
+  fill: currentcolor;
 }
 
 .y-ttsbar button:disabled {
   cursor: default;
-  opacity: 0.6;
+  opacity: 0.45;
 }
 
 .y-ttsbar__status {
   color: var(--fg-muted);
-  font-family: inherit;
-  margin-left: auto;
+  font-family: var(--font-sans);
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.y-ttsbar .y-ttsbar__status {
+  flex: 1;
+}
+
+.y-speech-fault {
+  background: var(--elevated);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  box-shadow: var(--shadow-1);
+  color: var(--fg);
+  inset: calc(var(--hdr-h) + var(--sp-2)) var(--sp-3) auto;
+  margin-inline: auto;
+  max-width: 32rem;
+  padding: var(--sp-2) var(--sp-3);
+  pointer-events: none;
+  position: fixed;
+  width: fit-content;
+  z-index: 6;
+}
+
+@container (width < 44rem) {
+  .y-ttsbar__label:lang(en),
+  .y-ttsbar .y-ruby-on:lang(en),
+  .y-ttsbar .y-ruby-off:lang(en) {
+    display: none;
+  }
+}
+
+@container (width < 40rem) {
+  .y-ttsbar__transport,
+  .y-ttsbar__settings {
+    flex-basis: 100%;
+  }
+
+  .y-ttsbar__settings {
+    box-shadow: inset 0 1px var(--line-faint);
+  }
+
+  .y-ttsbar__speed {
+    margin-inline-start: auto;
+  }
+
+  .y-ttsbar__label {
+    border: 0;
+    padding: 0;
+  }
+}
+
+@container (width < 24rem) {
+  .y-ttsbar [data-readaloud-play] {
+    margin-inline-end: 0;
+    padding-inline: var(--sp-1);
+  }
+
+  .y-ttsbar__label,
+  .y-ttsbar .y-ruby-on,
+  .y-ttsbar .y-ruby-off {
+    display: none;
+  }
+
+  .y-ttsbar__speed {
+    gap: 0;
+  }
+
+  .y-ttsbar [data-ruby-toggle] {
+    font-size: var(--fs-13);
+    padding-inline: 2px;
+  }
+}
+
+@container (width < 20rem) {
+  .y-ttsbar [data-readaloud-play] span {
+    display: none;
+  }
+
+  .y-ttsbar [data-readaloud-play] {
+    margin: 0;
+    padding: 0;
+  }
+}
+
+/* With enlarged text the progress sentence needs the whole line. */
+@container (width < 14rem) {
+  .y-ttsbar__transport {
+    flex-wrap: wrap;
+  }
+
+  .y-ttsbar .y-ttsbar__status {
+    flex-basis: 100%;
+  }
 }
 
 @media (pointer: coarse), (max-width: 720px) {
   .y-ttsbar button,
   .y-ttsbar button[data-speech-rate] {
     min-height: 44px;
+    min-width: 44px;
   }
 
-  .y-ttsbar button[data-speech-rate] {
-    min-width: 40px;
-  }
-
-  /* The bar stands in three rows here. */
-  .y-prose .y-reading {
-    scroll-margin-top: calc(var(--hdr-h) + 144px);
+  @container (width < 18rem) {
+    .y-ttsbar button[data-speech-rate] {
+      min-width: 40px;
+    }
   }
 
   /* The press reaches past the glyph, which stays the size of the text. */
@@ -3828,6 +4045,7 @@ button.y-freshness__action {
   .yomihon *::before,
   .yomihon *::after {
     animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
   }
 }
@@ -3840,9 +4058,11 @@ button.y-freshness__action {
   margin-bottom: var(--sp-5);
 }
 
-.y-home__head .y-title {
-  line-height: round(1.3em, 1px);
-  margin-top: var(--sp-3);
+.y-home__head .y-title,
+.y-prefs > .y-title {
+  font-size: var(--fs-ed-30);
+  font-weight: var(--fw-semibold);
+  line-height: round(1.4em, 1px);
 }
 
 .y-home__head > p {
@@ -3870,11 +4090,30 @@ button.y-freshness__action {
   border-top: 0;
 }
 
-/* The desk's name labels it and is never the loudest thing on it. */
-.y-desklabel {
+.y-resume:not([hidden]) {
+  align-items: baseline;
+  border-inline-start: 3px solid var(--reader);
   color: var(--fg-muted);
-  font-family: var(--font-sans);
-  font-size: var(--fs-13);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--fs-14);
+  gap: var(--sp-1) var(--sp-4);
+  margin-block-end: var(--sp-6);
+  padding-inline-start: var(--sp-3);
+}
+
+.y-resume a {
+  color: var(--reader);
+  font-family: var(--font-serif);
+  font-size: var(--fs-ed-20);
+  overflow-wrap: anywhere;
+  text-underline-offset: 0.2em;
+}
+
+.y-desklabel {
+  color: var(--fg);
+  font-family: var(--font-serif);
+  font-size: var(--fs-ed-30);
   font-weight: var(--fw-semibold);
   line-height: 1.4;
   margin: 0 0 28px;
@@ -3987,9 +4226,18 @@ button.y-freshness__action {
   color: var(--fg-muted);
   flex: none;
   font-size: var(--fs-13);
+  gap: var(--sp-1);
   line-height: 20px;
   margin-inline: auto calc(-1 * var(--sp-2));
   padding: 0 var(--sp-2);
+}
+
+.y-shelfall svg {
+  transition: translate var(--dur-base) var(--ease-standard);
+}
+
+.y-shelfall:is(:hover, :focus-visible) svg {
+  translate: 3px;
 }
 
 .y-modeblock .y-shelfall:hover {
@@ -4070,13 +4318,25 @@ button.y-freshness__action {
 }
 
 .y-modeblock--lead .ui-navitem:not(.y-shelfall) {
-  font-size: var(--fs-ed-30);
-  line-height: round(1.3em, 1px);
+  font-size: var(--fs-ed-24);
+  line-height: round(1.5em, 1px);
   padding-block: var(--sp-4);
 }
 
-.y-modeblock--lead .ui-navitem:not(.y-shelfall):hover {
-  color: var(--fg);
+.y-modeblock--lead .ui-navitem:not(.y-shelfall):is(:hover, :focus-visible) {
+  background: transparent;
+  color: var(--reader);
+}
+
+.y-modeblock--lead .y-volume {
+  align-self: center;
+  color: var(--reader);
+  flex: none;
+  transition: translate var(--dur-slow) var(--ease-standard);
+}
+
+.y-modeblock--lead a:is(:hover, :focus-visible) .y-volume {
+  translate: 0 -2px;
 }
 
 @media (max-width: 820px) {
@@ -4097,10 +4357,10 @@ button.y-freshness__action {
 /* A Chinese title would break after one character, so the sentence beside it
    takes the wrap. */
 .y-homeblock__head h2 {
-  color: var(--fg);
+  color: var(--reader);
   flex: none;
   font-family: var(--font-sans);
-  font-size: var(--fs-13);
+  font-size: var(--fs-14);
   font-weight: var(--fw-semibold);
   letter-spacing: 0.04em;
   line-height: 20px;
@@ -4109,9 +4369,9 @@ button.y-freshness__action {
 }
 
 .y-homeblock__head p {
-  color: var(--fg-faint);
+  color: var(--fg-muted);
   font-family: var(--font-sans);
-  font-size: var(--fs-12);
+  font-size: var(--fs-13);
   font-variant-numeric: tabular-nums;
   line-height: 20px;
   margin: 0;
@@ -4271,7 +4531,7 @@ button.y-freshness__action {
   display: flex;
   flex-wrap: wrap;
   font-family: var(--font-sans);
-  font-size: var(--fs-12);
+  font-size: var(--fs-13);
   gap: var(--sp-1) var(--sp-3);
   line-height: 20px;
   margin: 0;
@@ -4333,9 +4593,7 @@ button.y-freshness__action {
   color: var(--fg);
 }
 
-/* What a row can be asked to do: last for the keyboard, drawn at the end of
-   the first line. A pointer or focus brings it up; under a finger it is
-   always there. It needs the script. */
+/* Row actions follow the passage for both pointer and keyboard users. */
 .y-openitem__acts,
 .y-markscopy {
   display: none;
@@ -4345,15 +4603,15 @@ button.y-freshness__action {
   display: flex;
   flex-wrap: wrap;
   font-family: var(--font-sans);
-  font-size: var(--fs-12);
-  gap: 0 var(--sp-3);
+  font-size: var(--fs-13);
+  gap: var(--sp-1) var(--sp-4);
 }
 
 [data-js] .y-markscopy {
   display: block;
   height: auto;
   margin-inline-start: auto;
-  min-height: 32px;
+  min-height: var(--control-h);
   white-space: normal;
 }
 
@@ -4364,7 +4622,7 @@ button.y-freshness__action {
   color: var(--fg-muted);
   cursor: pointer;
   font: inherit;
-  min-height: 24px;
+  min-height: 32px;
   padding: 0;
   text-decoration: underline;
   text-decoration-color: var(--link-line);
@@ -4372,29 +4630,12 @@ button.y-freshness__action {
 }
 
 .y-openitem__acts button:hover {
-  color: var(--fg);
+  color: var(--reader);
 }
 
 .y-openitem__acts button:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
-}
-
-@media (min-width: 721px) and (pointer: fine) {
-  .y-openitem__meta,
-  .y-openitem__acts {
-    grid-area: 1 / 1;
-  }
-
-  .y-openitem__acts {
-    justify-self: end;
-  }
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .y-openitem:not(:hover, :focus-within) .y-openitem__acts {
-    opacity: 0;
-  }
 }
 
 @media (pointer: coarse), (max-width: 720px) {
@@ -4410,6 +4651,16 @@ button.y-freshness__action {
   .y-openitem__acts button {
     min-height: 44px;
   }
+}
+
+[data-js] .y-openitem__name[href] ~ :is(.y-openitem__opening, .y-openitem__words, .y-openitem__from) {
+  cursor: pointer;
+}
+
+[data-js] .y-openitem:has(:is(.y-openitem__opening, .y-openitem__words, .y-openitem__from):hover) .y-openitem__name[href] {
+  color: var(--reader);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 
 .y-openitem__name {
@@ -4451,7 +4702,7 @@ button.y-freshness__action {
   overflow-wrap: anywhere;
 }
 
-.y-openitem__name[href]:hover {
+.y-openitem__name[href]:is(:hover, :focus-visible) {
   text-decoration: underline;
   text-underline-offset: 0.2em;
 }
@@ -4527,66 +4778,54 @@ button.y-freshness__action {
   margin: 0;
 }
 
-/* A choice of what is listed and in which order: one group under a hairline.
-   The buttons are the form's own, so the group's edge is drawn on them. */
+/* Independent segments can wrap without breaking a shared border. */
 .y-order {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
   font-family: var(--font-sans);
   font-size: var(--fs-13);
+  gap: 2px;
   margin: 0 0 var(--sp-5);
 }
 
 .y-order__label {
-  color: var(--fg-faint);
+  color: var(--fg-muted);
   font-size: var(--fs-12);
   letter-spacing: 0.04em;
   margin-inline-end: var(--sp-3);
 }
 
-.y-order button {
-  background: transparent;
-  border: 1px solid var(--line-strong);
-  border-inline-start-width: 0;
-  border-radius: 0;
+.y-order button,
+.y-preffield__options label {
+  align-items: center;
+  background: var(--wash);
+  border: 0;
+  border-radius: var(--r-sm);
   color: var(--fg-muted);
   cursor: pointer;
+  display: inline-flex;
   font: inherit;
-  min-height: 32px;
+  font-weight: var(--fw-medium);
+  justify-content: center;
+  min-height: var(--control-h);
+  min-width: var(--control-h);
   padding: 0 var(--sp-3);
+  position: relative;
+  transition: background-color var(--dur-base), color var(--dur-base);
 }
 
-.y-order__label + button {
-  border-end-start-radius: var(--r-sm);
-  border-inline-start-width: 1px;
-  border-start-start-radius: var(--r-sm);
-}
-
-.y-order button:last-child {
-  border-end-end-radius: var(--r-sm);
-  border-start-end-radius: var(--r-sm);
-}
-
-.y-order button + button {
-  border-inline-start: 1px solid var(--line);
-}
-
-.y-order button:hover {
-  background: var(--wash);
+.y-order button:hover,
+.y-preffield__options label:hover {
+  background: var(--selected);
   color: var(--fg);
 }
 
-.y-order button[aria-pressed='true'] {
-  background: var(--selected);
-  color: var(--on-selected);
+.y-order button[aria-pressed='true'],
+.y-preffield__options label:has(:checked) {
+  background: var(--reader-wash);
+  color: var(--reader);
   font-weight: var(--fw-semibold);
-}
-
-@media (pointer: coarse), (max-width: 720px) {
-  .y-order button {
-    min-height: 44px;
-  }
 }
 
 /* ==== The rows of a shelf and of the journal ==== */
@@ -5613,6 +5852,11 @@ html {
   scrollbar-gutter: stable;
 }
 
+/* A swipe at either end of an open sheet must leave the lesson in place. */
+html:has(dialog:modal) {
+  overflow: hidden;
+}
+
 /* An unbroken run, such as an address, would widen the whole page. `anywhere`
    also takes it out of the column's least width; Japanese breaks as it did. */
 .y-prose {
@@ -5927,6 +6171,8 @@ html[data-js] .y-rail-left {
   bottom: 0;
   box-shadow: none;
   left: 0;
+  /* The rail restores its own scroll position before the fonts arrive. */
+  overflow-anchor: none;
   position: fixed;
   top: var(--hdr-h);
   transform: translateX(-100%);
@@ -5942,6 +6188,14 @@ html[data-js][data-nav='open'] .y-rail-left {
 
 html[data-js][data-nav='open'] .y-nav-scrim {
   display: block;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@starting-style {
+  html[data-js][data-nav='open'] .y-nav-scrim {
+    opacity: 0;
+  }
 }
 
 html[data-js][data-nav='open'] .y-main {
@@ -6098,20 +6352,13 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
   }
 }
 
-@media (max-width: 520px) {
-  /* The state goes onto its own line, so the controls keep one row. */
-  .y-ttsbar__status {
-    flex-basis: 100%;
-    margin-left: 0;
-    order: 2;
-  }
-}
-
 @media (forced-colors: active) {
   /* Forced colours take away fills, tonal grounds and shadows, so what one of
      them said is drawn as an edge in the system's text colour. */
   .y-brand__mark {
-    display: none;
+    background: white;
+    filter: none;
+    forced-color-adjust: none;
   }
 
   .y-prose .y-code {
@@ -6986,82 +7233,6 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
   }
 }
 
-/* The reading choices: a word where the row has room, its mark where it has
-   not. */
-.y-prefslink,
-.y-headerlink {
-  align-items: center;
-  border-radius: var(--r-sm);
-  color: var(--fg-muted);
-  display: inline-flex;
-  flex: none;
-  font-family: var(--font-sans);
-  font-size: var(--fs-14);
-  font-weight: var(--fw-medium);
-  justify-content: center;
-  line-height: 1.25rem;
-  min-height: var(--control-h);
-  min-width: var(--control-h);
-  padding: var(--sp-2);
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.y-prefslink:hover,
-.y-headerlink:hover {
-  background: var(--wash);
-  color: var(--fg);
-}
-
-/* A phone's row has no room for the word; the desk and the sidebar lead
-   there. */
-@media (max-width: 720px) {
-  .y-headerlink {
-    display: none;
-  }
-}
-
-.y-headerlink[aria-current='page'] {
-  color: var(--fg);
-}
-
-.y-prefslink__mark {
-  display: none;
-  flex: none;
-  height: 16px;
-  width: 16px;
-}
-
-@media (max-width: 720px) {
-  .y-prefslink {
-    padding: 0;
-  }
-
-  .y-prefslink__label {
-    display: none;
-  }
-
-  .y-prefslink__mark {
-    display: block;
-  }
-}
-
-/* The line is drawn inside the link's box, so marking it moves nothing. */
-.y-prefslink[aria-current='page'] {
-  color: var(--fg);
-  position: relative;
-}
-
-.y-prefslink[aria-current='page']::after {
-  background: var(--fg);
-  bottom: 0;
-  content: '';
-  height: 2px;
-  left: 8px;
-  position: absolute;
-  right: 8px;
-}
-
 .y-kbdhelp__prefs {
   border-top: 1px solid var(--line-faint);
   color: var(--fg-muted);
@@ -7201,16 +7372,16 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
 /* One segmented control. Each segment is a radio, drawn as the segment's own
    box, where its focus ring falls. */
 .y-preffield__options {
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-sm);
   display: flex;
   flex-wrap: wrap;
+  font-family: var(--font-sans);
+  font-size: var(--fs-13);
+  gap: 2px;
   grid-column: 2;
   grid-row: 1;
   justify-self: end;
   margin: 0;
   max-width: 100%;
-  overflow: hidden;
 }
 
 @media (max-width: 720px) {
@@ -7226,40 +7397,11 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
   }
 }
 
-.y-preffield__options label {
-  align-items: center;
-  color: var(--fg-muted);
-  cursor: pointer;
-  display: inline-flex;
-  font-family: var(--font-sans);
-  font-size: var(--fs-13);
-  min-height: var(--control-h);
-  min-width: 0;
-  padding: 0 var(--sp-3);
-  position: relative;
-  white-space: nowrap;
-}
-
-.y-preffield__options label + label {
-  border-inline-start: 1px solid var(--line);
-}
-
-.y-preffield__options label:hover {
-  background: var(--wash);
-  color: var(--fg);
-}
-
-.y-preffield__options label:has(:checked) {
-  background: var(--selected);
-  color: var(--on-selected);
-  font-weight: var(--fw-semibold);
-}
-
 .y-preffield__options input {
   appearance: none;
   background: transparent;
   border: 0;
-  border-radius: 0;
+  border-radius: inherit;
   cursor: pointer;
   height: 100%;
   inset: 0;
@@ -7379,11 +7521,11 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
 }
 
 .y-prefs__bench h2 {
-  color: var(--fg-muted);
+  color: var(--reader);
   font-family: var(--font-sans);
-  font-size: var(--fs-12);
+  font-size: var(--fs-14);
   font-weight: var(--fw-semibold);
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   line-height: 1.25rem;
   margin: 0;
   padding-bottom: var(--sp-3);
@@ -7962,11 +8104,6 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
   }
 }
 
-.y-preview__body {
-  contain-intrinsic-block-size: auto 20rem;
-  content-visibility: auto;
-}
-
 /* No page above it, so no space above its first block. */
 .y-preview .y-prose > :first-child {
   margin-block-start: 0;
@@ -8021,58 +8158,32 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
   display: flex;
 }
 
-.y-headermark__button,
-.y-headerpath__button {
-  gap: var(--sp-2);
-  padding: 0 var(--sp-3) 0 var(--sp-2);
-  width: auto;
-}
-
-.y-headermark__label,
-.y-headerpath__label {
-  font-family: var(--font-sans);
-  font-size: var(--fs-14);
-  font-weight: var(--fw-medium);
-  line-height: 1.25rem;
-  white-space: nowrap;
-}
-
 @media (max-width: 720px) {
-  .y-headermark__button {
-    padding: 0;
-    width: var(--control-h);
-  }
-
-  .y-headermark__label {
-    display: none;
-  }
-}
-
-/* A reader who enlarged the browser's text has these words outgrow the row in
-   a window that is no phone's. */
-@media (min-width: 721px) and (max-width: 45em) {
-  .y-brand:has(.y-brand__vault) .y-brand__word,
-  .y-brand__rule,
-  .y-headermark__label {
-    display: none;
-  }
-}
-
-@media (max-width: 1023px) {
   [data-js] .y-headerpath {
     display: none;
   }
 }
 
-/* The words stay the ink; blue is the shape. */
+.y-headerpath__check {
+  stroke-dasharray: 1 2;
+  stroke-dashoffset: 1.25;
+  transition: stroke-dashoffset var(--dur-slow) var(--ease-standard);
+}
+
+.y-headerpath:has([data-reply-tone='kept']:not(:empty)) .y-headerpath__check {
+  stroke-dashoffset: 0;
+}
+
+.y-headermark__button svg {
+  fill: transparent;
+  transition: fill var(--dur-slow), scale var(--dur-base) var(--ease-standard);
+}
+
 [data-mark-kept] .y-headermark__button svg {
   color: var(--reader);
   fill: currentcolor;
 }
 
-/* Out of the row's flow, so it moves no control: under the row where it is
-   wide, over the wordmark where it is narrow. It takes no pointer but on the
-   undo it offers. */
 .y-headermark__said,
 .y-headerpath__said {
   inset-block-start: calc(100% + 4px);
@@ -8087,22 +8198,25 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
 .y-headermark__said:not(:empty),
 .y-headerpath__said:not(:empty) {
   background: var(--elevated);
-  border-radius: var(--r-sm);
-  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-1);
+  padding: var(--sp-2) var(--sp-3);
 }
 
 @media (max-width: 720px) {
   .y-headermark__said:not(:empty) {
     align-items: center;
     display: flex;
+    inset-inline-end: var(--sp-2);
     padding-block: 0;
   }
+}
 
-  .y-headermark__said {
-    inset-block-start: 50%;
-    inset-inline: var(--sp-7) auto;
-    translate: 0 -50%;
-  }
+/* The header is the containing block. While playing, keep the reply
+   near the opposite edge, clear of both the transport and its speed row. */
+.yomihon:has(.y-ttsbar[data-running]) :is(.y-headermark__said, .y-headerpath__said) {
+  inset-block: auto calc(100% - 100dvh + var(--sp-4));
 }
 
 /* A copy the browser refused leaves the path to be selected by hand. */
@@ -9049,8 +9163,9 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
 
 .y-sp__row[data-current],
 .y-sp__all[data-current] {
-  background: var(--selected);
-  color: var(--on-selected);
+  background: var(--reader-wash);
+  box-shadow: inset 3px 0 0 var(--reader);
+  color: var(--fg);
 }
 
 .y-sp__title {
@@ -9074,11 +9189,18 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
   white-space: nowrap;
 }
 
-.y-sp__row[data-current]::after {
+/* Reserve the return sign's column so the arrow keys move only the
+   selection, even when the current row is a folder. */
+.y-sp__row::after {
   color: var(--fg-muted);
   content: '↵';
   flex: none;
   font-size: var(--fs-12);
+  visibility: hidden;
+}
+
+.y-sp__row[data-current]::after {
+  visibility: visible;
 }
 
 /* A folder's row leads with its picture. */
@@ -9086,7 +9208,7 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
   align-items: baseline;
   column-gap: var(--sp-2);
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) max-content;
+  grid-template-columns: 20px minmax(0, 1fr) fit-content(40%) max-content;
 }
 
 .y-sp__row--folder .y-sp__where {
@@ -9250,20 +9372,14 @@ html[data-rail-settling][data-rail] .y-rail-left:not([data-drawer-only]) {
   overflow-y: auto;
 }
 
-/* A touch has no current row. A row here says what it is on two lines. */
+/* The current result must also be visible to a keyboard on a phone. */
 @media (width <= 720px) {
   .y-searchsurface .y-sp__row {
     display: grid;
     gap: 2px;
   }
 
-  .y-searchsurface .y-sp__row[data-current],
-  .y-searchsurface .y-sp__all[data-current] {
-    background: none;
-    color: var(--fg);
-  }
-
-  .y-searchsurface .y-sp__row[data-current]::after {
+  .y-searchsurface .y-sp__row::after {
     content: none;
   }
 
@@ -9351,7 +9467,7 @@ mark[data-mark] {
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
   color: inherit;
-  scroll-margin-top: calc(var(--header-clearance) + var(--sp-6));
+  scroll-margin-top: calc(var(--header-clearance) + min(24vh, 180px));
   transition: background-color var(--dur-base) linear;
 }
 
@@ -9399,7 +9515,8 @@ mark[data-mark] {
 /* The note beside a mark: after its paragraph in the text, level with its
    words in the margin. */
 .y-mnote {
-  border-inline-start: 1.5px solid var(--reader);
+  --note-ink: var(--reader);
+  border-inline-start: 1.5px solid var(--note-ink);
   color: var(--fg);
   cursor: pointer;
   font-family: var(--font-sans);
@@ -9411,11 +9528,11 @@ mark[data-mark] {
 }
 
 .y-mnote[data-kind='question']:not([data-state='resolved']) {
-  border-inline-start-color: var(--ochre);
+  --note-ink: var(--ochre);
 }
 
 .y-mnote[data-state='resolved'] {
-  border-inline-start-color: var(--line-strong);
+  --note-ink: var(--line-strong);
 }
 
 .y-mnote:focus-visible {
@@ -9471,8 +9588,7 @@ mark[data-mark] {
   content: attr(datetime);
 }
 
-/* The actions come with a press or the keyboard's focus; a pointer passing over
-   only lights the words. */
+/* Make it possible to add words to a question without opening a new mark. */
 .y-mnote__acts {
   align-items: flex-start;
   display: none;
@@ -9481,7 +9597,7 @@ mark[data-mark] {
   margin-top: var(--sp-1);
 }
 
-.y-mnote:is(:focus, :focus-within) .y-mnote__acts {
+.y-mnote:is([data-state='question'], :focus-within) .y-mnote__acts {
   display: flex;
 }
 
@@ -9539,7 +9655,7 @@ mark[data-mark] {
 .y-mnote:where(:not([data-lifted], [hidden])) {
   column-gap: var(--sp-3);
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 
 .y-mnote:not([data-lifted]) .y-mnote__words {
@@ -9556,7 +9672,7 @@ mark[data-mark] {
   visibility: hidden;
 }
 
-.y-mnote:not([data-lifted]):is(:focus, :focus-within) .y-mnote__acts {
+.y-mnote:not([data-lifted]):is([data-state='question'], :focus-within) .y-mnote__acts {
   visibility: visible;
 }
 
@@ -9585,8 +9701,8 @@ mark[data-mark] {
 }
 
 .y-mnote.is-lit {
-  border-inline-start-width: 3px;
-  padding-inline-start: calc(var(--sp-3) - 1.5px);
+  /* Changing the border can rewrap a quote and move the button under the pointer. */
+  box-shadow: inset 2px 0 var(--note-ink);
 }
 
 /* The box the notes in the margin are set to. A note stays in the text and is
@@ -9613,7 +9729,7 @@ mark[data-mark] {
 /* A note pushed down from its words says so with a short rule at their
    height. */
 .y-mnote[data-lifted][data-displaced]::after {
-  background: var(--reader);
+  background: var(--note-ink);
   block-size: 2px;
   content: '';
   inline-size: 8px;
@@ -9622,30 +9738,14 @@ mark[data-mark] {
   position: absolute;
 }
 
-.y-mnote[data-lifted][data-kind='question']:not([data-state='resolved'])[data-displaced]::after {
-  background: var(--ochre);
-}
-
-.y-mnote[data-lifted][data-state='resolved'][data-displaced]::after {
-  background: var(--line-strong);
-}
-
 .y-mnote[data-lifted].is-lit::before {
-  background: var(--reader);
+  background: var(--note-ink);
   block-size: 1px;
   content: '';
   inline-size: 18px;
   inset-block-start: 0.8em;
   inset-inline-start: -22px;
   position: absolute;
-}
-
-.y-mnote[data-lifted][data-kind='question']:not([data-state='resolved']).is-lit::before {
-  background: var(--ochre);
-}
-
-.y-mnote[data-lifted][data-state='resolved'].is-lit::before {
-  background: var(--line-strong);
 }
 
 /* Out of the flow and out of sight until the script has set them, so the text
@@ -9698,8 +9798,10 @@ mark[data-mark] {
 
 .y-mfield .y-mfield__label {
   color: var(--fg-muted);
-  font-size: var(--fs-12);
-  margin: 0 0 var(--sp-1);
+  font-size: var(--fs-13);
+  line-height: 1.6;
+  margin: 0 0 var(--sp-2);
+  overflow-wrap: anywhere;
 }
 
 .y-mfield__text {
@@ -9808,6 +9910,8 @@ mark[data-mark] {
   inset-inline-start: var(--bar-left, 0);
   padding: var(--sp-1);
   position: absolute;
+  -webkit-user-select: none;
+  user-select: none;
   z-index: 3;
 }
 
@@ -9855,6 +9959,14 @@ mark[data-mark] {
   padding: var(--sp-2) var(--sp-3);
   position: fixed;
   z-index: 4;
+}
+
+.y-mstatus[data-above] {
+  inset-block: var(--header-clearance) auto;
+}
+
+.yomihon:has(.y-ttsbar[data-running]) .y-mstatus[data-above] {
+  inset-block-start: calc(var(--header-clearance) + var(--player-height, 0px));
 }
 
 /* Still in the page with nothing to say, so a screen reader hears words put
@@ -9932,17 +10044,7 @@ mark[data-mark] {
   outline-offset: 2px;
 }
 
-/* A touch screen draws the controls all the time, so only on the headings the
-   contents name. */
 @media (pointer: coarse) {
-  .y-prose .y-sect:not(:has(> [data-level='2'])) .y-margin :is(.y-margin__act[data-section-mark], .y-margin__act[data-section-thought]) {
-    display: none;
-  }
-
-  .y-margin .y-margin__act {
-    min-height: 44px;
-  }
-
   .y-mnote__acts {
     --act-height: 44px;
   }
@@ -9957,14 +10059,17 @@ mark[data-mark] {
   .y-mnote__more > summary,
   .y-mfield__done,
   .y-mfield__cancel,
-  .y-mstatus__act {
+  .y-mstatus__act,
+  .y-mstatus__close {
     min-height: 44px;
+    min-width: 44px;
   }
 }
 
 /* A bar along the bottom, above the line. */
 @media (max-width: 720px) {
   .y-mbar {
+    flex-wrap: wrap;
     inset: auto var(--sp-4) calc(var(--sp-4) + 68px);
     position: fixed;
   }

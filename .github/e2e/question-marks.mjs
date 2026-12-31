@@ -73,25 +73,35 @@ try {
   assert.equal((await places()).length, 1);
   await takeAway(({ path }) => path === CONCEPT);
 
-  // The buttons beside a section wait for the pointer to rest or the keyboard
-  // to arrive; on a touch screen they are always there.
+  // The section actions are discoverable before hover, on keyboard
+  // entry and after the pointer leaves. They stay with their heading.
   const note = await open(`/notes/${encodeURI(NOTE)}`);
   const section = note.locator('.y-prose .y-sect').nth(1);
   const button = section.locator('[data-section-mark]');
   const drawn = (value) => note.waitForFunction(([wanted]) => getComputedStyle(document.querySelectorAll('.y-prose .y-sect')[1].querySelector('[data-section-mark]')).opacity === wanted, [value], { timeout: 2000 });
   await pressed(note, button, false);
   await section.scrollIntoViewIfNeeded();
-  await drawn('0');
+  await drawn('1');
+  const [label, action, prose] = await Promise.all([section.locator('h2').boundingBox(), button.boundingBox(), note.locator('.y-prose').boundingBox()]);
+  assert.ok(action.x + action.width <= prose.x + prose.width + 1);
+  assert.ok(action.y < label.y + label.height && action.y + action.height > label.y);
   await section.locator('h2').hover();
   await drawn('1');
   await note.mouse.move(5, 5);
-  await drawn('0');
+  await drawn('1');
   await button.focus();
   await note.keyboard.press('Shift+Tab');
   await note.keyboard.press('Tab');
   await drawn('1');
+  // A visible stop near the bottom must stay clear of its own Undo.
+  await button.evaluate((target) => window.scrollBy({ top: target.getBoundingClientRect().bottom - innerHeight + 24, behavior: 'instant' }));
   await note.keyboard.press('Enter');
   await pressed(note, button, true);
+  await note.locator('[data-mstatus-act]').waitFor();
+  assert.ok(await button.evaluate((target) => {
+    const box = target.getBoundingClientRect();
+    return target === document.activeElement && target.contains(document.elementFromPoint(box.left + 12, box.top + box.height / 2));
+  }), 'the reply hid the section action or took its focus');
   await note.evaluate(() => document.activeElement.blur());
   await note.waitForTimeout(600);
   await drawn('1');

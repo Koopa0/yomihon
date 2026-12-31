@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 
 import { baseUrl as BASE } from './support/base.mjs';
+import { frames } from './support/position.mjs';
 
 const LONG = '/notes/Writing/lessons/long-rail/Rail%20lesson%20';
 const FILTER = '#_y-nav-rail [data-nav-filter]';
@@ -104,7 +105,22 @@ try {
     else {
       await page.evaluate(() => { document.querySelector('#_y-nav-rail').scrollTop = 200; });
       const href = await page.evaluate(() => [...document.querySelectorAll('#_y-nav-rail a.ui-navitem[href*="/long-rail/"]')].find((row) => row.getBoundingClientRect().top > 400).getAttribute('href'));
-      await page.goto(BASE + href);
+      // The browser can adjust its scroll anchor when a late web font
+      // replaces the fallback, after the rail has restored its own place.
+      const fonts = Promise.withResolvers();
+      await page.route('**/fonts/*', async (route) => {
+        await fonts.promise;
+        await route.continue();
+      });
+      try {
+        await page.goto(BASE + href, { waitUntil: 'domcontentloaded' });
+        await frames(page);
+        assert.equal((await placed(page)).top, 200);
+      } finally {
+        fonts.resolve();
+      }
+      await page.waitForLoadState();
+      await page.evaluate(() => document.fonts.ready);
       assert.equal((await placed(page)).top, 200);
       // Going back up by key, no row is reached under the head that stays put.
       await page.locator('#_y-nav-rail a[href]:visible').last().focus();

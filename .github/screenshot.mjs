@@ -64,9 +64,7 @@ try {
     console.error(`screenshot: ${PAGE} carries note languages ${JSON.stringify(authored)}, want exactly ["${LANG}"]: the picture would show a note nobody reading this README can read`);
     process.exit(1);
   }
-  // The buttons beside a section are drawn while the pointer rests on it.
-  await page.locator('.y-sect').first().hover();
-  await page.waitForTimeout(1000);
+  await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ path: OUT });
   console.log(`screenshot: wrote ${OUT} (${LANG})`);
 } finally {

@@ -21,7 +21,13 @@ var SearchNotesPrompt = both("搜尋…", "Search…")
 // called, and to everyone else they name nothing. The control shows and hides
 // readings a note already carries — it writes none, and it speaks none, which is
 // what keeps it apart from the read-aloud controls.
-var FuriganaLabel = both("顯示讀音", "Readings")
+var FuriganaLabel = both("讀音", "Readings")
+
+// ReadingsOn and ReadingsOff state which readings are visible.
+var (
+	ReadingsOn  = both("開", "On")
+	ReadingsOff = both("關", "Off")
+)
 
 // KeyboardHelp names the panel of shortcuts the ? key opens.
 var KeyboardHelp = both("鍵盤快捷鍵", "Keyboard shortcuts")

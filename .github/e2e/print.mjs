@@ -25,7 +25,7 @@ try {
   for (const [path, selectors] of [
     ['/notes/Notes/Reading%20flow.md', ['.y-header', '.y-related', '.y-colophon__foot', '.y-margin__act', '.y-predict', 'nav.y-steps']],
     ['/notes/Examples/code-copy.go', ['.y-crumbs', '.y-metarow']],
-    ['/notes/Writing/lessons/japanese/L01.md', ['.y-notetools']],
+    ['/notes/Writing/lessons/japanese/L01.md', ['[data-readaloud-play]', '[data-ruby-toggle]', '[data-speech-rate]']],
     ['/marks', ['.y-choices']],
     ['/courses/Maps/listen.md', ['.y-cover__open', '.y-syl-read']],
   ]) {

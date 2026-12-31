@@ -31,15 +31,16 @@ const (
 
 	// relistEvery is how many polls pass between lists made whether or not the
 	// file looks changed. A change made in the instant this process wrote the
-	// list itself is stamped as its own and not seen, and this closes that.
-	relistEvery = 10
+	// list itself is stamped as its own and not seen. Read again with time
+	// to mount the new folder before handOffWait expires.
+	relistEvery = 4
 
 	// handOffWait is how long `yomihon <folder>` waits for the running yomihon
 	// to take a folder it was given.
 	handOffWait = 3 * time.Second
 
 	// handOffPoll is how often the wait for it looks again.
-	handOffPoll = 50 * time.Millisecond
+	handOffPoll = 100 * time.Millisecond
 )
 
 // host serves every vault it has been given, each on its own loopback port.
@@ -715,20 +716,29 @@ func (h *host) giveFolder(ctx context.Context, cfg *config, running vaults.Insta
 }
 
 // handOff waits for the running yomihon to take the vault, and prints its
-// address. The running yomihon holds a vault's port exactly when it has taken
-// it, so the wait is for the port to stop being free, and no connection is made
-// to find out: this process opens none.
+// address. Checking a port briefly binds it. Two invocations opening the
+// same folder can see each other's checks, so require the same port to be
+// held on successive polls. Neither invocation opens a connection.
 func (h *host) handOff(ctx context.Context, id string, out io.Writer) error {
 	deadline := time.Now().Add(h.wait)
+	var previous int
 	for {
 		list, err := h.store.List()
 		if err != nil {
 			return fmt.Errorf("read the list of vaults: %w", err)
 		}
+		var held int
 		if i := slices.IndexFunc(list, func(e vaults.Entry) bool { return e.ID == id }); i >= 0 && !portFree(ctx, list[i].Port) {
-			_, err = fmt.Fprintf(out, "http://127.0.0.1:%d/\n", list[i].Port)
+			held = list[i].Port
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		if held != 0 && held == previous {
+			_, err = fmt.Fprintf(out, "http://127.0.0.1:%d/\n", held)
 			return err
 		}
+		previous = held
 		if !time.Now().Before(deadline) {
 			return errNotTaken
 		}

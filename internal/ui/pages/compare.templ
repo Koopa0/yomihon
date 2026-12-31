@@ -64,8 +64,8 @@ templ Compare(v CompareView, c layouts.Chrome) {
 			</nav>
 			<main id="_y-main" tabindex="-1" class="y-compare" { compareReadAloudAttrs(&v, lang)... } data-preview-endpoint="/preview/">
 				<h1 class="y-offscreen" lang={ lang.Tag() }>{ fmt.Sprintf(wording.CompareTitleFmt.In(lang), v.A.Title, v.B.Title) }</h1>
-				@compareColumn(v.A, CompareAnchorA, lang)
-				@compareColumn(v.B, CompareAnchorB, lang)
+				@compareColumn(v.A, CompareAnchorA, v.A.readsAloud(), lang)
+				@compareColumn(v.B, CompareAnchorB, !v.A.readsAloud() && v.B.readsAloud(), lang)
 			</main>
 		</div>
 		@conceptSheet(v.Concepts, lang)
@@ -86,7 +86,7 @@ templ Compare(v CompareView, c layouts.Chrome) {
 // alone, and the control that keeps the columns level moves one against the
 // other. A page showing one note marks nothing and both behaviours read the
 // whole document, as they always did.
-templ compareColumn(v NoteView, anchor string, lang wording.Lang) {
+templ compareColumn(v NoteView, anchor string, player bool, lang wording.Lang) {
 	{{ nested := v }}
 	{{ nested.NestedTitle = true }}
 	{{ nested.BodyHTML = render.NestHeadings(v.BodyHTML) }}
@@ -94,6 +94,9 @@ templ compareColumn(v NoteView, anchor string, lang wording.Lang) {
 		<div class="y-compare__head" lang={ lang.Tag() }>
 			<a class="y-compare__alone" href={ templ.URL(notesHref(v.RelPath)) }>{ wording.CompareOpenAlone.In(lang) }</a>
 		</div>
+		if player {
+			@readAloudBar(false, false, lang)
+		}
 		@noteArticle(nested, lang)
 	</section>
 }

@@ -176,6 +176,22 @@ for (const width of [1512, 1000, 390]) {
   assert.ok(bar.x >= 0 && bar.x + bar.width <= 390 && bar.y > 422 && bar.y + bar.height <= 844, `the buttons of the chosen words stand at ${JSON.stringify(bar)}`);
   await page.locator('[data-mbar="question"]').tap();
   await until(async () => (await drawn(page)).some((mark) => mark.kind === 'question' && mark.text === 'Beta passage follows it'), 'a tap does not mark the chosen words');
+  const question = page.locator('.y-mnote[data-state="question"]');
+  const id = await question.getAttribute('data-mnote');
+  const addWords = question.locator('[data-act="edit"]');
+  assert.ok(await addWords.isVisible(), 'a question needs a way to add words without hover');
+  await addWords.tap();
+  await page.locator('textarea:visible').fill('What came before Beta?');
+  await page.locator('.y-mfield__done').tap();
+  await page.locator('.y-mfield').waitFor({ state: 'hidden' });
+  await page.reload();
+  assert.equal(await question.getAttribute('data-mnote'), id);
+  assert.equal(await question.locator('.y-mnote__words').textContent(), 'What came before Beta?');
+  await question.locator('summary').tap();
+  assert.equal(await question.locator('[data-act="highlight"]').isVisible(), false, 'changing to a highlight would erase the words');
+  await question.locator('[data-act="thought"]').tap();
+  await page.locator(`#mn-${id}[data-state="thought"]`).waitFor();
+  assert.equal((await stored(page, id)).body, 'What came before Beta?');
   await page.context().close();
 }
 
@@ -220,12 +236,24 @@ for (const width of [1512, 1000, 390]) {
   // Its name leads to the passage, clear of the header, and shows it there though
   // the reader has the marks hidden.
   await page.context().addCookies([{ name: 'yomihon_marks', value: 'hide', url: baseUrl }]);
+  assert.equal(await row.locator('a.y-openitem__name').count(), 1);
   await row.locator('a.y-openitem__name').click();
   await page.waitForURL((url) => url.hash === `#mark-${second.id}`);
   await page.locator(`#mn-${second.id}`).waitFor();
   await page.waitForTimeout(300);
   const [top, header] = await page.evaluate((id) => [document.getElementById(`mark-${id}`).getBoundingClientRect().top, document.querySelector('header').getBoundingClientRect().bottom], second.id);
   assert.ok(top >= header && top < 1000, `the passage arrives at ${top}, below a header that ends at ${header}`);
+
+  // Lighting a passage must not narrow its note, rewrap its words and
+  // move the button out from under the pointer.
+  const note = page.locator(`#mn-${second.id}`);
+  await note.hover();
+  await page.mouse.move(0, 0);
+  const size = () => note.locator('.y-mnote__words').first().boundingBox();
+  const before = await size();
+  await note.hover();
+  await frame(page);
+  assert.deepEqual(await size(), before, 'pointing at a note moved its words');
 
   // Chosen code is copied with its lines and the note it is from.
   await visit(page, '/notes/Notes/code-copy.md');

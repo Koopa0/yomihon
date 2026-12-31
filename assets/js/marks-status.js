@@ -1,4 +1,4 @@
-// The line at the bottom of the page where a change to a mark says what it did.
+// A change to a mark and the action that can undo it.
 //
 // It stays until the next thing is said, the reader dismisses it, or they have
 // read on for a screen's length: nothing here takes it away on a timer, because a
@@ -23,6 +23,19 @@ export function createStatus(element) {
     if (!element.contains(event.relatedTarget)) from = event.relatedTarget;
   });
 
+  // A keyboard stop can be just inside the viewport. Move the notice to
+  // the other edge instead of scrolling the reader away from their place.
+  function avoidFocus() {
+    const focus = document.activeElement;
+    if ('idle' in element.dataset || !focus || focus === document.body || element.contains(focus)) return;
+    const box = focus.getBoundingClientRect();
+    const notice = element.getBoundingClientRect();
+    if (box.top < notice.bottom && box.bottom > notice.top && box.left < notice.right && box.right > notice.left) {
+      element.toggleAttribute('data-above');
+    }
+  }
+  document.addEventListener('focusin', avoidFocus);
+
   let saidAt = 0;
   addEventListener('scroll', () => {
     if (said.textContent === '' || element.contains(document.activeElement)) return;
@@ -38,6 +51,7 @@ export function createStatus(element) {
     run = null;
     close.hidden = true;
     element.dataset.idle = '';
+    delete element.dataset.above;
     if (held) (from?.isConnected ? from : document.getElementById('_y-main')).focus({ preventScroll: true });
   }
 
@@ -55,6 +69,7 @@ export function createStatus(element) {
     close.hidden = false;
     delete element.dataset.idle;
     if (held && !action) close.focus();
+    avoidFocus();
   }
 
   // The second press of a double one would fall on what the first has put there:

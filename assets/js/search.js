@@ -225,6 +225,14 @@ export function initSearch() {
       const row = event.target.closest?.('[data-live-search-row], .y-found__item');
       if (!row || !target.contains(row)) return;
       recentSearches.add(row.dataset.recentQuery ?? input.value);
+      // A text fragment may point into this very document. Release the modal
+      // before the browser looks for the passage in the otherwise inert page.
+      if (!panel || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      if (isDialog) region.close();
+      else {
+        cancelPending();
+        panel.hidden = true;
+      }
     });
     form.addEventListener('submit', () => {
       recentSearches.add(input.value);
@@ -244,7 +252,7 @@ export function initSearch() {
     });
 
     if (panel) {
-      const field = { region, input, panel, isDialog };
+      const field = { region, input, panel, isDialog, cancelPending };
       if (!isDialog) fields.push(field);
 
       input.setAttribute('role', 'combobox');
@@ -266,6 +274,12 @@ export function initSearch() {
       // panel is kept from taking it, so the row that was pressed is followed
       // rather than the panel being closed from under the press.
       panel.addEventListener('pointerdown', (event) => event.preventDefault());
+
+      // Tab can move focus directly to a link, bypassing the field's arrows.
+      panel.addEventListener('focusin', (event) => {
+        const row = event.target.closest('[data-live-search-row]');
+        if (row) setCurrent(row);
+      });
 
       input.addEventListener('keydown', (event) => {
         // A key that is still part of composing a word belongs to the input method.
@@ -295,7 +309,9 @@ export function initSearch() {
       });
 
       if (!isDialog) {
-        input.addEventListener('focus', () => schedule(true));
+        input.addEventListener('focus', (event) => {
+          if (!panel.contains(event.relatedTarget)) schedule(true);
+        });
         region.addEventListener('focusout', (event) => {
           if (!region.contains(event.relatedTarget)) panel.hidden = true;
         });
@@ -431,6 +447,8 @@ export function initSearch() {
   function closeAndRestoreFocus() {
     const field = openField();
     if (field) {
+      field.cancelPending();
+      if (field.panel.contains(document.activeElement)) field.input.focus({ preventScroll: true });
       field.panel.hidden = true;
       return;
     }

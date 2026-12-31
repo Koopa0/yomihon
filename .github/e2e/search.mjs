@@ -90,6 +90,11 @@ try {
   const [under, over] = [await panel.boundingBox(), await box.boundingBox()];
   assert.ok(under.y >= over.y + over.height - 1 && under.x >= 0 && under.x + under.width <= 1280);
   await wide.keyboard.press('Escape');
+  assert.ok(await panel.isHidden() && await here(box));
+  await wide.keyboard.press('ArrowDown');
+  await wide.keyboard.press('Tab');
+  assert.ok(await here(rows.first()));
+  await wide.keyboard.press('Escape');
   assert.ok(await panel.isHidden() && await here(box), 'the first Escape did more than put the answer away');
   await wide.keyboard.press('Escape');
   assert.ok(await here(link), 'the second Escape did not go back to the link the reader was on');
@@ -130,6 +135,20 @@ try {
   assert.ok(await here(dialog.locator('[data-live-search-input]')));
   await phone.keyboard.type('alpha');
   await dialog.locator('[data-live-search-row]').first().waitFor();
+  const current = dialog.locator('[data-current]');
+  const first = await current.getAttribute('id');
+  const firstBackground = () => dialog.locator('[data-live-search-row]').first().evaluate((row) => getComputedStyle(row).backgroundColor);
+  const selectedBackground = await firstBackground();
+  await phone.keyboard.press('ArrowDown');
+  assert.notEqual(await current.getAttribute('id'), first);
+  assert.equal(await dialog.locator('input[type="search"]').getAttribute('aria-activedescendant'), await current.getAttribute('id'));
+  assert.notEqual(await firstBackground(), selectedBackground, 'the keyboard selection must be visible in a narrow search');
+  // Moving to a result with Tab must not leave a different row selected.
+  const firstResult = dialog.locator('[data-live-search-row]').first();
+  await firstResult.focus();
+  assert.equal(await current.getAttribute('id'), first);
+  await phone.keyboard.press('Tab');
+  assert.ok(await here(current), 'focus and selection identify different links');
   await dialog.locator('[data-search-close]').click();
   await dialog.waitFor({ state: 'hidden' });
   assert.ok(await here(glass));
@@ -139,6 +158,14 @@ try {
   await phone.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden' });
   assert.ok(await here(phone.locator('.y-prose a').first()));
+
+  // A match on this very page must release the modal before text-fragment
+  // navigation. A new document won't replace it for us.
+  await glass.click();
+  const samePage = dialog.locator('[data-live-search-row][href^="/notes/Notes/alpha.md"]');
+  await samePage.first().press('Enter');
+  await dialog.waitFor({ state: 'hidden', timeout: 3000 });
+  assert.equal(new URL(phone.url()).pathname, NOTE);
 
   // Without the script the glass still opens a search that answers.
   const plain = await (await browser.newContext({ viewport: { width: 390, height: 844 }, javaScriptEnabled: false })).newPage();

@@ -40,6 +40,13 @@ try {
   // where the reading line is no longer near the top of the window.
   for (const [note, path, width, stop, anchor] of [
     [NOTE, PATH, 1280, (page) => stopAt(page, 'the-third-section', -40), 'the-third-section'],
+    // Only the gap before the heading remains below the header. Keep
+    // both the section the reader sees and the space above its title.
+    [NOTE, PATH, 375, (page) => page.evaluate(() => {
+      const row = document.getElementById('the-third-section').closest('.y-sect');
+      const bottom = row.previousElementSibling.getBoundingClientRect().bottom;
+      window.scrollBy(0, Math.ceil(bottom - document.querySelector('.y-header').getBoundingClientRect().bottom));
+    }), 'the-third-section'],
     [NOTE, PATH, 375, (page) => stopAt(page, 'the-fourth-section', 300), 'the-fourth-section'],
     [LONG, LONG_PATH, 1280, (page) => page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight - innerHeight - 400))],
     [LONG, LONG_PATH, 1280, (page) => page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))],
@@ -53,8 +60,35 @@ try {
     assert.ok(kept && left > 400, `${path} kept ${JSON.stringify(kept)} after the reader stopped at ${left}`);
     if (anchor) assert.equal(kept.anchor, anchor);
     await page.goto(`${BASE}/`);
-    await openNote(page, BASE, note);
+    const resume = page.locator('[data-resume] a');
+    assert.equal(await resume.getAttribute('href'), note);
+    assert.equal(await resume.getAttribute('title'), path);
+    assert.equal(await resume.textContent(), path.split('/').at(-1).replace(/\.md$/, ''));
+    await resume.click();
+    await page.waitForURL(BASE + note);
+    await arrived(page);
+    await settled(page);
+    await frames(page);
     near(await scrollTop(page), left, `${path} at ${width}px, opened again`);
+    await context.close();
+  }
+
+  // A paragraph that filled a phone screen can shrink to a few lines.
+  // Reopen at its end even when the old depth would skip the section.
+  {
+    const { context, page } = await open(375);
+    await openNote(page, BASE, NOTE);
+    await stopAt(page, 'the-fourth-section', -180);
+    assert.equal((await waitForPlace(page, PATH))?.anchor, 'the-third-section');
+    await page.goto(BASE);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openNote(page, BASE, NOTE);
+    const visible = await page.evaluate(() => {
+      const end = document.getElementById('the-fourth-section').closest('.y-sect').previousElementSibling;
+      const box = end.getBoundingClientRect();
+      return box.top < innerHeight && box.bottom > document.querySelector('.y-header').getBoundingClientRect().bottom;
+    });
+    assert.ok(visible, 'reflow took the reader past the end of the saved section');
     await context.close();
   }
 
@@ -86,9 +120,35 @@ try {
     const keep = (place) => page.evaluate(([key, only]) => localStorage.setItem(key, JSON.stringify([only])), [KEY, place]);
     await page.goto(`${BASE}/`);
     await keep({ ...kept, vault: 'another' });
+    await page.reload();
+    assert.ok(await page.locator('[data-resume]').isHidden(), 'the desk offered a position from another vault');
     await openNote(page, BASE, NOTE);
     near(await scrollTop(page), 0, 'with a place kept in another vault the note opened');
     await page.goto(`${BASE}/`);
+
+    // A saved position can outlive the file. Only following the link should
+    // tell the server its path, and a missing file leaves the reader here.
+    const gone = { ...kept, path: 'Notes/Moved away.md' };
+    await keep(gone);
+    const requests = [];
+    page.on('request', (request) => {
+      if (request.url().includes('Moved%20away.md')) {
+        requests.push([request.method(), request.url()]);
+      }
+    });
+    await page.reload();
+    const resume = page.locator('[data-resume] a');
+    await resume.waitFor();
+    assert.deepEqual(requests, []);
+    await resume.click();
+    await resume.waitFor({ state: 'detached' });
+    assert.equal(page.url(), `${BASE}/`, 'the desk led to a missing note');
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    assert.equal(await resume.count(), 0, 'returning offered the missing note again');
+    assert.match(await page.locator('[data-resume] [role=status]').innerText(), /\S/);
+    assert.deepEqual(requests, [['HEAD', `${BASE}/raw/Notes/Moved%20away.md`]]);
+    assert.deepEqual(await storedPlaces(page), [gone]);
+
     await keep(kept);
     await openNote(page, BASE, NOTE, { hash: '#the-fifth-section' });
     const heading = await page.evaluate(() => document.getElementById('the-fifth-section').getBoundingClientRect().top);
@@ -102,7 +162,8 @@ try {
     const { context, page: first } = await open();
     await openNote(first, BASE, NOTE);
     await stopAt(first, 'the-fourth-section', 300);
-    const { anchor } = await waitForPlace(first, PATH);
+    const opening = await waitForPlace(first, PATH);
+    const { anchor } = opening;
     const top = (id) => document.getElementById(id)?.getBoundingClientRect().top ?? null;
     const want = await first.evaluate(top, anchor);
     await first.close();
@@ -115,7 +176,7 @@ try {
       };
       requestAnimationFrame(sample);
     }, anchor);
-    for (const delay of [0, 80]) {
+    for (const delay of [0, 80, 600]) {
       const page = await context.newPage();
       await page.route('**/static/yomihon.js*', async (route) => {
         await new Promise((resolve) => setTimeout(resolve, delay));
@@ -123,8 +184,14 @@ try {
       });
       await page.goto(BASE + NOTE);
       await page.waitForFunction(() => window.seen.length > 20);
+      await page.locator('.mermaid-diagram svg').first().waitFor({ state: 'attached' });
+      await settled(page);
       const wrong = (await page.evaluate(() => window.seen)).filter((y) => y === null || Math.abs(y - want) > 2);
       assert.deepEqual(wrong, [], `with the module ${delay}ms late the column was painted with the section elsewhere than ${want}`);
+      // Leaving after a diagram is drawn must not turn the browser's
+      // adjustment into a new reading position.
+      await page.goto(`${BASE}/`);
+      assert.deepEqual(await storedPlaces(page), [opening]);
       await page.close();
     }
     const broken = await context.newPage();
@@ -139,9 +206,13 @@ try {
   {
     const { context, page } = await open();
     await openNote(page, BASE, NOTE);
-    await stopAt(page, 'the-third-section', 200);
-    const written = await page.evaluate((key) => {
-      localStorage.removeItem(key);
+    const written = await page.evaluate(async (key) => {
+      // Hide on the first scroll, before the idle timer can elapse between
+      // browser round trips. Nothing should have been persisted yet.
+      const scrolled = new Promise((resolve) => addEventListener('scroll', resolve, { once: true }));
+      window.scrollTo(0, document.getElementById('the-third-section').getBoundingClientRect().top + 200);
+      await scrolled;
+      if (localStorage.getItem(key) !== null) throw new Error('the test needs an unsaved place');
       Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
       document.dispatchEvent(new Event('visibilitychange'));
       return localStorage.getItem(key);
@@ -217,6 +288,7 @@ try {
     await page.evaluate(([key, place]) => localStorage.setItem(key, JSON.stringify([place])), [KEY, kept]);
     await page.reload();
     assert.equal(await storedPlaces(page), null, 'a page drawn with the setting off left a place behind');
+    assert.ok(await page.locator('[data-resume]').isHidden(), 'the desk offered a position after opting out');
     await choose('on');
     await openNote(page, BASE, NOTE);
     await stopAt(page, 'the-third-section', 250);

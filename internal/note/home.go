@@ -65,6 +65,7 @@ func (h *Handler) home(w http.ResponseWriter, r *http.Request) {
 		keptRow.Age, keptRow.AgeAt = pages.Ago(kept.At, now, lang), kept.At.Format(time.RFC3339)
 	}
 	view := pages.HomeView{
+		VaultID:        h.vaultID,
 		VaultName:      visible.VaultName,
 		VaultPath:      vault.Tilde(h.sources.Source.Name()),
 		Fault:          fault,

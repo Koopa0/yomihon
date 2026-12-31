@@ -94,9 +94,7 @@ await here(page, true, 'after a late answer');
 await page.context().close();
 
 // Followed back, on a phone too, the note is at the words it was kept at in every
-// frame in which the column can be seen, also when the script comes late. A script
-// later than the 400ms the stylesheet waits for it finds the column shown already,
-// so what such a slow machine paints after that is not counted. The place this
+// frame in which the column can be seen, also when the script comes late. The place this
 // browser keeps by itself is off, since it would hide a wrong landing.
 for (const { width, late } of [{ width: 1440, late: 0 }, { width: 390, late: 150 }]) {
   const reader = await open(NOTE, { width: 1440, height: 900, reducedMotion: 'no-preference', cookies: { position: 'off' } });
@@ -111,8 +109,7 @@ for (const { width, late } of [{ width: 1440, late: 0 }, { width: 390, late: 150
     window.frames_ = [];
     const sample = () => {
       const column = document.querySelector('.y-main');
-      const givenUp = performance.now() > 400 && document.documentElement.dataset.arrival;
-      if (column && !givenUp && getComputedStyle(column).visibility === 'visible') window.frames_.push(scrollY);
+      if (column && getComputedStyle(column).visibility === 'visible') window.frames_.push(scrollY);
       requestAnimationFrame(sample);
     };
     requestAnimationFrame(sample);
